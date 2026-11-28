@@ -2,12 +2,19 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
 
 export default async function categoryRoutes(fastify: FastifyInstance): Promise<void> {
-  // ==================== 获取分类列表 ====================
+  // --- 获取分类列表 ---
 
-  fastify.get('/api/categories', { preHandler: [optionalAuth] }, async (request) => {
+  fastify.get('/api/categories', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
+    const etag = buildWeakEtag('categories', user ? 'auth' : 'public');
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', 'no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     let sql = 'SELECT * FROM categories';
     if (!user) {
@@ -19,11 +26,11 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     return { categories };
   });
 
-  // ==================== 创建分类 ====================
+  // --- 创建分类 ---
 
   const createCategorySchema = z.object({
-    name: z.string().min(1, '分类名称不能为空').max(50),
-    icon: z.string().optional().default('pi pi-folder'),
+    name: z.string().trim().min(1, '分类名称不能为空').max(50),
+    icon: z.string().max(100).optional().default('pi pi-folder'),
     isPrivate: z.boolean().optional().default(false),
     parentId: z.number().int().positive().optional().nullable(),
   });
@@ -31,6 +38,16 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
   fastify.post('/api/categories', { preHandler: [requireAuth] }, async (request, reply) => {
     try {
       const body = createCategorySchema.parse(request.body);
+
+      if (body.parentId) {
+        const parent = dbHelper.get('SELECT id, parent_id FROM categories WHERE id = ?', [body.parentId]);
+        if (!parent) {
+          return reply.status(400).send({ error: '指定的上级分类不存在' });
+        }
+        if (parent.parent_id !== null) {
+          return reply.status(400).send({ error: '最多支持两级分类嵌套，不能在二级分类下继续建子分类' });
+        }
+      }
 
       const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM categories');
       const sortOrder = (maxSort?.max_sort || 0) + 1;
@@ -40,23 +57,24 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
         [body.name, body.icon, body.isPrivate ? 1 : 0, body.parentId || null, sortOrder]
       );
 
+      bumpCacheVersion('categories');
       saveDatabase();
 
       const category = dbHelper.get('SELECT * FROM categories WHERE id = ?', [result.lastInsertRowid]);
       return reply.status(201).send({ category });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return reply.status(400).send({ error: '参数验证失败', details: error.errors });
+        return reply.status(400).send({ error: '参数验证失败', details: error.issues });
       }
       throw error;
     }
   });
 
-  // ==================== 更新分类 ====================
+  // --- 更新分类 ---
 
   const updateCategorySchema = z.object({
-    name: z.string().min(1).max(50).optional(),
-    icon: z.string().optional(),
+    name: z.string().trim().min(1).max(50).optional(),
+    icon: z.string().max(100).optional(),
     isPrivate: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
     parentId: z.number().int().positive().optional().nullable(),
@@ -64,7 +82,33 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
 
   fastify.put('/api/categories/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的分类 ID' });
+    }
+    const existing = dbHelper.get('SELECT * FROM categories WHERE id = ?', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '分类不存在' });
+    }
+
     const body = updateCategorySchema.parse(request.body);
+    if (body.parentId !== undefined && body.parentId !== null) {
+      if (body.parentId === numId) {
+        return reply.status(400).send({ error: '不能将分类设为自身的上级分类' });
+      }
+      const parent = dbHelper.get('SELECT id, parent_id FROM categories WHERE id = ?', [body.parentId]);
+      if (!parent) {
+        return reply.status(400).send({ error: '指定的上级分类不存在' });
+      }
+      // 防止循环引用与超过两级嵌套
+      if (parent.parent_id !== null) {
+        return reply.status(400).send({ error: '不能将分类移动到二级分类下或形成循环引用' });
+      }
+      const hasChildren = dbHelper.get('SELECT 1 FROM categories WHERE parent_id = ? LIMIT 1', [numId]);
+      if (hasChildren) {
+        return reply.status(400).send({ error: '该分类下包含子分类，不能降级为二级分类' });
+      }
+    }
 
     const fields: string[] = [];
     const values: any[] = [];
@@ -80,27 +124,56 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     }
 
     fields.push("updated_at = datetime('now')");
-    values.push(Number(id));
+    values.push(numId);
 
     dbHelper.run(`UPDATE categories SET ${fields.join(', ')} WHERE id = ?`, values);
+    bumpCacheVersion('categories');
     saveDatabase();
 
-    const category = dbHelper.get('SELECT * FROM categories WHERE id = ?', [Number(id)]);
+    const category = dbHelper.get('SELECT * FROM categories WHERE id = ?', [numId]);
     return { category };
   });
 
-  // ==================== 删除分类 ====================
+  // --- 批量更新分类排序 ---
+
+  const reorderCategoriesSchema = z.object({
+    ids: z.array(z.number().int().positive()).max(5000),
+  });
+
+  fastify.put('/api/categories/reorder', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = reorderCategoriesSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
+    }
+    dbHelper.transaction(() => {
+      parsed.data.ids.forEach((catId, index) => {
+        dbHelper.run('UPDATE categories SET sort_order = ? WHERE id = ?', [index + 1, catId]);
+      });
+    });
+    bumpCacheVersion('categories');
+    saveDatabase();
+    return { success: true };
+  });
+
+  // --- 删除分类 ---
 
   fastify.delete('/api/categories/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的分类 ID' });
+    }
 
-    // 将该分类下的书签移到"未分类"
-    dbHelper.run('UPDATE bookmarks SET category_id = NULL WHERE category_id = ?', [Number(id)]);
+    // 将该分类下的书签移到"未分类"，将子分类提升为顶级分类
+    dbHelper.run('UPDATE bookmarks SET category_id = NULL WHERE category_id = ?', [numId]);
+    dbHelper.run('UPDATE categories SET parent_id = NULL WHERE parent_id = ?', [numId]);
 
-    const result = dbHelper.run('DELETE FROM categories WHERE id = ?', [Number(id)]);
+    const result = dbHelper.run('DELETE FROM categories WHERE id = ?', [numId]);
     if (result.changes === 0) {
       return reply.status(404).send({ error: '分类不存在' });
     }
+    bumpCacheVersion('categories');
+    bumpCacheVersion('bookmarks');
     saveDatabase();
 
     return { success: true };

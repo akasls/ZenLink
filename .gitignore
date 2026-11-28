@@ -51,3 +51,4 @@ webstack_*.css
 
 # Secrets & credentials
 **/.jwt_secret
+**/.initial_admin_password

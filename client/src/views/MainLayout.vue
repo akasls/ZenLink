@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { bookmarkApi, categoryApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 import {
   SidebarProvider,
   SidebarInset,
@@ -17,12 +18,14 @@ import {
 import TheSidebar from '@/components/TheSidebar.vue';
 import BookmarkGrid from '@/components/BookmarkGrid.vue';
 import CategorySection from '@/components/CategorySection.vue';
-import AddBookmarkDialog from '@/components/AddBookmarkDialog.vue';
-import EditBookmarkDialog from '@/components/EditBookmarkDialog.vue';
-import LoginDialog from '@/components/LoginDialog.vue';
-import AdminPanel from '@/components/AdminPanel.vue';
-import NotesPanel from '@/components/NotesPanel.vue';
-import AIChatPanel from '@/components/AIChatPanel.vue';
+
+// 重型模块与弹窗统一异步按需拆分加载，极大缩减首屏 JS 体积
+const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
+const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditBookmarkDialog.vue'));
+const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.vue'));
+const AdminPanel = defineAsyncComponent(() => import('@/components/AdminPanel.vue'));
+const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vue'));
+const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -35,6 +38,11 @@ const pendingTargetView = ref<string>('');
 const currentView = ref<'home' | 'admin' | 'notes' | 'ai'>(
   (route.meta.view as any) || 'home'
 );
+const visitedViews = reactive<{ notes: boolean; ai: boolean }>({
+  notes: currentView.value === 'notes',
+  ai: currentView.value === 'ai',
+});
+let skipNextScrollRestore = false;
 
 function onOpenLogin(targetView?: string) {
   pendingTargetView.value = targetView || 'admin';
@@ -45,11 +53,6 @@ async function onLoginSuccess(targetView?: string) {
   showLoginDialog.value = false;
   const target = targetView || pendingTargetView.value || 'admin';
   pendingTargetView.value = '';
-  await loadCategories();
-  await loadBookmarks();
-  notesPanelRef.value?.loadCategories?.();
-  notesPanelRef.value?.loadNotes?.();
-  aiChatPanelRef.value?.loadConversations?.();
   onChangeAppView(target);
 }
 
@@ -61,17 +64,15 @@ const viewScrollPositions: Record<string, number> = {
 };
 
 function onChangeAppView(v: string) {
-  if (v !== 'home' && !authStore.token && v !== 'admin') {
+  if (v !== 'home' && !authStore.token) {
     onOpenLogin(v);
-    return;
-  }
-  if (v === 'admin' && !authStore.token) {
-    onOpenLogin('admin');
     return;
   }
   if (currentView.value && typeof window !== 'undefined') {
     viewScrollPositions[currentView.value] = window.scrollY;
   }
+  if (v === 'notes') visitedViews.notes = true;
+  if (v === 'ai') visitedViews.ai = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
@@ -80,13 +81,21 @@ function onChangeAppView(v: string) {
     notes: '/notes',
     ai: '/ai',
   };
-  router.push(routes[v] || '/');
+  if (route.path !== (routes[v] || '/')) {
+    router.push(routes[v] || '/');
+  }
 }
 
 // 监听视图切换，独立隔离与恢复各模块的滚动位置，互不影响
 watch(currentView, (newView, oldView) => {
+  if (newView === 'notes') visitedViews.notes = true;
+  if (newView === 'ai') visitedViews.ai = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
+  }
+  if (skipNextScrollRestore) {
+    skipNextScrollRestore = false;
+    return;
   }
   nextTick(() => {
     const targetY = viewScrollPositions[newView] ?? 0;
@@ -187,25 +196,107 @@ function onAiStateChange(state: any) {
 
 const topCategories = computed(() => categories.value.filter((c) => !c.parent_id));
 
+// O(C) 预建二级分类索引，彻底消除 177+ 分类下的 O(N²) 重复过滤
+const subCatsByParentMap = computed(() => {
+  const map = new Map<number, any[]>();
+  for (const c of categories.value) {
+    if (c.parent_id) {
+      let arr = map.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        map.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  return map;
+});
+
+// O(B) 预建分类书签桶，确保每个区块拿到稳定数组引用
+const bookmarksByCatMap = computed(() => {
+  const map = new Map<number, any[]>();
+  for (const b of bookmarks.value) {
+    if (b.category_id != null) {
+      let arr = map.get(b.category_id);
+      if (!arr) {
+        arr = [];
+        map.set(b.category_id, arr);
+      }
+      arr.push(b);
+    }
+  }
+  return map;
+});
+
+const EMPTY_LIST: any[] = [];
+
+const sectionBookmarksMap = computed(() => {
+  const map = new Map<number, any[]>();
+  const subMap = subCatsByParentMap.value;
+  const bmMap = bookmarksByCatMap.value;
+  const activeSubs = activeSubCategory.value;
+
+  for (const top of topCategories.value) {
+    const activeId = activeSubs[top.id];
+    if (activeId) {
+      map.set(top.id, bmMap.get(activeId) || EMPTY_LIST);
+      continue;
+    }
+    const subs = subMap.get(top.id);
+    const direct = bmMap.get(top.id);
+    if (!subs || subs.length === 0) {
+      map.set(top.id, direct || EMPTY_LIST);
+    } else {
+      const merged: any[] = direct ? [...direct] : [];
+      for (const s of subs) {
+        const list = bmMap.get(s.id);
+        if (list) merged.push(...list);
+      }
+      map.set(top.id, merged);
+    }
+  }
+  return map;
+});
+
+// 前端本地毫秒级即时搜索，无需重新请求后端导致整页闪烁
+const filteredSearchBookmarks = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  if (!q) return EMPTY_LIST;
+  return bookmarks.value.filter(
+    (b) =>
+      (b.title && b.title.toLowerCase().includes(q)) ||
+      (b.description && b.description.toLowerCase().includes(q)) ||
+      (b.url && b.url.toLowerCase().includes(q))
+  );
+});
+
 function getSubCategories(parentId: number) {
-  return categories.value.filter((c) => c.parent_id === parentId);
+  return subCatsByParentMap.value.get(parentId) || EMPTY_LIST;
 }
 
 function getSectionBookmarks(topCatId: number) {
-  const subs = getSubCategories(topCatId);
-  const activeId = activeSubCategory.value[topCatId];
-  if (activeId) return bookmarks.value.filter((b) => b.category_id === activeId);
-  const allIds = [topCatId, ...subs.map((s) => s.id)];
-  return bookmarks.value.filter((b) => allIds.includes(b.category_id));
+  return sectionBookmarksMap.value.get(topCatId) || EMPTY_LIST;
 }
 
 async function loadCategories() {
   try {
     const { data } = await categoryApi.getAll();
     categories.value = data.categories;
-    for (const top of data.categories.filter((c: any) => !c.parent_id)) {
-      const subs = data.categories.filter((c: any) => c.parent_id === top.id);
-      if (subs.length > 0) {
+    const subMap = new Map<number, any[]>();
+    for (const c of data.categories) {
+      if (c.parent_id) {
+        let arr = subMap.get(c.parent_id);
+        if (!arr) {
+          arr = [];
+          subMap.set(c.parent_id, arr);
+        }
+        arr.push(c);
+      }
+    }
+    for (const top of data.categories) {
+      if (top.parent_id) continue;
+      const subs = subMap.get(top.id);
+      if (subs && subs.length > 0) {
         if (!activeSubCategory.value[top.id]) {
           activeSubCategory.value[top.id] = subs[0].id;
         }
@@ -218,12 +309,12 @@ async function loadCategories() {
   }
 }
 
-async function loadBookmarks() {
-  loading.value = true;
+async function loadBookmarks(showSpinner = false) {
+  if (showSpinner || bookmarks.value.length === 0) {
+    loading.value = true;
+  }
   try {
-    const params: any = {};
-    if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
-    const { data } = await bookmarkApi.getAll(params);
+    const { data } = await bookmarkApi.getAll();
     bookmarks.value = data.bookmarks;
   } catch (e) {
     console.error(e);
@@ -232,7 +323,7 @@ async function loadBookmarks() {
   }
 }
 
-// 监听登录状态变化
+// 监听登录状态变化（并发刷新，避免串行瀑布）
 watch(
   () => authStore.isLoggedIn,
   (isLogged) => {
@@ -240,15 +331,16 @@ watch(
       currentView.value = 'home';
       router.push('/');
     }
-    loadCategories();
-    loadBookmarks();
-    siteStore.fetchSettings();
+    Promise.all([loadCategories(), loadBookmarks(false), siteStore.fetchSettings()]);
   }
 );
 
 function onSelectTopCategory(id: number) {
   selectedCategoryId.value = id;
-  currentView.value = 'home';
+  if (currentView.value !== 'home') {
+    skipNextScrollRestore = true;
+    currentView.value = 'home';
+  }
   if (route.path !== '/') router.push('/');
   nextTick(() => {
     const firstCat = topCategories.value[0];
@@ -263,7 +355,10 @@ function onSelectTopCategory(id: number) {
 function onSelectSubCategory(topId: number, subId: number) {
   selectedCategoryId.value = topId;
   activeSubCategory.value[topId] = subId;
-  currentView.value = 'home';
+  if (currentView.value !== 'home') {
+    skipNextScrollRestore = true;
+    currentView.value = 'home';
+  }
   if (route.path !== '/') router.push('/');
   nextTick(() => {
     const firstCat = topCategories.value[0];
@@ -279,14 +374,8 @@ function onSelectSub(topId: number, subId: number) {
   activeSubCategory.value[topId] = subId;
 }
 
-let timer: ReturnType<typeof setTimeout>;
-watch(searchQuery, () => {
-  clearTimeout(timer);
-  timer = setTimeout(loadBookmarks, 300);
-});
-
 function onCopy(bm: any) {
-  navigator.clipboard.writeText(bm.url);
+  navigator.clipboard.writeText(bm.url).catch(() => {});
   toast.success('已复制');
 }
 function onEdit(bm: any) {
@@ -295,9 +384,17 @@ function onEdit(bm: any) {
 }
 async function onDelete(bm: any) {
   try {
+    await confirmBox(`确定要删除书签「${bm.title}」吗？此操作不可撤销。`, '确认删除书签', {
+      confirmText: '删除',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
+  try {
     await bookmarkApi.delete(bm.id);
     toast.success('已删除');
-    loadBookmarks();
+    loadBookmarks(false);
   } catch {
     toast.error('删除失败');
   }
@@ -305,8 +402,7 @@ async function onDelete(bm: any) {
 function onSaved() {
   showAddDialog.value = false;
   showEditDialog.value = false;
-  loadBookmarks();
-  toast.success('已保存');
+  loadBookmarks(false);
 }
 
 async function onReorder(items: any[]) {
@@ -327,8 +423,7 @@ function onScroll() {
 }
 
 onMounted(() => {
-  loadCategories();
-  loadBookmarks();
+  Promise.all([loadCategories(), loadBookmarks(true)]);
   window.addEventListener('scroll', onScroll, { passive: true });
   window.addEventListener('keydown', handleGlobalShortcuts);
   onScroll();
@@ -395,11 +490,11 @@ onUnmounted(() => {
                 <div v-if="searchQuery.trim()">
                   <div class="flex items-center gap-2 mb-4">
                     <span class="text-xs font-semibold text-foreground/80">搜索结果</span>
-                    <span class="text-[11px] font-mono text-muted-foreground">({{ bookmarks.length }})</span>
+                    <span class="text-[11px] font-mono text-muted-foreground">({{ filteredSearchBookmarks.length }})</span>
                   </div>
                   <BookmarkGrid
-                    v-if="bookmarks.length"
-                    :bookmarks="bookmarks"
+                    v-if="filteredSearchBookmarks.length"
+                    :bookmarks="filteredSearchBookmarks"
                     :is-logged-in="authStore.isLoggedIn"
                     @copy="onCopy"
                     @edit="onEdit"
@@ -442,12 +537,14 @@ onUnmounted(() => {
               class="mt-auto py-8 px-4 text-center select-none"
               style="padding-bottom: max(2rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));"
             >
-              <p class="m-0 flex items-center justify-center gap-1.5 flex-wrap text-xs text-muted-foreground/75">
+              <p class="m-0 flex items-center justify-center gap-2 flex-wrap text-xs text-muted-foreground/75">
                 <span>Copyright &copy; {{ currentYear }}</span>
                 <span class="font-medium text-foreground/90">{{ siteStore.siteName || 'ZenLink' }}</span>
-                <span v-if="siteStore.siteDesc" class="text-muted-foreground/40">-</span>
-                <span v-if="siteStore.siteDesc" class="text-muted-foreground/70">{{ siteStore.siteDesc }}</span>
-                <span class="text-muted-foreground/50">by</span>
+                <template v-if="siteStore.siteDesc">
+                  <span class="opacity-40">·</span>
+                  <span class="text-muted-foreground/70">{{ siteStore.siteDesc }}</span>
+                </template>
+                <span class="opacity-40">·</span>
                 <a
                   href="https://github.com/akasls/ZenLink"
                   target="_blank"
@@ -464,22 +561,34 @@ onUnmounted(() => {
             </footer>
           </div>
 
-          <!-- 2. 在线笔记、AI助手与系统设置面板 (无缝保活) -->
+          <!-- 2. 在线笔记、AI助手与系统设置面板 (首次访问按需挂载 + 后续无缝保活) -->
           <AdminPanel
             v-if="currentView === 'admin'"
             :categories="categories"
             :active-tab="selectedAdminTab"
             @update:active-tab="(tab) => selectedAdminTab = tab"
-            @refresh="loadCategories(); loadBookmarks(); notesPanelRef?.loadCategories()"
+            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories()"
           />
-          <NotesPanel ref="notesPanelRef" v-show="currentView === 'notes'" :active="currentView === 'notes'" @state-change="onNotesStateChange" />
-          <AIChatPanel ref="aiChatPanelRef" v-show="currentView === 'ai'" :active="currentView === 'ai'" @state-change="onAiStateChange" />
+          <NotesPanel
+            v-if="visitedViews.notes"
+            ref="notesPanelRef"
+            v-show="currentView === 'notes'"
+            :active="currentView === 'notes'"
+            @state-change="onNotesStateChange"
+          />
+          <AIChatPanel
+            v-if="visitedViews.ai"
+            ref="aiChatPanelRef"
+            v-show="currentView === 'ai'"
+            :active="currentView === 'ai'"
+            @state-change="onAiStateChange"
+          />
         </div>
       </SidebarInset>
 
-      <!-- 弹窗列表 -->
-      <AddBookmarkDialog v-model:visible="showAddDialog" :categories="categories" @saved="onSaved" />
-      <EditBookmarkDialog v-model:visible="showEditDialog" :bookmark="editingBookmark" :categories="categories" @saved="onSaved" />
-      <LoginDialog v-model:visible="showLoginDialog" :target-view="pendingTargetView" @success="onLoginSuccess" />
+      <!-- 弹窗列表（按需挂载异步组件） -->
+      <AddBookmarkDialog v-if="showAddDialog" v-model:visible="showAddDialog" :categories="categories" @saved="onSaved" />
+      <EditBookmarkDialog v-if="showEditDialog" v-model:visible="showEditDialog" :bookmark="editingBookmark" :categories="categories" @saved="onSaved" />
+      <LoginDialog v-if="showLoginDialog" v-model:visible="showLoginDialog" :target-view="pendingTargetView" @success="onLoginSuccess" />
   </SidebarProvider>
 </template>

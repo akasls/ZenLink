@@ -1,11 +1,25 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { resolve, dirname, basename } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, createReadStream } from 'fs';
+import { existsSync, mkdirSync, createReadStream, statSync } from 'fs';
+
+function hashSharePassword(pwd: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(pwd, salt, 32).toString('hex');
+  return `$scrypt$${salt}$${derived}`;
+}
+
+function isShareActive(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return true;
+  const ts = new Date(expiresAt.endsWith('Z') ? expiresAt : expiresAt + 'Z').getTime();
+  return Number.isFinite(ts) && ts > Date.now();
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UPLOAD_DIR = existsSync(resolve(__dirname, '../../data/uploads'))
@@ -34,28 +48,41 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { categories };
   });
 
+  const reorderSchema = z.object({
+    ids: z.array(z.number().int().positive()).max(5000),
+  });
+
   // 批量更新笔记分类排序
-  fastify.put('/api/note-categories/reorder', { preHandler: [authenticate] }, async (request) => {
-    const { ids } = request.body as { ids: number[] };
-    if (Array.isArray(ids)) {
-      ids.forEach((id, index) => {
-        dbHelper.run('UPDATE note_categories SET sort_order = ? WHERE id = ?', [index, Number(id)]);
-      });
-      saveDatabase();
+  fastify.put('/api/note-categories/reorder', { preHandler: [authenticate] }, async (request, reply) => {
+    const parsed = reorderSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
     }
+    dbHelper.transaction(() => {
+      parsed.data.ids.forEach((catId, index) => {
+        dbHelper.run('UPDATE note_categories SET sort_order = ? WHERE id = ?', [index, catId]);
+      });
+    });
+    saveDatabase();
     return { success: true };
   });
 
   // 创建笔记分类
+  const noteCategorySchema = z.object({
+    name: z.string().trim().min(1, '分类名称不能为空').max(50),
+    icon: z.string().max(100).optional(),
+  });
+
   fastify.post('/api/note-categories', { preHandler: [authenticate] }, async (request, reply) => {
-    const { name, icon } = request.body as { name: string; icon?: string };
-    if (!name || !name.trim()) {
-      return reply.status(400).send({ error: '分类名称不能为空' });
+    const parsed = noteCategorySchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '分类名称不能为空' });
     }
+    const { name, icon } = parsed.data;
 
     const result = dbHelper.run(
       'INSERT INTO note_categories (name, icon) VALUES (?, ?)',
-      [name.trim(), icon || 'pi pi-folder']
+      [name, icon || 'pi pi-folder']
     );
     saveDatabase();
 
@@ -64,28 +91,42 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   // 更新笔记分类
+  const updateNoteCategorySchema = z.object({
+    name: z.string().trim().min(1).max(50).optional(),
+    icon: z.string().max(100).optional(),
+    sortOrder: z.number().int().optional(),
+  });
+
   fastify.put('/api/note-categories/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const { name, icon, sortOrder } = request.body as { name?: string; icon?: string; sortOrder?: number };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的分类 ID' });
+    }
+    const { name, icon, sortOrder } = updateNoteCategorySchema.parse(request.body || {});
 
-    const existing = dbHelper.get('SELECT * FROM note_categories WHERE id = ?', [Number(id)]);
+    const existing = dbHelper.get('SELECT * FROM note_categories WHERE id = ?', [numId]);
     if (!existing) return reply.status(404).send({ error: '分类不存在' });
 
     dbHelper.run(
       'UPDATE note_categories SET name = ?, icon = ?, sort_order = ? WHERE id = ?',
-      [name || existing.name, icon || existing.icon, sortOrder ?? existing.sort_order, Number(id)]
+      [name || existing.name, icon || existing.icon, sortOrder ?? existing.sort_order, numId]
     );
     saveDatabase();
 
-    const category = dbHelper.get('SELECT * FROM note_categories WHERE id = ?', [Number(id)]);
+    const category = dbHelper.get('SELECT * FROM note_categories WHERE id = ?', [numId]);
     return { category };
   });
 
   // 删除笔记分类
   fastify.delete('/api/note-categories/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    dbHelper.run('UPDATE notes SET category_id = NULL WHERE category_id = ?', [Number(id)]);
-    dbHelper.run('DELETE FROM note_categories WHERE id = ?', [Number(id)]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的分类 ID' });
+    }
+    dbHelper.run('UPDATE notes SET category_id = NULL WHERE category_id = ?', [numId]);
+    dbHelper.run('DELETE FROM note_categories WHERE id = ?', [numId]);
     saveDatabase();
     return { success: true };
   });
@@ -118,21 +159,33 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { tags };
   });
 
-  // 获取所有笔记 (支持根据 tag 筛选与 search 检索)
+  // 获取所有笔记 (支持根据 tag 筛选、search 检索与 summary 轻量模式)
   fastify.get('/api/notes', { preHandler: [authenticate] }, async (request) => {
-    const { categoryId, tag, search } = request.query as { categoryId?: string; tag?: string; search?: string };
+    const { categoryId, tag, search, summary } = request.query as {
+      categoryId?: string;
+      tag?: string;
+      search?: string;
+      summary?: string;
+    };
 
-    let sql = 'SELECT * FROM notes';
+    const selectCols = summary === '1'
+      ? 'id, title, substr(content, 1, 240) as content, category_id, is_pinned, sort_order, tags, created_at, updated_at'
+      : '*';
+    let sql = `SELECT ${selectCols} FROM notes`;
     const params: any[] = [];
     const conditions: string[] = [];
 
     if (categoryId) {
+      const catNum = Number(categoryId);
+      if (!Number.isInteger(catNum) || catNum <= 0) {
+        return { notes: [] };
+      }
       conditions.push('category_id = ?');
-      params.push(Number(categoryId));
+      params.push(catNum);
     }
     if (tag && tag.trim()) {
-      conditions.push('(tags LIKE ? OR tags LIKE ?)');
-      params.push(`%"${tag.trim()}"%`, `%${tag.trim()}%`);
+      conditions.push('instr(tags, ?) > 0');
+      params.push(tag.trim());
     }
     if (search && search.trim()) {
       conditions.push('(title LIKE ? OR content LIKE ? OR tags LIKE ?)');
@@ -145,38 +198,48 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     sql += ' ORDER BY is_pinned DESC, sort_order ASC, updated_at DESC';
 
     const rawNotes = dbHelper.all(sql, params);
-    const notes = rawNotes.map((n: any) => {
-      let parsedTags: string[] = [];
-      try {
-        parsedTags = typeof n.tags === 'string' ? JSON.parse(n.tags) : (n.tags || []);
-      } catch {
-        parsedTags = n.tags ? String(n.tags).split(',').map((s: string) => s.trim()).filter(Boolean) : [];
-      }
-      return {
-        ...n,
-        tags: parsedTags,
-      };
-    });
+    const trimmedTag = tag?.trim() || '';
+    const notes = rawNotes
+      .map((n: any) => {
+        let parsedTags: string[] = [];
+        try {
+          parsedTags = typeof n.tags === 'string' ? JSON.parse(n.tags) : (n.tags || []);
+        } catch {
+          parsedTags = n.tags ? String(n.tags).split(',').map((s: string) => s.trim()).filter(Boolean) : [];
+        }
+        return {
+          ...n,
+          tags: parsedTags,
+        };
+      })
+      .filter((n: any) => !trimmedTag || (Array.isArray(n.tags) && n.tags.includes(trimmedTag)));
 
     return { notes };
   });
 
   // 批量更新笔记排序
-  fastify.put('/api/notes/reorder', { preHandler: [authenticate] }, async (request) => {
-    const { ids } = request.body as { ids: number[] };
-    if (Array.isArray(ids)) {
-      ids.forEach((id, index) => {
-        dbHelper.run('UPDATE notes SET sort_order = ? WHERE id = ?', [index, Number(id)]);
-      });
-      saveDatabase();
+  fastify.put('/api/notes/reorder', { preHandler: [authenticate] }, async (request, reply) => {
+    const parsed = reorderSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
     }
+    dbHelper.transaction(() => {
+      parsed.data.ids.forEach((noteId, index) => {
+        dbHelper.run('UPDATE notes SET sort_order = ? WHERE id = ?', [index, noteId]);
+      });
+    });
+    saveDatabase();
     return { success: true };
   });
 
   // 获取单个笔记
   fastify.get('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [Number(id)]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
     if (!note) return reply.status(404).send({ error: '笔记不存在' });
     let parsedTags: string[] = [];
     try {
@@ -187,11 +250,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { note: { ...note, tags: parsedTags } };
   });
 
+  const createNoteSchema = z.object({
+    title: z.string().max(200).optional(),
+    content: z.string().max(2000000).optional(),
+    categoryId: z.number().int().positive().optional().nullable(),
+    tags: z.union([z.array(z.string().max(50)).max(50), z.string().max(500)]).optional(),
+  });
+
   // 创建笔记
   fastify.post('/api/notes', { preHandler: [authenticate] }, async (request, reply) => {
-    const { title, content, categoryId, tags } = request.body as {
-      title?: string; content?: string; categoryId?: number; tags?: string[] | string;
-    };
+    const { title, content, categoryId, tags } = createNoteSchema.parse(request.body || {});
 
     let tagsStr = '[]';
     if (Array.isArray(tags)) {
@@ -216,14 +284,24 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { note: { ...note, tags: parsedTags } };
   });
 
+  const updateNoteSchema = z.object({
+    title: z.string().max(200).optional(),
+    content: z.string().max(2000000).optional(),
+    categoryId: z.number().int().positive().optional().nullable(),
+    isPinned: z.union([z.number().int().min(0).max(1), z.boolean()]).optional(),
+    tags: z.union([z.array(z.string().max(50)).max(50), z.string().max(500)]).optional(),
+  });
+
   // 更新笔记
   fastify.put('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const { title, content, categoryId, isPinned, tags } = request.body as {
-      title?: string; content?: string; categoryId?: number | null; isPinned?: number; tags?: string[] | string;
-    };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const { title, content, categoryId, isPinned, tags } = updateNoteSchema.parse(request.body || {});
 
-    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ?', [Number(id)]);
+    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
 
     let finalTagsStr = existing.tags || '[]';
@@ -235,20 +313,22 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       }
     }
 
+    const pinnedVal = isPinned !== undefined ? (isPinned ? 1 : 0) : existing.is_pinned;
+
     dbHelper.run(
       `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, updated_at = datetime('now') WHERE id = ?`,
       [
         title ?? existing.title,
         content ?? existing.content,
         categoryId !== undefined ? categoryId : existing.category_id,
-        isPinned !== undefined ? isPinned : existing.is_pinned,
+        pinnedVal,
         finalTagsStr,
-        Number(id),
+        numId,
       ]
     );
     saveDatabase();
 
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [Number(id)]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
     let parsedTags: string[] = [];
     try {
       parsedTags = JSON.parse(note.tags || '[]');
@@ -261,7 +341,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   // 删除笔记
   fastify.delete('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    dbHelper.run('DELETE FROM notes WHERE id = ?', [Number(id)]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+    dbHelper.run('DELETE FROM notes WHERE id = ?', [numId]);
     saveDatabase();
     return { success: true };
   });
@@ -280,25 +365,31 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     );
   `);
 
+  const createShareSchema = z.object({
+    password: z.string().max(64).optional(),
+    expire_hours: z.number().finite().min(0).max(87600).optional(),
+    burn_after_reading: z.boolean().optional(),
+  });
+
   // 创建笔记分享
   fastify.post('/api/notes/:id/share', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [Number(id)]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
 
     if (!note) {
       return reply.status(404).send({ error: '笔记不存在' });
     }
 
-    const { password, expire_hours, burn_after_reading } = request.body as {
-      password?: string;
-      expire_hours?: number;
-      burn_after_reading?: boolean;
-    };
+    const { password, expire_hours, burn_after_reading } = createShareSchema.parse(request.body || {});
 
     const chars = 'abcdefghijkmnpqrstuvwxyz23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
     let shareCode = '';
     for (let i = 0; i < 8; i++) {
-      shareCode += chars.charAt(Math.floor(Math.random() * chars.length));
+      shareCode += chars.charAt(crypto.randomInt(0, chars.length));
     }
 
     let expiresAt: string | null = null;
@@ -307,17 +398,20 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       expiresAt = d.toISOString();
     }
 
+    const cleanPassword = password ? password.trim() : '';
+    const storedPassword = cleanPassword ? hashSharePassword(cleanPassword) : null;
+
     dbHelper.run(
       'INSERT INTO note_shares (id, note_id, password, expires_at, burn_after_reading) VALUES (?, ?, ?, ?, ?)',
-      [shareCode, Number(id), password ? password.trim() : null, expiresAt, burn_after_reading ? 1 : 0]
+      [shareCode, numId, storedPassword, expiresAt, burn_after_reading ? 1 : 0]
     );
     saveDatabase();
 
     return {
       share: {
         id: shareCode,
-        has_password: !!password,
-        password: password || undefined,
+        has_password: !!cleanPassword,
+        password: cleanPassword || undefined,
         expires_at: expiresAt,
         burn_after_reading: !!burn_after_reading,
       },
@@ -325,11 +419,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   // 获取笔记的分享列表（脱敏 password 敏感字段，仅返回 has_password）
-  fastify.get('/api/notes/:id/shares', { preHandler: [authenticate] }, async (request) => {
+  fastify.get('/api/notes/:id/shares', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
     const rawShares = dbHelper.all(
       'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares WHERE note_id = ? ORDER BY created_at DESC',
-      [Number(id)]
+      [numId]
     );
     const shares = rawShares.map((s: any) => ({
       id: s.id,
@@ -352,6 +450,38 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   // ==================== 笔记附件上传与文件处理 (复用统一存储配置：本地 / Cloudflare R2) ====================
+  function sniffSafeMimeType(buffer: Buffer, claimedMime: string, fileName: string): string {
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    // 魔数识别常见安全位图与 PDF
+    if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      return 'image/png';
+    }
+    if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return 'image/jpeg';
+    }
+    if (buffer.length >= 6 && (buffer.subarray(0, 6).toString('ascii') === 'GIF87a' || buffer.subarray(0, 6).toString('ascii') === 'GIF89a')) {
+      return 'image/gif';
+    }
+    if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+      return 'image/webp';
+    }
+    if (buffer.length >= 4 && buffer.subarray(0, 4).toString('ascii') === '%PDF') {
+      return 'application/pdf';
+    }
+    const headText = buffer.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
+    // 禁止将 HTML/脚本伪装成安全图片 MIME
+    if (headText.startsWith('<!doctype html') || headText.startsWith('<html') || headText.includes('<script')) {
+      return 'application/octet-stream';
+    }
+    if (ext === 'svg' || claimedMime === 'image/svg+xml') {
+      return 'image/svg+xml';
+    }
+    if (['html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext)) {
+      return 'application/octet-stream';
+    }
+    return claimedMime || 'application/octet-stream';
+  }
+
   // 上传附件/图片
   fastify.post('/api/notes/upload', { preHandler: [authenticate] }, async (request, reply) => {
     const data = await (request as any).file();
@@ -361,7 +491,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
     const buffer = await data.toBuffer();
     const fileName = data.filename || 'note_attachment.bin';
-    const mimeType = data.mimetype || 'application/octet-stream';
+    const mimeType = sniffSafeMimeType(buffer, data.mimetype || 'application/octet-stream', fileName);
 
     const uploaded = await uploadFileBuffer(buffer, fileName, mimeType);
     return {
@@ -379,41 +509,81 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 
   /**
-   * 检查附件访问权限：仅允许已登录用户、站点公开资源或有效公开分享访问
+   * 检查附件访问权限：仅允许已登录用户、站点公开资源、已验证密码的分享会话或有效无密码公开分享访问
    */
-  async function checkAttachmentAccess(request: FastifyRequest, safeFile: string): Promise<boolean> {
+  async function checkAttachmentAccess(request: FastifyRequest, safeFile: string): Promise<{ allowed: boolean; isAuthed: boolean }> {
     const user = await verifyToken(request);
-    if (user) return true;
+    if (user) return { allowed: true, isAuthed: true };
+
+    const rawPathRef = `/api/notes/raw/${safeFile}`;
+    const downloadPathRef = `/api/notes/download/${safeFile}`;
 
     // 检查是否为公开站点设置（如站点 Logo 或背景图）
     try {
       const isPublicSetting = dbHelper.get(
-        "SELECT 1 FROM system_settings WHERE (key = 'site_logo' OR key = 'search_bg_image') AND value LIKE '%' || ? || '%'",
-        [safeFile]
+        "SELECT 1 FROM system_settings WHERE (key = 'site_logo' OR key = 'search_bg_image') AND (value = ? OR instr(value, ?) > 0)",
+        [rawPathRef, rawPathRef]
       );
-      if (isPublicSetting) return true;
+      if (isPublicSetting) return { allowed: true, isAuthed: false };
     } catch {}
 
-    // 检查是否属于当前生效中的无密码公开笔记分享
+    // 检查是否持有已通过密码校验的分享签名 Cookie（解决加密分享内嵌图片 401 裂图）
     try {
-      const isPublicShare = dbHelper.get(
-        "SELECT 1 FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE n.content LIKE '%' || ? || '%' AND (s.expires_at IS NULL OR s.expires_at > datetime('now')) AND (s.password IS NULL OR s.password = '')",
-        [safeFile]
-      );
-      if (isPublicShare) return true;
-
-      // 若携带有效的公开分享代码，且该文件确属该分享笔记内容
-      const query = request.query as any;
-      if (query?.share_code) {
-        const isSharedCode = dbHelper.get(
-          "SELECT 1 FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE s.id = ? AND n.content LIKE '%' || ? || '%' AND (s.expires_at IS NULL OR s.expires_at > datetime('now'))",
-          [String(query.share_code).trim(), safeFile]
-        );
-        if (isSharedCode) return true;
+      const shareCookie = (request as any).cookies?.share_access;
+      if (shareCookie && typeof shareCookie === 'string') {
+        const decoded = request.server.jwt.verify<{ shareNoteId?: number; scope?: string }>(shareCookie, { algorithms: ['HS256'] } as any);
+        if (decoded?.scope === 'share_attachment' && typeof decoded.shareNoteId === 'number') {
+          const matchedNote = dbHelper.get(
+            'SELECT 1 FROM notes WHERE id = ? AND (instr(content, ?) > 0 OR instr(content, ?) > 0)',
+            [decoded.shareNoteId, rawPathRef, downloadPathRef]
+          );
+          if (matchedNote) return { allowed: true, isAuthed: false };
+        }
       }
     } catch {}
 
-    return false;
+    // 检查是否属于当前生效中的无密码公开笔记分享（精确匹配附件引用路径，JS 层严格比对 ISO 过期时间戳）
+    try {
+      const shares = dbHelper.all(
+        "SELECT s.expires_at FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE (instr(n.content, ?) > 0 OR instr(n.content, ?) > 0) AND (s.password IS NULL OR s.password = '')",
+        [rawPathRef, downloadPathRef]
+      );
+      if (shares.some((s: any) => isShareActive(s.expires_at))) {
+        return { allowed: true, isAuthed: false };
+      }
+    } catch {}
+
+    return { allowed: false, isAuthed: false };
+  }
+
+  const SAFE_INLINE_MIMES = new Set([
+    'image/png',
+    'image/jpeg',
+    'image/gif',
+    'image/webp',
+    'image/x-icon',
+    'application/pdf',
+    'text/plain',
+    'text/markdown',
+  ]);
+
+  function applyAttachmentSecurityHeaders(reply: FastifyReply, rawContentType: string, ext: string): string {
+    const baseMime = (rawContentType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+    if (ext === 'svg' || ext === 'svgz' || baseMime === 'image/svg+xml') {
+      reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+      return 'image/svg+xml';
+    }
+    if (['html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext) || baseMime.includes('html') || baseMime.includes('javascript') || baseMime.includes('xml')) {
+      reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
+      reply.header('Content-Disposition', 'attachment');
+      return 'application/octet-stream';
+    }
+    if (SAFE_INLINE_MIMES.has(baseMime)) {
+      reply.header('Content-Security-Policy', "default-src 'none'");
+      return rawContentType;
+    }
+    reply.header('Content-Security-Policy', "default-src 'none'; sandbox");
+    return 'application/octet-stream';
   }
 
   // 获取文件原始内容 (用于图片预览/直接内嵌)
@@ -425,10 +595,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的文件名' });
     }
 
-    const hasAccess = await checkAttachmentAccess(request, safeFile);
-    if (!hasAccess) {
+    const access = await checkAttachmentAccess(request, safeFile);
+    if (!access.allowed) {
       return reply.status(401).send({ error: '未授权访问附件，请先登录' });
     }
+
+    const ext = safeFile.split('.').pop()?.toLowerCase() || '';
+    const cacheHeader = access.isAuthed
+      ? 'private, max-age=86400'
+      : 'private, no-cache, no-store, must-revalidate';
 
     const config = getStorageSettings();
     if (config.storage_type === 'r2' && config.r2_bucket_name) {
@@ -445,19 +620,19 @@ export default async function noteRoutes(fastify: FastifyInstance) {
             Key: safeFile,
           });
           const res = await client.send(cmd);
-          if (res.ContentType) reply.header('Content-Type', res.ContentType);
-          reply.header('Cache-Control', 'private, no-cache, no-store, must-revalidate');
+          const safeContentType = applyAttachmentSecurityHeaders(reply, res.ContentType || 'application/octet-stream', ext);
+          reply.header('Content-Type', safeContentType);
+          reply.header('Cache-Control', cacheHeader);
           return reply.send(res.Body);
         } catch {}
       }
     }
 
     const filePath = resolve(UPLOAD_DIR, safeFile);
-    if (!existsSync(filePath)) {
+    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
       return reply.status(404).send({ error: '文件不存在' });
     }
 
-    const ext = safeFile.split('.').pop()?.toLowerCase() || '';
     const mimeTypes: Record<string, string> = {
       png: 'image/png',
       jpg: 'image/jpeg',
@@ -470,12 +645,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       md: 'text/markdown; charset=utf-8',
     };
 
-    const contentType = mimeTypes[ext] || 'application/octet-stream';
-    if (ext === 'svg' || ext === 'html' || ext === 'htm') {
-      reply.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
-    }
+    const rawContentType = mimeTypes[ext] || 'application/octet-stream';
+    const contentType = applyAttachmentSecurityHeaders(reply, rawContentType, ext);
     const stream = createReadStream(filePath);
-    return reply.header('Content-Type', contentType).header('Cache-Control', 'private, no-cache, no-store, must-revalidate').send(stream);
+    return reply.header('Content-Type', contentType).header('Cache-Control', cacheHeader).send(stream);
   });
 
   // 下载附件文件
@@ -488,12 +661,14 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的文件名' });
     }
 
-    const hasAccess = await checkAttachmentAccess(request, safeFile);
-    if (!hasAccess) {
+    const access = await checkAttachmentAccess(request, safeFile);
+    if (!access.allowed) {
       return reply.status(401).send({ error: '未授权下载附件，请先登录' });
     }
 
-    const downloadName = name || safeFile;
+    const downloadName = String(name || safeFile).replace(/[\r\n"]/g, '_');
+    const asciiFallback = downloadName.replace(/[^\x20-\x7E]/g, '_') || 'download';
+    const contentDisp = `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`;
 
     const config = getStorageSettings();
     if (config.storage_type === 'r2' && config.r2_bucket_name) {
@@ -511,8 +686,9 @@ export default async function noteRoutes(fastify: FastifyInstance) {
           });
           const res = await client.send(cmd);
           reply
-            .header('Content-Type', res.ContentType || 'application/octet-stream')
-            .header('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`)
+            .header('Content-Type', 'application/octet-stream')
+            .header('Content-Disposition', contentDisp)
+            .header('Content-Security-Policy', "default-src 'none'; sandbox")
             .header('Cache-Control', 'private, no-cache, no-store, must-revalidate');
           return reply.send(res.Body);
         } catch {
@@ -522,14 +698,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const localFile = resolve(UPLOAD_DIR, safeFile);
-    if (!existsSync(localFile)) {
+    if (!existsSync(localFile) || !statSync(localFile).isFile()) {
       return reply.status(404).send({ error: '本地文件已被删除' });
     }
 
     const stream = createReadStream(localFile);
-    reply
+    return reply
       .header('Content-Type', 'application/octet-stream')
-      .header('Content-Disposition', `attachment; filename="${encodeURIComponent(downloadName)}"`)
+      .header('Content-Disposition', contentDisp)
+      .header('Content-Security-Policy', "default-src 'none'; sandbox")
       .header('Cache-Control', 'private, no-cache, no-store, must-revalidate')
       .send(stream);
   });

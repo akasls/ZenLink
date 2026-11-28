@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
@@ -778,6 +779,10 @@ async function sendMessage(customText?: string) {
               }).catch(() => {});
               loadConversations(false);
             }
+            if (parsed.error) {
+              messages.value[assistantMsgIndex].content += String(parsed.error);
+              scrollToBottom();
+            }
             if (parsed.text) {
               messages.value[assistantMsgIndex].content += parsed.text;
               scrollToBottom();
@@ -1379,6 +1384,7 @@ defineExpose({
         <DialogContent class="sm:max-w-[440px]">
           <DialogHeader>
             <DialogTitle>{{ isEditingExistingRole ? '编辑角色与提示词' : '自定义角色与提示词' }}</DialogTitle>
+            <DialogDescription class="sr-only">配置自定义 AI 角色名称、图标与系统提示词</DialogDescription>
           </DialogHeader>
 
           <div class="space-y-3 py-2">

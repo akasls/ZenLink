@@ -22,6 +22,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -100,7 +101,18 @@ function onResize() {
   isMobile.value = window.innerWidth < 768;
 }
 onMounted(() => window.addEventListener('resize', onResize));
-onUnmounted(() => window.removeEventListener('resize', onResize));
+onUnmounted(() => {
+  window.removeEventListener('resize', onResize);
+  bookmarkSortable?.destroy();
+  bookmarkSortable = null;
+  categorySortable?.destroy();
+  categorySortable = null;
+  while (subSortables.length > 0) {
+    subSortables.pop()?.destroy();
+  }
+  noteCategorySortable?.destroy();
+  noteCategorySortable = null;
+});
 
 const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'ai' | 'security' | 'site'>(props.activeTab || 'bookmarks');
 watch(() => props.activeTab, (val) => {
@@ -340,17 +352,59 @@ function openBookmarkDialog(bm?: any) {
 
 async function saveBookmark() {
   const bm = editingBookmark.value;
-  if (!bm.title || !bm.url) { toast.warning('请填写标题和链接'); return; }
+  if (!bm.title?.trim() || !bm.url?.trim()) { toast.warning('请填写标题和链接'); return; }
+  let cleanUrl = bm.url.trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanUrl)) {
+      toast.warning('网址仅支持 http:// 或 https:// 协议');
+      return;
+    }
+    cleanUrl = 'https://' + cleanUrl;
+  }
+  try {
+    const parsed = new URL(cleanUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      toast.warning('网址仅支持 http:// 或 https:// 协议');
+      return;
+    }
+  } catch {
+    toast.warning('请输入有效的网址');
+    return;
+  }
+
+  let cleanBackupUrl: string | null = null;
+  if (bm.backup_url?.trim()) {
+    let bu = bm.backup_url.trim();
+    if (!/^https?:\/\//i.test(bu)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(bu)) {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return;
+      }
+      bu = 'https://' + bu;
+    }
+    try {
+      const parsedBu = new URL(bu);
+      if (parsedBu.protocol !== 'http:' && parsedBu.protocol !== 'https:') {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return;
+      }
+      cleanBackupUrl = bu;
+    } catch {
+      toast.warning('备用链接格式无效');
+      return;
+    }
+  }
+
   let finalFavicon = bm.favicon ? bm.favicon.trim() : '';
-  if (!finalFavicon && bm.url) {
-    finalFavicon = `/api/favicon?url=${encodeURIComponent(bm.url.trim())}`;
+  if (!finalFavicon && cleanUrl) {
+    finalFavicon = `/api/favicon?url=${encodeURIComponent(cleanUrl)}`;
   }
   try {
     const p = {
       title: bm.title.trim(),
-      url: bm.url.trim(),
+      url: cleanUrl,
       description: bm.description ? bm.description.trim() : '',
-      backupUrl: bm.backup_url ? bm.backup_url.trim() : null,
+      backupUrl: cleanBackupUrl,
       favicon: finalFavicon,
       categoryId: bm.category_id,
       isPrivate: !!bm.is_private
@@ -359,7 +413,7 @@ async function saveBookmark() {
     showBookmarkDialog.value = false;
     toast.success('已保存');
     loadBookmarks(); emit('refresh');
-  } catch { toast.error('保存失败'); }
+  } catch (err: any) { toast.error(err?.response?.data?.error || '保存失败'); }
 }
 
 async function fetchBookmarkMeta() {
@@ -408,18 +462,46 @@ async function confirmDeleteBookmark(bm: any) {
   } catch {}
 }
 
+const categoryNameMap = computed(() => {
+  const map = new Map<number, string>();
+  for (const c of props.categories) {
+    map.set(c.id, c.name);
+  }
+  return map;
+});
+
 function getCategoryName(id: number | null) {
   if (!id) return '未分类';
-  return props.categories.find(c => c.id === id)?.name || '未分类';
+  return categoryNameMap.value.get(id) || '未分类';
 }
+
+const categoryTree = computed(() => {
+  const tops: any[] = [];
+  const childrenMap = new Map<number, any[]>();
+  for (const c of props.categories) {
+    if (!c.parent_id) {
+      tops.push(c);
+    } else {
+      let arr = childrenMap.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        childrenMap.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  tops.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  return tops.map((t) => ({
+    ...t,
+    children: (childrenMap.get(t.id) || []).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
+  }));
+});
 
 const categoryFilterOptions = computed(() => {
   const options: { id: number; name: string }[] = [{ id: 0, name: '全部分类' }];
-  const tops = props.categories.filter(c => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order);
-  for (const top of tops) {
+  for (const top of categoryTree.value) {
     options.push({ id: top.id, name: top.name });
-    const subs = props.categories.filter(c => c.parent_id === top.id).sort((a, b) => a.sort_order - b.sort_order);
-    for (const sub of subs) {
+    for (const sub of top.children) {
       options.push({ id: sub.id, name: `└ ${sub.name}` });
     }
   }
@@ -428,16 +510,17 @@ const categoryFilterOptions = computed(() => {
 
 const categoryDialogOptions = computed(() => {
   const options: { id: number; name: string }[] = [];
-  const tops = props.categories.filter(c => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order);
-  for (const top of tops) {
+  const seen = new Set<number>();
+  for (const top of categoryTree.value) {
     options.push({ id: top.id, name: top.name });
-    const subs = props.categories.filter(c => c.parent_id === top.id).sort((a, b) => a.sort_order - b.sort_order);
-    for (const sub of subs) {
+    seen.add(top.id);
+    for (const sub of top.children) {
       options.push({ id: sub.id, name: `└ ${sub.name}` });
+      seen.add(sub.id);
     }
   }
   for (const c of props.categories) {
-    if (!options.some(o => o.id === c.id)) {
+    if (!seen.has(c.id)) {
       options.push({ id: c.id, name: c.name });
     }
   }
@@ -453,11 +536,6 @@ const expandedCategories = ref<number[]>([]);
 const categoryListRef = ref<HTMLElement | null>(null);
 let categorySortable: Sortable | null = null;
 const subSortables: Sortable[] = [];
-
-const categoryTree = computed(() => {
-  const tops = props.categories.filter(c => !c.parent_id).sort((a, b) => a.sort_order - b.sort_order);
-  return tops.map(t => ({ ...t, children: props.categories.filter(c => c.parent_id === t.id).sort((a, b) => a.sort_order - b.sort_order) }));
-});
 
 const isAllExpanded = computed(() => {
   return categoryTree.value.length > 0 && expandedCategories.value.length >= categoryTree.value.length;
@@ -495,7 +573,7 @@ async function saveCategory() {
     showCategoryDialog.value = false;
     toast.success('已保存');
     emit('refresh');
-  } catch { toast.error('保存失败'); }
+  } catch (err: any) { toast.error(err?.response?.data?.error || '保存失败'); }
 }
 
 async function confirmDeleteCategory(cat: any) {
@@ -519,11 +597,13 @@ function initCategorySortable() {
         const tops = [...categoryTree.value];
         const [moved] = tops.splice(evt.oldIndex, 1);
         tops.splice(evt.newIndex, 0, moved);
-        for (let i = 0; i < tops.length; i++) {
-          await categoryApi.update(tops[i].id, { sortOrder: i + 1 });
+        try {
+          await categoryApi.reorder(tops.map((t) => t.id));
+          toast.success('分类排序已更新');
+          emit('refresh');
+        } catch {
+          toast.error('排序更新失败');
         }
-        toast.success('分类排序已更新');
-        emit('refresh');
       },
     });
     initSubCategorySortables();
@@ -547,11 +627,13 @@ function initSubCategorySortables() {
         const subs = [...parent.children];
         const [moved] = subs.splice(evt.oldIndex, 1);
         subs.splice(evt.newIndex, 0, moved);
-        for (let i = 0; i < subs.length; i++) {
-          await categoryApi.update(subs[i].id, { sortOrder: i + 1 });
+        try {
+          await categoryApi.reorder(subs.map((s) => s.id));
+          toast.success('子分类排序已更新');
+          emit('refresh');
+        } catch {
+          toast.error('子分类排序更新失败');
         }
-        toast.success('子分类排序已更新');
-        emit('refresh');
       },
     });
     subSortables.push(sort);
@@ -808,9 +890,8 @@ async function saveAdminAiSettings() {
     });
     toast.success('AI 模型配置已保存');
     loadAiSettings();
-  loadStorageSettings();
-  } catch {
-    toast.error('保存失败');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存失败');
   } finally {
     savingAiSettings.value = false;
   }
@@ -836,8 +917,19 @@ const testingR2 = ref(false);
 async function loadStorageSettings() {
   try {
     const { data } = await storageApi.getSettings();
-    if (data && data.settings) {
-      storageSettings.value = { ...storageSettings.value, ...data.settings };
+    const cfg = data?.settings || data;
+    if (cfg && typeof cfg === 'object') {
+      const isMasked = cfg.r2_secret_access_key === '••••••••••••••••' || String(cfg.r2_secret_access_key || '').includes('••••');
+      storageSettings.value = {
+        ...storageSettings.value,
+        storage_type: cfg.storage_type || 'local',
+        r2_account_id: cfg.r2_account_id || '',
+        r2_access_key_id: cfg.r2_access_key_id || '',
+        r2_bucket_name: cfg.r2_bucket_name || '',
+        r2_public_domain: cfg.r2_public_domain || '',
+        r2_secret_access_key: '',
+        r2_secret_access_key_masked: isMasked ? '••••••••••••••••' : '',
+      };
     }
   } catch (e) {
     console.error('加载存储配置失败', e);
@@ -853,7 +945,11 @@ async function testR2() {
       r2_secret_access_key: storageSettings.value.r2_secret_access_key || undefined,
       r2_bucket_name: storageSettings.value.r2_bucket_name,
     });
-    toast.success(data.message || 'Cloudflare R2 存储桶连通成功！');
+    if (data?.success === false) {
+      toast.error(data.message || '连接 Cloudflare R2 失败，请检查配置');
+    } else {
+      toast.success(data.message || 'Cloudflare R2 存储桶连通成功！');
+    }
   } catch (err: any) {
     toast.error(err.response?.data?.error || '连接 Cloudflare R2 失败，请检查配置');
   } finally {
@@ -874,8 +970,8 @@ async function saveStorage() {
     });
     toast.success('附件存储配置已保存');
     loadStorageSettings();
-  } catch {
-    toast.error('保存存储配置失败');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存存储配置失败');
   } finally {
     savingStorage.value = false;
   }
@@ -922,6 +1018,10 @@ async function saveAccountSettings() {
       toast.warning('修改密码需填写当前密码');
       return;
     }
+    if (f.newPassword.length < 8) {
+      toast.warning('新密码至少需要 8 位');
+      return;
+    }
     if (f.newPassword !== f.confirmPassword) {
       toast.warning('两次新密码输入不一致');
       return;
@@ -935,12 +1035,17 @@ async function saveAccountSettings() {
     }
     if (passwordChanged) {
       await authApi.changePassword({ currentPassword: f.currentPassword, newPassword: f.newPassword });
+      showAccountDialog.value = false;
+      toast.success('密码已修改，所有设备会话已注销，请使用新密码重新登录');
+      await authStore.logout();
+      emit('refresh');
+      return;
     }
     toast.success('账户安全信息更新成功');
     showAccountDialog.value = false;
     authStore.fetchUser();
   } catch (e: any) {
-    toast.error(e?.response?.data?.message || '更新失败');
+    toast.error(e?.response?.data?.error || e?.response?.data?.message || '更新失败');
   } finally {
     savingAccount.value = false;
   }
@@ -1008,7 +1113,7 @@ async function registerPasskey() {
     authStore.fetchUser();
   } catch (e: any) {
     if (e.name !== 'NotAllowedError') {
-      toast.error(e?.response?.data?.message || 'Passkey 注册失败');
+      toast.error(e?.response?.data?.error || e?.response?.data?.message || 'Passkey 注册失败');
     }
   } finally { registeringPasskey.value = false; }
 }
@@ -1058,7 +1163,7 @@ async function handleLogoUpload(e: Event) {
 function clearCustomLogo() {
   siteForm.value.siteLogo = '';
   siteStore.setSiteLogo('');
-  toast.success('已恢复为默认首字母图标');
+  toast.success('已恢复为默认图标');
 }
 
 async function saveSiteSettings() {
@@ -1098,19 +1203,26 @@ async function handleImportBookmarks(e: Event) {
       const items = JSON.parse(text);
       if (Array.isArray(items)) {
         let count = 0;
+        let skipped = 0;
         for (const item of items) {
-          if (item.title && item.url) {
-            await bookmarkApi.create({
-              title: item.title,
-              url: item.url,
-              description: item.description || '',
-              favicon: item.favicon || '',
-              categoryId: null,
-            });
-            count++;
+          if (item?.title && item?.url && /^https?:\/\//i.test(String(item.url).trim())) {
+            try {
+              await bookmarkApi.create({
+                title: String(item.title).slice(0, 200),
+                url: String(item.url).trim(),
+                description: item.description ? String(item.description).slice(0, 500) : '',
+                favicon: item.favicon ? String(item.favicon) : '',
+                categoryId: null,
+              });
+              count++;
+            } catch {
+              skipped++;
+            }
+          } else {
+            skipped++;
           }
         }
-        toast.success(`成功导入 ${count} 个书签`);
+        toast.success(skipped ? `成功导入 ${count} 个书签，跳过 ${skipped} 个无效项` : `成功导入 ${count} 个书签`);
         loadBookmarks(); emit('refresh');
       }
     } else {
@@ -1118,22 +1230,29 @@ async function handleImportBookmarks(e: Event) {
       const doc = parser.parseFromString(text, 'text/html');
       const links = doc.querySelectorAll('a');
       let count = 0;
+      let skipped = 0;
       for (const a of links) {
-        const href = a.getAttribute('href');
+        const href = a.getAttribute('href')?.trim();
         const title = a.textContent?.trim();
         const icon = a.getAttribute('icon');
-        if (href && title && !href.startsWith('place:') && !href.startsWith('javascript:')) {
-          await bookmarkApi.create({
-            title: title || href,
-            url: href,
-            description: '',
-            favicon: icon || '',
-            categoryId: null,
-          });
-          count++;
+        if (href && title && /^https?:\/\//i.test(href)) {
+          try {
+            await bookmarkApi.create({
+              title: (title || href).slice(0, 200),
+              url: href,
+              description: '',
+              favicon: icon || '',
+              categoryId: null,
+            });
+            count++;
+          } catch {
+            skipped++;
+          }
+        } else if (href) {
+          skipped++;
         }
       }
-      toast.success(`成功导入 ${count} 个 HTML 书签`);
+      toast.success(skipped ? `成功导入 ${count} 个 HTML 书签，跳过 ${skipped} 个无效项` : `成功导入 ${count} 个 HTML 书签`);
       loadBookmarks(); emit('refresh');
     }
   } catch (err) {
@@ -1143,11 +1262,37 @@ async function handleImportBookmarks(e: Event) {
   }
 }
 
+const loadedAdminTabs = new Set<string>();
+
+function loadTabData(t: string) {
+  if (t === 'bookmarks') {
+    if (!loadedAdminTabs.has('bookmarks')) {
+      loadedAdminTabs.add('bookmarks');
+      loadBookmarks();
+    } else {
+      initBookmarkSortable();
+    }
+  } else if (t === 'categories') {
+    initCategorySortable();
+  } else if (t === 'note_categories') {
+    loadedAdminTabs.add('note_categories');
+    loadNoteCategories();
+  } else if (t === 'ai') {
+    if (!loadedAdminTabs.has('ai')) {
+      loadedAdminTabs.add('ai');
+      loadAiSettings();
+    }
+  } else if (t === 'site') {
+    if (!loadedAdminTabs.has('site')) {
+      loadedAdminTabs.add('site');
+      loadStorageSettings();
+      siteStore.fetchSettings();
+    }
+  }
+}
+
 watch(activeTab, (t) => {
-  if (t === 'bookmarks') initBookmarkSortable();
-  if (t === 'categories') initCategorySortable();
-  if (t === 'note_categories') { loadNoteCategories(); initNoteCategorySortable(); }
-  if (t === 'ai') loadAiSettings();
+  loadTabData(t);
 });
 
 function handleLogout() {
@@ -1157,10 +1302,7 @@ function handleLogout() {
 }
 
 onMounted(() => {
-  loadBookmarks();
-  loadAiSettings();
-  loadNoteCategories();
-  siteStore.fetchSettings();
+  loadTabData(activeTab.value);
   props.categories.filter(c => !c.parent_id).forEach(c => expandedCategories.value.push(c.id));
 });
 </script>
@@ -2092,7 +2234,7 @@ onMounted(() => {
               <div class="flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-muted/20 w-full">
                 <div class="w-10 h-10 rounded-md bg-muted border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
                   <img v-if="siteForm.siteLogo" :src="siteForm.siteLogo" alt="Logo" class="w-full h-full object-cover" />
-                  <img v-else src="/favicon.svg" alt="ZenLink Logo" class="w-6 h-6 object-contain" />
+                  <img v-else src="/favicon.svg" alt="ZenLink Logo" class="w-full h-full object-contain" />
                   <Button
                     v-if="siteForm.siteLogo"
                     variant="ghost"
@@ -2292,6 +2434,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[420px]">
         <DialogHeader>
           <DialogTitle>账户安全设置</DialogTitle>
+          <DialogDescription class="sr-only">修改管理员用户名或登录密码</DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2 text-xs">
           <div class="space-y-1.5">
@@ -2307,7 +2450,7 @@ onMounted(() => {
             </div>
             <div class="space-y-1.5">
               <label class="font-medium text-foreground/90">新密码</label>
-              <Input v-model="accountForm.newPassword" type="password" placeholder="输入新密码" class="h-8 text-xs" />
+              <Input v-model="accountForm.newPassword" type="password" placeholder="输入新密码（至少8位）" class="h-8 text-xs" />
             </div>
             <div class="space-y-1.5">
               <label class="font-medium text-foreground/90">确认新密码</label>
@@ -2359,6 +2502,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[460px]">
         <DialogHeader>
           <DialogTitle>{{ editingBookmark.id ? '编辑书签' : '添加书签' }}</DialogTitle>
+          <DialogDescription class="sr-only">创建或修改书签网址、标题、简介、图标与分类</DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2 text-xs">
           <div class="space-y-1.5">
@@ -2448,6 +2592,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle>批量移动分类</DialogTitle>
+          <DialogDescription class="sr-only">将选中的多个书签批量移动至目标分类</DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-3 text-xs">
           <p class="text-muted-foreground">
@@ -2484,6 +2629,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle>{{ editingCategory.id ? '编辑分类' : '新建分类' }}</DialogTitle>
+          <DialogDescription class="sr-only">创建或修改书签分类的名称、图标、上级分类与私密属性</DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2 text-xs">
           <div class="space-y-1.5">
@@ -2534,6 +2680,7 @@ onMounted(() => {
             <NotebookPen class="size-4 text-primary" />
             <span>{{ editingNoteCategory.id ? '编辑笔记分类' : '新建笔记分类' }}</span>
           </DialogTitle>
+          <DialogDescription class="sr-only">创建或修改云笔记分类的名称与图标</DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2 text-xs">
           <div class="space-y-1.5">

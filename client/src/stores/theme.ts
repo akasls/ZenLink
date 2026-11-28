@@ -28,7 +28,7 @@ export const useThemeStore = defineStore('theme', () => {
 
     try {
       const metas = document.querySelectorAll('meta[name="theme-color"]');
-      metas.forEach((el) => el.setAttribute('content', dark ? '#090d16' : '#f8f9fa'));
+      metas.forEach((el) => el.setAttribute('content', dark ? '#09090b' : '#fafafa'));
     } catch {}
   }
 

@@ -191,9 +191,28 @@ function normalizeUrl(url) {
   if (!url) return '';
   let trimmed = url.trim().replace(/\/+$/, '');
   if (!/^https?:\/\//i.test(trimmed)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+      return '';
+    }
     trimmed = 'http://' + trimmed;
   }
-  return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (!['http:', 'https:'].includes(parsed.protocol)) return '';
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+function isSafeHttpUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  try {
+    const parsed = new URL(url.trim());
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 function escapeHtml(str) {
@@ -643,12 +662,21 @@ async function handleLogin(e) {
 
   try {
     const payload = { username, password };
-    if (totpCode) payload.totp_code = totpCode;
+    if (totpCode) payload.totpCode = totpCode;
 
     const res = await request('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+
+    if (res && res.requireTotp) {
+      if (elements.totpGroup) {
+        elements.totpGroup.classList.remove('hidden');
+        if (elements.loginTotpInput) elements.loginTotpInput.focus();
+      }
+      showLoginAlert(res.message || '该账户已开启两步验证 (2FA)，请输入 6 位动态验证码', 'error');
+      return;
+    }
 
     if (res && res.token) {
       state.token = res.token;
@@ -880,7 +908,12 @@ function renderBookmarks() {
   renderList.forEach((bm) => {
     const catName = catMap.get(bm.category_id) || '未归类';
     let iconSrc = bm.favicon || '';
-    if (!iconSrc && bm.url) {
+    if (iconSrc && iconSrc.startsWith('/')) {
+      iconSrc = `${state.serverUrl}${iconSrc}`;
+    } else if (iconSrc && !isSafeHttpUrl(iconSrc) && !/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(iconSrc)) {
+      iconSrc = '';
+    }
+    if (!iconSrc && bm.url && isSafeHttpUrl(bm.url)) {
       iconSrc = `${state.serverUrl}/api/favicon?url=${encodeURIComponent(bm.url)}`;
     }
     if (!iconSrc) iconSrc = 'icons/icon16.png';
@@ -888,7 +921,7 @@ function renderBookmarks() {
     html += `
       <div class="bookmark-card" data-url="${escapeHtml(bm.url)}" title="${escapeHtml(bm.title)}\n${escapeHtml(bm.url)}">
         <div class="bm-icon-wrapper">
-          <img class="bm-icon" src="${escapeHtml(iconSrc)}" loading="lazy" alt="" onerror="this.src='icons/icon16.png'" />
+          <img class="bm-icon" src="${escapeHtml(iconSrc)}" loading="lazy" alt="" />
         </div>
         <div class="bm-main">
           <div class="bm-title-row">
@@ -919,11 +952,20 @@ function renderBookmarks() {
 
   elements.bookmarkList.innerHTML = html;
 
+  elements.bookmarkList.querySelectorAll('.bm-icon').forEach((img) => {
+    img.addEventListener('error', () => {
+      if (!img.dataset.fallback) {
+        img.dataset.fallback = '1';
+        img.src = 'icons/icon16.png';
+      }
+    });
+  });
+
   elements.bookmarkList.querySelectorAll('.bookmark-card').forEach((card) => {
     card.addEventListener('click', (e) => {
       if (e.target.closest('.action-btn')) return;
       const url = card.dataset.url;
-      if (url) chrome.tabs.create({ url });
+      if (isSafeHttpUrl(url)) chrome.tabs.create({ url });
     });
   });
 
@@ -952,7 +994,7 @@ function renderBookmarks() {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const url = btn.dataset.open;
-      if (url) chrome.tabs.create({ url });
+      if (isSafeHttpUrl(url)) chrome.tabs.create({ url });
     });
   });
 }
@@ -1659,13 +1701,14 @@ async function loadAiConversations() {
     state.aiConversations.forEach((conv) => {
       const isActive = state.aiConversationId === conv.id;
       const dateStr = conv.updated_at ? new Date(conv.updated_at).toLocaleString() : '';
+      const safeConvId = escapeHtml(conv.id);
       html += `
-        <div class="history-item ${isActive ? 'active' : ''}" data-id="${conv.id}">
+        <div class="history-item ${isActive ? 'active' : ''}" data-id="${safeConvId}">
           <div class="history-info">
             <span class="history-title" title="${escapeHtml(conv.title)}">${escapeHtml(conv.title || '无标题会话')}</span>
-            <span class="history-meta">${dateStr}</span>
+            <span class="history-meta">${escapeHtml(dateStr)}</span>
           </div>
-          <button class="btn-delete-history" data-delete-id="${conv.id}" title="删除此会话">
+          <button class="btn-delete-history" data-delete-id="${safeConvId}" title="删除此会话">
             <svg class="icon-xs" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
           </button>
         </div>
@@ -1848,11 +1891,13 @@ async function fetchMetaForActiveTab() {
     });
 
     if (res) {
-      if (res.title && elements.bmTitle) elements.bmTitle.value = res.title;
-      if (res.description && elements.bmDesc) elements.bmDesc.value = res.description;
-      if (res.favicon && elements.bmFavicon) {
-        elements.bmFavicon.value = res.favicon;
-        if (elements.bmFaviconPreview) elements.bmFaviconPreview.src = res.favicon;
+      const meta = res.meta || res;
+      if (meta.title && elements.bmTitle) elements.bmTitle.value = meta.title;
+      if (meta.description && elements.bmDesc) elements.bmDesc.value = meta.description;
+      if (meta.favicon && elements.bmFavicon) {
+        const favUrl = meta.favicon.startsWith('/') ? `${state.serverUrl}${meta.favicon}` : meta.favicon;
+        elements.bmFavicon.value = meta.favicon;
+        if (elements.bmFaviconPreview) elements.bmFaviconPreview.src = favUrl;
       }
       showToast(res.aiUsed ? '已由 AI 提炼精准标题与简介' : '已成功抓取网站元信息');
     }
@@ -2259,7 +2304,7 @@ function bindEvents() {
   });
   if (elements.btnOpenWeb) {
     elements.btnOpenWeb.addEventListener('click', () => {
-      if (state.serverUrl) chrome.tabs.create({ url: state.serverUrl });
+      if (isSafeHttpUrl(state.serverUrl)) chrome.tabs.create({ url: state.serverUrl });
     });
   }
   if (elements.btnSyncAll) {

@@ -23,19 +23,28 @@ const gridRef = ref<HTMLElement | null>(null);
 let sortable: Sortable | null = null;
 let isDragging = false;
 
+function isSafeProtocol(url: string): boolean {
+  return /^https?:\/\//i.test((url || '').trim());
+}
+
 function open(bm: Bookmark) {
   if (isDragging) return;
-  window.open(bm.url, '_blank', 'noopener');
+  if (!isSafeProtocol(bm.url)) return;
+  window.open(bm.url, '_blank', 'noopener,noreferrer');
 }
 
 function openInCurrent(bm: Bookmark) {
   if (isDragging) return;
+  if (!isSafeProtocol(bm.url)) return;
   window.location.href = bm.url;
 }
 
 function initSort() {
+  if (sortable) {
+    sortable.destroy();
+    sortable = null;
+  }
   if (!gridRef.value || !props.isLoggedIn) return;
-  if (sortable) sortable.destroy();
   sortable = Sortable.create(gridRef.value, {
     animation: 200,
     ghostClass: 'sortable-ghost',
@@ -64,40 +73,52 @@ onMounted(() => {
 
 onUnmounted(() => {
   sortable?.destroy();
+  sortable = null;
 });
 
-watch(() => props.bookmarks, () => nextTick(initSort), { deep: true });
+watch(() => props.isLoggedIn, () => nextTick(initSort));
 </script>
 
 <template>
   <div ref="gridRef" class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2 sm:gap-3 md:gap-3.5">
-    <ContextMenu v-for="bm in bookmarks" :key="bm.id">
-      <ContextMenuTrigger :disabled="!isLoggedIn" as-child>
-        <BookmarkCard
-          :bookmark="bm"
-          @click="open(bm)"
-          @open-current="openInCurrent(bm)"
-        />
-      </ContextMenuTrigger>
+    <template v-if="isLoggedIn">
+      <ContextMenu v-for="bm in bookmarks" :key="bm.id">
+        <ContextMenuTrigger as-child>
+          <BookmarkCard
+            :bookmark="bm"
+            @click="open(bm)"
+            @open-current="openInCurrent(bm)"
+          />
+        </ContextMenuTrigger>
 
-      <ContextMenuContent v-if="isLoggedIn" class="w-36">
-        <ContextMenuItem class="gap-2 text-xs" @click="emit('copy', bm)">
-          <Copy class="h-3.5 w-3.5 text-muted-foreground" />
-          <span>复制链接</span>
-        </ContextMenuItem>
-        <ContextMenuItem class="gap-2 text-xs" @click="emit('edit', bm)">
-          <Pencil class="h-3.5 w-3.5 text-muted-foreground" />
-          <span>编辑书签</span>
-        </ContextMenuItem>
-        <ContextMenuSeparator />
-        <ContextMenuItem
-          class="gap-2 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
-          @click="emit('delete', bm)"
-        >
-          <Trash2 class="h-3.5 w-3.5 text-destructive" />
-          <span>删除书签</span>
-        </ContextMenuItem>
-      </ContextMenuContent>
-    </ContextMenu>
+        <ContextMenuContent class="w-36">
+          <ContextMenuItem class="gap-2 text-xs" @click="emit('copy', bm)">
+            <Copy class="h-3.5 w-3.5 text-muted-foreground" />
+            <span>复制链接</span>
+          </ContextMenuItem>
+          <ContextMenuItem class="gap-2 text-xs" @click="emit('edit', bm)">
+            <Pencil class="h-3.5 w-3.5 text-muted-foreground" />
+            <span>编辑书签</span>
+          </ContextMenuItem>
+          <ContextMenuSeparator />
+          <ContextMenuItem
+            class="gap-2 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
+            @click="emit('delete', bm)"
+          >
+            <Trash2 class="h-3.5 w-3.5 text-destructive" />
+            <span>删除书签</span>
+          </ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    </template>
+    <template v-else>
+      <BookmarkCard
+        v-for="bm in bookmarks"
+        :key="bm.id"
+        :bookmark="bm"
+        @click="open(bm)"
+        @open-current="openInCurrent(bm)"
+      />
+    </template>
   </div>
 </template>

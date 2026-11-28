@@ -263,6 +263,9 @@ async function handleApiAddBookmark(payload) {
   if (!payload || !payload.url || !payload.title) {
     return { success: false, error: '网址和标题为必填项' };
   }
+  if (!/^https?:\/\//i.test(String(payload.url).trim())) {
+    return { success: false, error: '仅支持 http:// 或 https:// 协议的网址' };
+  }
 
   const stored = await chrome.storage.local.get(['serverUrl', 'authToken', 'cachedBookmarks']);
   const serverUrl = stored.serverUrl;
@@ -497,7 +500,8 @@ ${text.slice(0, 3000)}`;
   // 优先采用插件专属模型，若未设置由后端自动跟随全局默认模型
   const targetModel = stored.extensionAiModel || stored.selectedAiModel || undefined;
 
-  const res = await fetch(`${serverUrl}/api/ai/chat`, {
+  const cleanServerUrl = serverUrl.replace(/\/+$/, '');
+  const res = await fetch(`${cleanServerUrl}/api/ai/chat`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',

@@ -14,13 +14,16 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// 响应拦截器：处理 401 未授权
+// 响应拦截器：处理 401 未授权（通知 Pinia Store 同步清空登录态）
 api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401 && error.config?.headers?.Authorization) {
       localStorage.removeItem('zenlink_token');
       localStorage.removeItem('zenlink_user');
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('zenlink:unauthorized'));
+      }
     }
     return Promise.reject(error);
   }
@@ -112,6 +115,9 @@ export const categoryApi = {
   },
   update(id: number, data: any) {
     return api.put(`/categories/${id}`, data);
+  },
+  reorder(ids: number[]) {
+    return api.put('/categories/reorder', { ids });
   },
   delete(id: number) {
     return api.delete(`/categories/${id}`);

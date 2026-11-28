@@ -29,6 +29,9 @@ export async function initDatabase(): Promise<void> {
     db = new SQL.Database();
   }
 
+  // 启用外键约束，保证 ON DELETE CASCADE / SET NULL 生效
+  db.run('PRAGMA foreign_keys = ON;');
+
   // 执行建表 SQL
   const schemaPath = existsSync(join(__dirname, 'schema.sql'))
     ? join(__dirname, 'schema.sql')
@@ -38,8 +41,6 @@ export async function initDatabase(): Promise<void> {
     db.run(schema);
   }
 
-  // 保存到文件
-  saveDatabase(true);
   // 扩展表字段与配置
   try { db.run("ALTER TABLE users ADD COLUMN token_version INTEGER DEFAULT 1;"); } catch {}
   try { db.run("ALTER TABLE users ADD COLUMN must_change_password INTEGER DEFAULT 0;"); } catch {}
@@ -53,6 +54,7 @@ export async function initDatabase(): Promise<void> {
   // 性能索引加速
   try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_sort ON bookmarks(sort_order);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_categories_sort ON categories(sort_order);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_categories_priv_sort ON categories(is_private, sort_order ASC, created_at ASC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_perf_query ON bookmarks(is_private, category_id, sort_order ASC, created_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_ai_conversations_updated ON ai_conversations(updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_ai_conversations_status ON ai_conversations(is_archived, is_pinned DESC, updated_at DESC);"); } catch {}
@@ -64,14 +66,20 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_cat_perf ON notes(category_id, is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_categories_sort ON note_categories(sort_order ASC, id ASC);"); } catch {}
 
+  // 所有迁移与索引完成后再一次性落盘
+  saveDatabase(true);
+
   console.log('✅ 数据库初始化完成与高性能索引生效:', DB_PATH);
 }
 
 let saveTimer: NodeJS.Timeout | null = null;
 let isSaving = false;
 let hasPendingSave = false;
+let isShuttingDown = false;
+let saveSeq = 0;
 
 async function executeSave(): Promise<void> {
+  if (isShuttingDown) return;
   if (isSaving) {
     hasPendingSave = true;
     return;
@@ -79,16 +87,23 @@ async function executeSave(): Promise<void> {
   isSaving = true;
   hasPendingSave = false;
 
+  const seq = ++saveSeq;
+  const tempPath = `${DB_PATH}.${process.pid}.${seq}.tmp`;
   try {
     const data = db.export();
-    const tempPath = `${DB_PATH}.tmp`;
+    if (isShuttingDown) return;
     await fsPromises.writeFile(tempPath, Buffer.from(data));
+    if (isShuttingDown) {
+      await fsPromises.unlink(tempPath).catch(() => {});
+      return;
+    }
     await fsPromises.rename(tempPath, DB_PATH);
   } catch (e) {
+    await fsPromises.unlink(tempPath).catch(() => {});
     console.error('❌ 异步持久化数据库失败:', e);
   } finally {
     isSaving = false;
-    if (hasPendingSave) {
+    if (hasPendingSave && !isShuttingDown) {
       hasPendingSave = false;
       executeSave();
     }
@@ -106,9 +121,10 @@ export function saveDatabase(immediate = false): void {
       saveTimer = null;
     }
     hasPendingSave = false;
+    const seq = ++saveSeq;
+    const tempPath = `${DB_PATH}.${process.pid}.sync.${seq}.tmp`;
     try {
       const data = db.export();
-      const tempPath = `${DB_PATH}.tmp`;
       writeFileSync(tempPath, Buffer.from(data));
       renameSync(tempPath, DB_PATH);
     } catch (e) {
@@ -124,7 +140,15 @@ export function saveDatabase(immediate = false): void {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     executeSave();
-  }, 500);
+  }, 1000);
+}
+
+/**
+ * 标记停机状态并立即同步落盘，杜绝异步写盘覆盖最终快照
+ */
+export function flushAndCloseDatabase(): void {
+  isShuttingDown = true;
+  saveDatabase(true);
 }
 
 /**
@@ -141,33 +165,52 @@ export const dbHelper = {
   /** 执行查询，返回所有行 */
   all(sql: string, params: any[] = []): any[] {
     const stmt = db.prepare(sql);
-    stmt.bind(params);
-    const results: any[] = [];
-    while (stmt.step()) {
-      results.push(stmt.getAsObject());
+    try {
+      stmt.bind(params);
+      const results: any[] = [];
+      while (stmt.step()) {
+        results.push(stmt.getAsObject());
+      }
+      return results;
+    } finally {
+      stmt.free();
     }
-    stmt.free();
-    return results;
   },
 
   /** 执行查询，返回第一行 */
   get(sql: string, params: any[] = []): any | undefined {
     const stmt = db.prepare(sql);
-    stmt.bind(params);
-    let result: any = undefined;
-    if (stmt.step()) {
-      result = stmt.getAsObject();
+    try {
+      stmt.bind(params);
+      return stmt.step() ? stmt.getAsObject() : undefined;
+    } finally {
+      stmt.free();
     }
-    stmt.free();
-    return result;
   },
 
   /** 执行写操作（INSERT/UPDATE/DELETE），返回 changes 和 lastInsertRowid */
   run(sql: string, params: any[] = []): { changes: number; lastInsertRowid: number } {
     db.run(sql, params);
     const changes = db.getRowsModified();
-    const lastRow = dbHelper.get('SELECT last_insert_rowid() as id');
-    return { changes, lastInsertRowid: lastRow?.id || 0 };
+    let lastInsertRowid = 0;
+    if (/^\s*INSERT\b/i.test(sql)) {
+      const lastRow = dbHelper.get('SELECT last_insert_rowid() as id');
+      lastInsertRowid = lastRow?.id || 0;
+    }
+    return { changes, lastInsertRowid };
+  },
+
+  /** 事务包裹批量写操作，大幅提升批量排序/更新速度并确保原子性 */
+  transaction<T>(fn: () => T): T {
+    db.run('BEGIN TRANSACTION');
+    try {
+      const result = fn();
+      db.run('COMMIT');
+      return result;
+    } catch (err) {
+      try { db.run('ROLLBACK'); } catch {}
+      throw err;
+    }
   },
 
   /** 执行原始 SQL（无参数） */

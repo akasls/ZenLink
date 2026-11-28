@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -64,27 +65,53 @@ const categoryStringValue = computed({
   },
 });
 
-// 带有 └ 标记的二级分类层级选项
+// 带有 └ 标记的二级分类层级选项（O(C) Map 预建）
 const categoryOptions = computed(() => {
   const options: { id: number; name: string }[] = [];
-  const tops = props.categories.filter((c) => !c.parent_id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const seen = new Set<number>();
+  const tops: Category[] = [];
+  const childrenMap = new Map<number, Category[]>();
+  for (const c of props.categories) {
+    if (!c.parent_id) {
+      tops.push(c);
+    } else {
+      let arr = childrenMap.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        childrenMap.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  tops.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   for (const top of tops) {
     options.push({ id: top.id, name: top.name });
-    const subs = props.categories.filter((c) => c.parent_id === top.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    seen.add(top.id);
+    const subs = (childrenMap.get(top.id) || []).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
     for (const sub of subs) {
       options.push({ id: sub.id, name: `  └ ${sub.name}` });
+      seen.add(sub.id);
     }
   }
   for (const c of props.categories) {
-    if (!options.some((o) => o.id === c.id)) {
+    if (!seen.has(c.id)) {
       options.push({ id: c.id, name: c.name });
     }
   }
   return options;
 });
 
+function isSafeImageUrl(url: string): boolean {
+  const u = url.trim();
+  if (!u) return false;
+  if (/^https?:\/\//i.test(u)) return true;
+  if (u.startsWith('/') && !u.startsWith('//')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(u)) return true;
+  return false;
+}
+
 const faviconPreviewSrc = computed(() => {
-  if (form.favicon) return form.favicon;
+  if (form.favicon && isSafeImageUrl(form.favicon)) return form.favicon.trim();
   if (form.url) {
     const u = form.url.startsWith('http') ? form.url : `https://${form.url}`;
     return `/api/favicon?url=${encodeURIComponent(u)}`;
@@ -173,14 +200,44 @@ function validate(): boolean {
   if (!u) {
     errors.url = 'URL 不能为空';
   } else {
-    if (!u.startsWith('http://') && !u.startsWith('https://')) {
-      u = 'https://' + u;
-      form.url = u;
+    if (!/^https?:\/\//i.test(u)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) {
+        errors.url = '仅支持 http:// 或 https:// 协议';
+      } else {
+        u = 'https://' + u;
+        form.url = u;
+      }
+    }
+    if (!errors.url) {
+      try {
+        const parsed = new URL(form.url);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          errors.url = '仅支持 http:// 或 https:// 协议';
+        }
+      } catch {
+        errors.url = '请输入有效的 URL';
+      }
+    }
+  }
+  if (form.backupUrl.trim()) {
+    let bu = form.backupUrl.trim();
+    if (!/^https?:\/\//i.test(bu)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(bu)) {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return false;
+      }
+      bu = 'https://' + bu;
+      form.backupUrl = bu;
     }
     try {
-      new URL(form.url);
+      const parsedBu = new URL(bu);
+      if (parsedBu.protocol !== 'http:' && parsedBu.protocol !== 'https:') {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return false;
+      }
     } catch {
-      errors.url = '请输入有效的 URL';
+      toast.warning('备用链接格式无效');
+      return false;
     }
   }
   if (!form.title.trim()) errors.title = '标题不能为空';
@@ -220,6 +277,7 @@ async function handleSave() {
     <DialogContent class="sm:max-w-[480px]">
       <DialogHeader>
         <DialogTitle>添加导航链接</DialogTitle>
+        <DialogDescription class="sr-only">填写网址、标题、简介与分类以添加新导航书签</DialogDescription>
       </DialogHeader>
 
       <div class="space-y-4 py-2">

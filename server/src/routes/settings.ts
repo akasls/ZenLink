@@ -1,7 +1,42 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
+import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+
+function isSafeImageSettingUrl(val: string): boolean {
+  const v = val.trim();
+  if (!v) return true;
+  if (/[\r\n"')]/.test(v)) return false;
+  if (v.startsWith('/') && !v.startsWith('//')) return true;
+  if (/^https?:\/\//i.test(v)) return true;
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) {
+    return true;
+  }
+  return false;
+}
+
+const settingsUpdateSchema = z.object({
+  site_name: z.string().max(100).optional(),
+  site_logo: z.string().max(100000).refine(isSafeImageSettingUrl, '站点 Logo URL 格式不合法').optional(),
+  site_desc: z.string().max(300).optional(),
+  default_engine: z.enum(['google', 'bing', 'duckduckgo']).optional(),
+  search_bg_mode: z.enum(['dynamic', 'custom_image']).optional(),
+  search_bg_image: z.string().max(2048).refine(isSafeImageSettingUrl, '背景图 URL 格式不合法').optional(),
+  theme_primary_color: z.string().max(32).regex(/^#[0-9a-fA-F]{3,8}$/, '主题色格式不合法').optional(),
+  enable_ai: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_notes: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+});
+
+const storageSettingsSchema = z.object({
+  storage_type: z.enum(['local', 'r2']).optional(),
+  r2_account_id: z.string().max(128).optional(),
+  r2_access_key_id: z.string().max(256).optional(),
+  r2_secret_access_key: z.string().max(512).optional(),
+  r2_bucket_name: z.string().max(128).optional(),
+  r2_public_domain: z.string().max(512).optional(),
+});
 
 export default async function settingsRoutes(fastify: FastifyInstance) {
   // 确保 system_settings 表存在
@@ -12,8 +47,15 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     )
   `);
 
-  // 1. 获取公开站点设置
-  fastify.get('/api/settings', async (_request: FastifyRequest, reply: FastifyReply) => {
+  // 1. 获取公开站点设置（支持 ETag 304 协商缓存）
+  fastify.get('/api/settings', async (request: FastifyRequest, reply: FastifyReply) => {
+    const etag = buildWeakEtag('settings', 'public');
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', 'no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
+
     const rows = dbHelper.all('SELECT key, value FROM system_settings');
     const settings: Record<string, string> = {
       site_name: 'ZenLink',
@@ -22,7 +64,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       default_engine: 'google',
       search_bg_mode: 'custom_image',
       search_bg_image: '',
-      theme_primary_color: '#f1404b',
+      theme_primary_color: '#18181b',
       enable_ai: 'true',
       enable_notes: 'true',
     };
@@ -34,14 +76,14 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 2. 保存站点设置（需要管理员登录）
   fastify.post('/api/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = (request.body as any) || {};
+    const body = settingsUpdateSchema.parse(request.body || {});
     const { site_name, site_logo, site_desc, default_engine, search_bg_mode, search_bg_image, theme_primary_color, enable_ai, enable_notes } = body;
 
     if (site_name !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_name', String(site_name)]);
     }
     if (site_logo !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_logo', String(site_logo)]);
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_logo', String(site_logo).trim()]);
     }
     if (site_desc !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_desc', String(site_desc)]);
@@ -53,7 +95,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_mode', String(search_bg_mode)]);
     }
     if (search_bg_image !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_image', String(search_bg_image)]);
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_image', String(search_bg_image).trim()]);
     }
     if (theme_primary_color !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['theme_primary_color', String(theme_primary_color)]);
@@ -65,6 +107,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_notes', String(enable_notes)]);
     }
 
+    bumpCacheVersion('settings');
     saveDatabase();
     return reply.send({ success: true });
   });
@@ -80,7 +123,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 4. 保存存储设置 (需要管理员鉴权)
   fastify.post('/api/storage/settings', { preHandler: requireAuth }, async (request, reply) => {
-    const body = (request.body as any) || {};
+    const body = storageSettingsSchema.parse(request.body || {});
     try {
       saveStorageSettings(body);
       return { success: true };
@@ -91,7 +134,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 5. 测试 Cloudflare R2 存储桶连通性 (需要管理员鉴权)
   fastify.post('/api/storage/test', { preHandler: requireAuth }, async (request) => {
-    const body = (request.body as any) || {};
+    const body = storageSettingsSchema.parse(request.body || {});
     const result = await testR2Connection(body);
     return result;
   });

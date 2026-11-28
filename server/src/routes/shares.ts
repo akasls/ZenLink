@@ -13,6 +13,25 @@ function safeTimingCompare(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+function verifySharePassword(stored: string, input: string): boolean {
+  const cleanStored = stored.trim();
+  const cleanInput = input.trim();
+  if (cleanStored.startsWith('$scrypt$')) {
+    const parts = cleanStored.split('$');
+    if (parts.length !== 4) return false;
+    const [, , salt, expectedHex] = parts;
+    const derivedHex = crypto.scryptSync(cleanInput, salt, 32).toString('hex');
+    return safeTimingCompare(expectedHex, derivedHex);
+  }
+  return safeTimingCompare(cleanStored, cleanInput);
+}
+
+function isShareExpired(expiresAt: string | null | undefined): boolean {
+  if (!expiresAt) return false;
+  const ts = new Date(expiresAt.endsWith('Z') ? expiresAt : expiresAt + 'Z').getTime();
+  return !Number.isFinite(ts) || ts < Date.now();
+}
+
 interface ShareAttempt {
   count: number;
   lockedUntil: number;
@@ -21,7 +40,7 @@ interface ShareAttempt {
 const shareVerifyAttempts = new Map<string, ShareAttempt>();
 
 // 定期清理过期的频控记录，防止内存泄漏
-setInterval(() => {
+const shareCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [key, val] of shareVerifyAttempts.entries()) {
     if (val.lockedUntil < now && now - val.lastAttempt > 15 * 60 * 1000) {
@@ -29,6 +48,7 @@ setInterval(() => {
     }
   }
 }, 60000);
+shareCleanupTimer.unref();
 
 export default async function shareRoutes(fastify: FastifyInstance) {
   // 1. 获取公开笔记分享内容元数据及公开正文
@@ -46,7 +66,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: '分享链接不存在或已被销毁' });
     }
 
-    if (noteShare.expires_at && noteShare.expires_at < now) {
+    if (isShareExpired(noteShare.expires_at)) {
       return reply.status(410).send({ error: '该分享链接已过期失效' });
     }
 
@@ -74,6 +94,19 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
     }
     saveDatabase();
+
+    // 下发短期签名 HttpOnly Cookie 供该分享页面加载笔记内嵌图片/附件（兼顾阅后即焚场景）
+    const shareAccessToken = fastify.jwt.sign(
+      { shareNoteId: note.id, scope: 'share_attachment' } as any,
+      { expiresIn: '2h' }
+    );
+    reply.setCookie('share_access', shareAccessToken, {
+      path: '/api/notes/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: request.protocol === 'https',
+      maxAge: 2 * 3600,
+    });
 
     let parsedTags: string[] = [];
     try {
@@ -127,11 +160,12 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: '分享链接不存在或已被销毁' });
     }
 
-    if (noteShare.expires_at && noteShare.expires_at < now) {
+    if (isShareExpired(noteShare.expires_at)) {
       return reply.status(410).send({ error: '该分享链接已过期失效' });
     }
 
-    if (noteShare.password && !safeTimingCompare(noteShare.password.trim(), String(password).trim())) {
+    const inputPassword = typeof password === 'string' ? password : String(password ?? '');
+    if (noteShare.password && !verifySharePassword(noteShare.password, inputPassword)) {
       const rec = shareVerifyAttempts.get(rateLimitKey) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
       rec.count += 1;
       rec.lastAttempt = nowTime;
@@ -157,6 +191,19 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
     }
     saveDatabase();
+
+    // 下发短期签名 HttpOnly Cookie 供已验密用户安全加载该笔记内嵌图片/附件
+    const shareAccessToken = fastify.jwt.sign(
+      { shareNoteId: note.id, scope: 'share_attachment' } as any,
+      { expiresIn: '2h' }
+    );
+    reply.setCookie('share_access', shareAccessToken, {
+      path: '/api/notes/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: request.protocol === 'https',
+      maxAge: 2 * 3600,
+    });
 
     let parsedTags: string[] = [];
     try {

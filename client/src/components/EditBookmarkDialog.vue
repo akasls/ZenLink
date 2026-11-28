@@ -8,6 +8,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -62,27 +63,53 @@ const categoryStringValue = computed({
   },
 });
 
-// 带有 └ 标记的二级分类层级选项
+// 带有 └ 标记的二级分类层级选项（O(C) Map 预建）
 const categoryOptions = computed(() => {
   const options: { id: number; name: string }[] = [];
-  const tops = props.categories.filter((c) => !c.parent_id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const seen = new Set<number>();
+  const tops: Category[] = [];
+  const childrenMap = new Map<number, Category[]>();
+  for (const c of props.categories) {
+    if (!c.parent_id) {
+      tops.push(c);
+    } else {
+      let arr = childrenMap.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        childrenMap.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  tops.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
   for (const top of tops) {
     options.push({ id: top.id, name: top.name });
-    const subs = props.categories.filter((c) => c.parent_id === top.id).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    seen.add(top.id);
+    const subs = (childrenMap.get(top.id) || []).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
     for (const sub of subs) {
       options.push({ id: sub.id, name: `  └ ${sub.name}` });
+      seen.add(sub.id);
     }
   }
   for (const c of props.categories) {
-    if (!options.some((o) => o.id === c.id)) {
+    if (!seen.has(c.id)) {
       options.push({ id: c.id, name: c.name });
     }
   }
   return options;
 });
 
+function isSafeImageUrl(url: string): boolean {
+  const u = url.trim();
+  if (!u) return false;
+  if (/^https?:\/\//i.test(u)) return true;
+  if (u.startsWith('/') && !u.startsWith('//')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(u)) return true;
+  return false;
+}
+
 const faviconPreviewSrc = computed(() => {
-  if (form.favicon) return form.favicon;
+  if (form.favicon && isSafeImageUrl(form.favicon)) return form.favicon.trim();
   if (form.url) {
     const u = form.url.startsWith('http') ? form.url : `https://${form.url}`;
     return `/api/favicon?url=${encodeURIComponent(u)}`;
@@ -168,9 +195,46 @@ async function handleSave() {
   }
 
   let u = form.url.trim();
-  if (!u.startsWith('http://') && !u.startsWith('https://')) {
+  if (!/^https?:\/\//i.test(u)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(u)) {
+      toast.warning('网址仅支持 http:// 或 https:// 协议');
+      return;
+    }
     u = 'https://' + u;
     form.url = u;
+  }
+  try {
+    const parsed = new URL(u);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      toast.warning('网址仅支持 http:// 或 https:// 协议');
+      return;
+    }
+  } catch {
+    toast.warning('请输入有效的网址');
+    return;
+  }
+
+  let cleanBackupUrl: string | null = null;
+  if (form.backupUrl?.trim()) {
+    let bu = form.backupUrl.trim();
+    if (!/^https?:\/\//i.test(bu)) {
+      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(bu)) {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return;
+      }
+      bu = 'https://' + bu;
+    }
+    try {
+      const parsedBu = new URL(bu);
+      if (parsedBu.protocol !== 'http:' && parsedBu.protocol !== 'https:') {
+        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
+        return;
+      }
+      cleanBackupUrl = bu;
+    } catch {
+      toast.warning('备用链接格式无效');
+      return;
+    }
   }
 
   let finalFavicon = form.favicon.trim();
@@ -184,7 +248,7 @@ async function handleSave() {
       title: form.title.trim(),
       description: form.description.trim(),
       url: form.url.trim(),
-      backupUrl: form.backupUrl?.trim() || null,
+      backupUrl: cleanBackupUrl,
       favicon: finalFavicon,
       categoryId: form.categoryId,
       isPrivate: form.isPrivate,
@@ -204,6 +268,7 @@ async function handleSave() {
     <DialogContent class="sm:max-w-[480px]">
       <DialogHeader>
         <DialogTitle>编辑导航链接</DialogTitle>
+        <DialogDescription class="sr-only">修改现有导航书签的网址、标题、简介、图标与分类</DialogDescription>
       </DialogHeader>
 
       <div class="space-y-4 py-2">

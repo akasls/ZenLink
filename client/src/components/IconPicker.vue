@@ -6,6 +6,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
@@ -91,6 +92,7 @@ function getIconLabel(icon: string): string {
       <DialogContent class="sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle>{{ title }}</DialogTitle>
+          <DialogDescription class="sr-only">从图标库中搜索并选择一个图标</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-3 pt-1">

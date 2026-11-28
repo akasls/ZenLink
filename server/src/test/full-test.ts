@@ -845,6 +845,10 @@ async function runTests() {
   // ==========================================
   suite('9. 附件文件与路径穿越防御 (Storage & Uploads)');
 
+  // 确保本地存储测试环境干净
+  dbHelper.run("INSERT OR REPLACE INTO storage_settings (key, value) VALUES ('storage_type', 'local')");
+  saveDatabase();
+
   await test('本地静态文件路径穿越攻击防御 (/api/notes/raw/../../package.json)', async () => {
     // 1. 未登录攻击者尝试路径穿越，被鉴权拦截 (401)
     const unauthRes = await fastify.inject({

@@ -4,10 +4,30 @@ import DOMPurify from 'dompurify';
 // 统一的轻量 Marked 代码块渲染器
 const customRenderer = new marked.Renderer();
 
+// 注册安全属性钩子：强制外部链接携带 target="_blank" 与 noopener noreferrer，拦截危险协议
+let purifyHookRegistered = false;
+if (!purifyHookRegistered && typeof window !== 'undefined') {
+  purifyHookRegistered = true;
+  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+    if (node.tagName === 'A') {
+      const href = (node.getAttribute('href') || '').trim();
+      if (/^(javascript|vbscript|data):/i.test(href)) {
+        node.removeAttribute('href');
+        node.removeAttribute('target');
+        return;
+      }
+      if (/^https?:\/\//i.test(href) || node.getAttribute('target') === '_blank') {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    }
+  });
+}
+
 customRenderer.code = function (token: any) {
   const code = typeof token === 'object' && token !== null && 'text' in token ? token.text : (token || '');
   const lang = (typeof token === 'object' && token !== null && 'lang' in token ? token.lang : '') || '';
-  const language = (lang || 'text').toLowerCase().trim();
+  const language = (lang || 'text').toLowerCase().trim().replace(/[^a-z0-9_-]/g, '') || 'text';
 
   const escapedCode = String(code)
     .replace(/&/g, '&amp;')
@@ -37,20 +57,43 @@ marked.setOptions({
   renderer: customRenderer,
 });
 
+// 轻量 LRU 缓存：避免流式输出或列表重绘时重复解析同一段历史 Markdown
+const MD_CACHE_MAX = 200;
+const mdRenderCache = new Map<string, string>();
+
 /**
- * 统一将 Markdown 渲染为安全的 HTML
+ * 统一将 Markdown 渲染为安全的 HTML（带 LRU 缓存）
  */
 export function renderMarkdown(content: string): string {
   if (!content) return '';
+  const cached = mdRenderCache.get(content);
+  if (cached !== undefined) {
+    // 刷新 LRU 热度
+    mdRenderCache.delete(content);
+    mdRenderCache.set(content, cached);
+    return cached;
+  }
   try {
     const rawHtml = marked.parse(content) as string;
-    return DOMPurify.sanitize(rawHtml, {
+    const clean = DOMPurify.sanitize(rawHtml, {
       ADD_ATTR: ['target', 'data-code'],
       ADD_TAGS: ['button', 'svg', 'path', 'pre', 'code'],
+      FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'textarea', 'select'],
     });
+    if (content.length <= 80_000) {
+      if (mdRenderCache.size >= MD_CACHE_MAX) {
+        const oldestKey = mdRenderCache.keys().next().value;
+        if (oldestKey !== undefined) mdRenderCache.delete(oldestKey);
+      }
+      mdRenderCache.set(content, clean);
+    }
+    return clean;
   } catch (e) {
     console.error('Markdown parse error:', e);
-    return DOMPurify.sanitize(content);
+    return String(content)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
   }
 }
 
@@ -62,7 +105,12 @@ export function handleCodeCopyClick(e: MouseEvent): boolean {
   if (target) {
     const encoded = target.getAttribute('data-code');
     if (encoded) {
-      const code = decodeURIComponent(encoded);
+      let code = '';
+      try {
+        code = decodeURIComponent(encoded);
+      } catch {
+        code = encoded;
+      }
       navigator.clipboard.writeText(code).then(() => {
         const originalTitle = target.getAttribute('title') || '复制代码';
         target.setAttribute('title', '已复制！');
@@ -71,7 +119,7 @@ export function handleCodeCopyClick(e: MouseEvent): boolean {
           target.setAttribute('title', originalTitle);
           target.classList.remove('copied');
         }, 2000);
-      });
+      }).catch(() => {});
       return true;
     }
   }

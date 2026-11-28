@@ -2,6 +2,7 @@
 import { ref, reactive, nextTick } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { authApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { startAuthentication } from '@simplewebauthn/browser';
@@ -12,6 +13,7 @@ import { User, Lock, Key, Fingerprint, Loader2, AlertCircle } from 'lucide-vue-n
 
 const router = useRouter();
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 
 const form = reactive({
   username: '',
@@ -112,11 +114,9 @@ async function handlePasskeyLogin() {
       <!-- Logo -->
       <div class="text-center mb-6">
         <router-link to="/" class="inline-flex items-center gap-2 no-underline">
-          <div class="w-10 h-10 bg-primary text-primary-foreground rounded-lg flex items-center justify-center shadow font-bold text-base">
-            <span>Z</span>
-          </div>
+          <img :src="siteStore.siteLogo || '/favicon.svg'" :alt="siteStore.siteName" class="w-11 h-11 rounded-xl shadow-sm object-contain" />
         </router-link>
-        <h1 class="text-lg font-semibold tracking-tight mt-3">登录 ZenLink</h1>
+        <h1 class="text-lg font-semibold tracking-tight mt-3">登录 {{ siteStore.siteName }}</h1>
         <p class="text-xs text-muted-foreground mt-1">管理你的个人书签、笔记与 AI 助手</p>
       </div>
 
@@ -126,7 +126,7 @@ async function handlePasskeyLogin() {
           <!-- 错误提示横幅 (确保移动端或无 Toast 情况下清晰可见) -->
           <div
             v-if="generalError"
-            class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 mb-4 animate-in fade-in duration-200"
+            class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 mb-4"
           >
             <AlertCircle class="h-4 w-4 shrink-0" />
             <span class="leading-tight">{{ generalError }}</span>
@@ -145,7 +145,6 @@ async function handlePasskeyLogin() {
                   autofocus
                   autocomplete="username"
                   @input="generalError = ''"
-                  @keyup.enter="handleLogin"
                 />
               </div>
               <p v-if="errors.username" class="text-xs text-destructive">{{ errors.username }}</p>
@@ -163,7 +162,6 @@ async function handlePasskeyLogin() {
                   class="pl-9"
                   autocomplete="current-password"
                   @input="generalError = ''"
-                  @keyup.enter="handleLogin"
                 />
               </div>
               <p v-if="errors.password" class="text-xs text-destructive">{{ errors.password }}</p>
@@ -191,7 +189,6 @@ async function handlePasskeyLogin() {
               type="submit"
               class="w-full gap-2 cursor-pointer touch-manipulation"
               :disabled="loading"
-              @click="handleLogin"
             >
               <Loader2 v-if="loading" class="h-4 w-4 animate-spin" />
               <span>{{ loading ? '登录中...' : '立即登录' }}</span>

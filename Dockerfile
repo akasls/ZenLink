@@ -2,7 +2,7 @@
 # 阶段 1: 构建前端和后端 (Build Stage)
 # 使用宿主机原生 CPU 架构进行编译 (零 QEMU 开销，秒级极速构建)
 # ==========================================
-FROM --platform=$BUILDPLATFORM node:20-alpine AS builder
+FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 
 WORKDIR /app
 
@@ -24,7 +24,7 @@ RUN npm run build
 # ==========================================
 # 阶段 2: 生产运行环境 (Production Runner)
 # ==========================================
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 
 WORKDIR /app
 

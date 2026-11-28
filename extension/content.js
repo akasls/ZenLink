@@ -1015,19 +1015,20 @@
       // 初始化各引擎加载状态骨架卡片
       let listHtml = '';
       currentProviders.forEach((p) => {
+        const safeP = escapeText(p);
         listHtml += `
-          <div class="zenlink-engine-card" id="zenlink-card-${p}">
+          <div class="zenlink-engine-card" id="zenlink-card-${safeP}">
             <div class="zenlink-engine-header">
               <div class="zenlink-engine-tag">
                 <span class="zenlink-engine-dot"></span>
-                <span>${getProviderName(p)}</span>
+                <span>${escapeText(getProviderName(p))}</span>
               </div>
-              <button class="zenlink-subcopy-btn" data-provider="${p}" title="复制此结果">
+              <button class="zenlink-subcopy-btn" data-provider="${safeP}" title="复制此结果">
                 <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
                 <span>复制</span>
               </button>
             </div>
-            <div class="zenlink-engine-content" id="zenlink-content-${p}">
+            <div class="zenlink-engine-content" id="zenlink-content-${safeP}">
               <div class="zenlink-loading">
                 <div class="zenlink-spinner"></div>
                 <span>正在请求翻译...</span>
@@ -1182,10 +1183,10 @@
         let opts = '<option value="">默认分类 (未归类)</option>';
         const tops = cats.filter((c) => !c.parent_id || c.parent_id === 0 || c.parent_id === '0');
         tops.forEach((top) => {
-          opts += `<option value="${top.id}">📁 ${escapeText(top.name)}</option>`;
+          opts += `<option value="${Number(top.id)}">📁 ${escapeText(top.name)}</option>`;
           const subs = cats.filter((c) => String(c.parent_id) === String(top.id));
           subs.forEach((sub) => {
-            opts += `<option value="${sub.id}">&nbsp;&nbsp;&nbsp;&nbsp;└ 📄 ${escapeText(sub.name)}</option>`;
+            opts += `<option value="${Number(sub.id)}">&nbsp;&nbsp;&nbsp;&nbsp;└ 📄 ${escapeText(sub.name)}</option>`;
           });
         });
         modalCatSelect.innerHTML = opts;

@@ -48,28 +48,44 @@ export const useSiteStore = defineStore('site', () => {
     if (appleTitleMeta) appleTitleMeta.setAttribute('content', name);
   }
 
+  function isSafeLogoUrl(url: string): boolean {
+    const u = url.trim();
+    if (!u) return false;
+    if (/^https?:\/\//i.test(u)) return true;
+    if (u.startsWith('/') && !u.startsWith('//')) return true;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(u)) return true;
+    return false;
+  }
+
   function updateFavicon() {
     if (typeof document === 'undefined') return;
-    const logo = siteLogo.value;
-    if (!logo) return;
+    const rawLogo = (siteLogo.value || '').trim();
+    const effectiveLogo = rawLogo && isSafeLogoUrl(rawLogo) ? rawLogo : '/favicon.svg';
+    const isSvg = effectiveLogo.endsWith('.svg') || effectiveLogo.includes('image/svg');
 
-    // 针对所有可能的 icon 与 apple-touch-icon 统一更新
+    // 针对所有可能的 icon 与 apple-touch-icon 统一更新（清空自定义 Logo 时自动恢复默认 /favicon.svg）
     const iconLinks = document.querySelectorAll<HTMLLinkElement>(
       "link[rel*='icon'], link[rel*='apple-touch-icon']"
     );
 
     if (iconLinks.length > 0) {
       iconLinks.forEach((link) => {
-        link.href = logo;
-        // 若非 svg 图片，移除可能导致现代浏览器渲染失败的 type="image/svg+xml"
-        if (!logo.endsWith('.svg') && !logo.includes('image/svg')) {
+        if (link.rel.includes('apple-touch-icon') && effectiveLogo === '/favicon.svg') {
+          link.href = '/apple-touch-icon.png';
+          link.removeAttribute('type');
+          return;
+        }
+        link.href = effectiveLogo;
+        if (isSvg) {
+          link.type = 'image/svg+xml';
+        } else {
           link.removeAttribute('type');
         }
       });
     } else {
       const link = document.createElement('link');
       link.rel = 'shortcut icon';
-      link.href = logo;
+      link.href = effectiveLogo;
       document.head.appendChild(link);
     }
   }

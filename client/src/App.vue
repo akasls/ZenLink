@@ -9,9 +9,8 @@ import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue';
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 
-onMounted(async () => {
-  await authStore.fetchUser();
-  await siteStore.fetchSettings();
+onMounted(() => {
+  Promise.all([authStore.fetchUser(), siteStore.fetchSettings()]);
 });
 </script>
 

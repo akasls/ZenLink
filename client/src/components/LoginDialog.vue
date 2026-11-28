@@ -176,7 +176,6 @@ async function handlePasskeyLogin() {
                 autofocus
                 autocomplete="username"
                 @input="generalError = ''"
-                @keyup.enter="handleLogin"
               />
             </div>
           </div>
@@ -197,7 +196,6 @@ async function handlePasskeyLogin() {
                 class="pl-9"
                 autocomplete="current-password"
                 @input="generalError = ''"
-                @keyup.enter="handleLogin"
               />
             </div>
           </div>
@@ -228,7 +226,6 @@ async function handlePasskeyLogin() {
               type="submit"
               class="w-full gap-2 cursor-pointer touch-manipulation"
               :disabled="loading"
-              @click="handleLogin"
             >
               <Loader2 v-if="loading" class="h-4 w-4 animate-spin" />
               <span>{{ loading ? '登录中...' : '立即登录' }}</span>

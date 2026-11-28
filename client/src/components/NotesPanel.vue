@@ -145,6 +145,7 @@ interface Note {
 interface NoteShareItem {
   id: string;
   note_id: number;
+  has_password?: boolean;
   password?: string | null;
   expires_at?: string | null;
   burn_after_reading: number;
@@ -1150,7 +1151,7 @@ function handlePreviewClick(e: MouseEvent) {
     if (!textContent) return;
 
     const oldText = editContent.value;
-    const escapedText = textContent.replace(/[.*+?^${}()|[\]\\]/g, "\\// ==================== AI 智能写作协同引擎 ====================");
+    const escapedText = textContent.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const regex = new RegExp("- \\[([ xX])\\]\\s*" + escapedText, "m");
     const match = oldText.match(regex);
     if (match) {
@@ -1228,6 +1229,9 @@ async function runAiAction(action: string, customInstruction = '') {
           if (dataStr === '[DONE]') break;
           try {
             const parsed = JSON.parse(dataStr);
+            if (parsed.error) {
+              toast.error(parsed.error);
+            }
             if (parsed.text) {
               fullGenerated += parsed.text;
             }
@@ -1425,14 +1429,24 @@ function exportMarkdownFile() {
   toast.success('Markdown 文件导出成功');
 }
 
+function escapeHtmlTitle(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function exportHtmlFile() {
   if (!selectedNote.value) return;
+  const safeTitle = escapeHtmlTitle(editTitle.value || '未命名笔记');
   const htmlBody = renderMarkdown(editContent.value);
   const fullHtml = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>${editTitle.value || '未命名笔记'}</title>
+<title>${safeTitle}</title>
 <style>
 body { max-width: 800px; margin: 40px auto; padding: 0 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.7; color: #333; }
 pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow-x: auto; }
@@ -1442,7 +1456,7 @@ th, td { border: 1px solid #ddd; padding: 8px 12px; }
 </style>
 </head>
 <body>
-<h1>${editTitle.value || '未命名笔记'}</h1>
+<h1>${safeTitle}</h1>
 ${htmlBody}
 </body>
 </html>`;
@@ -2160,7 +2174,7 @@ watch(
               v-model="editContent"
               class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 text-xs sm:text-[13px] font-mono bg-transparent text-foreground outline-none resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
               placeholder="在此撰写 Markdown 笔记内容，支持快捷键 (Ctrl+B/I/S, Tab缩进, 回车智能列表)..."
-              @keydown="handleTextareaKeyDown; setScrollSource('editor')"
+              @keydown="handleTextareaKeyDown($event); setScrollSource('editor')"
               @paste="handleNotesPaste"
               @focus="setScrollSource('editor')"
               @scroll="onEditorScroll"
@@ -2194,7 +2208,7 @@ watch(
             ref="previewWrapperRef"
             class="flex-1 h-full min-h-0 p-4 sm:p-6 overflow-y-auto bg-muted/10"
             @scroll="onPreviewScroll"
-            @click="handlePreviewClick; setScrollSource('preview')"
+            @click="handlePreviewClick($event); setScrollSource('preview')"
             @mouseenter="setScrollSource('preview')"
             @touchstart="setScrollSource('preview')"
           >
@@ -2307,7 +2321,7 @@ watch(
                     /share/{{ item.id }}
                   </div>
                   <div class="flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
-                    <span>密码: <strong class="text-foreground font-semibold">{{ item.password || '免密' }}</strong></span>
+                    <span>密码: <strong class="text-foreground font-semibold">{{ (item.has_password || item.password) ? '已加密' : '免密' }}</strong></span>
                     <span>访问: {{ item.views_count }} 次</span>
                     <span v-if="item.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
                   </div>

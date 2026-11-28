@@ -1,8 +1,92 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
 import { randomUUID } from 'crypto';
+
+function buildOpenAiEndpoint(rawBaseUrl: string, suffix: 'chat/completions' | 'models'): string {
+  const clean = (rawBaseUrl || 'https://api.deepseek.com/v1').trim().replace(/\/+$/, '');
+  if (suffix === 'chat/completions' && clean.endsWith('/chat/completions')) {
+    return clean;
+  }
+  if (suffix === 'models' && clean.endsWith('/models')) {
+    return clean;
+  }
+  return clean.endsWith('/v1') ? `${clean}/${suffix}` : `${clean}/v1/${suffix}`;
+}
+
+function getAiSettingsMap(): Record<string, string> {
+  const rows = dbHelper.all('SELECT key, value FROM ai_settings');
+  const map: Record<string, string> = {};
+  for (const row of rows) {
+    map[row.key] = row.value;
+  }
+  return map;
+}
+
+function initSseResponse(request: FastifyRequest, reply: FastifyReply): void {
+  // 继承 Fastify 已设置的 CORS 响应头并注入安全标头，避免 hijack/raw 绕过安全基线
+  const existingHeaders = reply.getHeaders();
+  for (const [k, v] of Object.entries(existingHeaders)) {
+    if (v !== undefined) {
+      reply.raw.setHeader(k, v as any);
+    }
+  }
+  reply.raw.setHeader('X-Content-Type-Options', 'nosniff');
+  reply.raw.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  reply.raw.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  reply.raw.setHeader('Content-Security-Policy', "default-src 'none'");
+  if (request.protocol === 'https') {
+    reply.raw.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
+  reply.raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
+  reply.raw.setHeader('Connection', 'keep-alive');
+  reply.raw.setHeader('X-Accel-Buffering', 'no');
+  reply.hijack();
+  reply.raw.flushHeaders();
+}
+
+function safeSseWrite(reply: FastifyReply, chunk: string): boolean {
+  if (reply.raw.writableEnded || reply.raw.destroyed) return false;
+  try {
+    reply.raw.write(chunk);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function safeSseEnd(reply: FastifyReply, emitDone = true): void {
+  if (reply.raw.writableEnded || reply.raw.destroyed) return;
+  try {
+    if (emitDone) {
+      reply.raw.write('data: [DONE]\n\n');
+    }
+    reply.raw.end();
+  } catch {}
+}
+
+const aiProjectUpdateSchema = z.object({
+  name: z.string().trim().min(1, '项目名称不能为空').max(100).optional(),
+  icon: z.string().max(100).optional(),
+  description: z.string().max(500).optional(),
+});
+
+const aiConversationUpdateSchema = z.object({
+  title: z.string().max(200).optional(),
+  role_id: z.string().max(100).optional(),
+  model: z.string().max(200).optional(),
+  icon: z.string().max(100).optional(),
+  project_id: z.string().max(100).nullable().optional(),
+  is_pinned: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+  is_archived: z.union([z.boolean(), z.number().int().min(0).max(1)]).optional(),
+});
+
+const aiMessageUpdateSchema = z.object({
+  content: z.string().max(500000).optional(),
+});
 
 export default async function aiRoutes(fastify: FastifyInstance) {
   // 1. 获取 AI 配置（需要登录鉴权，杜绝未授权敏感配置暴露）
@@ -64,29 +148,36 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
   // 2. 更新 AI 配置（需要登录）
   fastify.post('/api/ai/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = request.body as any;
+    const body = (request.body as any) || {};
     const { api_key, base_url, model, writing_model, bookmark_model, extension_model, system_prompt, available_models, all_models, temperature, top_p, max_tokens, reasoning_mode } = body;
 
     if (api_key !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', api_key]);
+      const cleanKey = String(api_key).trim();
+      if (!cleanKey.includes('••••')) {
+        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', cleanKey]);
+      }
     }
     if (base_url !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['base_url', base_url]);
+      const cleanUrl = String(base_url).trim();
+      if (cleanUrl && !isSafeUrl(cleanUrl)) {
+        return reply.status(400).send({ error: 'AI 接口地址 (base_url) 不合法或属于受保护的私有网段/环回地址' });
+      }
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['base_url', cleanUrl]);
     }
     if (model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['model', model]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['model', String(model)]);
     }
     if (writing_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['writing_model', writing_model]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['writing_model', String(writing_model)]);
     }
     if (bookmark_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['bookmark_model', bookmark_model]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['bookmark_model', String(bookmark_model)]);
     }
     if (extension_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['extension_model', extension_model]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['extension_model', String(extension_model)]);
     }
     if (system_prompt !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['system_prompt', system_prompt]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['system_prompt', String(system_prompt)]);
     }
     if (all_models !== undefined) {
       const allStr = typeof all_models === 'string' ? all_models : JSON.stringify(all_models);
@@ -97,16 +188,25 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['available_models', modelsStr]);
     }
     if (temperature !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['temperature', String(temperature)]);
+      const t = Number(temperature);
+      if (Number.isFinite(t) && t >= 0 && t <= 2) {
+        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['temperature', String(t)]);
+      }
     }
     if (top_p !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['top_p', String(top_p)]);
+      const p = Number(top_p);
+      if (Number.isFinite(p) && p >= 0 && p <= 1) {
+        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['top_p', String(p)]);
+      }
     }
     if (max_tokens !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['max_tokens', String(max_tokens)]);
+      const m = Math.floor(Number(max_tokens));
+      if (Number.isFinite(m) && m >= 1 && m <= 200000) {
+        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['max_tokens', String(m)]);
+      }
     }
     if (reasoning_mode !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['reasoning_mode', String(reasoning_mode)]);
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['reasoning_mode', String(Boolean(reasoning_mode))]);
     }
 
     saveDatabase();
@@ -128,30 +228,28 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       apiKey = row?.value || '';
     }
 
-    baseUrl = (baseUrl || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
-    const targetUrl = baseUrl.endsWith('/v1') ? `${baseUrl}/models` : `${baseUrl}/v1/models`;
+    const targetUrl = buildOpenAiEndpoint(baseUrl || 'https://api.deepseek.com/v1', 'models');
 
     if (!isSafeUrl(targetUrl)) {
       return reply.status(400).send({ error: '目标 AI 接口地址不合法或属于受保护的私有网段/环回地址' });
     }
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 6000);
       const res = await safeFetch(targetUrl, {
         headers: {
           'Authorization': `Bearer ${apiKey}`,
         },
         signal: controller.signal,
-      });
-      clearTimeout(timer);
+      }, 0);
 
       if (!res.ok) {
         const txt = await res.text();
         return reply.status(res.status).send({ error: `接口响应异常 (${res.status}): ${txt.slice(0, 150)}` });
       }
 
-      const data = await res.json();
+      const data: any = await res.json();
       let models: string[] = [];
       if (Array.isArray(data.data)) {
         models = data.data.map((m: any) => m.id).filter(Boolean);
@@ -166,7 +264,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
       return reply.send({ models });
     } catch (err: any) {
-      return reply.status(500).send({ error: `获取模型列表失败: ${err.message || err}` });
+      const reason = err?.name === 'AbortError' ? '请求超时' : '无法连接到目标 AI 服务';
+      return reply.status(502).send({ error: `获取模型列表失败: ${reason}` });
+    } finally {
+      clearTimeout(timer);
     }
   });
 
@@ -179,13 +280,13 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   // 2.2 创建项目
   fastify.post('/api/ai/projects', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = (request.body as any) || {};
-    const id = body.id || randomUUID();
-    const name = (body.name || '').trim();
+    const id = randomUUID();
+    const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
     if (!name) {
       return reply.status(400).send({ error: '项目名称不能为空' });
     }
-    const icon = body.icon || 'pi pi-folder';
-    const description = body.description || '';
+    const icon = typeof body.icon === 'string' ? body.icon.slice(0, 100) : 'pi pi-folder';
+    const description = typeof body.description === 'string' ? body.description.slice(0, 500) : '';
     const now = new Date().toISOString();
 
     dbHelper.run(
@@ -197,25 +298,24 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ project: proj });
   });
 
-  // 2.3 更新项目
+  // 2.3 更新项目（单条 SQL 合并更新）
   fastify.put('/api/ai/projects/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body as any) || {};
-    const { name, icon, description } = body;
+    const { name, icon, description } = aiProjectUpdateSchema.parse(request.body || {});
     const now = new Date().toISOString();
 
-    if (name !== undefined) {
-      const trimmed = String(name).trim();
-      if (!trimmed) return reply.status(400).send({ error: '项目名称不能为空' });
-      dbHelper.run('UPDATE ai_projects SET name = ?, updated_at = ? WHERE id = ?', [trimmed, now, id]);
+    const fields: string[] = [];
+    const values: any[] = [];
+    if (name !== undefined) { fields.push('name = ?'); values.push(name); }
+    if (icon !== undefined) { fields.push('icon = ?'); values.push(icon); }
+    if (description !== undefined) { fields.push('description = ?'); values.push(description); }
+
+    if (fields.length > 0) {
+      fields.push('updated_at = ?');
+      values.push(now, id);
+      dbHelper.run(`UPDATE ai_projects SET ${fields.join(', ')} WHERE id = ?`, values);
+      saveDatabase();
     }
-    if (icon !== undefined) {
-      dbHelper.run('UPDATE ai_projects SET icon = ?, updated_at = ? WHERE id = ?', [icon, now, id]);
-    }
-    if (description !== undefined) {
-      dbHelper.run('UPDATE ai_projects SET description = ?, updated_at = ? WHERE id = ?', [description, now, id]);
-    }
-    saveDatabase();
     const proj = dbHelper.get('SELECT * FROM ai_projects WHERE id = ?', [id]);
     return reply.send({ success: true, project: proj });
   });
@@ -254,13 +354,13 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   // 4. 创建新会话
   fastify.post('/api/ai/conversations', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = (request.body as any) || {};
-    const id = body.id || randomUUID();
-    const title = body.title || '新对话';
+    const id = randomUUID();
+    const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : '新对话';
     const defaultModelRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['model']);
-    const model = body.model || defaultModelRow?.value || '';
-    const role_id = body.role_id || 'default';
-    const icon = body.icon || '';
-    const project_id = body.project_id || null;
+    const model = typeof body.model === 'string' && body.model ? body.model : (defaultModelRow?.value || '');
+    const role_id = typeof body.role_id === 'string' && body.role_id ? body.role_id : 'default';
+    const icon = typeof body.icon === 'string' ? body.icon : '';
+    const project_id = typeof body.project_id === 'string' && body.project_id ? body.project_id : null;
     const is_pinned = body.is_pinned ? 1 : 0;
     const is_archived = body.is_archived ? 1 : 0;
     const now = new Date().toISOString();
@@ -275,35 +375,28 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ conversation: conv });
   });
 
-  // 4.1 更新会话（重命名标题 / 角色 / 模型 / 图标 / 项目归属 / 置顶 / 归档）
+  // 4.1 更新会话（单条 SQL 合并更新：标题 / 角色 / 模型 / 图标 / 项目归属 / 置顶 / 归档）
   fastify.put('/api/ai/conversations/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body as any) || {};
-    const { title, role_id, model, icon, project_id, is_pinned, is_archived } = body;
+    const { title, role_id, model, icon, project_id, is_pinned, is_archived } = aiConversationUpdateSchema.parse(request.body || {});
     const now = new Date().toISOString();
 
-    if (title !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET title = ?, updated_at = ? WHERE id = ?', [title, now, id]);
+    const fields: string[] = [];
+    const values: any[] = [];
+    if (title !== undefined) { fields.push('title = ?'); values.push(title); }
+    if (icon !== undefined) { fields.push('icon = ?'); values.push(icon); }
+    if (role_id !== undefined) { fields.push('role_id = ?'); values.push(role_id); }
+    if (model !== undefined) { fields.push('model = ?'); values.push(model); }
+    if (project_id !== undefined) { fields.push('project_id = ?'); values.push(project_id || null); }
+    if (is_pinned !== undefined) { fields.push('is_pinned = ?'); values.push(is_pinned ? 1 : 0); }
+    if (is_archived !== undefined) { fields.push('is_archived = ?'); values.push(is_archived ? 1 : 0); }
+
+    if (fields.length > 0) {
+      fields.push('updated_at = ?');
+      values.push(now, id);
+      dbHelper.run(`UPDATE ai_conversations SET ${fields.join(', ')} WHERE id = ?`, values);
+      saveDatabase();
     }
-    if (icon !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET icon = ?, updated_at = ? WHERE id = ?', [icon, now, id]);
-    }
-    if (role_id !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET role_id = ?, updated_at = ? WHERE id = ?', [role_id, now, id]);
-    }
-    if (model !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET model = ?, updated_at = ? WHERE id = ?', [model, now, id]);
-    }
-    if (project_id !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET project_id = ?, updated_at = ? WHERE id = ?', [project_id || null, now, id]);
-    }
-    if (is_pinned !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET is_pinned = ?, updated_at = ? WHERE id = ?', [is_pinned ? 1 : 0, now, id]);
-    }
-    if (is_archived !== undefined) {
-      dbHelper.run('UPDATE ai_conversations SET is_archived = ?, updated_at = ? WHERE id = ?', [is_archived ? 1 : 0, now, id]);
-    }
-    saveDatabase();
     const conv = dbHelper.get('SELECT * FROM ai_conversations WHERE id = ?', [id]);
     return reply.send({ success: true, conversation: conv });
   });
@@ -336,10 +429,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
     if (apiKey && model) {
       try {
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const targetUrl = cleanBaseUrl.endsWith('/chat/completions')
-          ? cleanBaseUrl
-          : `${cleanBaseUrl}/chat/completions`;
+        const targetUrl = buildOpenAiEndpoint(baseUrl, 'chat/completions');
 
         const promptMessages = [
           {
@@ -353,39 +443,46 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           },
         ];
 
+        if (!isSafeUrl(targetUrl)) {
+          throw new Error('AI 服务目标地址受保护');
+        }
+
         const controller = new AbortController();
         const timeout = setTimeout(() => controller.abort(), 15000);
-        const res = await fetch(targetUrl, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            model,
-            messages: promptMessages,
-            temperature: 0.5,
-            max_tokens: 60,
-            stream: false,
-          }),
-          signal: controller.signal,
-        });
-        clearTimeout(timeout);
+        try {
+          const res = await safeFetch(targetUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKey}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: promptMessages,
+              temperature: 0.5,
+              max_tokens: 60,
+              stream: false,
+            }),
+            signal: controller.signal,
+          }, 0);
 
-        if (res.ok) {
-          const data: any = await res.json();
-          let title = data.choices?.[0]?.message?.content?.trim() || '';
-          title = title.replace(/^["'《「『【]+|["'》」』】]+$/g, '').trim();
-          if (title.length > 20) title = title.slice(0, 20);
-          if (title) {
-            dbHelper.run('UPDATE ai_conversations SET title = ?, updated_at = ? WHERE id = ?', [
-              title,
-              new Date().toISOString(),
-              id,
-            ]);
-            saveDatabase();
-            return reply.send({ success: true, title });
+          if (res.ok) {
+            const data: any = await res.json();
+            let title = data.choices?.[0]?.message?.content?.trim() || '';
+            title = title.replace(/^["'《「『【]+|["'》」』】]+$/g, '').trim();
+            if (title.length > 20) title = title.slice(0, 20);
+            if (title) {
+              dbHelper.run('UPDATE ai_conversations SET title = ?, updated_at = ? WHERE id = ?', [
+                title,
+                new Date().toISOString(),
+                id,
+              ]);
+              saveDatabase();
+              return reply.send({ success: true, title });
+            }
           }
+        } finally {
+          clearTimeout(timeout);
         }
       } catch (err) {
         // AI 请求超时或异常，平滑降级
@@ -431,20 +528,27 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   // 7.1 编辑某条消息
   fastify.put('/api/ai/messages/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const body = (request.body as any) || {};
-    const { content } = body;
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的消息 ID' });
+    }
+    const { content } = aiMessageUpdateSchema.parse(request.body || {});
     if (content !== undefined) {
-      dbHelper.run('UPDATE ai_messages SET content = ? WHERE id = ?', [content, id]);
+      dbHelper.run('UPDATE ai_messages SET content = ? WHERE id = ?', [content, numId]);
       saveDatabase();
     }
-    const msg = dbHelper.get('SELECT * FROM ai_messages WHERE id = ?', [id]);
+    const msg = dbHelper.get('SELECT * FROM ai_messages WHERE id = ?', [numId]);
     return reply.send({ success: true, message: msg });
   });
 
   // 7.2 删除某条消息
   fastify.delete('/api/ai/messages/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    dbHelper.run('DELETE FROM ai_messages WHERE id = ?', [id]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的消息 ID' });
+    }
+    dbHelper.run('DELETE FROM ai_messages WHERE id = ?', [numId]);
     saveDatabase();
     return reply.send({ success: true });
   });
@@ -452,14 +556,18 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   // 7.3 截断会话：删除某条消息及其之后的所有消息 (用于编辑历史提问重新生成)
   fastify.delete('/api/ai/conversations/:id/messages-from/:messageId', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id, messageId } = request.params as { id: string; messageId: string };
-    dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ? AND id >= ?', [id, Number(messageId)]);
+    const numMsgId = Number(messageId);
+    if (!Number.isInteger(numMsgId) || numMsgId <= 0) {
+      return reply.status(400).send({ error: '无效的消息 ID' });
+    }
+    dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ? AND id >= ?', [id, numMsgId]);
     saveDatabase();
     return reply.send({ success: true });
   });
 
   // 8. 流式对话接口 (SSE / Streaming Completion，支持私密模式不留痕)
   fastify.post('/api/ai/chat', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = request.body as any;
+    const body = (request.body as any) || {};
     let {
       conversation_id,
       message,
@@ -475,7 +583,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       scene,
     } = body;
 
-    if (!message || !message.trim()) {
+    if (typeof message !== 'string' || !message.trim()) {
       return reply.status(400).send({ error: '消息内容不能为空' });
     }
 
@@ -520,40 +628,37 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       }
     }
 
-    // 读取 AI 设置
-    const keyRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['api_key']);
-    const urlRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['base_url']);
-    const modelRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['model']);
-    const extensionModelRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['extension_model']);
-    const promptRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['system_prompt']);
-
-    const apiKey = keyRow?.value || process.env.OPENAI_API_KEY || '';
-    const baseUrl = urlRow?.value || process.env.OPENAI_BASE_URL || 'https://api.deepseek.com/v1';
+    // 一次读取全部 AI 设置（消除 N+1 单条查询）
+    const aiCfg = getAiSettingsMap();
+    const apiKey = aiCfg.api_key || process.env.OPENAI_API_KEY || '';
+    const baseUrl = aiCfg.base_url || process.env.OPENAI_BASE_URL || 'https://api.deepseek.com/v1';
 
     // 浏览器插件模型解析规则：如果标记了 scene === 'extension' 且未显式指定覆盖模型，优先采用插件专属模型，未设置则跟随全局默认模型
-    const extensionModel = extensionModelRow?.value?.trim();
-    const globalDefaultModel = modelRow?.value?.trim() || '';
-    let model = requestModel;
+    const extensionModel = (aiCfg.extension_model || '').trim();
+    const globalDefaultModel = (aiCfg.model || '').trim();
+    let model = typeof requestModel === 'string' ? requestModel.trim() : '';
     if (scene === 'extension') {
-      model = requestModel || extensionModel || globalDefaultModel;
+      model = model || extensionModel || globalDefaultModel;
     } else if (!model) {
       model = globalDefaultModel;
     }
 
-    const systemPrompt = custom_prompt || promptRow?.value || '你是一个知识渊博、高效简洁的智能全能助理。';
+    const systemPrompt = custom_prompt || aiCfg.system_prompt || '你是一个知识渊博、高效简洁的智能全能助理。';
 
     let messages: any[] = [];
     if (is_private) {
       const hist = Array.isArray(clientHistory) ? clientHistory.slice(-20) : [];
       messages = [
         { role: 'system', content: systemPrompt },
-        ...hist.map((m: any) => ({ role: m.role, content: m.content })),
+        ...hist
+          .filter((m: any) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+          .map((m: any) => ({ role: m.role, content: m.content })),
         { role: 'user', content: message },
       ];
     } else {
-      // 取该会话最近 20 条历史消息
+      // 取该会话最近 20 条历史消息（先按 id DESC 取最新 20 条，再正序排列）
       const history = dbHelper.all(
-        'SELECT role, content FROM ai_messages WHERE conversation_id = ? ORDER BY id ASC LIMIT 20',
+        'SELECT role, content FROM (SELECT id, role, content FROM ai_messages WHERE conversation_id = ? ORDER BY id DESC LIMIT 20) ORDER BY id ASC',
         [conversation_id]
       );
       messages = [
@@ -562,20 +667,22 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       ];
     }
 
-    // 设置 SSE Header 并立刻下发 Header 建立真实双向流
-    reply.raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
-    reply.raw.setHeader('Connection', 'keep-alive');
-    reply.raw.setHeader('X-Accel-Buffering', 'no');
-    reply.raw.flushHeaders();
+    // 继承 CORS 与安全标头并建立 SSE 双向流
+    initSseResponse(request, reply);
+    let clientClosed = false;
+    const upstreamAbortController = new AbortController();
+    request.raw.on('close', () => {
+      clientClosed = true;
+      if (!upstreamAbortController.signal.aborted) {
+        upstreamAbortController.abort();
+      }
+    });
 
-    // 如果用户配置了 API Key，调用真实大模型接口
-    if (apiKey) {
+    // 如果用户配置了 API Key 且指定了有效模型，调用真实大模型接口
+    if (apiKey && model) {
+      const streamTimer = setTimeout(() => upstreamAbortController.abort(), 180_000);
       try {
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const targetUrl = cleanBaseUrl.endsWith('/chat/completions')
-          ? cleanBaseUrl
-          : `${cleanBaseUrl}/chat/completions`;
+        const targetUrl = buildOpenAiEndpoint(baseUrl, 'chat/completions');
 
         const llmPayload: any = {
           model,
@@ -586,14 +693,14 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         if (typeof top_p === 'number') llmPayload.top_p = top_p;
         if (typeof max_tokens === 'number' && max_tokens > 0) llmPayload.max_tokens = max_tokens;
 
-        const upstreamAbortController = new AbortController();
-        request.raw.on('close', () => {
-          if (!upstreamAbortController.signal.aborted) {
-            upstreamAbortController.abort();
-          }
-        });
+        if (!isSafeUrl(targetUrl)) {
+          const errData = `AI 服务地址被拦截: 目标地址属于受保护的私有网段/环回地址`;
+          safeSseWrite(reply, `data: ${JSON.stringify({ text: errData, conversation_id })}\n\n`);
+          safeSseEnd(reply, true);
+          return;
+        }
 
-        const response = await fetch(targetUrl, {
+        const response = await safeFetch(targetUrl, {
           method: 'POST',
           signal: upstreamAbortController.signal,
           headers: {
@@ -601,19 +708,40 @@ export default async function aiRoutes(fastify: FastifyInstance) {
             Authorization: `Bearer ${apiKey}`,
           },
           body: JSON.stringify(llmPayload),
-        });
+        }, 0);
         if (!response.ok) {
-          const errText = await response.text();
+          const errText = (await response.text()).slice(0, 300);
           const errData = `AI 服务响应错误 (${response.status}): ${errText}`;
-          reply.raw.write(`data: ${JSON.stringify({ text: errData, conversation_id })}\n\n`);
-          reply.raw.write('data: [DONE]\n\n');
-          reply.raw.end();
+          safeSseWrite(reply, `data: ${JSON.stringify({ text: errData, conversation_id })}\n\n`);
+          safeSseEnd(reply, true);
           return;
         }
 
         const reader = response.body?.getReader();
         const decoder = new TextDecoder('utf-8');
         let fullAiText = '';
+        let sentDone = false;
+
+        const processSseLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const dataStr = trimmed.slice(5).trim();
+          if (dataStr === '[DONE]') {
+            if (!sentDone) {
+              sentDone = true;
+              safeSseWrite(reply, 'data: [DONE]\n\n');
+            }
+            return;
+          }
+          try {
+            const parsed = JSON.parse(dataStr);
+            const delta = parsed.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              fullAiText += delta;
+              safeSseWrite(reply, `data: ${JSON.stringify({ text: delta, conversation_id })}\n\n`);
+            }
+          } catch {}
+        };
 
         if (reader) {
           let buffer = '';
@@ -623,25 +751,14 @@ export default async function aiRoutes(fastify: FastifyInstance) {
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
             buffer = lines.pop() || '';
-
             for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith('data:')) continue;
-              const dataStr = trimmed.slice(5).trim();
-              if (dataStr === '[DONE]') {
-                reply.raw.write('data: [DONE]\n\n');
-                continue;
-              }
-              try {
-                const parsed = JSON.parse(dataStr);
-                const delta = parsed.choices?.[0]?.delta?.content || '';
-                if (delta) {
-                  fullAiText += delta;
-                  reply.raw.write(`data: ${JSON.stringify({ text: delta, conversation_id })}\n\n`);
-                }
-              } catch {
-                // ignore chunk parse error
-              }
+              processSseLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const line of buffer.split('\n')) {
+              processSseLine(line);
             }
           }
         }
@@ -659,26 +776,30 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           saveDatabase();
         }
 
-        reply.raw.write('data: [DONE]\n\n');
-        reply.raw.end();
+        safeSseEnd(reply, !sentDone);
       } catch (err: any) {
-        reply.raw.write(`data: ${JSON.stringify({ text: `\n\n[连接大模型 API 异常: ${err.message}]`, conversation_id })}\n\n`);
-        reply.raw.write('data: [DONE]\n\n');
-        reply.raw.end();
+        if (!clientClosed) {
+          const reason = err?.name === 'AbortError' ? '响应超时' : '上游服务连接失败';
+          safeSseWrite(reply, `data: ${JSON.stringify({ text: `\n\n[连接大模型 API 异常: ${reason}]`, conversation_id })}\n\n`);
+          safeSseEnd(reply, true);
+        }
+      } finally {
+        clearTimeout(streamTimer);
       }
     } else {
-      // 若未配置 API Key，提供高质量即时交互演示与提示
+      // 若未配置 API Key 或模型，提供高质量即时交互演示与提示
       const mockResponses = generateMockResponse(message);
       let fullMockText = '';
 
       for (const chunk of mockResponses) {
+        if (clientClosed) break;
         fullMockText += chunk;
-        reply.raw.write(`data: ${JSON.stringify({ text: chunk, conversation_id })}\n\n`);
+        if (!safeSseWrite(reply, `data: ${JSON.stringify({ text: chunk, conversation_id })}\n\n`)) break;
         await new Promise(r => setTimeout(r, 45));
       }
 
       // 保存模拟回复（私密模式不落库）
-      if (!is_private) {
+      if (!is_private && fullMockText) {
         dbHelper.run(
           'INSERT INTO ai_messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)',
           [conversation_id, 'assistant', fullMockText, new Date().toISOString()]
@@ -690,57 +811,52 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         saveDatabase();
       }
 
-      reply.raw.write('data: [DONE]\n\n');
-      reply.raw.end();
+      safeSseEnd(reply, true);
     }
   });
 
   // 9. 笔记专享 AI 智能写作协同助手 (流式 SSE)
   fastify.post('/api/ai/writing-assistant', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = request.body as any;
+    const body = (request.body as any) || {};
     const { action = 'continue', content = '', context = '', instruction = '', model: requestModel } = body;
 
     if (!content && !context && action !== 'continue') {
       return reply.status(400).send({ error: '内容不能为空' });
     }
 
-    // 读取 AI 配置
-    const keyRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['api_key']);
-    const urlRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['base_url']);
-    const modelRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['model']);
-    const writingModelRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['writing_model']);
-
-    const apiKey = keyRow?.value || process.env.OPENAI_API_KEY || '';
-    const baseUrl = urlRow?.value || process.env.OPENAI_BASE_URL || 'https://api.deepseek.com/v1';
-    const model = requestModel || writingModelRow?.value || modelRow?.value || '';
+    // 一次读取 AI 配置
+    const aiCfg = getAiSettingsMap();
+    const apiKey = aiCfg.api_key || process.env.OPENAI_API_KEY || '';
+    const baseUrl = aiCfg.base_url || process.env.OPENAI_BASE_URL || 'https://api.deepseek.com/v1';
+    const model = (typeof requestModel === 'string' && requestModel.trim()) || (aiCfg.writing_model || '').trim() || (aiCfg.model || '').trim() || '';
 
     const { system, userInstruction } = getWritingPrompt(action, instruction);
     const userMessageContent = context
       ? `${userInstruction}\n\n【前文背景】:\n${context}\n\n【待处理文本】:\n${content}`
       : `${userInstruction}\n\n${content}`;
 
-    reply.raw.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    reply.raw.setHeader('Cache-Control', 'no-cache, no-transform');
-    reply.raw.setHeader('Connection', 'keep-alive');
-    reply.raw.setHeader('X-Accel-Buffering', 'no');
-    reply.raw.flushHeaders();
+    initSseResponse(request, reply);
+    let clientClosed = false;
+    const controller = new AbortController();
+    request.raw.on('close', () => {
+      clientClosed = true;
+      if (!controller.signal.aborted) {
+        controller.abort();
+      }
+    });
 
     if (apiKey && model) {
+      const timer = setTimeout(() => controller.abort(), 120_000);
       try {
-        const cleanBaseUrl = baseUrl.replace(/\/+$/, '');
-        const targetUrl = cleanBaseUrl.endsWith('/chat/completions')
-          ? cleanBaseUrl
-          : `${cleanBaseUrl}/chat/completions`;
+        const targetUrl = buildOpenAiEndpoint(baseUrl, 'chat/completions');
 
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 60000);
-        request.raw.on('close', () => {
-          if (!controller.signal.aborted) {
-            controller.abort();
-          }
-        });
+        if (!isSafeUrl(targetUrl)) {
+          safeSseWrite(reply, `data: ${JSON.stringify({ error: `AI 服务地址被拦截: 目标地址属于受保护的私有网段/环回地址` })}\n\n`);
+          safeSseEnd(reply, true);
+          return;
+        }
 
-        const upstreamRes = await fetch(targetUrl, {
+        const upstreamRes = await safeFetch(targetUrl, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -755,65 +871,77 @@ export default async function aiRoutes(fastify: FastifyInstance) {
             stream: true,
           }),
           signal: controller.signal,
-        });
-
-        clearTimeout(timer);
+        }, 0);
 
         if (!upstreamRes.ok) {
-          const errBody = await upstreamRes.text();
-          reply.raw.write(`data: ${JSON.stringify({ error: `大模型请求异常 (${upstreamRes.status}): ${errBody}` })}\n\n`);
-          reply.raw.write('data: [DONE]\n\n');
-          reply.raw.end();
+          const errBody = (await upstreamRes.text()).slice(0, 300);
+          safeSseWrite(reply, `data: ${JSON.stringify({ error: `大模型请求异常 (${upstreamRes.status}): ${errBody}` })}\n\n`);
+          safeSseEnd(reply, true);
           return;
         }
 
         const reader = upstreamRes.body?.getReader();
         const decoder = new TextDecoder('utf-8');
+        let sentDone = false;
+
+        const processLine = (line: string) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith('data:')) return;
+          const dataStr = trimmed.slice(5).trim();
+          if (dataStr === '[DONE]') {
+            if (!sentDone) {
+              sentDone = true;
+              safeSseWrite(reply, 'data: [DONE]\n\n');
+            }
+            return;
+          }
+          try {
+            const parsed = JSON.parse(dataStr);
+            const delta = parsed.choices?.[0]?.delta?.content || '';
+            if (delta) {
+              safeSseWrite(reply, `data: ${JSON.stringify({ text: delta })}\n\n`);
+            }
+          } catch {}
+        };
 
         if (reader) {
           let buffer = '';
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-
             buffer += decoder.decode(value, { stream: true });
             const lines = buffer.split('\n');
             buffer = lines.pop() || '';
-
             for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed.startsWith('data:')) continue;
-              const dataStr = trimmed.slice(5).trim();
-              if (dataStr === '[DONE]') {
-                reply.raw.write('data: [DONE]\n\n');
-                continue;
-              }
-              try {
-                const parsed = JSON.parse(dataStr);
-                const delta = parsed.choices?.[0]?.delta?.content || '';
-                if (delta) {
-                  reply.raw.write(`data: ${JSON.stringify({ text: delta })}\n\n`);
-                }
-              } catch {}
+              processLine(line);
+            }
+          }
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const line of buffer.split('\n')) {
+              processLine(line);
             }
           }
         }
-        reply.raw.write('data: [DONE]\n\n');
-        reply.raw.end();
+        safeSseEnd(reply, !sentDone);
       } catch (err: any) {
-        reply.raw.write(`data: ${JSON.stringify({ error: `生成中断或失败: ${err.message}` })}\n\n`);
-        reply.raw.write('data: [DONE]\n\n');
-        reply.raw.end();
+        if (!clientClosed) {
+          const reason = err?.name === 'AbortError' ? '响应超时' : '上游服务连接失败';
+          safeSseWrite(reply, `data: ${JSON.stringify({ error: `生成中断或失败: ${reason}` })}\n\n`);
+          safeSseEnd(reply, true);
+        }
+      } finally {
+        clearTimeout(timer);
       }
     } else {
       // 模拟智能写作助手回复
       const mockChunks = generateMockWritingResponse(action, content, instruction);
       for (const chunk of mockChunks) {
-        reply.raw.write(`data: ${JSON.stringify({ text: chunk })}\n\n`);
+        if (clientClosed) break;
+        if (!safeSseWrite(reply, `data: ${JSON.stringify({ text: chunk })}\n\n`)) break;
         await new Promise(r => setTimeout(r, 20));
       }
-      reply.raw.write('data: [DONE]\n\n');
-      reply.raw.end();
+      safeSseEnd(reply, true);
     }
   });
 }

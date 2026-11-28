@@ -1,48 +1,24 @@
-# ZenLink - 现代全能网址导航、云笔记与 AI 智能工作台
+# ZenLink
 
-[![GitHub Workflow](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml/badge.svg)](https://github.com/akasls/ZenLink/actions)
-[![Docker Image](https://img.shields.io/badge/docker-ghcr.io%2Fakasls%2Fzenlink-blue.svg)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Build Docker Image](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml/badge.svg)](https://github.com/akasls/ZenLink/actions)
+[![Docker Image](https://img.shields.io/badge/docker-ghcr.io%2Fakasls%2Fzenlink-18181b.svg)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-ZenLink 是一个高颜值、极速响应、开箱即用的现代化自建网址导航、在线云笔记与多轨 AI 智能助手平台。支持单容器极简部署、全平台响应式适配、无缝多模型调度与生产级安全防护。
+ZenLink 是一款极简、高速、单容器自托管的个人工作台，集成 **网址导航**、**Markdown 云笔记**、**多模型 AI 助手** 与 **浏览器扩展**。
 
----
+## 项目简介
 
-## ✨ 核心特性
-
-- 🚀 **极速响应与高性能架构**：
-  - 核心接口响应时延均在 **10ms ~ 28ms** 内；
-  - **Favicon 本地磁盘永久持久化**：首次抓取永久落盘，前台访问 0 外部网络请求，100% 磁盘直读与长效不可变强缓存；
-  - **并发竞争拉取**：Favicon 多源候选采用 `Promise.any` 并发竞争，抓取耗时由数秒降至 300ms 以内。
-- 🧭 **智能网址导航与书签管理**：
-  - 拖拽重排、多层级分类树、私密书签/分类隔离；
-  - **AI 智能导航解析**：自动抓取网站元数据并提炼极简标题与 **100% 地道纯简体中文简介**，内置知名站点中文知识库与自动二次中译兜底。
-- 🤖 **三轨解耦 AI 助手体系**：
-  - **独立解耦调度**：对话主模型 (`model`)、笔记写作模型 (`writing_model`)、导航解析模型 (`bookmark_model`) 互不干扰；
-  - **AI 智能对话**：多会话管理、角色预设记忆、按最新活动时间倒序排列、流式打字机渲染；
-  - **XSS 免疫**：全链路接入 `DOMPurify` 进行 Markdown 安全清洗，彻底防御脚本注入。
-- 📝 **在线云笔记与安全分享**：
-  - Markdown 即时编辑、自动提取标签与标签筛选归类；
-  - **安全短链分享**：免登录公开直达、访问密码提取保护、**阅后即焚**自动销毁。
-- 🛡️ **生产级深度攻防加固**：
-  - **SSRF 深度阻断**：严格过滤私有网段、本地环回、云元数据及进制变形；
-  - **路径穿越隔离**：磁盘文件直读白名单化，拒绝目录穿越；
-  - **SQL 注入免疫**：全量参数化预编译绑定；
-  - **多因素认证**：支持账号密码 + TOTP 2FA + WebAuthn (Passkey) 生物识别登录。
+- **网址导航**：二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取与简介提炼、Favicon 本地磁盘持久化缓存。
+- **在线云笔记**：Markdown 实时编辑与标签/分类归档、本地与 Cloudflare R2 附件存储、安全短链分享（公开、密码保护、阅后即焚）。
+- **AI 智能工作台**：支持 OpenAI 兼容接口，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持流式输出、角色预设与私密无痕模式。
+- **生产级安全**：SQL 参数化查询、SSRF 私有网段与 DNS Rebinding 拦截、严格 CSP/CORS 策略、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录。
+- **技术栈**：Vue 3 + TypeScript + Pinia + Tailwind CSS + Radix Vue (Shadcn 风格) + Fastify + sql.js (WASM SQLite)，支持 PWA 安装与 `linux/amd64` / `linux/arm64` 多架构 Docker 部署。
 
 ---
 
-## 🛠️ 技术栈
+## 安装说明
 
-- **前端**：Vue 3 (Composition API) + TypeScript + Pinia + Vue Router + Element Plus + Tailwind CSS + DOMPurify
-- **后端**：Node.js + Fastify + TypeScript + SQL.js (WASM SQLite) + SimpleWebAuthn
-- **部署**：Docker (多架构 `linux/amd64`, `linux/arm64`) + GitHub Actions CI/CD
-
----
-
-## 🐳 Docker 一键实机部署
-
-### 方式一：Docker Run 极简一行启动（推荐）
+### 1. Docker Run（推荐）
 
 ```bash
 docker run -d \
@@ -53,20 +29,11 @@ docker run -d \
   ghcr.io/akasls/zenlink:latest
 ```
 
-> 💡 **极简提示**：
-> - **无需手动填写任何密钥**！系统首次启动时会自动生成 256 位强随机 `JWT_SECRET` 并持久化保存在挂载的数据卷中，容器重启或平滑升级时自动加载，用户会话永不丢失。
-> - 容器数据（SQLite 数据库、Favicon 磁盘缓存、附件上传等）均自动保存在宿主机的 `zenlink_data` 目录中。
-> - 浏览器访问：`http://你的服务器IP:3000`
+### 2. Docker Compose
 
----
-
-### 方式二：Docker Compose 编排启动
-
-创建 `docker-compose.yml` 文件：
+创建 `docker-compose.yml`：
 
 ```yaml
-version: '3.8'
-
 services:
   zenlink:
     image: ghcr.io/akasls/zenlink:latest
@@ -83,32 +50,58 @@ services:
       retries: 3
 ```
 
-启动命令：
+启动服务：
 
 ```bash
 docker compose up -d
 ```
 
----
+### 首次登录与常用环境变量
 
-## 💻 本地源码开发
+- 访问地址：`http://<服务器IP>:3000`
+- 管理员账号：`admin`
+- 初始密码：首次启动自动生成随机高强度密码并输出到容器日志，也可在宿主机数据卷 `zenlink_data/.initial_admin_password` 中查看，或通过环境变量指定：
+
+| 环境变量 | 说明 | 默认值 |
+| --- | --- | --- |
+| `PORT` | 服务监听端口 | `3000` |
+| `JWT_SECRET` | JWT 签名密钥（不填则自动生成并持久化至数据卷） | 自动生成 |
+| `ADMIN_PASSWORD` | 首次建库时指定的管理员初始密码 | 随机生成 |
+| `RESET_ADMIN_PASSWORD` | 重置既有实例的管理员密码并强制注销旧会话 | — |
+
+### 3. 本地源码开发（Node.js ≥ 22）
 
 ```bash
-# 1. 安装依赖
 npm install
-
-# 2. 启动本地开发服务 (前端 Vite + 后端 Fastify)
-npm run dev
-
-# 3. 生产打包构建
-npm run build
-
-# 4. 生产运行
-npm start
+npm run dev      # 启动前端 (5173) 与后端 (3000)
+npm run build    # 构建前端与后端生产产物
+npm test         # 运行全量功能与黑盒安全测试
 ```
 
 ---
 
-## 📄 License
+## 更新日志
 
-[MIT License](LICENSE) © 2026 ZenLink
+### v1.2.0 (2026-11-28)
+
+- **视觉与图标重构**：全新设计极简几何双链 `Z` 风格项目图标，统一更新 Web Favicon、PWA（192/512/Apple Touch）与浏览器扩展全套图标，同步收敛主题色为深炭黑 Zinc 体系。
+- **控制台与交互修复**：修复 `AdminPanel` 中 `DialogDescription` 未解析的 Vue 警告，为全站所有弹窗补齐无障碍 `DialogDescription`；修复登录表单回车重复提交、书签删除缺少二次确认、未登录态与 401 失效同步等交互问题。
+- **全链路性能提速**：
+  - 后端新增 Brotli/Gzip 响应压缩（`@fastify/compress`）、弱 ETag 条件请求（`304 Not Modified` 毫秒级返回）、关键查询 SQL 复合索引与异步防抖落盘、新增批量分类排序接口 `PUT /api/categories/reorder`。
+  - 前端拆分 `AdminPanel` / `NotesPanel` / `AIChatPanel` 及弹窗为按需异步块，消除多分类下 `O(N²)` 重复过滤，书签卡片移除大列表 Tooltip 挂载开销并引入 `content-visibility: auto`，支持本地毫秒级即时搜索与 Markdown 渲染 LRU 缓存。
+- **全量安全审计与加固**：
+  - 加固分享笔记附件鉴权：加密分享须先通过密码校验并签发作用域限定 HttpOnly Cookie（`share_access`），杜绝未验密直接访问附件。
+  - 加固 `safeFetch` 跨源重定向时剥离敏感认证头、禁用 AI 接口 302 跳转、AI SSE 流式响应继承安全头、全端拦截 `javascript:`/`vbscript:` 等危险协议 URL、扩展层加固 DOM 与消息来源校验。
+  - 安全黑盒回归测试扩展至 **93 项**并 100% 通过，升级 Docker 基础镜像至 `node:22-alpine`，全量依赖 `npm audit` 0 漏洞。
+
+### v1.1.0
+
+- 全面迁移至 Shadcn 极简视觉体系（Tailwind CSS + Radix Vue + Lucide 图标）。
+- 完善在线云笔记（Markdown 编辑、标签、附件存储、安全短链/阅后即焚分享）与多模型 AI 工作台。
+- 新增 Chrome/Edge MV3 浏览器扩展，支持侧边栏/弹窗模式切换、网页划词翻译、书签快捷收藏与扩展专属模型配置。
+
+---
+
+## License
+
+[MIT License](LICENSE)

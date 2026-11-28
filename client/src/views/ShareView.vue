@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { useSiteStore } from '@/stores/site';
 import { shareApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -11,6 +12,7 @@ import { Loader2, AlertTriangle, Lock, Copy } from 'lucide-vue-next';
 
 const route = useRoute();
 const router = useRouter();
+const siteStore = useSiteStore();
 
 const code = route.params.code as string;
 const loading = ref(true);
@@ -110,7 +112,7 @@ onMounted(() => {
           <h3 class="text-sm font-semibold text-foreground m-0 mb-1">无法访问此分享</h3>
           <p class="text-xs text-muted-foreground m-0 mb-4 max-w-md">{{ errorMsg }}</p>
           <Button size="sm" @click="router.push('/')">
-            前往 ZenLink 主页
+            前往 {{ siteStore.siteName }} 主页
           </Button>
         </div>
 

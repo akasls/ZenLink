@@ -86,16 +86,31 @@ export function getStorageSettings(): StorageConfig {
   return config;
 }
 
+const ALLOWED_STORAGE_KEYS = new Set([
+  'storage_type',
+  'r2_account_id',
+  'r2_access_key_id',
+  'r2_secret_access_key',
+  'r2_bucket_name',
+  'r2_public_domain',
+]);
+
 export function saveStorageSettings(settings: Partial<StorageConfig>): void {
+  if (settings.storage_type !== undefined && !['local', 'r2'].includes(settings.storage_type)) {
+    throw new Error('不支持的存储驱动类型');
+  }
   const validation = validateR2Settings(settings);
   if (!validation.valid) {
     throw new Error(validation.error);
   }
 
   for (const [k, v] of Object.entries(settings)) {
-    if (v !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, String(v)]);
+    if (!ALLOWED_STORAGE_KEYS.has(k) || v === undefined) continue;
+    // 若提交的是掩码占位符，保留数据库中既有的真实密钥不被覆盖
+    if (k === 'r2_secret_access_key' && (String(v) === '••••••••••••••••' || String(v).includes('••••'))) {
+      continue;
     }
+    dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, String(v)]);
   }
   saveDatabase();
 }
@@ -137,7 +152,12 @@ export function getR2Client(customConfig?: Partial<StorageConfig>): S3Client | n
 }
 
 export async function testR2Connection(customConfig?: Partial<StorageConfig>): Promise<{ success: boolean; message: string }> {
-  const cfg = { ...getStorageSettings(), ...(customConfig || {}) };
+  const saved = getStorageSettings();
+  const mergedInput = { ...(customConfig || {}) };
+  if (!mergedInput.r2_secret_access_key || mergedInput.r2_secret_access_key === '••••••••••••••••' || String(mergedInput.r2_secret_access_key).includes('••••')) {
+    mergedInput.r2_secret_access_key = saved.r2_secret_access_key;
+  }
+  const cfg = { ...saved, ...mergedInput };
   if (!cfg.r2_account_id || !cfg.r2_access_key_id || !cfg.r2_secret_access_key || !cfg.r2_bucket_name) {
     return { success: false, message: '请完整填写 Account ID、Access Key、Secret Key 与存储桶名称' };
   }
@@ -160,7 +180,8 @@ export async function testR2Connection(customConfig?: Partial<StorageConfig>): P
     await client.send(cmd);
     return { success: true, message: 'Cloudflare R2 存储桶连通性测试成功！' };
   } catch (err: any) {
-    return { success: false, message: `连接 R2 失败: ${err.message || String(err)}` };
+    const errCode = err?.name || err?.Code || err?.$metadata?.httpStatusCode || 'CONNECTION_ERROR';
+    return { success: false, message: `连接 R2 失败 (${String(errCode)})，请检查密钥、Account ID 与存储桶名称` };
   }
 }
 

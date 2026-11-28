@@ -27,6 +27,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -249,9 +250,13 @@ function closeAiSearch() {
   searchInputQuery.value = '';
 }
 
+let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchInputQuery, (q) => {
   if (props.currentView === 'notes') {
-    emit('searchNote', q);
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchNote', q);
+    }, 180);
   }
 });
 
@@ -288,34 +293,38 @@ const topCats = computed(() =>
     .sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0))
 );
 
-function getSubCats(parentId: number) {
-  return (props.categories || [])
-    .filter((c) => c && c.parent_id === parentId)
-    .sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0));
+// O(C) 预建子分类 Map，彻底避免模板内 3 次线性 filter + sort
+const subCatsByParentMap = computed(() => {
+  const map = new Map<number, Category[]>();
+  for (const c of props.categories || []) {
+    if (c && c.parent_id) {
+      let arr = map.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        map.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  for (const arr of map.values()) {
+    arr.sort((a, b) => (a?.sort_order || 0) - (b?.sort_order || 0));
+  }
+  return map;
+});
+
+const EMPTY_SUBS: Category[] = [];
+function getSubCats(parentId: number): Category[] {
+  return subCatsByParentMap.value.get(parentId) || EMPTY_SUBS;
 }
 
 function handleSelectCategory(id: number) {
   emit('selectCategory', id);
-  emit('changeView', 'home');
   if (isMobile.value) setOpen(false);
-  nextTick(() => {
-    const el = document.getElementById(`sec-${id}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
 }
 
 function handleSelectSubCategory(topId: number, subId: number) {
   emit('selectSubCategory', topId, subId);
-  emit('changeView', 'home');
   if (isMobile.value) setOpen(false);
-  nextTick(() => {
-    const el = document.getElementById(`sec-${topId}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  });
 }
 
 // ===================== 笔记与分类逻辑 =====================
@@ -353,18 +362,11 @@ function handleSelectAiChat(id: string) {
 }
 
 async function handleTogglePin(id: string, isPinned: boolean) {
-  const target = props.aiConversations?.find((c) => c.id === id);
-  if (target) {
-    target.is_pinned = isPinned ? 1 : 0;
-  }
   try {
     await aiApi.updateConversation(id, { is_pinned: isPinned ? 1 : 0 });
     toast.success(isPinned ? '已置顶会话' : '已取消置顶');
     emit('refreshAiChat');
   } catch {
-    if (target) {
-      target.is_pinned = isPinned ? 0 : 1;
-    }
     toast.error('操作失败');
   }
 }
@@ -410,15 +412,14 @@ async function handleSaveEditConversation() {
   const title = editConversationTitle.value.trim() || '新对话';
   const projectId = editConversationProjectId.value;
   try {
-    await aiApi.updateConversation(editingConversation.value.id, {
+    const convId = editingConversation.value.id;
+    await aiApi.updateConversation(convId, {
       title,
       project_id: projectId || null,
     });
     toast.success('已更新会话名称');
-    editingConversation.value.title = title;
-    editingConversation.value.project_id = projectId || null;
     showEditConversationModal.value = false;
-    emit('renameAiChat', editingConversation.value.id, title, undefined, projectId || null);
+    emit('renameAiChat', convId, title, undefined, projectId || null);
   } catch (err: any) {
     toast.error(err.response?.data?.error || '更新会话失败');
   }
@@ -891,7 +892,7 @@ function handleSelectAdminTab(tab: string) {
               <DropdownMenuTrigger as-child>
                 <button
                   type="button"
-                  class="opacity-0 group-hover/conv:opacity-100 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-opacity"
+                  class="opacity-100 sm:opacity-0 sm:group-hover/conv:opacity-100 p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-opacity"
                   @click.stop
                 >
                   <MoreHorizontal class="h-3.5 w-3.5" />
@@ -959,6 +960,7 @@ function handleSelectAdminTab(tab: string) {
       <DialogContent class="sm:max-w-[420px]">
         <DialogHeader>
           <DialogTitle>编辑会话</DialogTitle>
+          <DialogDescription class="sr-only">修改 AI 会话标题或使用 AI 自动提炼会话标题</DialogDescription>
         </DialogHeader>
         <div class="space-y-4 py-2">
           <div class="space-y-2">

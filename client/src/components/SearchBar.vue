@@ -32,9 +32,10 @@ const isCustomBg = computed(() => {
 });
 
 const customBgStyle = computed(() => {
-  if (isCustomBg.value) {
+  const img = (siteStore.searchBgImage || '').trim();
+  if (isCustomBg.value && img && !/[\r\n"')]/.test(img) && /^(\/(?!\/)|https?:\/\/|data:image\/)/i.test(img)) {
     return {
-      backgroundImage: `url(${siteStore.searchBgImage})`,
+      backgroundImage: `url("${img}")`,
       backgroundSize: 'cover',
       backgroundPosition: 'center',
       backgroundRepeat: 'no-repeat',

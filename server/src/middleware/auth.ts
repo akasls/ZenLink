@@ -8,7 +8,7 @@ export interface JwtPayload {
 }
 
 /**
- * 从请求中提取 Token（优先 Authorization 标头，其次 Cookie，最后 URL query 参数）
+ * 从请求中提取 Token（仅允许 Authorization 标头或 HttpOnly Cookie，禁止通过 URL Query 传参泄漏令牌）
  */
 export function extractToken(request: FastifyRequest): string | null {
   const authHeader = request.headers.authorization;
@@ -17,12 +17,8 @@ export function extractToken(request: FastifyRequest): string | null {
     if (raw) return raw;
   }
   const cookies = (request as any).cookies;
-  if (cookies && cookies.token) {
-    return cookies.token;
-  }
-  const query = request.query as any;
-  if (query && query.token && typeof query.token === 'string') {
-    return query.token.trim();
+  if (cookies && cookies.token && typeof cookies.token === 'string') {
+    return cookies.token.trim();
   }
   return null;
 }
@@ -34,14 +30,17 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
   const token = extractToken(request);
   if (!token) return null;
   try {
-    const decoded = request.server.jwt.verify<JwtPayload>(token);
-    if (!decoded || !decoded.userId) return null;
+    const decoded = request.server.jwt.verify<JwtPayload>(token, { algorithms: ['HS256'] } as any);
+    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) || typeof decoded.userId !== 'number') {
+      return null;
+    }
 
     const user = dbHelper.get('SELECT id, token_version FROM users WHERE id = ?', [decoded.userId]);
     if (!user) return null;
 
-    // 若 Token 携带了 tokenVersion，必须与数据库当前活跃版本一致
-    if (decoded.tokenVersion !== undefined && user.token_version !== undefined && decoded.tokenVersion !== user.token_version) {
+    // 强制校验 tokenVersion 存在且与数据库活跃版本一致，防止绕过密码变更吊销机制
+    const activeVersion = user.token_version ?? 1;
+    if (decoded.tokenVersion === undefined || decoded.tokenVersion !== activeVersion) {
       return null;
     }
 

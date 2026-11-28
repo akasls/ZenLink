@@ -3,9 +3,24 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { writeFileSync } from 'fs';
+import { writeFileSync, unlinkSync, existsSync } from 'fs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+/**
+ * 清理自动生成的明文初始密码文件（改密或重置后调用）
+ */
+export function removeInitialPasswordFile(): void {
+  const candidates = [
+    join(__dirname, '../../data/.initial_admin_password'),
+    join(__dirname, '../data/.initial_admin_password'),
+  ];
+  for (const p of candidates) {
+    try {
+      if (existsSync(p)) unlinkSync(p);
+    } catch {}
+  }
+}
 
 /**
  * 初始化种子数据：创建默认管理员账户、分类和示例书签
@@ -17,9 +32,13 @@ export function seedDatabase(): void {
     const targetPassword = process.env.RESET_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
     if (targetPassword) {
       const hash = bcrypt.hashSync(targetPassword, 12);
-      dbHelper.run('UPDATE users SET password_hash = ?, totp_enabled = 0, totp_secret = NULL, must_change_password = 0 WHERE username = ?', [hash, 'admin']);
+      dbHelper.run(
+        'UPDATE users SET password_hash = ?, totp_enabled = 0, totp_secret = NULL, must_change_password = 0, token_version = COALESCE(token_version, 1) + 1 WHERE username = ?',
+        [hash, 'admin']
+      );
+      removeInitialPasswordFile();
       saveDatabase();
-      console.log(`🔐 管理员密码已通过环境变量同步/重置为指定密码`);
+      console.log(`🔐 管理员密码已通过环境变量同步/重置，既有会话已全部吊销`);
     }
 
     // 检查既有管理员是否仍使用已知的危险默认口令 admin123

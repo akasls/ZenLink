@@ -37,7 +37,11 @@ function onSelectSub(subId: number) {
 </script>
 
 <template>
-  <section :id="`sec-${category?.id}`" class="scroll-mt-6 space-y-3">
+  <section
+    :id="`sec-${category?.id}`"
+    class="scroll-mt-6 space-y-3"
+    style="content-visibility: auto; contain-intrinsic-size: auto 220px;"
+  >
     <div class="flex items-center gap-2">
       <component :is="mapIcon(category?.icon)" class="h-4 w-4 text-primary/80" />
       <h2 class="text-sm font-semibold text-foreground tracking-tight m-0">{{ category?.name }}</h2>

@@ -24,6 +24,13 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => !!token.value);
 
+  if (typeof window !== 'undefined') {
+    window.addEventListener('zenlink:unauthorized', () => {
+      user.value = null;
+      token.value = null;
+    });
+  }
+
   async function login(username: string, password: string, totpCode?: string) {
     const { data } = await authApi.login({ username, password, totpCode });
 

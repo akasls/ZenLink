@@ -13,9 +13,10 @@ import {
 import type {
   RegistrationResponseJSON,
   AuthenticationResponseJSON,
-} from '@simplewebauthn/types';
+} from '@simplewebauthn/server';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
+import { removeInitialPasswordFile } from '../db/seed.js';
 import { requireAuth } from '../middleware/auth.js';
 
 // WebAuthn 配置
@@ -23,24 +24,53 @@ const RP_NAME = 'ZenLink';
 const RP_ID = process.env.RP_ID || 'localhost';
 const ORIGIN = process.env.ORIGIN || 'http://localhost:5173';
 
-// 临时存储 WebAuthn challenge（带 TTL 过期保护与并发防冲突）
+// 临时存储 WebAuthn challenge（带 TTL 过期保护与容量上限，防止 OOM DoS）
 interface StoredChallenge {
   challenge: string;
   expiresAt: number;
 }
+const MAX_LOGIN_CHALLENGES = 5000;
 const regChallengeStore = new Map<number, StoredChallenge>();
 const loginChallengeStore = new Map<string, number>();
 
-// 登录防爆破滑动限制器 (同一 IP 连续 5 次失败锁定 15 分钟)
+// 已使用的 TOTP 验证码防重放缓存（95s TTL，覆盖 ±1 窗口）
+const usedTotpCodes = new Map<string, number>();
+
+// 登录防爆破滑动限制器 (同一 IP 连续 5 次失败锁定 15 分钟；同用户名分布式 20 次失败锁定 15 分钟)
 interface AttemptRecord {
   count: number;
   lockedUntil: number;
   lastAttempt: number;
 }
 const loginAttempts = new Map<string, AttemptRecord>();
+const usernameLoginAttempts = new Map<string, AttemptRecord>();
+const sensitiveActionAttempts = new Map<string, AttemptRecord>();
+const webauthnRateLimits = new Map<string, { count: number; resetAt: number }>();
+const DUMMY_BCRYPT_HASH = bcrypt.hashSync('zenlink-dummy-timing-guard-key', 12);
+
+function recordAttemptFailure(store: Map<string, AttemptRecord>, key: string, maxAttempts = 5, lockMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const rec = store.get(key) || { count: 0, lockedUntil: 0, lastAttempt: now };
+  rec.count += 1;
+  rec.lastAttempt = now;
+  if (rec.count >= maxAttempts) rec.lockedUntil = now + lockMs;
+  store.set(key, rec);
+}
+
+function checkWebAuthnRateLimit(ip: string, limit = 30, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const rec = webauthnRateLimits.get(ip);
+  if (rec && rec.resetAt > now) {
+    if (rec.count >= limit) return false;
+    rec.count += 1;
+    return true;
+  }
+  webauthnRateLimits.set(ip, { count: 1, resetAt: now + windowMs });
+  return true;
+}
 
 // 定期清理过期 challenge 与过期防爆破记录，防止内存泄漏
-setInterval(() => {
+const authCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [uid, item] of regChallengeStore.entries()) {
     if (item.expiresAt < now) regChallengeStore.delete(uid);
@@ -48,12 +78,29 @@ setInterval(() => {
   for (const [challenge, exp] of loginChallengeStore.entries()) {
     if (exp < now) loginChallengeStore.delete(challenge);
   }
+  for (const [k, exp] of usedTotpCodes.entries()) {
+    if (exp < now) usedTotpCodes.delete(k);
+  }
   for (const [ip, attempt] of loginAttempts.entries()) {
     if (attempt.lockedUntil < now && now - attempt.lastAttempt > 15 * 60 * 1000) {
       loginAttempts.delete(ip);
     }
   }
+  for (const [uname, attempt] of usernameLoginAttempts.entries()) {
+    if (attempt.lockedUntil < now && now - attempt.lastAttempt > 15 * 60 * 1000) {
+      usernameLoginAttempts.delete(uname);
+    }
+  }
+  for (const [key, attempt] of sensitiveActionAttempts.entries()) {
+    if (attempt.lockedUntil < now && now - attempt.lastAttempt > 15 * 60 * 1000) {
+      sensitiveActionAttempts.delete(key);
+    }
+  }
+  for (const [ip, rec] of webauthnRateLimits.entries()) {
+    if (rec.resetAt < now) webauthnRateLimits.delete(ip);
+  }
 }, 60000);
+authCleanupTimer.unref();
 
 export default async function authRoutes(fastify: FastifyInstance): Promise<void> {
   // ==================== 密码登录 ====================
@@ -79,28 +126,31 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       body = loginSchema.parse(request.body);
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return reply.status(400).send({ error: '参数验证失败', details: error.errors });
+        return reply.status(400).send({ error: '参数验证失败', details: error.issues });
       }
       throw error;
     }
 
+    const userAttemptKey = body.username.toLowerCase();
+    const userAttempt = usernameLoginAttempts.get(userAttemptKey);
+    if (userAttempt && userAttempt.lockedUntil > now) {
+      const waitMin = Math.ceil((userAttempt.lockedUntil - now) / 60000);
+      return reply.status(429).send({ error: `尝试次数过多，请 ${waitMin} 分钟后再试` });
+    }
+
     const user = dbHelper.get('SELECT * FROM users WHERE username = ?', [body.username]);
     if (!user) {
-      const rec = loginAttempts.get(clientIp) || { count: 0, lockedUntil: 0, lastAttempt: now };
-      rec.count += 1;
-      rec.lastAttempt = now;
-      if (rec.count >= 5) rec.lockedUntil = now + 15 * 60 * 1000;
-      loginAttempts.set(clientIp, rec);
+      // 恒定耗时比对，防止通过响应时间差枚举用户名
+      bcrypt.compareSync(body.password, DUMMY_BCRYPT_HASH);
+      recordAttemptFailure(loginAttempts, clientIp);
+      recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
     const validPassword = bcrypt.compareSync(body.password, user.password_hash);
     if (!validPassword) {
-      const rec = loginAttempts.get(clientIp) || { count: 0, lockedUntil: 0, lastAttempt: now };
-      rec.count += 1;
-      rec.lastAttempt = now;
-      if (rec.count >= 5) rec.lockedUntil = now + 15 * 60 * 1000;
-      loginAttempts.set(clientIp, rec);
+      recordAttemptFailure(loginAttempts, clientIp);
+      recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
@@ -110,14 +160,24 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       if (!cleanTotp) {
         return reply.status(200).send({ requireTotp: true, message: '请输入动态验证码' });
       }
+      const totpReplayKey = `${user.id}:${cleanTotp}`;
+      const usedUntil = usedTotpCodes.get(totpReplayKey);
+      if (usedUntil && usedUntil > Date.now()) {
+        recordAttemptFailure(loginAttempts, clientIp);
+        return reply.status(401).send({ error: '该动态验证码已使用，请等待下一个周期重试' });
+      }
       const isValid = authenticator.verify({ token: cleanTotp, secret: user.totp_secret });
       if (!isValid) {
+        recordAttemptFailure(loginAttempts, clientIp);
+        recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
         return reply.status(401).send({ error: '动态验证码错误或已过期，请重试' });
       }
+      usedTotpCodes.set(totpReplayKey, Date.now() + 95_000);
     }
 
     // 登录成功，清除失败计数
     loginAttempts.delete(clientIp);
+    usernameLoginAttempts.delete(userAttemptKey);
 
     // 签发 JWT（嵌入 tokenVersion 实现会话版本与修改密码快速吊销）
     const token = fastify.jwt.sign(
@@ -146,28 +206,49 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
 
   // ==================== TOTP 2FA ====================
 
-  // 临时存储未完成验证的 setup secret，防止未确认前覆盖生效密钥
-  const pendingTotpSecrets = new Map<number, string>();
+  // 临时存储未完成验证的 setup secret（带 10 分钟 TTL），防止未确认前覆盖生效密钥
+  const pendingTotpSecrets = new Map<number, { secret: string; expiresAt: number }>();
 
-  fastify.post('/api/auth/totp/setup', { preHandler: [requireAuth] }, async (request) => {
+  fastify.post('/api/auth/totp/setup', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
     const user = dbHelper.get('SELECT * FROM users WHERE id = ?', [userId]);
+    if (!user) {
+      return reply.status(404).send({ error: '用户不存在' });
+    }
+    if (user.totp_enabled) {
+      return reply.status(400).send({ error: '两步验证已开启，请先通过密码关闭后再重新配置' });
+    }
 
     const secret = authenticator.generateSecret();
     const otpauth = authenticator.keyuri(user.username, RP_NAME, secret);
     const qrCodeUrl = await QRCode.toDataURL(otpauth);
 
-    pendingTotpSecrets.set(userId, secret);
+    pendingTotpSecrets.set(userId, { secret, expiresAt: Date.now() + 10 * 60 * 1000 });
 
     return { secret, qrCodeUrl };
   });
 
+  const totpVerifySchema = z.object({
+    code: z.string().min(1, '请输入验证码').max(20),
+  });
+
   fastify.post('/api/auth/totp/verify', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
-    const { code } = request.body as { code: string };
+    const rateKey = `totp_verify:${userId}:${request.ip || 'unknown'}`;
+    const attempt = sensitiveActionAttempts.get(rateKey);
+    if (attempt && attempt.lockedUntil > Date.now()) {
+      const waitMin = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
+      return reply.status(429).send({ error: `尝试次数过多，请 ${waitMin} 分钟后再试` });
+    }
+
+    const { code } = totpVerifySchema.parse(request.body || {});
 
     const user = dbHelper.get('SELECT totp_secret FROM users WHERE id = ?', [userId]);
-    const secret = pendingTotpSecrets.get(userId) || user?.totp_secret;
+    const pending = pendingTotpSecrets.get(userId);
+    if (pending && pending.expiresAt < Date.now()) {
+      pendingTotpSecrets.delete(userId);
+    }
+    const secret = (pending && pending.expiresAt >= Date.now() ? pending.secret : null) || user?.totp_secret;
     if (!secret) {
       return reply.status(400).send({ error: '请先生成 TOTP 配置' });
     }
@@ -175,39 +256,63 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     const cleanCode = code ? String(code).replace(/\D/g, '') : '';
     const isValid = authenticator.verify({ token: cleanCode, secret });
     if (!isValid) {
+      recordAttemptFailure(sensitiveActionAttempts, rateKey);
       return reply.status(400).send({ error: '验证码错误，请确保手机时间同步并重试' });
     }
 
+    sensitiveActionAttempts.delete(rateKey);
+    usedTotpCodes.set(`${userId}:${cleanCode}`, Date.now() + 95_000);
     dbHelper.run('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?', [secret, userId]);
     pendingTotpSecrets.delete(userId);
     saveDatabase();
     return { success: true, message: '2FA 两步验证已启用' };
   });
 
+  const totpDisableSchema = z.object({
+    password: z.string().min(1, '请输入当前账户密码以关闭 2FA').max(200),
+  });
+
   fastify.post('/api/auth/totp/disable', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
-    const { password } = (request.body || {}) as { password?: string };
+    const rateKey = `totp_disable:${userId}:${request.ip || 'unknown'}`;
+    const attempt = sensitiveActionAttempts.get(rateKey);
+    if (attempt && attempt.lockedUntil > Date.now()) {
+      const waitMin = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
+      return reply.status(429).send({ error: `尝试次数过多，请 ${waitMin} 分钟后再试` });
+    }
 
-    if (!password) {
+    const parsed = totpDisableSchema.safeParse(request.body || {});
+    if (!parsed.success) {
       return reply.status(400).send({ error: '请输入当前账户密码以关闭 2FA' });
     }
+    const { password } = parsed.data;
 
     const user = dbHelper.get('SELECT password_hash FROM users WHERE id = ?', [userId]);
     if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+      recordAttemptFailure(sensitiveActionAttempts, rateKey);
       return reply.status(401).send({ error: '密码错误，无法关闭 2FA' });
     }
 
+    sensitiveActionAttempts.delete(rateKey);
     dbHelper.run('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?', [userId]);
     pendingTotpSecrets.delete(userId);
     saveDatabase();
     return { success: true, message: 'TOTP 两步验证已成功关闭' };
   });
 
-// WebAuthn 动态配置助手
+// WebAuthn 动态配置助手（兼容 IPv6 Host）
 function getWebAuthnContext(request: any) {
   const reqOrigin = request.headers.origin;
   const hostHeader = (request.headers.host || 'localhost:3000').trim();
-  const hostname = hostHeader.split(':')[0] || 'localhost';
+  let parsedHost = hostHeader.toLowerCase();
+  let hostname = 'localhost';
+  try {
+    const u = new URL(`http://${hostHeader}`);
+    parsedHost = u.host.toLowerCase();
+    hostname = u.hostname.replace(/^\[|\]$/g, '').toLowerCase() || 'localhost';
+  } catch {
+    hostname = hostHeader.split(':')[0] || 'localhost';
+  }
 
   const origins = new Set<string>([
     'http://localhost:3000',
@@ -216,8 +321,27 @@ function getWebAuthnContext(request: any) {
     'http://127.0.0.1:5173',
   ]);
 
-  if (reqOrigin) origins.add(reqOrigin);
   if (process.env.ORIGIN) origins.add(process.env.ORIGIN);
+  if (process.env.APP_URL) {
+    try {
+      origins.add(new URL(process.env.APP_URL).origin);
+    } catch {}
+  }
+
+  // 严格校验 reqOrigin：仅当其 Host 与当前请求的主机一致或为本地回环时方可放行，拒绝任意外部不可信 Origin 反射
+  if (reqOrigin) {
+    try {
+      const parsed = new URL(reqOrigin);
+      const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      if (
+        parsed.host.toLowerCase() === parsedHost ||
+        (process.env.NODE_ENV !== 'production' &&
+          (originHostname === 'localhost' || originHostname === '127.0.0.1' || originHostname === '::1'))
+      ) {
+        origins.add(reqOrigin);
+      }
+    } catch {}
+  }
 
   const rpId = process.env.RP_ID || (hostname === '127.0.0.1' ? '127.0.0.1' : hostname);
   const rpName = 'ZenLink';
@@ -243,14 +367,18 @@ function getWebAuthnContext(request: any) {
     const options = await generateRegistrationOptions({
       rpName,
       rpID: rpId,
-      userID: String(userId),
+      userID: new Uint8Array(Buffer.from(String(userId), 'utf8')),
       userName: username,
       attestationType: 'none',
-      excludeCredentials: existingCredentials.map((cred: any) => ({
-        id: Buffer.from(cred.id, 'base64url'),
-        type: 'public-key' as const,
-        transports: cred.transports ? JSON.parse(cred.transports) : undefined,
-      })),
+      excludeCredentials: existingCredentials.map((cred: any) => {
+        let transports: string[] | undefined;
+        try {
+          transports = cred.transports ? JSON.parse(cred.transports) : undefined;
+        } catch {
+          transports = undefined;
+        }
+        return { id: String(cred.id), transports };
+      }),
       authenticatorSelection: {
         residentKey: 'preferred',
         userVerification: 'preferred',
@@ -267,8 +395,9 @@ function getWebAuthnContext(request: any) {
     const { rpId, allowedOrigins } = getWebAuthnContext(request);
 
     const stored = regChallengeStore.get(userId);
+    // 一次性使用：立即销毁 challenge 防止重放
+    regChallengeStore.delete(userId);
     if (!stored || stored.expiresAt < Date.now()) {
-      regChallengeStore.delete(userId);
       return reply.status(400).send({ error: 'Challenge 已过期，请重试' });
     }
 
@@ -281,45 +410,67 @@ function getWebAuthnContext(request: any) {
       });
 
       if (verification.verified && verification.registrationInfo) {
-        const { credentialID, credentialPublicKey, counter } = verification.registrationInfo;
+        const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
 
         dbHelper.run(
-          'INSERT INTO webauthn_credentials (id, user_id, public_key, counter, transports) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO webauthn_credentials (id, user_id, public_key, counter, device_type, backed_up, transports) VALUES (?, ?, ?, ?, ?, ?, ?)',
           [
-            Buffer.from(credentialID).toString('base64url'),
+            credential.id,
             userId,
-            Buffer.from(credentialPublicKey).toString('base64url'),
-            counter,
-            JSON.stringify((body.response as any).transports || []),
+            Buffer.from(credential.publicKey).toString('base64url'),
+            credential.counter,
+            credentialDeviceType || null,
+            credentialBackedUp ? 1 : 0,
+            JSON.stringify((body.response as any).transports || credential.transports || []),
           ]
         );
 
         dbHelper.run('UPDATE users SET webauthn_enabled = 1 WHERE id = ?', [userId]);
         saveDatabase();
-        regChallengeStore.delete(userId);
 
         return { success: true, message: 'Passkey 注册成功' };
       }
 
       return reply.status(400).send({ error: '验证失败' });
-    } catch (error) {
-      return reply.status(400).send({ error: (error as Error).message });
+    } catch {
+      return reply.status(400).send({ error: 'Passkey 注册验证失败，请确认当前域名与设备支持' });
     }
   });
 
-  fastify.post('/api/auth/webauthn/login-options', async (request) => {
+  fastify.post('/api/auth/webauthn/login-options', async (request, reply) => {
+    const clientIp = request.ip || 'unknown';
+    if (!checkWebAuthnRateLimit(`wa_opt:${clientIp}`, 30, 60_000)) {
+      return reply.status(429).send({ error: 'Passkey 请求过于频繁，请稍后再试' });
+    }
     const { rpId } = getWebAuthnContext(request);
     const options = await generateAuthenticationOptions({
       rpID: rpId,
       userVerification: 'preferred',
     });
 
+    if (loginChallengeStore.size >= MAX_LOGIN_CHALLENGES) {
+      const now = Date.now();
+      for (const [k, exp] of loginChallengeStore.entries()) {
+        if (exp < now) loginChallengeStore.delete(k);
+      }
+      if (loginChallengeStore.size >= MAX_LOGIN_CHALLENGES) {
+        const oldestKey = loginChallengeStore.keys().next().value;
+        if (oldestKey) loginChallengeStore.delete(oldestKey);
+      }
+    }
     loginChallengeStore.set(options.challenge, Date.now() + 5 * 60 * 1000);
     return options;
   });
 
   fastify.post('/api/auth/webauthn/login-verify', async (request, reply) => {
+    const clientIp = request.ip || 'unknown';
+    if (!checkWebAuthnRateLimit(`wa_ver:${clientIp}`, 20, 60_000)) {
+      return reply.status(429).send({ error: 'Passkey 验证过于频繁，请稍后再试' });
+    }
     const body = request.body as AuthenticationResponseJSON;
+    if (!body || typeof body !== 'object' || typeof body.id !== 'string' || !body.response || typeof (body.response as any).clientDataJSON !== 'string') {
+      return reply.status(400).send({ error: '无效的 Passkey 响应参数' });
+    }
     const { rpId, allowedOrigins } = getWebAuthnContext(request);
 
     // 解析 clientDataJSON 获取 challenge
@@ -327,12 +478,13 @@ function getWebAuthnContext(request: any) {
     try {
       const rawClientData = Buffer.from((body.response as any).clientDataJSON, 'base64url').toString('utf8');
       const parsedData = JSON.parse(rawClientData);
-      clientChallenge = parsedData.challenge;
+      clientChallenge = typeof parsedData.challenge === 'string' ? parsedData.challenge : '';
     } catch {}
 
     const expiresAt = loginChallengeStore.get(clientChallenge);
+    // 一次性使用：立即删除 challenge 防止重放攻击
+    if (clientChallenge) loginChallengeStore.delete(clientChallenge);
     if (!expiresAt || expiresAt < Date.now()) {
-      loginChallengeStore.delete(clientChallenge);
       return reply.status(400).send({ error: 'Challenge 已过期或无效，请重新尝试登录' });
     }
 
@@ -352,21 +504,31 @@ function getWebAuthnContext(request: any) {
         expectedChallenge: clientChallenge,
         expectedOrigin: allowedOrigins,
         expectedRPID: rpId,
-        authenticator: {
-          credentialID: Buffer.from(credential.id, 'base64url'),
-          credentialPublicKey: Buffer.from(credential.public_key, 'base64url'),
+        credential: {
+          id: credential.id,
+          publicKey: new Uint8Array(Buffer.from(credential.public_key, 'base64url')),
           counter: credential.counter,
+          transports: (() => {
+            try {
+              return credential.transports ? JSON.parse(credential.transports) : undefined;
+            } catch {
+              return undefined;
+            }
+          })(),
         },
       });
 
       if (verification.verified) {
+        const user = dbHelper.get('SELECT id, username, token_version, must_change_password FROM users WHERE id = ?', [credential.user_id]);
+        if (!user) {
+          return reply.status(401).send({ error: '关联用户不存在' });
+        }
+
         dbHelper.run(
           'UPDATE webauthn_credentials SET counter = ? WHERE id = ?',
           [verification.authenticationInfo.newCounter, credential.id]
         );
         saveDatabase();
-
-        const user = dbHelper.get('SELECT id, username, token_version FROM users WHERE id = ?', [credential.user_id]);
 
         const token = fastify.jwt.sign(
           { userId: user.id, username: user.username, tokenVersion: user.token_version || 1 },
@@ -382,7 +544,6 @@ function getWebAuthnContext(request: any) {
           maxAge: 7 * 24 * 3600,
         });
 
-        loginChallengeStore.delete(clientChallenge);
         return {
           token,
           user: {
@@ -394,8 +555,8 @@ function getWebAuthnContext(request: any) {
       }
 
       return reply.status(400).send({ error: '验证失败' });
-    } catch (error) {
-      return reply.status(400).send({ error: (error as Error).message });
+    } catch {
+      return reply.status(400).send({ error: 'Passkey 验证失败，请重试' });
     }
   });
 
@@ -417,13 +578,25 @@ function getWebAuthnContext(request: any) {
 
   // ==================== 修改密码 ====================
 
+  const changePasswordSchema = z.object({
+    currentPassword: z.string().min(1, '请输入当前密码').max(200),
+    newPassword: z.string().min(8, '新密码至少8位').max(200),
+  });
+
   fastify.post('/api/auth/change-password', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
-    const { currentPassword, newPassword } = request.body as { currentPassword: string; newPassword: string };
-
-    if (!currentPassword || !newPassword || newPassword.length < 8) {
-      return reply.status(400).send({ error: '新密码至少8位' });
+    const rateKey = `change_pwd:${userId}:${request.ip || 'unknown'}`;
+    const attempt = sensitiveActionAttempts.get(rateKey);
+    if (attempt && attempt.lockedUntil > Date.now()) {
+      const waitMin = Math.ceil((attempt.lockedUntil - Date.now()) / 60000);
+      return reply.status(429).send({ error: `密码验证错误次数过多，请 ${waitMin} 分钟后再试` });
     }
+
+    const parsed = changePasswordSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '新密码至少8位' });
+    }
+    const { currentPassword, newPassword } = parsed.data;
 
     const weakPasswords = ['admin123', '12345678', 'password', 'password123', 'adminadmin', '123456789'];
     if (weakPasswords.includes(newPassword.toLowerCase())) {
@@ -436,15 +609,18 @@ function getWebAuthnContext(request: any) {
 
     const user = dbHelper.get('SELECT password_hash, token_version FROM users WHERE id = ?', [userId]);
     if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+      recordAttemptFailure(sensitiveActionAttempts, rateKey);
       return reply.status(400).send({ error: '当前密码错误' });
     }
 
+    sensitiveActionAttempts.delete(rateKey);
     const newHash = bcrypt.hashSync(newPassword, 12);
     // 密码变更时自动递增 token_version，即刻注销所有旧会话与旧 JWT，并解除 must_change_password 强制改密标记
     dbHelper.run(
       'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, must_change_password = 0, updated_at = datetime("now") WHERE id = ?',
       [newHash, userId]
     );
+    removeInitialPasswordFile();
     saveDatabase();
 
     return { success: true, message: '密码已修改，所有既有设备会话已安全注销' };
@@ -459,13 +635,17 @@ function getWebAuthnContext(request: any) {
 
   // ==================== 修改用户名 ====================
 
+  const changeUsernameSchema = z.object({
+    newUsername: z.string().trim().min(2, '用户名至少2个字符').max(50, '用户名不能超过50个字符'),
+  });
+
   fastify.post('/api/auth/change-username', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
-    const { newUsername } = request.body as { newUsername: string };
-
-    if (!newUsername || newUsername.length < 2) {
-      return reply.status(400).send({ error: '用户名至少2个字符' });
+    const parsed = changeUsernameSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '用户名至少2个字符' });
     }
+    const { newUsername } = parsed.data;
 
     // 检查是否已存在
     const existing = dbHelper.get('SELECT id FROM users WHERE username = ? AND id != ?', [newUsername, userId]);

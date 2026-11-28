@@ -7,12 +7,18 @@ import multipart from '@fastify/multipart';
 import compress from '@fastify/compress';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { isIP } from 'net';
 import crypto from 'crypto';
 
-import dbHelper, { initDatabase, saveDatabase } from './db/index.js';
+import dbHelper, { initDatabase, flushAndCloseDatabase } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
+import {
+  getCachedIndexHtml,
+  setCachedIndexHtml,
+  getCachedManifestJson,
+  setCachedManifestJson,
+} from './utils/cache.js';
 import authRoutes from './routes/auth.js';
 import bookmarkRoutes from './routes/bookmarks.js';
 import categoryRoutes from './routes/categories.js';
@@ -37,6 +43,20 @@ const fastify = Fastify({
 
 import { ZodError } from 'zod';
 
+// 全局路径穿越安全拦截：阻断未规范化的 /../、反斜杠与空字节穿越探测
+fastify.addHook('onRequest', async (request, reply) => {
+  const rawUrl = request.raw.url || '';
+  const pathname = rawUrl.split('?')[0];
+  if (pathname.includes('/../') || pathname.endsWith('/..') || pathname.includes('\\') || pathname.includes('\0') || pathname.toLowerCase().includes('%00')) {
+    return reply.status(400).send({ error: '非法路径请求' });
+  }
+  // 阻断重复斜杠与点段路径（如 ....//....//package.json），必须在路由匹配前拦截
+  const segments = pathname.split('/');
+  if (pathname.includes('//') || segments.some((s) => s === '.' || s === '..')) {
+    return reply.status(400).send({ error: '非法路径请求' });
+  }
+});
+
 // 全局现代安全标头（强化 CSP、HSTS、防嗅探、防点击劫持）
 fastify.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
@@ -44,24 +64,32 @@ fastify.addHook('onSend', async (request, reply) => {
   reply.header('X-XSS-Protection', '1; mode=block');
   reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  reply.header(
-    'Content-Security-Policy',
-    "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; connect-src 'self' https: http: wss: ws:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
-  );
+  if (!reply.hasHeader('content-security-policy')) {
+    reply.header(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+    );
+  }
 
-  const isHttps = request.protocol === 'https' || request.headers['x-forwarded-proto'] === 'https';
+  const isHttps = request.protocol === 'https';
   if (isHttps) {
     reply.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
 });
 
-// 全局异常处理：自动转换 Zod 参数验证错误为 400 状态码
+// 全局异常处理：自动转换 Zod 参数验证错误为 400 状态码，默认脱敏 5xx 堆栈（仅开发/测试环境保留详情）
 fastify.setErrorHandler((error, request, reply) => {
   if (error instanceof ZodError) {
     return reply.status(400).send({
       error: '参数验证失败',
-      details: error.errors,
+      details: error.issues,
     });
+  }
+  const statusCode = (error as any)?.statusCode;
+  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test';
+  if ((!statusCode || statusCode >= 500) && !isDevOrTest) {
+    fastify.log.error(error);
+    return reply.status(statusCode || 500).send({ error: '服务器内部错误' });
   }
   reply.send(error);
 });
@@ -88,6 +116,17 @@ if (process.env.APP_URL) {
   } catch {}
 }
 
+function parseHostHeader(rawHost: string | undefined): { host: string; hostname: string } {
+  const h = (rawHost || '').trim().toLowerCase();
+  if (!h) return { host: '', hostname: '' };
+  try {
+    const parsed = new URL(`http://${h}`);
+    return { host: parsed.host.toLowerCase(), hostname: parsed.hostname.toLowerCase() };
+  } catch {
+    return { host: h, hostname: h.split(':')[0] };
+  }
+}
+
 // CORS 配置：严格来源白名单校验，禁止任意 IP 反射，兼顾浏览器插件与自建部署同源访问
 await fastify.register(cors, {
   delegator: (req, cb) => {
@@ -96,8 +135,9 @@ await fastify.register(cors, {
       return cb(null, { origin: true, credentials: true });
     }
 
+    // 浏览器扩展仅使用 Authorization: Bearer，不放行 Cookie 凭据，防止第三方恶意扩展利用 Cookie
     if (origin.startsWith('chrome-extension://') || origin.startsWith('moz-extension://')) {
-      return cb(null, { origin: true, credentials: true });
+      return cb(null, { origin: true, credentials: false });
     }
 
     if (allowedOrigins.has(origin)) {
@@ -106,16 +146,19 @@ await fastify.register(cors, {
 
     try {
       const parsed = new URL(origin);
-      const hostname = parsed.hostname;
+      const hostname = parsed.hostname.toLowerCase();
+      const { host: reqHost } = parseHostHeader(req.headers.host);
 
-      // 同 Host 访问放行（包含当前绑定的实际域名/IP，自建反代与多网段同源无缝访问）
-      const reqHost = req.headers.host;
-      if (reqHost && (parsed.host === reqHost || hostname === reqHost.split(':')[0])) {
+      // 严格同 Host（含端口，兼容 IPv6）访问放行
+      if (reqHost && parsed.host.toLowerCase() === reqHost) {
         return cb(null, { origin: true, credentials: true });
       }
 
-      // 本地环回地址放行（开发者及测试套件）
-      if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1') {
+      // 本地环回地址在非生产环境放行（开发者及测试套件）
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1')
+      ) {
         return cb(null, { origin: true, credentials: true });
       }
     } catch {}
@@ -132,14 +175,24 @@ await fastify.register(cors, {
 // Cookie 支持：用于静态资源与附件鉴权
 await fastify.register(cookie);
 
-// JWT 密钥自动安全管理：优先读取环境变量；若未提供则在数据卷中自动生成并持久化存储，无需用户手动繁琐配置
+// JWT 密钥自动安全管理：优先读取环境变量；若未提供则在持久化数据卷 (server/data) 中自动生成并存储
 let jwtSecret = process.env.JWT_SECRET?.trim();
 if (!jwtSecret || jwtSecret === 'zenlink-dev-secret-change-in-production') {
-  const dataDir = join(__dirname, '../../data');
+  const dataDir = join(__dirname, '../data');
+  const legacyDataDir = join(__dirname, '../../data');
   const secretFile = join(dataDir, '.jwt_secret');
+  const legacySecretFile = join(legacyDataDir, '.jwt_secret');
   try {
+    if (!existsSync(dataDir)) {
+      mkdirSync(dataDir, { recursive: true });
+    }
     if (existsSync(secretFile)) {
       jwtSecret = readFileSync(secretFile, 'utf-8').trim();
+    } else if (existsSync(legacySecretFile)) {
+      jwtSecret = readFileSync(legacySecretFile, 'utf-8').trim();
+      try {
+        writeFileSync(secretFile, jwtSecret, { mode: 0o600 });
+      } catch {}
     } else {
       jwtSecret = crypto.randomBytes(32).toString('hex');
       try {
@@ -169,61 +222,94 @@ await fastify.register(aiRoutes);
 await fastify.register(settingsRoutes);
 await fastify.register(shareRoutes);
 
+function escapeHtmlAttr(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeAssetUrl(url: string): boolean {
+  const u = (url || '').trim();
+  if (!u) return false;
+  if (u.startsWith('/')) return !u.startsWith('//');
+  if (/^https?:\/\//i.test(u)) return true;
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(u)) {
+    return true;
+  }
+  return false;
+}
+
 // 生产环境：提供前端静态文件与高性能缓存，并动态注入自定义网站标题、描述与 Favicon
 const clientDist = join(__dirname, '../../client/dist');
 if (existsSync(clientDist)) {
+  const indexPath = join(clientDist, 'index.html');
+  const rawIndexTemplate = existsSync(indexPath) ? readFileSync(indexPath, 'utf-8') : '';
+  const manifestPath = join(clientDist, 'manifest.webmanifest');
+  const rawManifestTemplate = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf-8') : '{}';
+
   function getRenderedIndexHtml(): string {
-    const indexPath = join(clientDist, 'index.html');
-    if (!existsSync(indexPath)) return '';
-    let html = readFileSync(indexPath, 'utf-8');
+    const cached = getCachedIndexHtml();
+    if (cached !== null) return cached;
+    if (!rawIndexTemplate) return '';
+    let html = rawIndexTemplate;
 
     try {
       const rows = dbHelper.all('SELECT key, value FROM system_settings');
       const settings: Record<string, string> = {};
       for (const r of rows) settings[r.key] = r.value;
 
-      const siteName = settings.site_name || 'ZenLink';
-      const siteDesc = settings.site_desc || '简洁高效的个人网址导航与知识工作台';
-      const siteLogo = settings.site_logo || '';
+      const rawSiteName = settings.site_name || 'ZenLink';
+      const rawSiteDesc = settings.site_desc || '简洁高效的个人网址导航与知识工作台';
+      const rawSiteLogo = settings.site_logo || '';
 
-      // 动态注入标题与描述
-      html = html.replace(/<title>.*?<\/title>/i, `<title>${siteName} · ${siteDesc}</title>`);
-      html = html.replace(/(<meta\s+name=["']description["']\s+content=["']).*?(["'])/i, `$1${siteName} - ${siteDesc}$2`);
-      html = html.replace(/(<meta\s+name=["']application-name["']\s+content=["']).*?(["'])/i, `$1${siteName}$2`);
-      html = html.replace(/(<meta\s+name=["']apple-mobile-web-app-title["']\s+content=["']).*?(["'])/i, `$1${siteName}$2`);
+      const safeName = escapeHtmlAttr(rawSiteName);
+      const safeDesc = escapeHtmlAttr(rawSiteDesc);
 
-      if (siteLogo) {
-        html = html.replace(/(<link\s+[^>]*rel=["'][^"']*icon[^"']*["'][^>]*href=["']).*?(["'])/gi, `$1${siteLogo}$2`);
-        html = html.replace(/(<link\s+[^>]*rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*href=["']).*?(["'])/gi, `$1${siteLogo}$2`);
-        if (!siteLogo.endsWith('.svg') && !siteLogo.includes('image/svg')) {
+      // 动态注入标题与描述（严格转义并采用函数替换避免 $ 占位符注入）
+      html = html.replace(/<title>.*?<\/title>/i, () => `<title>${safeName} · ${safeDesc}</title>`);
+      html = html.replace(/(<meta\s+name=["']description["']\s+content=["']).*?(["'])/i, (_, p1, p2) => `${p1}${safeName} - ${safeDesc}${p2}`);
+      html = html.replace(/(<meta\s+name=["']application-name["']\s+content=["']).*?(["'])/i, (_, p1, p2) => `${p1}${safeName}${p2}`);
+      html = html.replace(/(<meta\s+name=["']apple-mobile-web-app-title["']\s+content=["']).*?(["'])/i, (_, p1, p2) => `${p1}${safeName}${p2}`);
+
+      if (rawSiteLogo && isSafeAssetUrl(rawSiteLogo)) {
+        const safeLogo = escapeHtmlAttr(rawSiteLogo.trim());
+        html = html.replace(/(<link\s+[^>]*rel=["'][^"']*icon[^"']*["'][^>]*href=["']).*?(["'])/gi, (_, p1, p2) => `${p1}${safeLogo}${p2}`);
+        html = html.replace(/(<link\s+[^>]*rel=["'][^"']*apple-touch-icon[^"']*["'][^>]*href=["']).*?(["'])/gi, (_, p1, p2) => `${p1}${safeLogo}${p2}`);
+        if (!rawSiteLogo.endsWith('.svg') && !rawSiteLogo.includes('image/svg')) {
           html = html.replace(/type=["']image\/svg\+xml["']/gi, '');
         }
       }
     } catch {}
 
+    setCachedIndexHtml(html);
     return html;
   }
 
-  // 动态返回 PWA manifest 保证名称与简介一致
+  // 动态返回 PWA manifest 保证名称与简介一致（带内存热缓存）
   fastify.get('/manifest.webmanifest', async (request, reply) => {
-    const manifestPath = join(clientDist, 'manifest.webmanifest');
-    let manifest: any = {};
-    if (existsSync(manifestPath)) {
-      try { manifest = JSON.parse(readFileSync(manifestPath, 'utf-8')); } catch {}
+    let manifestJson = getCachedManifestJson();
+    if (manifestJson === null) {
+      let manifest: any = {};
+      try { manifest = JSON.parse(rawManifestTemplate); } catch {}
+      try {
+        const rows = dbHelper.all('SELECT key, value FROM system_settings');
+        const settings: Record<string, string> = {};
+        for (const r of rows) settings[r.key] = r.value;
+        if (settings.site_name) {
+          manifest.name = settings.site_name;
+          manifest.short_name = settings.site_name;
+        }
+        if (settings.site_desc) {
+          manifest.description = settings.site_desc;
+        }
+      } catch {}
+      manifestJson = JSON.stringify(manifest);
+      setCachedManifestJson(manifestJson);
     }
-    try {
-      const rows = dbHelper.all('SELECT key, value FROM system_settings');
-      const settings: Record<string, string> = {};
-      for (const r of rows) settings[r.key] = r.value;
-      if (settings.site_name) {
-        manifest.name = settings.site_name;
-        manifest.short_name = settings.site_name;
-      }
-      if (settings.site_desc) {
-        manifest.description = settings.site_desc;
-      }
-    } catch {}
-    return reply.type('application/manifest+json; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(manifest);
+    return reply.type('application/manifest+json; charset=utf-8').header('Cache-Control', 'public, max-age=60').send(manifestJson);
   });
 
   // 根路径动态注入返回
@@ -238,21 +324,23 @@ if (existsSync(clientDist)) {
     root: clientDist,
     prefix: '/',
     wildcard: true,
-    setHeaders: (res, path) => {
+    setHeaders: (reply, path) => {
       if (path.includes('assets') || path.includes('/assets/')) {
-        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        reply.header('Cache-Control', 'public, max-age=31536000, immutable');
       } else if (path.endsWith('sw.js') || path.includes('workbox') || path.endsWith('index.html')) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
       } else if (path.endsWith('.webmanifest') || path.endsWith('manifest.json')) {
-        res.setHeader('Cache-Control', 'public, max-age=60');
-        res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+        reply.header('Cache-Control', 'public, max-age=60');
+        reply.header('Content-Type', 'application/manifest+json; charset=utf-8');
       }
     },
   });
 
-  // SPA fallback
+  // SPA fallback: 仅对 SPA 前端页面路由回退 index.html，对缺失的文件扩展名与 /api/ 接口安全返回 404
   fastify.setNotFoundHandler((request, reply) => {
-    if (!request.url.startsWith('/api/')) {
+    const pathname = request.url.split('?')[0];
+    const hasFileExt = /\.[a-z0-9]{1,10}$/i.test(pathname);
+    if (!request.url.startsWith('/api/') && !hasFileExt) {
       return reply
         .type('text/html; charset=utf-8')
         .header('Cache-Control', 'no-cache, no-store, must-revalidate')
@@ -265,7 +353,7 @@ if (existsSync(clientDist)) {
 // 优雅停机保证数据完整落盘
 const handleShutdown = () => {
   console.log('\n🛑 正在安全持久化数据库并关闭服务...');
-  saveDatabase(true);
+  flushAndCloseDatabase();
   process.exit(0);
 };
 process.on('SIGINT', handleShutdown);
@@ -273,8 +361,12 @@ process.on('SIGTERM', handleShutdown);
 
 process.on('uncaughtException', (err) => {
   console.error('🚨 [uncaughtException]', err);
+  try {
+    flushAndCloseDatabase();
+  } catch {}
+  process.exit(1);
 });
-process.on('unhandledRejection', (reason, promise) => {
+process.on('unhandledRejection', (reason) => {
   console.error('🚨 [unhandledRejection]', reason);
 });
 

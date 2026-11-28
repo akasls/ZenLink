@@ -2,11 +2,12 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { join, dirname, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, promises as fsPromises } from 'fs';
+import { existsSync, mkdirSync, readdirSync, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch } from '../services/meta-scraper.js';
+import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
+import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
@@ -31,7 +32,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       hash = strForColor.charCodeAt(i) + ((hash << 5) - hash);
     }
     const color = AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
-    const displayChar = (char || 'Z').trim().charAt(0).toUpperCase();
+    const rawChar = (char || 'Z').trim().charAt(0).toUpperCase();
+    const displayChar = rawChar
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${color}"/><text x="32" y="32" dominant-baseline="central" text-anchor="middle" font-size="28" font-family="system-ui,-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-weight="600" fill="#ffffff">${displayChar}</text></svg>`;
     return Buffer.from(svg, 'utf-8');
   }
@@ -41,41 +48,81 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return crypto.createHash('md5').update(str).digest('hex');
   }
 
+  const MAX_DISK_FAVICONS = 5000;
+  const faviconDiskIndex = new Map<string, string>();
+  const inFlightFaviconFetches = new Map<string, Promise<{ buffer: Buffer; contentType: string; filename: string }>>();
+
+  // 启动时扫描一次磁盘缓存目录建立 O(1) 内存索引，避免每次未命中串行探测 5 次文件系统
+  try {
+    if (existsSync(FAVICON_DIR)) {
+      for (const fname of readdirSync(FAVICON_DIR)) {
+        const dotIdx = fname.lastIndexOf('.');
+        if (dotIdx > 0) {
+          faviconDiskIndex.set(fname.slice(0, dotIdx), fname);
+        }
+      }
+    }
+  } catch {}
+
+  function contentTypeFromExt(ext: string): string {
+    const e = ext.toLowerCase();
+    if (e === '.svg' || e === 'svg') return 'image/svg+xml';
+    if (e === '.ico' || e === 'ico') return 'image/x-icon';
+    if (e === '.webp' || e === 'webp') return 'image/webp';
+    if (e === '.jpg' || e === 'jpg' || e === '.jpeg' || e === 'jpeg') return 'image/jpeg';
+    return 'image/png';
+  }
+
+  function extFromContentType(contentType: string): string {
+    if (contentType.includes('svg')) return '.svg';
+    if (contentType.includes('icon') || contentType.includes('ico')) return '.ico';
+    if (contentType.includes('webp')) return '.webp';
+    if (contentType.includes('jpeg') || contentType.includes('jpg')) return '.jpg';
+    return '.png';
+  }
+
+  function isKnownBookmarkDomain(domain: string): boolean {
+    if (!domain) return false;
+    const clean = domain.toLowerCase();
+    const row = dbHelper.get(
+      'SELECT 1 FROM bookmarks WHERE lower(url) LIKE ? LIMIT 1',
+      [`%${clean}%`]
+    );
+    return !!row;
+  }
+
   async function getDiskFavicon(key: string): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
-    if (!existsSync(FAVICON_DIR)) return null;
-    const extensions = ['.png', '.svg', '.ico', '.webp', '.jpg'];
-    for (const ext of extensions) {
-      const filename = `${key}${ext}`;
-      const filePath = join(FAVICON_DIR, filename);
+    const indexedFilename = faviconDiskIndex.get(key);
+    if (indexedFilename) {
+      const filePath = join(FAVICON_DIR, indexedFilename);
       try {
         const buffer = await fsPromises.readFile(filePath);
         if (buffer.length > 0) {
-          let contentType = 'image/png';
-          if (ext === '.svg') contentType = 'image/svg+xml';
-          else if (ext === '.ico') contentType = 'image/x-icon';
-          else if (ext === '.webp') contentType = 'image/webp';
-          else if (ext === '.jpg') contentType = 'image/jpeg';
-          return { buffer, contentType, filename };
+          const ext = indexedFilename.slice(indexedFilename.lastIndexOf('.'));
+          return { buffer, contentType: contentTypeFromExt(ext), filename: indexedFilename };
         }
-      } catch {}
+      } catch {
+        faviconDiskIndex.delete(key);
+      }
+      return null;
     }
     return null;
   }
 
   async function saveDiskFavicon(key: string, buffer: Buffer, contentType: string): Promise<string> {
     try {
+      // 超出磁盘缓存条数上限时跳过落盘，防止恶意/意外撑爆磁盘空间
+      if (faviconDiskIndex.size >= MAX_DISK_FAVICONS && !faviconDiskIndex.has(key)) {
+        return '';
+      }
       if (!existsSync(FAVICON_DIR)) {
         await fsPromises.mkdir(FAVICON_DIR, { recursive: true });
       }
-      let ext = '.png';
-      if (contentType.includes('svg')) ext = '.svg';
-      else if (contentType.includes('icon') || contentType.includes('ico')) ext = '.ico';
-      else if (contentType.includes('webp')) ext = '.webp';
-      else if (contentType.includes('jpeg') || contentType.includes('jpg')) ext = '.jpg';
-
+      const ext = extFromContentType(contentType);
       const filename = `${key}${ext}`;
       const filePath = join(FAVICON_DIR, filename);
       await fsPromises.writeFile(filePath, buffer);
+      faviconDiskIndex.set(key, filename);
       return `/api/favicon/${filename}`;
     } catch {
       return '';
@@ -83,103 +130,141 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   }
 
   async function fetchAndPersistFavicon(targetUrl: string, customIcon: string, siteTitle: string, key: string, domain: string): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
-    // 1. 优先读取磁盘
+    // 1. 优先读取磁盘（O(1) 索引命中）
     const onDisk = await getDiskFavicon(key);
     if (onDisk) {
       return onDisk;
     }
 
-    // 2. 抓取候选列表
-    const candidateUrls: string[] = [];
-    const isExplicitHD = customIcon && (
-      customIcon.includes('.svg') ||
-      customIcon.includes('apple-touch') ||
-      customIcon.includes('192') ||
-      customIcon.includes('180') ||
-      customIcon.includes('512')
-    );
-
-    if (isExplicitHD && isSafeUrl(customIcon)) {
-      candidateUrls.push(customIcon);
+    // Singleflight 并发合并：同一 key 正在拉取时直接复用飞行中的 Promise
+    const existingFlight = inFlightFaviconFetches.get(key);
+    if (existingFlight) {
+      return existingFlight;
     }
 
-    if (domain && isSafeUrl(`https://${domain}`)) {
-      candidateUrls.push(`https://${domain}/apple-touch-icon.png`);
-      candidateUrls.push(`https://${domain}/favicon.svg`);
-      candidateUrls.push(`https://${domain}/favicon.png`);
-      candidateUrls.push(`https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`);
-      candidateUrls.push(`https://api.iowen.cn/favicon/${domain}.png`);
-      candidateUrls.push(`https://favicon.pub/v1/${domain}`);
-      candidateUrls.push(`https://icon.horse/icon/${domain}`);
-      candidateUrls.push(`https://icons.duckduckgo.com/ip3/${domain}.ico`);
-      candidateUrls.push(`https://${domain}/favicon.ico`);
-    }
-
-    if (customIcon && !isExplicitHD && !customIcon.startsWith('/api/') && isSafeUrl(customIcon)) {
-      if (!candidateUrls.includes(customIcon)) {
-        candidateUrls.push(customIcon);
-      }
-    }
-
-    async function tryFetchIcon(iconUrl: string): Promise<{ buffer: Buffer; contentType: string } | null> {
-      try {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 3000);
-        const res = await safeFetch(iconUrl, {
-          signal: controller.signal,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-            'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-          },
-        });
-        clearTimeout(timeout);
-
-        if (res.ok) {
-          const contentType = res.headers.get('content-type') || 'image/x-icon';
-          if (contentType.includes('image') || contentType.includes('octet-stream')) {
-            const arrayBuffer = await res.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
-            if (buffer.length > 30) {
-              const actualContentType = contentType.includes('octet-stream') ? 'image/x-icon' : contentType;
-              return { buffer, contentType: actualContentType };
-            }
-          }
-        }
-      } catch {}
-      return null;
-    }
-
-    // 并发快速拉取候选图标，取最快返回的有效高清图标
-    try {
-      const fetchPromises = candidateUrls.map(u => 
-        tryFetchIcon(u).then(res => {
-          if (res) return res;
-          throw new Error('not found');
-        })
+    const workPromise = (async () => {
+      // 2. 分两批候选拉取（先本站直连，失败再查第三方镜像，大幅降低出站放大与连接占用）
+      const primaryUrls: string[] = [];
+      const fallbackUrls: string[] = [];
+      const isExplicitHD = customIcon && (
+        customIcon.includes('.svg') ||
+        customIcon.includes('apple-touch') ||
+        customIcon.includes('192') ||
+        customIcon.includes('180') ||
+        customIcon.includes('512')
       );
-      const winner = await Promise.any(fetchPromises);
+
+      if (isExplicitHD && isSafeUrl(customIcon)) {
+        primaryUrls.push(customIcon);
+      }
+
+      if (domain && isSafeUrl(`https://${domain}`)) {
+        primaryUrls.push(`https://${domain}/apple-touch-icon.png`);
+        primaryUrls.push(`https://${domain}/favicon.svg`);
+        primaryUrls.push(`https://${domain}/favicon.png`);
+        primaryUrls.push(`https://${domain}/favicon.ico`);
+
+        fallbackUrls.push(`https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`);
+        fallbackUrls.push(`https://api.iowen.cn/favicon/${domain}.png`);
+        fallbackUrls.push(`https://favicon.pub/v1/${domain}`);
+        fallbackUrls.push(`https://icon.horse/icon/${domain}`);
+        fallbackUrls.push(`https://icons.duckduckgo.com/ip3/${domain}.ico`);
+      }
+
+      if (customIcon && !isExplicitHD && !customIcon.startsWith('/api/') && isSafeUrl(customIcon)) {
+        if (!primaryUrls.includes(customIcon)) {
+          primaryUrls.push(customIcon);
+        }
+      }
+
+      async function tryFetchIcon(iconUrl: string, parentSignal: AbortSignal): Promise<{ buffer: Buffer; contentType: string } | null> {
+        const controller = new AbortController();
+        const onParentAbort = () => controller.abort();
+        if (parentSignal.aborted) return null;
+        parentSignal.addEventListener('abort', onParentAbort, { once: true });
+        const timeout = setTimeout(() => controller.abort(), 3000);
+        try {
+          const res = await safeFetch(iconUrl, {
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+              'Accept': 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
+            },
+          });
+
+          if (res.ok) {
+            const contentType = res.headers.get('content-type') || 'image/x-icon';
+            if (contentType.includes('image') || contentType.includes('octet-stream')) {
+              const buffer = await getBoundedResponseBuffer(res, 2 * 1024 * 1024);
+              if (buffer.length > 30) {
+                const actualContentType = contentType.includes('octet-stream') ? 'image/x-icon' : contentType;
+                return { buffer, contentType: actualContentType };
+              }
+            } else {
+              try { await res.body?.cancel(); } catch {}
+            }
+          } else {
+            try { await res.body?.cancel(); } catch {}
+          }
+        } catch {} finally {
+          clearTimeout(timeout);
+          parentSignal.removeEventListener('abort', onParentAbort);
+        }
+        return null;
+      }
+
+      async function raceBatch(urls: string[]): Promise<{ buffer: Buffer; contentType: string } | null> {
+        if (!urls.length) return null;
+        const batchAbort = new AbortController();
+        try {
+          const winner = await Promise.any(
+            urls.map((u) =>
+              tryFetchIcon(u, batchAbort.signal).then((res) => {
+                if (res) return res;
+                throw new Error('not found');
+              })
+            )
+          );
+          // 胜出后立即中断同批其他在途请求，释放套接字与带宽
+          batchAbort.abort();
+          return winner;
+        } catch {
+          batchAbort.abort();
+          return null;
+        }
+      }
+
+      const winner = (await raceBatch(primaryUrls)) || (await raceBatch(fallbackUrls));
       if (winner && winner.buffer) {
         await saveDiskFavicon(key, winner.buffer, winner.contentType);
-        const ext = winner.contentType.includes('svg') ? '.svg' : winner.contentType.includes('ico') || winner.contentType.includes('icon') ? '.ico' : winner.contentType.includes('webp') ? '.webp' : '.png';
+        const ext = extFromContentType(winner.contentType);
         return { buffer: winner.buffer, contentType: winner.contentType, filename: `${key}${ext}` };
       }
-    } catch {}
 
-    // 3. Fallback 到原生 SVG 徽标并落盘
-    const char = siteTitle || domain || targetUrl || 'Z';
-    const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
-    await saveDiskFavicon(key, svgBuffer, 'image/svg+xml');
-    return { buffer: svgBuffer, contentType: 'image/svg+xml', filename: `${key}.svg` };
+      // 3. Fallback 到原生 SVG 徽标并落盘
+      const char = siteTitle || domain || targetUrl || 'Z';
+      const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
+      await saveDiskFavicon(key, svgBuffer, 'image/svg+xml');
+      return { buffer: svgBuffer, contentType: 'image/svg+xml', filename: `${key}.svg` };
+    })();
+
+    inFlightFaviconFetches.set(key, workPromise);
+    try {
+      return await workPromise;
+    } finally {
+      inFlightFaviconFetches.delete(key);
+    }
   }
 
   const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
   const faviconRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-  setInterval(() => {
+  const faviconRateCleanupTimer = setInterval(() => {
     const now = Date.now();
     for (const [k, v] of faviconRateLimitMap.entries()) {
       if (v.resetAt < now) faviconRateLimitMap.delete(k);
     }
   }, 60000);
+  faviconRateCleanupTimer.unref();
 
   // 静态直读本地缓存文件（极速 1ms 响应）
   fastify.get('/api/favicon/:filename', async (request, reply) => {
@@ -192,22 +277,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     try {
       const buffer = await fsPromises.readFile(filePath);
       const ext = safeName.split('.').pop()?.toLowerCase() || 'png';
-      let contentType = 'image/png';
-      if (ext === 'svg') contentType = 'image/svg+xml';
-      else if (ext === 'ico') contentType = 'image/x-icon';
-      else if (ext === 'webp') contentType = 'image/webp';
-      else if (ext === 'jpg' || ext === 'jpeg') contentType = 'image/jpeg';
+      const contentType = contentTypeFromExt(ext);
 
       return reply
         .header('Content-Type', contentType)
         .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .header('Content-Security-Policy', contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
         .send(buffer);
     } catch {
       return reply.status(404).send({ error: 'Favicon not found' });
     }
   });
 
-  // 主 Favicon 获取接口：优先 100% 磁盘读取，防范 DoS 滥刷
+  // 主 Favicon 获取接口：优先 100% 磁盘读取，严防匿名磁盘耗尽与出站放大 DoS
   fastify.get('/api/favicon', async (request, reply) => {
     const { url, icon, title } = request.query as { url?: string; icon?: string; title?: string };
     const targetUrl = url || '';
@@ -226,16 +308,29 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     const key = getFaviconKey(targetUrl, domain, customIcon);
 
-    // 1. 优先直接从磁盘读取（0 毫秒，0 外部请求，不计入频控）
+    // 1. 优先直接从磁盘读取（O(1) 索引，0 外部请求，不计入频控）
     const diskCached = await getDiskFavicon(key);
     if (diskCached) {
       return reply
         .header('Content-Type', diskCached.contentType)
         .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .header('Content-Security-Policy', diskCached.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
         .send(diskCached.buffer);
     }
 
-    // 2. 磁盘不存在时，应用 IP 频控（每分钟限制未命中请求最多 60 次，防止磁盘被耗尽）
+    // 2. 磁盘未命中时，检查是否为已登录用户或已知书签域名；匿名未知域名直接返回内存 SVG 徽标不落盘、不发外网请求
+    const authedUser = await verifyToken(request);
+    if (!authedUser && !isKnownBookmarkDomain(domain)) {
+      const char = siteTitle || domain || targetUrl || 'Z';
+      const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
+      return reply
+        .header('Content-Type', 'image/svg+xml')
+        .header('Cache-Control', 'public, max-age=3600')
+        .header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'")
+        .send(svgBuffer);
+    }
+
+    // 3. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次）
     const clientIp = request.ip || 'unknown';
     const now = Date.now();
     const rate = faviconRateLimitMap.get(clientIp);
@@ -248,39 +343,54 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       faviconRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60000 });
     }
 
-    // 3. 拉取并永久落盘
+    // 4. 拉取并永久落盘
     const result = await fetchAndPersistFavicon(targetUrl, customIcon, siteTitle, key, domain);
     return reply
       .header('Content-Type', result.contentType)
       .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Content-Security-Policy', result.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
       .send(result.buffer);
   });
 
-  // 后台静默预热：启动后自动缓存所有存量书签图标到本地磁盘
-  setTimeout(async () => {
-    try {
-      const bookmarks = dbHelper.all('SELECT id, title, url, favicon FROM bookmarks');
-      for (const bm of bookmarks) {
-        try {
-          let domain = '';
-          if (bm.url) {
-            const u = bm.url.startsWith('http') ? bm.url : `https://${bm.url}`;
-            domain = new URL(u).hostname;
-          }
-          const key = getFaviconKey(bm.url, domain, bm.favicon);
-          if (!(await getDiskFavicon(key))) {
-            await fetchAndPersistFavicon(bm.url, bm.favicon, bm.title, key, domain);
-          }
-        } catch {}
-      }
-    } catch {}
-  }, 2000);
+  // 后台静默预热（测试环境跳过）：启动后受控并发缓存存量公网书签图标到本地磁盘
+  if (process.env.NODE_ENV !== 'test') {
+    const warmupTimer = setTimeout(async () => {
+      try {
+        const bookmarks = dbHelper.all('SELECT id, title, url, favicon FROM bookmarks');
+        for (const bm of bookmarks) {
+          try {
+            let domain = '';
+            if (bm.url) {
+              const u = bm.url.startsWith('http') ? bm.url : `https://${bm.url}`;
+              if (!isSafeUrl(u)) continue;
+              domain = new URL(u).hostname;
+            }
+            const key = getFaviconKey(bm.url, domain, bm.favicon);
+            if (!(await getDiskFavicon(key))) {
+              // 先做异步 DNS 公网校验，避免将内网域名暴露给第三方 Favicon 服务
+              if (domain && !(await isSafeUrlAsync(`https://${domain}`))) continue;
+              await fetchAndPersistFavicon(bm.url, bm.favicon, bm.title, key, domain);
+            }
+          } catch {}
+        }
+      } catch {}
+    }, 3000);
+    warmupTimer.unref();
+  }
 
   // ==================== 前台获取书签列表 ====================
 
-  fastify.get('/api/bookmarks', { preHandler: [optionalAuth] }, async (request) => {
+  fastify.get('/api/bookmarks', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
     const { categoryId, search } = request.query as { categoryId?: string; search?: string };
+
+    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}`;
+    const etag = buildWeakEtag('bookmarks', scope);
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', 'no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     let sql = 'SELECT * FROM bookmarks WHERE 1=1';
     const params: any[] = [];
@@ -291,8 +401,12 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     if (categoryId) {
+      const catNum = Number(categoryId);
+      if (!Number.isInteger(catNum) || catNum <= 0) {
+        return { bookmarks: [] };
+      }
       sql += ' AND category_id = ?';
-      params.push(Number(categoryId));
+      params.push(catNum);
     }
 
     if (search) {
@@ -309,12 +423,38 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // ==================== 前台快捷添加书签 ====================
 
+  const safeHttpUrlSchema = z
+    .string()
+    .url('请输入有效的 URL')
+    .refine((val) => {
+      try {
+        const parsed = new URL(val);
+        return ['http:', 'https:'].includes(parsed.protocol);
+      } catch {
+        return false;
+      }
+    }, { message: 'URL 协议必须为 http:// 或 https://，禁止 javascript: 等危险协议' });
+
+  const safeBackupUrlSchema = z.union([safeHttpUrlSchema, z.literal('')]).optional().nullable();
+
+  const safeFaviconSchema = z
+    .string()
+    .max(100000)
+    .refine((val) => {
+      const v = val.trim();
+      if (!v) return true;
+      if (v.startsWith('/') && !v.startsWith('//')) return true;
+      if (/^https?:\/\//i.test(v)) return true;
+      if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) return true;
+      return false;
+    }, { message: '图标 URL 格式不合法' });
+
   const createBookmarkSchema = z.object({
     title: z.string().min(1, '标题不能为空').max(200),
     description: z.string().max(500).optional().default(''),
-    url: z.string().url('请输入有效的 URL'),
-    backupUrl: z.union([z.string().url(), z.literal('')]).optional().nullable(),
-    favicon: z.string().optional().default(''),
+    url: safeHttpUrlSchema,
+    backupUrl: safeBackupUrlSchema,
+    favicon: safeFaviconSchema.optional().default(''),
     categoryId: z.union([z.number().int(), z.literal(0)]).optional().nullable(),
     isPrivate: z.boolean().optional().default(false),
   });
@@ -335,13 +475,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         [body.title, body.description, body.url, cleanBackupUrl, body.favicon, cleanCategoryId, body.isPrivate ? 1 : 0, sortOrder]
       );
 
+      bumpCacheVersion('bookmarks');
       saveDatabase();
 
       const bookmark = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [result.lastInsertRowid]);
       return reply.status(201).send({ bookmark });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return reply.status(400).send({ error: '参数验证失败', details: error.errors });
+        return reply.status(400).send({ error: '参数验证失败', details: error.issues });
       }
       throw error;
     }
@@ -352,9 +493,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   const updateBookmarkSchema = z.object({
     title: z.string().min(1).max(200).optional(),
     description: z.string().max(500).optional(),
-    url: z.string().url().optional(),
-    backupUrl: z.union([z.string().url(), z.literal('')]).optional().nullable(),
-    favicon: z.string().optional(),
+    url: safeHttpUrlSchema.optional(),
+    backupUrl: safeBackupUrlSchema,
+    favicon: safeFaviconSchema.optional(),
     categoryId: z.union([z.number().int(), z.literal(0)]).optional().nullable(),
     isPrivate: z.boolean().optional(),
     sortOrder: z.number().int().optional(),
@@ -362,9 +503,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   fastify.put('/api/bookmarks/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的书签 ID' });
+    }
     const body = updateBookmarkSchema.parse(request.body);
 
-    const existing = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [Number(id)]);
+    const existing = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [numId]);
     if (!existing) {
       return reply.status(404).send({ error: '书签不存在' });
     }
@@ -395,6 +540,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     values.push(Number(id));
 
     dbHelper.run(`UPDATE bookmarks SET ${fields.join(', ')} WHERE id = ?`, values);
+    bumpCacheVersion('bookmarks');
     saveDatabase();
 
     const bookmark = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [Number(id)]);
@@ -405,11 +551,16 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   fastify.delete('/api/bookmarks/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的书签 ID' });
+    }
 
-    const result = dbHelper.run('DELETE FROM bookmarks WHERE id = ?', [Number(id)]);
+    const result = dbHelper.run('DELETE FROM bookmarks WHERE id = ?', [numId]);
     if (result.changes === 0) {
       return reply.status(404).send({ error: '书签不存在' });
     }
+    bumpCacheVersion('bookmarks');
     saveDatabase();
 
     return { success: true };
@@ -417,14 +568,22 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // ==================== 批量更新书签排序 ====================
 
-  fastify.put('/api/bookmarks/reorder', { preHandler: [requireAuth] }, async (request) => {
-    const { ids } = request.body as { ids: number[] };
-    if (Array.isArray(ids)) {
-      ids.forEach((id, index) => {
-        dbHelper.run('UPDATE bookmarks SET sort_order = ? WHERE id = ?', [index + 1, Number(id)]);
-      });
-      saveDatabase();
+  const reorderIdsSchema = z.object({
+    ids: z.array(z.number().int().positive()).max(5000),
+  });
+
+  fastify.put('/api/bookmarks/reorder', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = reorderIdsSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
     }
+    dbHelper.transaction(() => {
+      parsed.data.ids.forEach((bmId, index) => {
+        dbHelper.run('UPDATE bookmarks SET sort_order = ? WHERE id = ?', [index + 1, bmId]);
+      });
+    });
+    bumpCacheVersion('bookmarks');
+    saveDatabase();
     return { success: true };
   });
 
@@ -432,15 +591,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   const batchBookmarkSchema = z.object({
     action: z.enum(['update_category', 'set_private', 'delete']),
-    ids: z.array(z.number()).min(1),
-    categoryId: z.number().nullable().optional(),
+    ids: z.array(z.number().int().positive()).min(1).max(500),
+    categoryId: z.number().int().nullable().optional(),
     isPrivate: z.boolean().optional(),
   });
 
   fastify.post('/api/bookmarks/batch', { preHandler: [requireAuth] }, async (request, reply) => {
     const parseResult = batchBookmarkSchema.safeParse(request.body);
     if (!parseResult.success) {
-      return reply.status(400).send({ error: parseResult.error.errors[0]?.message || '参数无效' });
+      return reply.status(400).send({ error: parseResult.error.issues[0]?.message || '参数无效' });
     }
     const { action, ids, categoryId, isPrivate } = parseResult.data;
     if (!ids.length) {
@@ -451,28 +610,31 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     if (action === 'update_category') {
       const targetCatId = categoryId && categoryId > 0 ? categoryId : null;
-      dbHelper.run(
+      const result = dbHelper.run(
         `UPDATE bookmarks SET category_id = ?, updated_at = datetime('now') WHERE id IN (${placeholders})`,
         [targetCatId, ...ids]
       );
+      bumpCacheVersion('bookmarks');
       saveDatabase();
-      return { success: true, count: ids.length };
+      return { success: true, count: result.changes };
     }
 
     if (action === 'set_private') {
       const privVal = isPrivate ? 1 : 0;
-      dbHelper.run(
+      const result = dbHelper.run(
         `UPDATE bookmarks SET is_private = ?, updated_at = datetime('now') WHERE id IN (${placeholders})`,
         [privVal, ...ids]
       );
+      bumpCacheVersion('bookmarks');
       saveDatabase();
-      return { success: true, count: ids.length };
+      return { success: true, count: result.changes };
     }
 
     if (action === 'delete') {
-      dbHelper.run(`DELETE FROM bookmarks WHERE id IN (${placeholders})`, ids);
+      const result = dbHelper.run(`DELETE FROM bookmarks WHERE id IN (${placeholders})`, ids);
+      bumpCacheVersion('bookmarks');
       saveDatabase();
-      return { success: true, count: ids.length };
+      return { success: true, count: result.changes };
     }
 
     return reply.status(400).send({ error: '不支持的操作类型' });
@@ -636,25 +798,33 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       } catch {}
 
       const apiKey = apiKeyRow.value;
-      const baseUrl = (baseUrlRow?.value || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
+      const cleanBaseUrl = (baseUrlRow?.value || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
+      const chatUrl = cleanBaseUrl.endsWith('/chat/completions')
+        ? cleanBaseUrl
+        : cleanBaseUrl.endsWith('/v1')
+          ? `${cleanBaseUrl}/chat/completions`
+          : `${cleanBaseUrl}/v1/chat/completions`;
       let model = bookmarkModelRow?.value?.trim() || modelRow?.value?.trim() || availableList[0] || '';
-      if (!model) return fallback;
+      if (!model || !isSafeUrl(chatUrl)) return fallback;
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await safeFetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages: [
-            {
-              role: 'system',
-              content: `你是一个专业的网址导航书签元数据提炼专家。请将用户提供的网站信息提炼为精准的书签名称和中文简介。
+      let res: Response;
+      let data: any = null;
+      try {
+        res = await safeFetch(chatUrl, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${apiKey}`,
+          },
+          body: JSON.stringify({
+            model,
+            messages: [
+              {
+                role: 'system',
+                content: `你是一个专业的网址导航书签元数据提炼专家。请将用户提供的网站信息提炼为精准的书签名称和中文简介。
 【极重要规则】
 1. 语言要求：description（简介）必须且只能使用流畅、地道的【纯简体中文】！严禁输出英文或任何外文简介！如果原始网页标题或描述是英文、日文等外文，必须完整翻译并意译提炼为地道中文！
 2. title（名称）：提取最核心、最简短的产品品牌名称（通常 2~8 个字，如“GitHub”、“Docker”、“帮小忙”、“Gemini”），去除任何口号、标点或SEO后缀。
@@ -662,20 +832,26 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 4. 如果目标网站受反爬/网络限制没有抓取到原始标题或描述，请结合你所掌握的互联网全球知名网站与产品知识库，推断提炼出该网址最准确的官方产品名称及地道中文简介。
 
 请严格输出合法 JSON 格式：{"title": "名称", "description": "纯简体中文简介"}，严禁输出任何 markdown 格式代码块或多余解释。`
-            },
-            {
-              role: 'user',
-              content: `网址: ${url}\n网页标题: ${rawTitle || '无'}\n原始描述: ${rawDesc || '无'}`
-            }
-          ],
-          temperature: 0.1,
-          max_tokens: 350,
-        }),
-      });
-      clearTimeout(timer);
+              },
+              {
+                role: 'user',
+                content: `网址: ${url}\n网页标题: ${rawTitle || '无'}\n原始描述: ${rawDesc || '无'}`
+              }
+            ],
+            temperature: 0.1,
+            max_tokens: 350,
+          }),
+        }, 0);
+        if (res.ok) {
+          data = await res.json();
+        } else {
+          try { await res.body?.cancel(); } catch {}
+        }
+      } finally {
+        clearTimeout(timer);
+      }
 
-      if (res.ok) {
-        const data = await res.json();
+      if (data) {
         let content = data.choices?.[0]?.message?.content?.trim() || '';
         content = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
         const parsed = JSON.parse(content);
@@ -685,10 +861,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
         // 如果模型输出的简介中完全不包含中文字符且包含英文字母（说明模型漏翻直接输出了英文），立即执行二次强制中译
         if (parsedDesc && !/[\u4e00-\u9fa5]/.test(parsedDesc) && /[a-zA-Z]{3,}/.test(parsedDesc)) {
+          const transController = new AbortController();
+          const transTimer = setTimeout(() => transController.abort(), 4000);
           try {
-            const transController = new AbortController();
-            const transTimer = setTimeout(() => transController.abort(), 4000);
-            const transRes = await safeFetch(`${baseUrl}/chat/completions`, {
+            const transRes = await safeFetch(chatUrl, {
               method: 'POST',
               signal: transController.signal,
               headers: {
@@ -710,16 +886,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
                 temperature: 0.1,
                 max_tokens: 200,
               }),
-            });
-            clearTimeout(transTimer);
+            }, 0);
             if (transRes.ok) {
-              const transData = await transRes.json();
+              const transData: any = await transRes.json();
               const zhText = transData.choices?.[0]?.message?.content?.trim();
               if (zhText && /[\u4e00-\u9fa5]/.test(zhText)) {
                 parsedDesc = zhText;
               }
+            } else {
+              try { await transRes.body?.cancel(); } catch {}
             }
-          } catch {}
+          } catch {} finally {
+            clearTimeout(transTimer);
+          }
         }
 
         return {
@@ -771,47 +950,62 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // ==================== 连通性检测 ====================
 
-  fastify.post('/api/bookmarks/:id/check', { preHandler: [requireAuth] }, async (request) => {
+  fastify.post('/api/bookmarks/:id/check', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
-    const bookmark = dbHelper.get('SELECT url FROM bookmarks WHERE id = ?', [Number(id)]);
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的书签 ID' });
+    }
+    const bookmark = dbHelper.get('SELECT url FROM bookmarks WHERE id = ?', [numId]);
 
     if (!bookmark) {
-      return { error: '书签不存在' };
+      return reply.status(404).send({ error: '书签不存在' });
     }
 
     const status = await checkUrlStatus(bookmark.url);
     dbHelper.run(
       "UPDATE bookmarks SET status = ?, last_check_at = datetime('now') WHERE id = ?",
-      [status, Number(id)]
+      [status, numId]
     );
     saveDatabase();
 
-    return { id: Number(id), status };
+    return { id: numId, status };
   });
 
-  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAuth] }, async () => {
-    const bookmarks = dbHelper.all('SELECT id, url FROM bookmarks');
+  let isCheckingAll = false;
 
-    const results: { id: number; status: string }[] = [];
-
-    // 并发控制：每次最多 5 个并发请求
-    const batchSize = 5;
-    for (let i = 0; i < bookmarks.length; i += batchSize) {
-      const batch = bookmarks.slice(i, i + batchSize);
-      const batchResults = await Promise.all(
-        batch.map(async (bm: any) => {
-          const status = await checkUrlStatus(bm.url);
-          dbHelper.run(
-            "UPDATE bookmarks SET status = ?, last_check_at = datetime('now') WHERE id = ?",
-            [status, bm.id]
-          );
-          return { id: bm.id, status };
-        })
-      );
-      results.push(...batchResults);
+  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAuth] }, async (_request, reply) => {
+    if (isCheckingAll) {
+      return reply.status(409).send({ error: '正在执行全量连通性检测，请稍后再试' });
     }
+    isCheckingAll = true;
+    try {
+      const bookmarks = dbHelper.all('SELECT id, url FROM bookmarks');
 
-    saveDatabase();
-    return { results, total: results.length };
+      const results: { id: number; status: string }[] = [];
+
+      // 并发控制：每次最多 5 个并发请求
+      const batchSize = 5;
+      for (let i = 0; i < bookmarks.length; i += batchSize) {
+        const batch = bookmarks.slice(i, i + batchSize);
+        const batchResults = await Promise.all(
+          batch.map(async (bm: any) => {
+            const status = await checkUrlStatus(bm.url);
+            dbHelper.run(
+              "UPDATE bookmarks SET status = ?, last_check_at = datetime('now') WHERE id = ?",
+              [status, bm.id]
+            );
+            return { id: bm.id, status };
+          })
+        );
+        results.push(...batchResults);
+      }
+
+      bumpCacheVersion('bookmarks');
+      saveDatabase();
+      return { results, total: results.length };
+    } finally {
+      isCheckingAll = false;
+    }
   });
 }

@@ -10,29 +10,146 @@ export interface SiteMeta {
 }
 
 /**
+ * 将 IPv6 字符串展开为 8 个 16 位整数数组，失败返回 null
+ */
+function parseIPv6Groups(ip: string): number[] | null {
+  let clean = ip.toLowerCase().trim();
+  const zoneIdx = clean.indexOf('%');
+  if (zoneIdx !== -1) clean = clean.slice(0, zoneIdx);
+
+  // 处理末尾嵌入的点分十进制 IPv4 (例如 ::ffff:127.0.0.1)
+  if (clean.includes('.')) {
+    const lastColon = clean.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const v4Part = clean.slice(lastColon + 1);
+    if (net.isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split('.').map(Number);
+    const hex1 = ((octets[0] << 8) | octets[1]).toString(16);
+    const hex2 = ((octets[2] << 8) | octets[3]).toString(16);
+    clean = clean.slice(0, lastColon + 1) + hex1 + ':' + hex2;
+  }
+
+  const doubleColonParts = clean.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  let groups: string[] = [];
+  if (doubleColonParts.length === 2) {
+    const left = doubleColonParts[0] ? doubleColonParts[0].split(':') : [];
+    const right = doubleColonParts[1] ? doubleColonParts[1].split(':') : [];
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    groups = [...left, ...Array(missing).fill('0'), ...right];
+  } else {
+    groups = clean.split(':');
+  }
+
+  if (groups.length !== 8) return null;
+  const nums: number[] = [];
+  for (const g of groups) {
+    if (!/^[0-9a-f]{1,4}$/.test(g)) return null;
+    nums.push(parseInt(g, 16));
+  }
+  return nums;
+}
+
+/**
  * 校验 IP 是否属于受保护的私有网段、本地环回、云厂商元数据接口及保留地址
  */
 export function isPrivateIp(ip: string): boolean {
-  const ipType = net.isIP(ip);
+  const cleanIp = ip.split('%')[0].trim();
+  const ipType = net.isIP(cleanIp);
   if (ipType === 4) {
-    const parts = ip.split('.').map(Number);
+    const parts = cleanIp.split('.').map(Number);
     if (parts.length !== 4 || parts.some(p => isNaN(p) || p < 0 || p > 255)) return true;
-    const [a, b, c, d] = parts;
+    const [a, b] = parts;
     if (a === 0 || a === 127 || a === 10) return true;
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
+    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return true;
+    if (a === 198 && (b === 18 || b === 19)) return true;
+    if (a === 198 && b === 51 && parts[2] === 100) return true;
+    if (a === 203 && b === 0 && parts[2] === 113) return true;
     if (a === 169 && b === 254) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
     if (a >= 224) return true;
+    return false;
   } else if (ipType === 6) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '0:0:0:0:0:0:0:1' || lower === '::' || lower === '0:0:0:0:0:0:0:0') return true;
-    if (lower.startsWith('fc') || lower.startsWith('fd')) return true;
-    if (lower.startsWith('fe8') || lower.startsWith('fe9') || lower.startsWith('fea') || lower.startsWith('feb')) return true;
-    if (lower.startsWith('::ffff:')) {
-      const v4Part = lower.slice(7);
-      return isPrivateIp(v4Part);
+    const groups = parseIPv6Groups(cleanIp);
+    if (!groups) return true;
+
+    const allZeroExceptLast = groups.slice(0, 7).every(g => g === 0);
+    // :: (unspecified) and ::1 (loopback)
+    if (allZeroExceptLast && (groups[7] === 0 || groups[7] === 1)) return true;
+    // IPv4-compatible ::/96
+    if (groups.slice(0, 6).every(g => g === 0)) {
+      const v4 = [
+        (groups[6] >> 8) & 0xff,
+        groups[6] & 0xff,
+        (groups[7] >> 8) & 0xff,
+        groups[7] & 0xff,
+      ].join('.');
+      return isPrivateIp(v4);
     }
+    // IPv4-mapped ::ffff:0:0/96
+    if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
+      const v4 = [
+        (groups[6] >> 8) & 0xff,
+        groups[6] & 0xff,
+        (groups[7] >> 8) & 0xff,
+        groups[7] & 0xff,
+      ].join('.');
+      return isPrivateIp(v4);
+    }
+    // 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b) return true;
+    // 100::/64 (Discard-only)
+    if (groups[0] === 0x0100 && groups[1] === 0 && groups[2] === 0 && groups[3] === 0) return true;
+    // 2001::/32 (Teredo) & 2001:db8::/32 (Documentation)
+    if (groups[0] === 0x2001 && (groups[1] === 0 || groups[1] === 0x0db8)) return true;
+    // 2002::/16 (6to4) -> check embedded IPv4
+    if (groups[0] === 0x2002) {
+      const v4 = [
+        (groups[1] >> 8) & 0xff,
+        groups[1] & 0xff,
+        (groups[2] >> 8) & 0xff,
+        groups[2] & 0xff,
+      ].join('.');
+      if (isPrivateIp(v4)) return true;
+    }
+    // ULA fc00::/7
+    if ((groups[0] & 0xfe00) === 0xfc00) return true;
+    // Link-Local fe80::/10 & Site-Local fec0::/10
+    if ((groups[0] & 0xffc0) === 0xfe80 || (groups[0] & 0xffc0) === 0xfec0) return true;
+    // Multicast ff00::/8
+    if ((groups[0] & 0xff00) === 0xff00) return true;
+    return false;
+  }
+  return true;
+}
+
+const FORBIDDEN_HOSTNAMES = new Set([
+  'localhost',
+  'instance-data',
+  'metadata.google.internal',
+]);
+
+const FORBIDDEN_SUFFIXES = [
+  '.localhost',
+  '.local',
+  '.internal',
+  '.lan',
+  '.arpa',
+  '.invalid',
+];
+
+export function isForbiddenHostname(hostname: string): boolean {
+  if (!hostname) return true;
+  // 剥离末尾 FQDN 根点号（防范 localhost. / metadata.google.internal. 绕过）
+  const h = hostname.toLowerCase().trim().replace(/\.+$/, '');
+  if (!h) return true;
+  if (FORBIDDEN_HOSTNAMES.has(h)) return true;
+  for (const suffix of FORBIDDEN_SUFFIXES) {
+    if (h.endsWith(suffix)) return true;
   }
   return false;
 }
@@ -51,20 +168,7 @@ export async function isSafeUrlAsync(targetUrl: string): Promise<boolean> {
       hostname = hostname.slice(1, -1);
     }
 
-    if (!hostname) return false;
-
-    // 1. 域名黑名单与后缀
-    if (
-      hostname === 'localhost' ||
-      hostname.endsWith('.localhost') ||
-      hostname.endsWith('.local') ||
-      hostname.endsWith('.internal') ||
-      hostname.endsWith('.lan') ||
-      hostname.endsWith('.arpa') ||
-      hostname.endsWith('.invalid') ||
-      hostname === 'instance-data' ||
-      hostname === 'metadata.google.internal'
-    ) {
+    if (!hostname || isForbiddenHostname(hostname)) {
       return false;
     }
 
@@ -105,7 +209,7 @@ export function isSafeUrl(targetUrl: string): boolean {
       hostname = hostname.slice(1, -1);
     }
 
-    if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+    if (!hostname || isForbiddenHostname(hostname)) {
       return false;
     }
     if (net.isIP(hostname)) {
@@ -153,10 +257,64 @@ export async function getBoundedResponseText(response: Response, maxSize = 512 *
 }
 
 /**
+ * 流式按字节截断读取二进制响应（默认上限 2MB），防止超大响应导致 OOM 内存炸弹
+ */
+export async function getBoundedResponseBuffer(response: Response, maxSize = 2 * 1024 * 1024): Promise<Buffer> {
+  const contentLength = Number(response.headers.get('content-length') || 0);
+  if (contentLength > maxSize) {
+    try { await response.body?.cancel(); } catch {}
+    throw new Error(`Response too large (${contentLength} bytes)`);
+  }
+
+  const reader = response.body?.getReader();
+  if (!reader) {
+    const ab = await response.arrayBuffer();
+    if (ab.byteLength > maxSize) {
+      throw new Error(`Response too large (${ab.byteLength} bytes)`);
+    }
+    return Buffer.from(ab);
+  }
+
+  const chunks: Buffer[] = [];
+  let bytesRead = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytesRead += value.byteLength;
+      if (bytesRead > maxSize) {
+        try { await reader.cancel(); } catch {}
+        throw new Error(`Response exceeded max size (${maxSize} bytes)`);
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } catch (err) {
+    try { await reader.cancel(); } catch {}
+    throw err;
+  }
+
+  return Buffer.concat(chunks);
+}
+
+/**
+ * 跨源重定向时剥离敏感认证头（防止 AI API Key / Cookie 随 302 跳转泄露至第三方）
+ */
+function stripSensitiveHeaders(headers: RequestInit['headers'] | undefined): RequestInit['headers'] | undefined {
+  if (!headers) return undefined;
+  const h = new Headers(headers);
+  h.delete('authorization');
+  h.delete('proxy-authorization');
+  h.delete('cookie');
+  return h;
+}
+
+/**
  * 安全的 HTTP 抓取客户端：严格锁定解析后的 IP（防止 TOCTOU DNS Rebinding）并限制逐跳校验
  */
 export async function safeFetch(url: string, options: RequestInit = {}, maxRedirects = 3): Promise<Response> {
   let currentUrl = url;
+  let currentOptions: RequestInit = { ...options };
   let redirectCount = 0;
 
   while (redirectCount <= maxRedirects) {
@@ -170,52 +328,81 @@ export async function safeFetch(url: string, options: RequestInit = {}, maxRedir
       hostname = hostname.slice(1, -1);
     }
 
-    if (!hostname || hostname === 'localhost' || hostname.endsWith('.localhost') || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+    if (!hostname || isForbiddenHostname(hostname)) {
       throw new Error(`SSRF Blocked: forbidden hostname ${hostname}`);
     }
 
-    if (net.isIP(hostname)) {
+    let addresses: { address: string; family: number }[];
+    const directIpFamily = net.isIP(hostname);
+    if (directIpFamily) {
       if (isPrivateIp(hostname)) {
         throw new Error(`SSRF Blocked: forbidden private IP ${hostname}`);
       }
-    }
+      addresses = [{ address: hostname, family: directIpFamily }];
+    } else {
+      // 严格解析 DNS 并逐一校验所有解析得到的 IP
+      addresses = await dns.lookup(hostname, { all: true });
+      if (!addresses || addresses.length === 0) {
+        throw new Error(`SSRF Blocked: DNS resolution failed for ${hostname}`);
+      }
 
-    // 严格解析 DNS 并逐一校验所有解析得到的 IP
-    const addresses = await dns.lookup(hostname, { all: true });
-    if (!addresses || addresses.length === 0) {
-      throw new Error(`SSRF Blocked: DNS resolution failed for ${hostname}`);
-    }
-
-    for (const addr of addresses) {
-      if (isPrivateIp(addr.address)) {
-        throw new Error(`SSRF Blocked: ${hostname} resolved to private IP ${addr.address}`);
+      for (const addr of addresses) {
+        if (isPrivateIp(addr.address)) {
+          throw new Error(`SSRF Blocked: ${hostname} resolved to private IP ${addr.address}`);
+        }
       }
     }
 
     // 锁定已验证通过的 IP，杜绝底层二次解析遭受 TOCTOU DNS Rebinding 逃逸
     const resolvedIp = addresses[0].address;
     const isIPv6 = net.isIP(resolvedIp) === 6;
+    const ipFamily = isIPv6 ? 6 : 4;
 
     const dispatcher = new Agent({
+      keepAliveTimeout: 1000,
+      keepAliveMaxTimeout: 1000,
       connect: {
-        lookup: (_h, _opt, cb) => {
-          cb(null, resolvedIp, isIPv6 ? 6 : 4);
+        lookup: (_h, opt: any, cb: any) => {
+          if (opt && opt.all) {
+            cb(null, [{ address: resolvedIp, family: ipFamily }]);
+          } else {
+            cb(null, resolvedIp, ipFamily);
+          }
         },
       },
     });
 
-    const res = await (globalThis.fetch as any)(currentUrl, {
-      ...options,
-      redirect: 'manual',
-      dispatcher,
-    });
+    let res: Response;
+    try {
+      res = await (globalThis.fetch as any)(currentUrl, {
+        ...currentOptions,
+        redirect: 'manual',
+        dispatcher,
+      });
+    } finally {
+      // 优雅释放连接池（不中断正在进行的响应流）
+      dispatcher.close().catch(() => {});
+    }
 
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const location = res.headers.get('location');
+      try { await res.body?.cancel(); } catch {}
       if (!location) {
         return res;
       }
-      currentUrl = new URL(location, currentUrl).toString();
+      const nextUrl = new URL(location, currentUrl);
+      // 跨源重定向时剥离 Authorization / Cookie 等敏感头
+      if (nextUrl.origin !== parsed.origin && currentOptions.headers) {
+        currentOptions = {
+          ...currentOptions,
+          headers: stripSensitiveHeaders(currentOptions.headers),
+        };
+      }
+      // 303 跳转降级为 GET 并清除 body
+      if (res.status === 303 && currentOptions.method && currentOptions.method.toUpperCase() !== 'GET') {
+        currentOptions = { ...currentOptions, method: 'GET', body: undefined };
+      }
+      currentUrl = nextUrl.toString();
       redirectCount++;
       continue;
     }
@@ -237,18 +424,17 @@ export async function fetchSiteMeta(url: string): Promise<SiteMeta> {
     favicon: '',
   };
 
-  if (!(await isSafeUrlAsync(url))) {
+  if (!isSafeUrl(url)) {
     return result;
   }
 
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10000);
   try {
     const parsedUrl = new URL(url);
     const baseUrl = `${parsedUrl.protocol}//${parsedUrl.host}`;
 
-    // 请求网页内容，设置超时和 User-Agent
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-
+    // safeFetch 已内置完整 DNS + IP 锁定校验，避免二次冗余解析；超时覆盖完整响应体读取
     const response = await safeFetch(url, {
       signal: controller.signal,
       headers: {
@@ -258,9 +444,8 @@ export async function fetchSiteMeta(url: string): Promise<SiteMeta> {
       },
     });
 
-    clearTimeout(timeout);
-
     if (!response.ok) {
+      try { await response.body?.cancel(); } catch {}
       throw new Error(`HTTP ${response.status}`);
     }
 
@@ -288,6 +473,8 @@ export async function fetchSiteMeta(url: string): Promise<SiteMeta> {
 
   } catch (error) {
     console.warn(`抓取元信息失败 [${url}]:`, (error as Error).message);
+  } finally {
+    clearTimeout(timeout);
   }
 
   return result;
@@ -345,13 +532,12 @@ function resolveUrl(href: string, baseUrl: string): string {
  * 检测链接连通性
  */
 export async function checkUrlStatus(url: string): Promise<'online' | 'offline'> {
-  if (!(await isSafeUrlAsync(url))) {
+  if (!isSafeUrl(url)) {
     return 'offline';
   }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-
     const response = await safeFetch(url, {
       method: 'HEAD',
       signal: controller.signal,
@@ -359,10 +545,11 @@ export async function checkUrlStatus(url: string): Promise<'online' | 'offline'>
         'User-Agent': 'ZenLink-Bot/1.0',
       },
     });
-
-    clearTimeout(timeout);
+    try { await response.body?.cancel(); } catch {}
     return response.ok ? 'online' : 'offline';
   } catch {
     return 'offline';
+  } finally {
+    clearTimeout(timeout);
   }
 }

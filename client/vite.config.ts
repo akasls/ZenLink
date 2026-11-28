@@ -14,8 +14,8 @@ export default defineConfig({
         short_name: 'ZenLink',
         description: '现代化自建网址导航、在线云笔记与 AI 智能工作台',
         lang: 'zh-CN',
-        theme_color: '#0f172a',
-        background_color: '#0f172a',
+        theme_color: '#18181b',
+        background_color: '#09090b',
         display: 'standalone',
         orientation: 'any',
         start_url: '/',
@@ -59,14 +59,6 @@ export default defineConfig({
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
-          {
-            urlPattern: /^https:\/\/images\.unsplash\.com\/.*/i,
-            handler: 'CacheFirst',
-            options: {
-              cacheName: 'unsplash-images',
-              expiration: { maxEntries: 10, maxAgeSeconds: 60 * 60 * 24 * 7 },
-            },
-          },
         ],
       },
     }),
@@ -91,16 +83,19 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
-            if (id.includes('element-plus') || id.includes('@element-plus')) {
-              return 'vendor-element-plus';
-            }
-            if (id.includes('vue') || id.includes('pinia') || id.includes('vue-router') || id.includes('@vue')) {
+            if (/node_modules[\\/](vue|@vue|pinia|vue-router)[\\/]/.test(id)) {
               return 'vendor-vue';
             }
-            if (id.includes('marked')) {
+            if (/node_modules[\\/](radix-vue|@floating-ui|reka-ui)[\\/]/.test(id)) {
+              return 'vendor-radix';
+            }
+            if (/node_modules[\\/]lucide-vue-next[\\/]/.test(id)) {
+              return 'vendor-icons';
+            }
+            if (/node_modules[\\/](marked|dompurify)[\\/]/.test(id)) {
               return 'vendor-markdown';
             }
-            if (id.includes('sortablejs') || id.includes('vuedraggable') || id.includes('axios')) {
+            if (/node_modules[\\/](sortablejs|axios)[\\/]/.test(id)) {
               return 'vendor-tools';
             }
             if (id.includes('@simplewebauthn')) {
