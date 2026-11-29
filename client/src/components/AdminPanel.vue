@@ -1181,16 +1181,102 @@ async function saveSiteSettings() {
 
 async function exportBookmarks() {
   try {
-    const { data } = await bookmarkApi.getAll();
-    const blob = new Blob([JSON.stringify(data.bookmarks, null, 2)], { type: 'application/json' });
+    const { data } = await bookmarkApi.exportData();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `zenlink-bookmarks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `zenlink-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    toast.success('导出成功');
+    toast.success(`导出成功（${data.categories?.length || 0} 个分类、${data.bookmarks?.length || 0} 个书签）`);
   } catch { toast.error('导出失败'); }
+}
+
+function parseNetscapeBookmarksHtml(htmlText: string): { categories: any[]; bookmarks: any[] } {
+  const parser = new DOMParser();
+  const doc = parser.parseFromString(htmlText, 'text/html');
+  const categories: any[] = [];
+  const bookmarks: any[] = [];
+  const catMap = new Map<string, number>();
+  let nextCatId = 1;
+
+  const ensureCat = (name: string, parentId: number | null): number => {
+    const clean = name.trim().slice(0, 50);
+    const key = `${parentId ?? 'root'}::${clean}`;
+    const existing = catMap.get(key);
+    if (existing) return existing;
+    const id = nextCatId++;
+    catMap.set(key, id);
+    categories.push({ id, name: clean, icon: 'pi pi-folder', parentId, isPrivate: false, sortOrder: id });
+    return id;
+  };
+
+  const ignoredRoots = new Set(['书签栏', '书签菜单', '其他书签', 'Bookmarks', 'Bookmarks Bar', 'Bookmarks Menu', 'Other Bookmarks', 'Favorites Bar']);
+
+  const walkDl = (dl: Element, topCatId: number | null, subCatId: number | null) => {
+    for (const child of Array.from(dl.children)) {
+      if (child.tagName === 'DT') {
+        const h3 = child.querySelector(':scope > h3');
+        const subDl = child.querySelector(':scope > dl') || (child.nextElementSibling?.tagName === 'DL' ? child.nextElementSibling : null);
+        if (h3) {
+          const folderName = (h3.textContent || '').trim();
+          let nextTop = topCatId;
+          let nextSub = subCatId;
+          if (folderName && !ignoredRoots.has(folderName)) {
+            if (topCatId === null) {
+              nextTop = ensureCat(folderName, null);
+              nextSub = null;
+            } else if (subCatId === null) {
+              nextSub = ensureCat(folderName, topCatId);
+            }
+          }
+          if (subDl) walkDl(subDl, nextTop, nextSub);
+          continue;
+        }
+        const a = child.querySelector(':scope > a');
+        if (a) {
+          const href = a.getAttribute('href')?.trim() || '';
+          const title = (a.textContent || '').trim();
+          const icon = a.getAttribute('icon') || '';
+          if (href && /^https?:\/\//i.test(href)) {
+            bookmarks.push({
+              title: (title || href).slice(0, 200),
+              url: href,
+              description: '',
+              favicon: icon,
+              categoryId: subCatId ?? topCatId ?? null,
+              isPrivate: false,
+            });
+          }
+        }
+      } else if (child.tagName === 'DL') {
+        walkDl(child, topCatId, subCatId);
+      }
+    }
+  };
+
+  const rootDl = doc.querySelector('dl');
+  if (rootDl) {
+    walkDl(rootDl, null, null);
+  } else {
+    for (const a of Array.from(doc.querySelectorAll('a'))) {
+      const href = a.getAttribute('href')?.trim() || '';
+      const title = (a.textContent || '').trim();
+      const icon = a.getAttribute('icon') || '';
+      if (href && /^https?:\/\//i.test(href)) {
+        bookmarks.push({
+          title: (title || href).slice(0, 200),
+          url: href,
+          description: '',
+          favicon: icon,
+          categoryId: null,
+          isPrivate: false,
+        });
+      }
+    }
+  }
+  return { categories, bookmarks };
 }
 
 async function handleImportBookmarks(e: Event) {
@@ -1199,64 +1285,45 @@ async function handleImportBookmarks(e: Event) {
   if (!file) return;
   try {
     const text = await file.text();
-    if (file.name.endsWith('.json')) {
-      const items = JSON.parse(text);
-      if (Array.isArray(items)) {
-        let count = 0;
-        let skipped = 0;
-        for (const item of items) {
-          if (item?.title && item?.url && /^https?:\/\//i.test(String(item.url).trim())) {
-            try {
-              await bookmarkApi.create({
-                title: String(item.title).slice(0, 200),
-                url: String(item.url).trim(),
-                description: item.description ? String(item.description).slice(0, 500) : '',
-                favicon: item.favicon ? String(item.favicon) : '',
-                categoryId: null,
-              });
-              count++;
-            } catch {
-              skipped++;
-            }
-          } else {
-            skipped++;
-          }
-        }
-        toast.success(skipped ? `成功导入 ${count} 个书签，跳过 ${skipped} 个无效项` : `成功导入 ${count} 个书签`);
-        loadBookmarks(); emit('refresh');
+    let payload: { categories: any[]; bookmarks: any[]; dedupe: boolean };
+
+    if (file.name.toLowerCase().endsWith('.json')) {
+      const parsed = JSON.parse(text);
+      if (Array.isArray(parsed)) {
+        // 兼容旧版平铺书签 JSON 数组
+        payload = { categories: [], bookmarks: parsed, dedupe: true };
+      } else if (parsed && Array.isArray(parsed.bookmarks)) {
+        // ZenLink v2 结构化备份 JSON（保留一二级分类、图标、私有状态、备用链接）
+        payload = {
+          categories: Array.isArray(parsed.categories) ? parsed.categories : [],
+          bookmarks: parsed.bookmarks,
+          dedupe: true,
+        };
+      } else {
+        toast.error('JSON 格式不支持：需要包含 bookmarks 数组或为书签数组');
+        return;
       }
     } else {
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(text, 'text/html');
-      const links = doc.querySelectorAll('a');
-      let count = 0;
-      let skipped = 0;
-      for (const a of links) {
-        const href = a.getAttribute('href')?.trim();
-        const title = a.textContent?.trim();
-        const icon = a.getAttribute('icon');
-        if (href && title && /^https?:\/\//i.test(href)) {
-          try {
-            await bookmarkApi.create({
-              title: (title || href).slice(0, 200),
-              url: href,
-              description: '',
-              favicon: icon || '',
-              categoryId: null,
-            });
-            count++;
-          } catch {
-            skipped++;
-          }
-        } else if (href) {
-          skipped++;
-        }
-      }
-      toast.success(skipped ? `成功导入 ${count} 个 HTML 书签，跳过 ${skipped} 个无效项` : `成功导入 ${count} 个 HTML 书签`);
-      loadBookmarks(); emit('refresh');
+      const parsedHtml = parseNetscapeBookmarksHtml(text);
+      payload = { categories: parsedHtml.categories, bookmarks: parsedHtml.bookmarks, dedupe: true };
     }
-  } catch (err) {
-    toast.error('导入解析失败，请检查文件格式');
+
+    if (!payload.bookmarks.length) {
+      toast.warning('文件中未识别到可导入的有效书签');
+      return;
+    }
+
+    const { data } = await bookmarkApi.importData(payload);
+    const parts: string[] = [];
+    if (data.categoriesCreated) parts.push(`新建 ${data.categoriesCreated} 个分类`);
+    parts.push(`导入 ${data.bookmarksImported || 0} 个书签`);
+    if (data.bookmarksDeduplicated) parts.push(`跳过重复 ${data.bookmarksDeduplicated} 个`);
+    if (data.bookmarksSkipped) parts.push(`忽略无效 ${data.bookmarksSkipped} 个`);
+    toast.success(`导入完成：${parts.join('，')}`);
+    loadBookmarks();
+    emit('refresh');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '导入解析失败，请检查文件格式');
   } finally {
     target.value = '';
   }
@@ -2424,6 +2491,9 @@ onMounted(() => {
               </Button>
               <input ref="importInputRef" type="file" accept=".json,.html,.htm" hidden @change="handleImportBookmarks" />
             </div>
+            <p class="text-[11px] text-muted-foreground m-0">
+              支持 ZenLink 结构化备份 JSON（保留一二级分类、图标、私有状态与备用链接）、旧版平铺 JSON 以及浏览器书签 HTML 文件，导入时自动按 URL 去重。
+            </p>
           </div>
         </TabsContent>
       </Tabs>

@@ -909,6 +909,42 @@ async function runSecurityAudit() {
     assert(!existsSync(legacyPassFile), '启动 seedDatabase 必须自动清理数据卷中遗留的明文密码文件');
   });
 
+  await runSecTest('结构化导入/导出接口鉴权与危险协议/XSS Favicon 过滤 (/api/bookmarks/import & export)', async () => {
+    const unauthExport = await fastify.inject({ method: 'GET', url: '/api/bookmarks/export' });
+    assertEqual(unauthExport.statusCode, 401, '未登录访问 /api/bookmarks/export 必须返回 401');
+
+    const unauthImport = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/import',
+      payload: { bookmarks: [{ title: 'x', url: 'https://example.com' }] },
+    });
+    assertEqual(unauthImport.statusCode, 401, '未登录访问 /api/bookmarks/import 必须返回 401');
+
+    const xssImport = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/import',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        bookmarks: [
+          { title: 'BadJS', url: 'javascript:alert(1)' },
+          { title: 'BadData', url: 'data:text/html,<script>alert(1)</script>' },
+          { title: 'SanitizedFavicon', url: 'https://sec-import-check.example.com', favicon: 'javascript:alert(1)', backupUrl: 'javascript:alert(2)' },
+        ],
+      },
+    });
+    assertEqual(xssImport.statusCode, 200, '合法批量请求返回 200 并安全过滤危险项');
+    const resBody = JSON.parse(xssImport.body);
+    assertEqual(resBody.bookmarksSkipped, 2, '必须拦截 javascript: 与 data: URL');
+    assertEqual(resBody.bookmarksImported, 1, '仅合法 HTTP(S) URL 可入库');
+
+    const created = dbHelper.get("SELECT id, favicon, backup_url FROM bookmarks WHERE url = 'https://sec-import-check.example.com'");
+    assert(created, '合法书签应已入库');
+    assertEqual(created.favicon, '', '危险 javascript: favicon 必须被清空');
+    assertEqual(created.backup_url, null, '危险 javascript: backupUrl 必须被置空');
+
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${created.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

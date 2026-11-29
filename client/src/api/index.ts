@@ -102,6 +102,12 @@ export const bookmarkApi = {
   batch(data: { action: 'update_category' | 'set_private' | 'delete'; ids: number[]; categoryId?: number | null; isPrivate?: boolean }) {
     return api.post('/bookmarks/batch', data);
   },
+  exportData() {
+    return api.get('/bookmarks/export');
+  },
+  importData(data: { categories?: any[]; bookmarks: any[]; dedupe?: boolean }) {
+    return api.post('/bookmarks/import', data);
+  },
 };
 
 // ==================== Categories API ====================

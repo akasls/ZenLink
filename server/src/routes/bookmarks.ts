@@ -640,6 +640,294 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return reply.status(400).send({ error: '不支持的操作类型' });
   });
 
+  // ==================== 结构化导出与批量导入 (完整保留一二级分类、图标、私有状态与备用链接) ====================
+
+  fastify.get('/api/bookmarks/export', { preHandler: [requireAuth] }, async () => {
+    const categories = dbHelper.all(
+      'SELECT id, name, icon, sort_order, is_private, parent_id FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+    );
+    const bookmarks = dbHelper.all(
+      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks ORDER BY sort_order ASC, id ASC'
+    );
+
+    return {
+      format: 'zenlink-backup',
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      categories: categories.map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        icon: c.icon || 'pi pi-folder',
+        isPrivate: Boolean(c.is_private),
+        parentId: c.parent_id ?? null,
+        sortOrder: c.sort_order ?? 0,
+      })),
+      bookmarks: bookmarks.map((b: any) => ({
+        title: b.title,
+        url: b.url,
+        backupUrl: b.backup_url || null,
+        description: b.description || '',
+        favicon: b.favicon || '',
+        categoryId: b.category_id ?? null,
+        isPrivate: Boolean(b.is_private),
+        sortOrder: b.sort_order ?? 0,
+      })),
+    };
+  });
+
+  const importCategorySchema = z.object({
+    id: z.union([z.number().int(), z.string().max(100)]).optional(),
+    name: z.string().trim().min(1).max(50),
+    icon: z.string().max(100).optional(),
+    isPrivate: z.union([z.boolean(), z.number().int()]).optional(),
+    is_private: z.union([z.boolean(), z.number().int()]).optional(),
+    parentId: z.union([z.number().int(), z.string().max(100)]).optional().nullable(),
+    parent_id: z.union([z.number().int(), z.string().max(100)]).optional().nullable(),
+    parentName: z.string().trim().max(50).optional().nullable(),
+    sortOrder: z.number().int().optional(),
+    sort_order: z.number().int().optional(),
+  });
+
+  const importBookmarkSchema = z.object({
+    title: z.string().trim().min(1).max(200),
+    url: z.string().trim().min(1).max(2048),
+    backupUrl: z.string().trim().max(2048).optional().nullable(),
+    backup_url: z.string().trim().max(2048).optional().nullable(),
+    description: z.string().max(500).optional().nullable(),
+    favicon: z.string().max(100000).optional().nullable(),
+    categoryId: z.union([z.number().int(), z.string().max(100)]).optional().nullable(),
+    category_id: z.union([z.number().int(), z.string().max(100)]).optional().nullable(),
+    categoryName: z.string().trim().max(50).optional().nullable(),
+    parentCategoryName: z.string().trim().max(50).optional().nullable(),
+    isPrivate: z.union([z.boolean(), z.number().int()]).optional(),
+    is_private: z.union([z.boolean(), z.number().int()]).optional(),
+    sortOrder: z.number().int().optional(),
+    sort_order: z.number().int().optional(),
+  });
+
+  const importPayloadSchema = z.object({
+    categories: z.array(importCategorySchema).max(500).optional().default([]),
+    bookmarks: z.array(importBookmarkSchema).max(5000),
+    dedupe: z.boolean().optional().default(true),
+  });
+
+  function normalizeUrlForDedupe(raw: string): string {
+    try {
+      const parsed = new URL(raw.trim());
+      const host = parsed.hostname.toLowerCase();
+      const port = parsed.port ? `:${parsed.port}` : '';
+      const pathname = parsed.pathname.replace(/\/+$/, '') || '';
+      return `${parsed.protocol.toLowerCase()}//${host}${port}${pathname}${parsed.search}`;
+    } catch {
+      return raw.trim().replace(/\/+$/, '').toLowerCase();
+    }
+  }
+
+  fastify.post('/api/bookmarks/import', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = importPayloadSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return reply.status(400).send({
+        error: parsed.error.issues[0]?.message || '导入数据格式无效',
+        details: parsed.error.issues,
+      });
+    }
+
+    const { categories: inputCategories, bookmarks: inputBookmarks, dedupe } = parsed.data;
+
+    let categoriesCreated = 0;
+    let categoriesReused = 0;
+    let bookmarksImported = 0;
+    let bookmarksSkipped = 0;
+    let bookmarksDeduplicated = 0;
+
+    dbHelper.transaction(() => {
+      // 1. 加载现有分类用于幂等复用
+      const existingCats = dbHelper.all('SELECT id, name, parent_id FROM categories');
+      const topCatByName = new Map<string, number>();
+      const subCatByKey = new Map<string, number>();
+      const topLevelDbIds = new Set<number>();
+
+      for (const c of existingCats) {
+        if (c.parent_id == null) {
+          topCatByName.set(String(c.name).trim(), c.id);
+          topLevelDbIds.add(c.id);
+        } else {
+          subCatByKey.set(`${c.parent_id}::${String(c.name).trim()}`, c.id);
+        }
+      }
+
+      const maxCatSortRow = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM categories');
+      let nextCatSort = Number(maxCatSortRow?.max_sort || 0);
+
+      const refIdToDbId = new Map<string, number>();
+
+      const ensureTopCategory = (name: string, icon?: string, isPriv?: boolean, explicitSort?: number): number => {
+        const cleanName = name.trim().slice(0, 50);
+        const existingId = topCatByName.get(cleanName);
+        if (existingId) {
+          categoriesReused++;
+          return existingId;
+        }
+        nextCatSort += 1;
+        const sortVal = typeof explicitSort === 'number' && explicitSort > 0 ? nextCatSort : nextCatSort;
+        const cleanIcon = (icon && icon.trim().slice(0, 100)) || 'pi pi-folder';
+        const res = dbHelper.run(
+          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, NULL, ?)',
+          [cleanName, cleanIcon, isPriv ? 1 : 0, sortVal]
+        );
+        const newId = Number(res.lastInsertRowid);
+        topCatByName.set(cleanName, newId);
+        topLevelDbIds.add(newId);
+        categoriesCreated++;
+        return newId;
+      };
+
+      const ensureSubCategory = (parentDbId: number, name: string, icon?: string, isPriv?: boolean): number => {
+        const cleanName = name.trim().slice(0, 50);
+        const key = `${parentDbId}::${cleanName}`;
+        const existingId = subCatByKey.get(key);
+        if (existingId) {
+          categoriesReused++;
+          return existingId;
+        }
+        nextCatSort += 1;
+        const cleanIcon = (icon && icon.trim().slice(0, 100)) || 'pi pi-folder';
+        const res = dbHelper.run(
+          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)',
+          [cleanName, cleanIcon, isPriv ? 1 : 0, parentDbId, nextCatSort]
+        );
+        const newId = Number(res.lastInsertRowid);
+        subCatByKey.set(key, newId);
+        categoriesCreated++;
+        return newId;
+      };
+
+      // 先处理一级分类，再处理二级分类（严格遵守两级嵌套规范）
+      const topInputs = inputCategories
+        .map((c, idx) => ({ c, idx }))
+        .filter(({ c }) => (c.parentId == null && c.parent_id == null && !c.parentName))
+        .sort((a, b) => (a.c.sortOrder ?? a.c.sort_order ?? a.idx) - (b.c.sortOrder ?? b.c.sort_order ?? b.idx));
+
+      for (const { c } of topInputs) {
+        const isPriv = Boolean(c.isPrivate ?? c.is_private);
+        const dbId = ensureTopCategory(c.name, c.icon, isPriv, c.sortOrder ?? c.sort_order);
+        if (c.id !== undefined && c.id !== null) {
+          refIdToDbId.set(String(c.id), dbId);
+        }
+      }
+
+      const subInputs = inputCategories
+        .map((c, idx) => ({ c, idx }))
+        .filter(({ c }) => !(c.parentId == null && c.parent_id == null && !c.parentName))
+        .sort((a, b) => (a.c.sortOrder ?? a.c.sort_order ?? a.idx) - (b.c.sortOrder ?? b.c.sort_order ?? b.idx));
+
+      for (const { c } of subInputs) {
+        const isPriv = Boolean(c.isPrivate ?? c.is_private);
+        const rawParentId = c.parentId ?? c.parent_id;
+        let parentDbId: number | null = null;
+        if (rawParentId !== undefined && rawParentId !== null) {
+          const mapped = refIdToDbId.get(String(rawParentId));
+          if (mapped && topLevelDbIds.has(mapped)) {
+            parentDbId = mapped;
+          }
+        }
+        if (parentDbId === null && c.parentName) {
+          const byName = topCatByName.get(c.parentName.trim());
+          if (byName && topLevelDbIds.has(byName)) {
+            parentDbId = byName;
+          }
+        }
+
+        const dbId = parentDbId !== null
+          ? ensureSubCategory(parentDbId, c.name, c.icon, isPriv)
+          : ensureTopCategory(c.name, c.icon, isPriv, c.sortOrder ?? c.sort_order);
+
+        if (c.id !== undefined && c.id !== null) {
+          refIdToDbId.set(String(c.id), dbId);
+        }
+      }
+
+      // 2. 加载现有书签 URL 用于去重
+      const existingUrls = new Set<string>();
+      if (dedupe) {
+        const existingBms = dbHelper.all('SELECT url FROM bookmarks');
+        for (const row of existingBms) {
+          if (row.url) existingUrls.add(normalizeUrlForDedupe(String(row.url)));
+        }
+      }
+
+      const maxBmSortRow = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM bookmarks');
+      let nextBmSort = Number(maxBmSortRow?.max_sort || 0);
+
+      for (const item of inputBookmarks) {
+        const cleanUrl = item.url.trim();
+        if (!safeHttpUrlSchema.safeParse(cleanUrl).success) {
+          bookmarksSkipped++;
+          continue;
+        }
+
+        const normUrl = normalizeUrlForDedupe(cleanUrl);
+        if (dedupe && existingUrls.has(normUrl)) {
+          bookmarksDeduplicated++;
+          continue;
+        }
+
+        const rawBackup = (item.backupUrl ?? item.backup_url ?? '').trim();
+        const cleanBackup = rawBackup && safeHttpUrlSchema.safeParse(rawBackup).success ? rawBackup : null;
+
+        const rawFavicon = (item.favicon ?? '').trim();
+        const cleanFavicon = rawFavicon && safeFaviconSchema.safeParse(rawFavicon).success ? rawFavicon : '';
+
+        const cleanTitle = item.title.trim().slice(0, 200);
+        const cleanDesc = (item.description ?? '').trim().slice(0, 500);
+        const isPriv = Boolean(item.isPrivate ?? item.is_private);
+
+        // 解析目标分类 ID
+        let targetCatId: number | null = null;
+        const rawCatId = item.categoryId ?? item.category_id;
+        if (rawCatId !== undefined && rawCatId !== null && String(rawCatId) !== '0') {
+          const mapped = refIdToDbId.get(String(rawCatId));
+          if (mapped) {
+            targetCatId = mapped;
+          }
+        }
+        if (targetCatId === null && item.categoryName) {
+          const catName = item.categoryName.trim();
+          const parentName = item.parentCategoryName?.trim();
+          if (parentName) {
+            const pId = ensureTopCategory(parentName, 'pi pi-folder', false);
+            targetCatId = ensureSubCategory(pId, catName, 'pi pi-folder', isPriv);
+          } else if (topCatByName.has(catName)) {
+            targetCatId = topCatByName.get(catName)!;
+          } else {
+            targetCatId = ensureTopCategory(catName, 'pi pi-folder', isPriv);
+          }
+        }
+
+        nextBmSort += 1;
+        dbHelper.run(
+          'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [cleanTitle, cleanDesc, cleanUrl, cleanBackup, cleanFavicon, targetCatId, isPriv ? 1 : 0, nextBmSort]
+        );
+        existingUrls.add(normUrl);
+        bookmarksImported++;
+      }
+    });
+
+    bumpCacheVersion('categories');
+    bumpCacheVersion('bookmarks');
+    saveDatabase();
+
+    return {
+      success: true,
+      categoriesCreated,
+      categoriesReused,
+      bookmarksImported,
+      bookmarksSkipped,
+      bookmarksDeduplicated,
+    };
+  });
+
   // ==================== 自动抓取网站元信息与 AI 智能精炼 ====================
 
   const KNOWN_SITES: Record<string, { title: string; desc: string }> = {

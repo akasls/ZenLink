@@ -1137,6 +1137,88 @@ async function runTests() {
     assert(avgTime < 20, `平均延迟应低于 20ms，当前: ${avgTime.toFixed(2)}ms`);
   });
 
+  await test('结构化书签导入与导出 (保留一二级分类、图标、私有状态、备用链接与去重)', async () => {
+    const payload = {
+      categories: [
+        { id: 'c_top', name: '导入测试一级', icon: 'pi pi-sparkles', isPrivate: false, parentId: null, sortOrder: 1 },
+        { id: 'c_sub', name: '导入测试私有二级', icon: 'pi pi-lock', isPrivate: true, parentId: 'c_top', sortOrder: 1 },
+      ],
+      bookmarks: [
+        {
+          title: '导入公开书签',
+          url: 'https://import-public.example.com/',
+          backupUrl: 'https://import-backup.example.com',
+          description: '公开书签简介',
+          favicon: '',
+          categoryId: 'c_top',
+          isPrivate: false,
+        },
+        {
+          title: '导入私有书签',
+          url: 'https://import-private.example.com/admin',
+          description: '私有后台',
+          categoryId: 'c_sub',
+          isPrivate: true,
+        },
+        {
+          title: '重复URL书签',
+          url: 'https://import-public.example.com',
+          categoryId: 'c_top',
+          isPrivate: false,
+        },
+        {
+          title: '危险协议书签',
+          url: 'javascript:alert(1)',
+          categoryId: 'c_top',
+          isPrivate: false,
+        },
+      ],
+      dedupe: true,
+    };
+
+    const importRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/import',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload,
+    });
+    assertEqual(importRes.statusCode, 200, '结构化导入应返回 200');
+    const importData = JSON.parse(importRes.body);
+    assertEqual(importData.categoriesCreated, 2, '应新建 2 个分类');
+    assertEqual(importData.bookmarksImported, 2, '应导入 2 个合法书签');
+    assertEqual(importData.bookmarksDeduplicated, 1, '应去重 1 个重复 URL');
+    assertEqual(importData.bookmarksSkipped, 1, '应忽略 1 个非法协议 URL');
+
+    // 验证结构化导出包含新建的一二级分类与书签属性
+    const exportRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/bookmarks/export',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(exportRes.statusCode, 200, '结构化导出应返回 200');
+    const exported = JSON.parse(exportRes.body);
+    assertEqual(exported.format, 'zenlink-backup', '导出格式应为 zenlink-backup');
+    assertEqual(exported.version, 2, '导出版本应为 2');
+
+    const topCat = exported.categories.find((c: any) => c.name === '导入测试一级');
+    const subCat = exported.categories.find((c: any) => c.name === '导入测试私有二级');
+    assert(topCat && topCat.parentId === null && topCat.icon === 'pi pi-sparkles', '一级分类应保留名称、图标与顶级层级');
+    assert(subCat && subCat.parentId === topCat.id && subCat.isPrivate === true, '二级分类应正确挂接上级并保留私有属性');
+
+    const pubBm = exported.bookmarks.find((b: any) => b.title === '导入公开书签');
+    const privBm = exported.bookmarks.find((b: any) => b.title === '导入私有书签');
+    assert(pubBm && pubBm.categoryId === topCat.id && pubBm.backupUrl === 'https://import-backup.example.com', '公开书签应保留分类与备用链接');
+    assert(privBm && privBm.categoryId === subCat.id && privBm.isPrivate === true, '私有书签应保留二级分类与私有状态');
+
+    // 清理导入测试数据
+    const allBms = dbHelper.all("SELECT id FROM bookmarks WHERE url IN ('https://import-public.example.com/', 'https://import-private.example.com/admin')");
+    for (const b of allBms) {
+      await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${b.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+    await fastify.inject({ method: 'DELETE', url: `/api/categories/${subCat.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+    await fastify.inject({ method: 'DELETE', url: `/api/categories/${topCat.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+  });
+
   // ==========================================
   // Suite 12: 数据清理与闭环恢复
   // ==========================================

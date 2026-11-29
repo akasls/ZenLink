@@ -52,3 +52,6 @@ webstack_*.css
 # Secrets & credentials
 **/.jwt_secret
 **/.initial_admin_password
+
+# Local bookmark exports (may contain private bookmarks)
+exports/
