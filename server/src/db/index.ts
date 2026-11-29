@@ -6,12 +6,12 @@ import { fileURLToPath } from 'url';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // 数据库文件存储在 server/data/ 目录下，方便单文件备份
-const DATA_DIR = join(__dirname, '../../data');
+export const DATA_DIR = process.env.ZENLINK_DATA_DIR || join(__dirname, '../../data');
 if (!existsSync(DATA_DIR)) {
   mkdirSync(DATA_DIR, { recursive: true });
 }
 
-const DB_PATH = join(DATA_DIR, 'zenlink.db');
+export const DB_PATH = join(DATA_DIR, 'zenlink.db');
 
 let db: SqlJsDatabase;
 

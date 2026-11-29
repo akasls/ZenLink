@@ -64,9 +64,9 @@ VOLUME ["/app/server/data"]
 # 暴露统一应用端口
 EXPOSE 3000
 
-# 容器健康检查
-HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
-  CMD wget --no-verbose --tries=1 --spider http://localhost:3000/api/settings || exit 1
+# 容器健康检查（使用 Node 22 原生 fetch 直连 127.0.0.1，避免 Alpine BusyBox wget 参数不兼容与 IPv6 localhost 问题）
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/settings').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 # 通过 entrypoint 自动修复挂载权限并降权至 node 用户启动
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

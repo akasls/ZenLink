@@ -1,35 +1,44 @@
+<div align="center">
+
+<img src="client/public/favicon.svg" width="84" height="84" alt="ZenLink Logo" />
+
 # ZenLink
 
-[![Build Docker Image](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml/badge.svg)](https://github.com/akasls/ZenLink/actions)
-[![Docker Image](https://img.shields.io/badge/docker-ghcr.io%2Fakasls%2Fzenlink-18181b.svg)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**极简、高速、单容器自托管的个人工作台 — 网址导航 · Markdown 云笔记 · 多模型 AI 助手 · 浏览器扩展**
 
-ZenLink 是一款极简、高速、单容器自托管的个人工作台，集成 **网址导航**、**Markdown 云笔记**、**多模型 AI 助手** 与 **浏览器扩展**。
+[![Build Docker Image](https://img.shields.io/github/actions/workflow/status/akasls/ZenLink/docker-build.yml?style=flat-square&label=Docker%20Build&logo=githubactions&logoColor=white)](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml)
+[![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fakasls%2Fzenlink-18181b?style=flat-square&logo=docker&logoColor=white)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
+[![Platform](https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-3f3f46?style=flat-square)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
+[![Node](https://img.shields.io/badge/Node.js-22%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)](Dockerfile)
+[![License](https://img.shields.io/badge/License-MIT-52525b?style=flat-square)](LICENSE)
 
-## 项目简介
+[核心特性](#-核心特性) · [Docker 部署](#-docker-快速部署) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
 
-- **网址导航**：二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取与简介提炼、Favicon 本地磁盘持久化缓存。
-- **在线云笔记**：Markdown 实时编辑与标签/分类归档、本地与 Cloudflare R2 附件存储、安全短链分享（公开、密码保护、阅后即焚）。
-- **AI 智能工作台**：支持 OpenAI 兼容接口，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持流式输出、角色预设与私密无痕模式。
-- **生产级安全**：SQL 参数化查询、SSRF 私有网段与 DNS Rebinding 拦截、严格 CSP/CORS 策略、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录。
-- **技术栈**：Vue 3 + TypeScript + Pinia + Tailwind CSS + Radix Vue (Shadcn 风格) + Fastify + sql.js (WASM SQLite)，支持 PWA 安装与 `linux/amd64` / `linux/arm64` 多架构 Docker 部署。
+</div>
 
 ---
 
-## 安装说明
+## ✨ 核心特性
 
-### 1. Docker Run（推荐）
+| 模块 | 亮点说明 |
+| :--- | :--- |
+| 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取与简介提炼、本地毫秒级即时搜索、Favicon 本地磁盘持久化缓存 |
+| 📝 **Markdown 云笔记** | 实时编辑与标签/分类归档、本地与 Cloudflare R2 附件存储、安全短链分享（公开访问 / 密码保护 / 阅后即焚） |
+| 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持 SSE 流式输出、自定义角色与无痕模式 |
+| 🛡️ **生产级安全基线** | 全量 SQL 参数化、SSRF 私网与 DNS Rebinding 防护、严格 CSP/CORS、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录 |
+| ⚡ **轻量高性能架构** | Vue 3 + TypeScript + Tailwind CSS + Radix Vue + Fastify + sql.js (WASM SQLite)，支持 Brotli/Gzip、弱 ETag 协商缓存与 PWA 安装 |
+
+---
+
+## 🐳 Docker 快速部署
+
+单容器开箱即用，支持 `linux/amd64` 与 `linux/arm64`，所有数据（SQLite 数据库、密钥、Favicon 缓存、上传附件）集中在单一持久化卷 `/app/server/data`。
+
+### 方式一：Docker Compose（推荐）
 
 ```bash
-docker run -d \
-  --name zenlink \
-  --restart unless-stopped \
-  -p 3000:3000 \
-  -v $(pwd)/zenlink_data:/app/server/data \
-  ghcr.io/akasls/zenlink:latest
+mkdir -p /opt/zenlink/data && cd /opt/zenlink
 ```
-
-### 2. Docker Compose
 
 创建 `docker-compose.yml`：
 
@@ -40,13 +49,21 @@ services:
     container_name: zenlink
     restart: unless-stopped
     ports:
-      - "3000:3000"
+      # 配合 Nginx/Caddy 反代建议仅监听本机 127.0.0.1；若无反代直接 IP 访问，改为 "3000:3000"
+      - "127.0.0.1:3000:3000"
+    environment:
+      - TZ=Asia/Shanghai
+      # 绑定域名部署时建议配置（用于 CORS 与 Passkey/WebAuthn 精确校验）
+      - APP_URL=https://nav.yourdomain.com
+      # 可选：首次建库直接指定管理员初始密码；不填则自动生成 16 位随机强密码
+      # - ADMIN_PASSWORD=YourStrongPassword123!
     volumes:
-      - ./zenlink_data:/app/server/data
+      - /opt/zenlink/data:/app/server/data
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/settings"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/settings').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
+      start_period: 10s
       retries: 3
 ```
 
@@ -56,52 +73,192 @@ services:
 docker compose up -d
 ```
 
-### 首次登录与常用环境变量
-
-- 访问地址：`http://<服务器IP>:3000`
-- 管理员账号：`admin`
-- 初始密码：首次启动自动生成随机高强度密码并输出到容器日志，也可在宿主机数据卷 `zenlink_data/.initial_admin_password` 中查看，或通过环境变量指定：
-
-| 环境变量 | 说明 | 默认值 |
-| --- | --- | --- |
-| `PORT` | 服务监听端口 | `3000` |
-| `JWT_SECRET` | JWT 签名密钥（不填则自动生成并持久化至数据卷） | 自动生成 |
-| `ADMIN_PASSWORD` | 首次建库时指定的管理员初始密码 | 随机生成 |
-| `RESET_ADMIN_PASSWORD` | 重置既有实例的管理员密码并强制注销旧会话 | — |
-
-### 3. 本地源码开发（Node.js ≥ 22）
+### 方式二：Docker Run 一行启动
 
 ```bash
-npm install
-npm run dev      # 启动前端 (5173) 与后端 (3000)
-npm run build    # 构建前端与后端生产产物
-npm test         # 运行全量功能与黑盒安全测试
+mkdir -p /opt/zenlink/data
+
+docker run -d \
+  --name zenlink \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -e TZ=Asia/Shanghai \
+  -v /opt/zenlink/data:/app/server/data \
+  ghcr.io/akasls/zenlink:latest
+```
+
+> [!CAUTION]
+> **切勿**将 `/app/server/data` 挂载到 Nginx / CloudPanel / 宝塔的网站公开根目录（如 `htdocs/`、`wwwroot/`），该目录包含数据库 `zenlink.db`、JWT 密钥与初始密码文件，应使用独立目录（如 `/opt/zenlink/data`）。
+
+---
+
+## 🔑 首次登录与获取初始密码
+
+- **访问地址**：`http://<服务器IP>:3000`（或你配置的反代域名）
+- **默认管理员账号**：`admin`
+
+> [!IMPORTANT]
+> 为杜绝默认弱口令被公网扫描器接管，ZenLink **没有固定默认密码**。首次初始化空数据库时，可通过以下 **任意一种方式** 获取或指定管理员密码：
+
+#### 1. 查看容器启动日志（最快捷）
+
+```bash
+docker logs zenlink | grep -A 6 "初始管理员密码"
+```
+
+日志中会直接输出自动生成的随机强密码：
+
+```text
+🚨 [重要安全配置] 未检测到 ADMIN_PASSWORD 环境变量，已自动生成高强度初始管理员密码：
+👤 用户名: admin
+🔑 随机初始密码: xxxxxxxxxxxxxxxx
+📁 密码文件位置: /app/server/data/.initial_admin_password
+```
+
+#### 2. 读取宿主机数据卷中的密码文件
+
+```bash
+cat /opt/zenlink/data/.initial_admin_password
+```
+
+> 首次登录并修改密码后，系统会自动销毁 `.initial_admin_password` 文件，避免明文残留。
+
+#### 3. 部署时直接通过环境变量自定义（推荐）
+
+在 `docker run` 或 `docker-compose.yml` 中传入 `-e ADMIN_PASSWORD="YourStrongPassword123!"`，首次建库即生效，不会生成明文密码文件。
+
+<details>
+<summary><b>忘记密码或迁移旧库后需要重置管理员密码？</b>（点击展开）</summary>
+
+1. 临时传入 `RESET_ADMIN_PASSWORD` 重建或一次性执行重置（会同步清除旧 2FA 并吊销全部历史登录会话）：
+
+```bash
+docker exec -e RESET_ADMIN_PASSWORD="NewStrongPassword123!" zenlink \
+  node -e "import('./server/dist/db/index.js').then(async m => { await m.initDatabase(); const s = await import('./server/dist/db/seed.js'); s.seedDatabase(); m.flushAndCloseDatabase(); })"
+
+docker restart zenlink
+```
+
+2. 若你是在 `docker-compose.yml` 里通过 `RESET_ADMIN_PASSWORD` 重置的，生效后请移除该环境变量再重启。
+
+</details>
+
+---
+
+## 🌐 反向代理配置
+
+ZenLink 后端默认信任 `127.0.0.1` 及私有内网网段的代理头，反代透传 `X-Forwarded-Proto` 与 `X-Forwarded-For` 即可自动启用 HTTPS `Secure` Cookie 与 HSTS。
+
+<details>
+<summary><b>方案 A：Caddy（自动签发与续签 HTTPS 证书，推荐）</b></summary>
+
+```caddyfile
+nav.yourdomain.com {
+    reverse_proxy 127.0.0.1:3000 {
+        flush_interval -1
+    }
+}
+```
+
+</details>
+
+<details>
+<summary><b>方案 B：Nginx / 宝塔 / CloudPanel / 1Panel</b></summary>
+
+```nginx
+server {
+    listen 443 ssl http2;
+    server_name nav.yourdomain.com;
+
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+
+    # 对齐服务端 50MB 附件上传上限
+    client_max_body_size 50m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 关闭缓冲以确保 AI 对话 SSE 流式输出实时刷新
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 300s;
+    }
+}
+```
+
+</details>
+
+---
+
+## ⚙️ 环境变量
+
+| 变量名 | 必填 | 默认值 | 说明 |
+| :--- | :---: | :--- | :--- |
+| `PORT` | 否 | `3000` | 服务监听端口 |
+| `APP_URL` | 建议 | — | 对外访问完整域名（如 `https://nav.yourdomain.com`），用于 CORS 与 Passkey 校验 |
+| `JWT_SECRET` | 否 | 自动生成 | JWT 签名密钥；不填则自动生成 256 位强密钥并持久化至 `data/.jwt_secret` |
+| `ADMIN_PASSWORD` | 否 | 随机生成 | 首次建库指定的管理员初始密码（如数据库已存在也会同步重置密码） |
+| `RESET_ADMIN_PASSWORD` | 否 | — | 强制重置既有实例的 `admin` 密码、关闭 2FA 并吊销全部旧会话 |
+| `TZ` | 否 | `UTC` | 容器时区，建议设为 `Asia/Shanghai` |
+
+### 日常更新与数据备份
+
+```bash
+# 升级到最新版本（数据卷保留，零丢失）
+cd /opt/zenlink
+docker compose pull && docker compose up -d
+
+# 打包备份全量数据
+tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 ```
 
 ---
 
-## 更新日志
+## 💻 本地源码开发
 
-### v1.2.0 (2026-11-28)
+环境要求：**Node.js ≥ 22**
 
-- **视觉与图标重构**：全新设计极简几何双链 `Z` 风格项目图标，统一更新 Web Favicon、PWA（192/512/Apple Touch）与浏览器扩展全套图标，同步收敛主题色为深炭黑 Zinc 体系。
-- **控制台与交互修复**：修复 `AdminPanel` 中 `DialogDescription` 未解析的 Vue 警告，为全站所有弹窗补齐无障碍 `DialogDescription`；修复登录表单回车重复提交、书签删除缺少二次确认、未登录态与 401 失效同步等交互问题。
-- **全链路性能提速**：
-  - 后端新增 Brotli/Gzip 响应压缩（`@fastify/compress`）、弱 ETag 条件请求（`304 Not Modified` 毫秒级返回）、关键查询 SQL 复合索引与异步防抖落盘、新增批量分类排序接口 `PUT /api/categories/reorder`。
-  - 前端拆分 `AdminPanel` / `NotesPanel` / `AIChatPanel` 及弹窗为按需异步块，消除多分类下 `O(N²)` 重复过滤，书签卡片移除大列表 Tooltip 挂载开销并引入 `content-visibility: auto`，支持本地毫秒级即时搜索与 Markdown 渲染 LRU 缓存。
-- **全量安全审计与加固**：
-  - 加固分享笔记附件鉴权：加密分享须先通过密码校验并签发作用域限定 HttpOnly Cookie（`share_access`），杜绝未验密直接访问附件。
-  - 加固 `safeFetch` 跨源重定向时剥离敏感认证头、禁用 AI 接口 302 跳转、AI SSE 流式响应继承安全头、全端拦截 `javascript:`/`vbscript:` 等危险协议 URL、扩展层加固 DOM 与消息来源校验。
-  - 安全黑盒回归测试扩展至 **93 项**并 100% 通过，升级 Docker 基础镜像至 `node:22-alpine`，全量依赖 `npm audit` 0 漏洞。
-
-### v1.1.0
-
-- 全面迁移至 Shadcn 极简视觉体系（Tailwind CSS + Radix Vue + Lucide 图标）。
-- 完善在线云笔记（Markdown 编辑、标签、附件存储、安全短链/阅后即焚分享）与多模型 AI 工作台。
-- 新增 Chrome/Edge MV3 浏览器扩展，支持侧边栏/弹窗模式切换、网页划词翻译、书签快捷收藏与扩展专属模型配置。
+```bash
+npm install          # 安装全部 workspace 依赖
+npm run dev          # 同时启动前端 (5173) 与后端 (3000)
+npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
+npm test             # 运行全量功能测试与 93 项黑盒安全攻防测试
+npm run test:smoke   # 运行骨干链路冒烟测试
+```
 
 ---
 
-## License
+## 📋 更新日志
 
-[MIT License](LICENSE)
+### v1.2.1 (2026-11-29)
+
+- **修复容器健康检查误报**：将 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml) 的 `HEALTHCHECK` 改为 Node 22 原生 `fetch` 直连 `127.0.0.1`，彻底解决 Alpine BusyBox `wget` 参数不兼容及 IPv6 `localhost` 导致容器显示 `unhealthy` 的问题。
+- **强化初始密码落盘与文档**：统一后端 `DATA_DIR` 路径配置，确保 `.initial_admin_password` 稳定写入持久化数据卷并在日志中清晰展示；全面重构并美化 README，补齐首次安装获取密码指南与反代配置模板。
+- **浏览器扩展视觉统一 (v1.2.6)**：移除插件弹窗、侧边栏、划词翻译悬浮球与页内收藏模态框中的旧红色主题，全面统一为主站 Shadcn Zinc 极简炭黑/深浅双色体系。
+
+### v1.2.0 (2026-11-28)
+
+- **极简图标重设计**：全新几何双链 `Z` 风格图标，统一覆盖 Web Favicon、PWA（192/512/Apple Touch）与浏览器扩展，收敛主题色为深炭黑 Zinc 体系。
+- **控制台与交互修复**：清零 `AdminPanel` 中 `DialogDescription` 未解析告警并为全站弹窗补齐无障碍描述；修复登录表单重复提交、书签删除缺少二次确认与 401 状态不同步问题。
+- **全链路性能提速**：后端接入 Brotli/Gzip 压缩、弱 ETag 304 协商缓存、SQL 复合索引与异步防抖落盘；前端拆分重型面板按需懒加载，消除多分类 `O(N²)` 过滤，支持本地毫秒级搜索与 Markdown 渲染 LRU 缓存。
+- **全量安全审计与加固**：加密分享附件改用作用域限定 `share_access` HttpOnly Cookie 鉴权；加固 `safeFetch` 跨源重定向头剥离、禁用 AI 上游重定向、全端拦截危险协议 URL；安全黑盒测试扩展至 **93 项**并 100% 通过；基础镜像升级至 `node:22-alpine`。
+
+### v1.1.0
+
+- 全面迁移至 Shadcn 极简视觉体系（Tailwind CSS + Radix Vue + Lucide）。
+- 完善在线云笔记（Markdown 编辑、标签归档、R2 附件、安全短链与阅后即焚）与多模型 AI 工作台。
+- 新增 Chrome/Edge MV3 浏览器扩展，支持侧边栏/弹窗切换、网页划词翻译与快捷收藏书签。
+
+---
+
+<div align="center">
+
+**[MIT License](LICENSE)** · Crafted with care for self-hosters
+
+</div>

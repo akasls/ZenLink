@@ -1,8 +1,6 @@
-version: '3.8'
-
 services:
   zenlink:
-    image: zenlink:latest
+    image: ghcr.io/akasls/zenlink:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -11,15 +9,21 @@ services:
     ports:
       - "3000:3000"
     environment:
+      - TZ=Asia/Shanghai
       - PORT=3000
       - HOST=0.0.0.0
-      # JWT_SECRET 可选：系统会自动生成并安全持久化在数据卷的 .jwt_secret 中，无需手动配置
+      # 绑定域名部署时建议配置（用于 CORS 与 Passkey/WebAuthn 校验）
+      # - APP_URL=https://nav.yourdomain.com
+      # 首次建库可选指定管理员初始密码；不填则自动生成随机高强度密码并输出到日志与 data/.initial_admin_password
+      # - ADMIN_PASSWORD=YourStrongPassword123!
+      # JWT_SECRET 可选：不填会自动生成 256 位随机密钥并持久化在 data/.jwt_secret
       # - JWT_SECRET=your_custom_secret_key
     volumes:
-      # 持久化数据库与上传文件
+      # 持久化数据库、Favicon 缓存与上传附件
       - ./zenlink_data:/app/server/data
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:3000/api/settings"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/settings').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
+      start_period: 10s
       retries: 3

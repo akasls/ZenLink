@@ -6,6 +6,10 @@ npm-debug.log
 .gemini
 data/
 server/data/*.db
+server/data/*.db.*
+server/data/.jwt_secret
+server/data/.initial_admin_password
+server/data/favicons/*
 server/data/uploads/*
 client/dist
 server/dist

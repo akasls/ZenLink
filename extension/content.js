@@ -166,18 +166,18 @@
       }
       .zenlink-font {
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-        color: #1e293b;
+        color: #09090b;
         font-size: 13px;
         line-height: 1.5;
         letter-spacing: -0.01em;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-font {
-          color: #f1f5f9;
+          color: #fafafa;
         }
       }
 
-      /* 悬浮小图标徽标 (使用 fixed 视口绝对像素，无惧网页缩放、局部滚动或定位干扰) */
+      /* 悬浮小图标徽标（对齐主站 Zinc 极简炭黑体系） */
       #zenlink-float-btn {
         position: fixed !important;
         display: none;
@@ -187,26 +187,40 @@
         width: 28px !important;
         height: 28px !important;
         border-radius: 50% !important;
-        background: #f1404b !important;
-        color: #ffffff !important;
-        border: 2px solid #ffffff !important;
-        box-shadow: 0 4px 14px rgba(241, 64, 75, 0.45), 0 2px 6px rgba(0, 0, 0, 0.2) !important;
+        background: #18181b !important;
+        color: #fafafa !important;
+        border: 1.5px solid rgba(255, 255, 255, 0.9) !important;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 2px 6px rgba(0, 0, 0, 0.16) !important;
         cursor: pointer !important;
         outline: none !important;
-        transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease !important;
+        transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease, background 0.15s ease !important;
         padding: 0 !important;
         margin: 0 !important;
       }
       #zenlink-float-btn:hover {
-        transform: scale(1.18) !important;
-        box-shadow: 0 6px 20px rgba(241, 64, 75, 0.6), 0 3px 8px rgba(0, 0, 0, 0.25) !important;
+        background: #27272a !important;
+        transform: scale(1.14) !important;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.36), 0 3px 8px rgba(0, 0, 0, 0.2) !important;
       }
       #zenlink-float-btn svg {
         width: 15px !important;
         height: 15px !important;
-        fill: #ffffff !important;
+        fill: #fafafa !important;
         display: block !important;
         margin: auto !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        #zenlink-float-btn {
+          background: #fafafa !important;
+          color: #18181b !important;
+          border-color: #27272a !important;
+        }
+        #zenlink-float-btn:hover {
+          background: #e4e4e7 !important;
+        }
+        #zenlink-float-btn svg {
+          fill: #18181b !important;
+        }
       }
 
       /* 悬浮翻译面板卡片 */
@@ -220,18 +234,18 @@
         max-height: min(520px, calc(100vh - 24px)) !important;
         background: #ffffff;
         border-radius: 12px;
-        border: 1px solid rgba(0, 0, 0, 0.1);
-        box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.22), 0 6px 14px rgba(0, 0, 0, 0.1);
+        border: 1px solid #e4e4e7;
+        box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.18), 0 6px 14px rgba(0, 0, 0, 0.08);
         overflow: hidden;
         animation: zenlinkFadeIn 0.16s ease-out;
         box-sizing: border-box !important;
       }
       @media (prefers-color-scheme: dark) {
         #zenlink-card {
-          background: #181c24;
-          border-color: rgba(255, 255, 255, 0.12);
-          box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.6), 0 6px 16px rgba(0, 0, 0, 0.35);
-          color: #f1f5f9;
+          background: #09090b;
+          border-color: #27272a;
+          box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.65), 0 6px 16px rgba(0, 0, 0, 0.4);
+          color: #fafafa;
         }
       }
 
@@ -246,13 +260,13 @@
         align-items: center;
         justify-content: space-between;
         padding: 8px 12px;
-        background: #f8fafc;
-        border-bottom: 1px solid #e2e8f0;
+        background: #fafafa;
+        border-bottom: 1px solid #e4e4e7;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-header {
-          background: #202632;
-          border-color: #2d3748;
+          background: #18181b;
+          border-color: #27272a;
         }
       }
       .zenlink-brand {
@@ -261,7 +275,12 @@
         gap: 6px;
         font-size: 11px;
         font-weight: 600;
-        color: #f1404b;
+        color: #18181b;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-brand {
+          color: #fafafa;
+        }
       }
       .zenlink-brand svg {
         width: 14px;
@@ -275,7 +294,7 @@
         border-radius: 6px;
         border: none;
         background: transparent;
-        color: #94a3b8;
+        color: #71717a;
         cursor: pointer;
         display: flex;
         align-items: center;
@@ -285,8 +304,14 @@
         transition: all 0.15s;
       }
       .zenlink-close-btn:hover {
-        color: #f1404b;
-        background: rgba(241, 64, 75, 0.1);
+        color: #09090b;
+        background: #f4f4f5;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-close-btn:hover {
+          color: #fafafa;
+          background: #27272a;
+        }
       }
 
       /* 正文区 (支持多个引擎结果对比滚动展示) */
@@ -302,9 +327,9 @@
       .zenlink-source-box {
         padding: 6px 8px;
         border-radius: 6px;
-        background: #f1f5f9;
+        background: #f4f4f5;
         font-size: 11px;
-        color: #64748b;
+        color: #71717a;
         line-height: 1.4;
         word-break: break-word;
         max-height: 60px;
@@ -312,16 +337,16 @@
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-source-box {
-          background: #1e293b;
-          color: #94a3b8;
+          background: #18181b;
+          color: #a1a1aa;
         }
       }
 
       /* 单个翻译引擎结果卡片 */
       .zenlink-engine-card {
         border-radius: 8px;
-        background: #f8fafc;
-        border: 1px solid #e2e8f0;
+        background: #fafafa;
+        border: 1px solid #e4e4e7;
         padding: 8px 10px;
         display: flex;
         flex-direction: column;
@@ -329,8 +354,8 @@
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-engine-card {
-          background: #1e2430;
-          border-color: #2e3848;
+          background: #18181b;
+          border-color: #27272a;
         }
       }
       .zenlink-engine-header {
@@ -345,20 +370,28 @@
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        color: #f1404b;
+        color: #18181b;
       }
       .zenlink-engine-dot {
         width: 6px;
         height: 6px;
         border-radius: 50%;
-        background: #f1404b;
+        background: #18181b;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-engine-tag {
+          color: #fafafa;
+        }
+        .zenlink-engine-dot {
+          background: #fafafa;
+        }
       }
       .zenlink-subcopy-btn {
         border: none;
         background: transparent;
         cursor: pointer;
         font-size: 10px;
-        color: #94a3b8;
+        color: #71717a;
         padding: 2px 5px;
         border-radius: 4px;
         display: inline-flex;
@@ -367,8 +400,14 @@
         transition: all 0.15s;
       }
       .zenlink-subcopy-btn:hover {
-        color: #f1404b;
-        background: rgba(241, 64, 75, 0.1);
+        color: #09090b;
+        background: #f4f4f5;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-subcopy-btn:hover {
+          color: #fafafa;
+          background: #27272a;
+        }
       }
       .zenlink-subcopy-btn svg {
         width: 10px;
@@ -379,14 +418,14 @@
       .zenlink-engine-content {
         font-size: 13px;
         line-height: 1.55;
-        color: #1e293b;
+        color: #09090b;
         word-break: break-word;
         user-select: text;
         white-space: pre-wrap;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-engine-content {
-          color: #e2e8f0;
+          color: #f4f4f5;
         }
       }
 
@@ -394,24 +433,30 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        color: #64748b;
+        color: #71717a;
         font-size: 12px;
         padding: 6px 0;
       }
       .zenlink-spinner {
         width: 13px;
         height: 13px;
-        border: 2px solid #e2e8f0;
-        border-top-color: #f1404b;
+        border: 2px solid #e4e4e7;
+        border-top-color: #18181b;
         border-radius: 50%;
         animation: zenlinkSpin 0.7s linear infinite;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-spinner {
+          border-color: #27272a;
+          border-top-color: #fafafa;
+        }
       }
       @keyframes zenlinkSpin {
         to { transform: rotate(360deg); }
       }
 
       .zenlink-error {
-        color: #ef4444;
+        color: #dc2626;
         font-size: 12px;
         line-height: 1.4;
         padding: 8px 0;
@@ -422,9 +467,9 @@
         padding: 3px 8px;
         font-size: 11px;
         border-radius: 4px;
-        border: 1px solid #ef4444;
+        border: 1px solid #dc2626;
         background: transparent;
-        color: #ef4444;
+        color: #dc2626;
         cursor: pointer;
       }
 
@@ -434,13 +479,13 @@
         align-items: center;
         justify-content: space-between;
         padding: 8px 12px;
-        background: #f8fafc;
-        border-top: 1px solid #e2e8f0;
+        background: #fafafa;
+        border-top: 1px solid #e4e4e7;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-footer {
-          background: #202632;
-          border-color: #2d3748;
+          background: #18181b;
+          border-color: #27272a;
         }
       }
       .zenlink-target-badge {
@@ -448,8 +493,14 @@
         font-weight: 500;
         padding: 2px 6px;
         border-radius: 4px;
-        background: rgba(241, 64, 75, 0.1);
-        color: #f1404b;
+        background: #f4f4f5;
+        color: #52525b;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-target-badge {
+          background: #27272a;
+          color: #d4d4d8;
+        }
       }
       .zenlink-action-btn {
         display: inline-flex;
@@ -457,17 +508,17 @@
         gap: 4px;
         padding: 4px 10px;
         border-radius: 6px;
-        border: 1px solid #cbd5e1;
+        border: 1px solid #e4e4e7;
         background: #ffffff;
-        color: #475569;
+        color: #18181b;
         font-size: 11px;
         font-weight: 500;
         cursor: pointer;
         transition: all 0.15s;
       }
       .zenlink-action-btn:hover {
-        border-color: #f1404b;
-        color: #f1404b;
+        border-color: #a1a1aa;
+        background: #f4f4f5;
       }
       .zenlink-action-btn svg {
         width: 12px;
@@ -476,9 +527,13 @@
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-action-btn {
-          background: #1e293b;
-          border-color: #334155;
-          color: #cbd5e1;
+          background: #18181b;
+          border-color: #27272a;
+          color: #fafafa;
+        }
+        .zenlink-action-btn:hover {
+          border-color: #52525b;
+          background: #27272a;
         }
       }
 
@@ -489,7 +544,7 @@
         left: 0 !important;
         width: 100vw !important;
         height: 100vh !important;
-        background: rgba(15, 23, 42, 0.48) !important;
+        background: rgba(9, 9, 11, 0.5) !important;
         backdrop-filter: blur(4px) !important;
         -webkit-backdrop-filter: blur(4px) !important;
         z-index: 2147483647 !important;
@@ -505,22 +560,22 @@
         max-width: calc(100vw - 32px) !important;
         background: #ffffff !important;
         border-radius: 14px !important;
-        box-shadow: 0 24px 60px -10px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.12) !important;
-        border: 1px solid rgba(0, 0, 0, 0.08) !important;
+        box-shadow: 0 24px 60px -10px rgba(0, 0, 0, 0.28), 0 8px 20px rgba(0, 0, 0, 0.1) !important;
+        border: 1px solid #e4e4e7 !important;
         overflow: hidden !important;
         display: flex !important;
         flex-direction: column !important;
         animation: zenlinkScaleUp 0.18s cubic-bezier(0.16, 1, 0.3, 1) !important;
-        color: #1e293b !important;
+        color: #09090b !important;
         box-sizing: border-box !important;
       }
 
       @media (prefers-color-scheme: dark) {
         #zenlink-modal-card {
-          background: #181c24 !important;
-          border-color: rgba(255, 255, 255, 0.12) !important;
-          color: #f1f5f9 !important;
-          box-shadow: 0 24px 60px -10px rgba(0, 0, 0, 0.7), 0 8px 20px rgba(0, 0, 0, 0.4) !important;
+          background: #09090b !important;
+          border-color: #27272a !important;
+          color: #fafafa !important;
+          box-shadow: 0 24px 60px -10px rgba(0, 0, 0, 0.72), 0 8px 20px rgba(0, 0, 0, 0.45) !important;
         }
       }
 
@@ -531,16 +586,16 @@
 
       .zenlink-modal-header {
         padding: 13px 18px !important;
-        border-bottom: 1px solid #e2e8f0 !important;
+        border-bottom: 1px solid #e4e4e7 !important;
         display: flex !important;
         align-items: center !important;
         justify-content: space-between !important;
-        background: #f8fafc !important;
+        background: #fafafa !important;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-modal-header {
-          background: #202632 !important;
-          border-color: #2d3748 !important;
+          background: #18181b !important;
+          border-color: #27272a !important;
         }
       }
       .zenlink-modal-title {
@@ -554,7 +609,12 @@
       .zenlink-modal-title svg {
         width: 17px !important;
         height: 17px !important;
-        fill: #f1404b !important;
+        fill: #18181b !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-modal-title svg {
+          fill: #fafafa !important;
+        }
       }
       .zenlink-modal-body {
         padding: 16px 18px !important;
@@ -572,13 +632,13 @@
       .zenlink-form-label {
         font-size: 11px !important;
         font-weight: 600 !important;
-        color: #64748b !important;
+        color: #71717a !important;
         text-transform: uppercase !important;
         letter-spacing: 0.4px !important;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-form-label {
-          color: #94a3b8 !important;
+          color: #a1a1aa !important;
         }
       }
       .zenlink-modal-input,
@@ -588,8 +648,8 @@
         box-sizing: border-box !important;
         padding: 8px 11px !important;
         border-radius: 8px !important;
-        border: 1px solid #e2e8f0 !important;
-        background: #f8fafc !important;
+        border: 1px solid #e4e4e7 !important;
+        background: #f4f4f5 !important;
         color: inherit !important;
         font-size: 12.5px !important;
         outline: none !important;
@@ -600,16 +660,24 @@
         .zenlink-modal-input,
         .zenlink-modal-select,
         .zenlink-modal-textarea {
-          border-color: #334155 !important;
-          background: #0f172a !important;
+          border-color: #27272a !important;
+          background: #18181b !important;
         }
       }
       .zenlink-modal-input:focus,
       .zenlink-modal-select:focus,
       .zenlink-modal-textarea:focus {
-        border-color: #f1404b !important;
-        box-shadow: 0 0 0 2px rgba(241, 64, 75, 0.15) !important;
+        border-color: #18181b !important;
+        box-shadow: 0 0 0 2px rgba(24, 24, 27, 0.12) !important;
         background: transparent !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-modal-input:focus,
+        .zenlink-modal-select:focus,
+        .zenlink-modal-textarea:focus {
+          border-color: #d4d4d8 !important;
+          box-shadow: 0 0 0 2px rgba(250, 250, 250, 0.14) !important;
+        }
       }
       .zenlink-modal-textarea {
         resize: vertical !important;
@@ -622,37 +690,42 @@
         font-size: 12px !important;
         cursor: pointer !important;
         user-select: none !important;
-        color: #64748b !important;
+        color: #71717a !important;
         margin-top: 2px !important;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-checkbox-row {
-          color: #94a3b8 !important;
+          color: #a1a1aa !important;
         }
       }
       .zenlink-checkbox-row input {
-        accent-color: #f1404b !important;
+        accent-color: #18181b !important;
         width: 14px !important;
         height: 14px !important;
         cursor: pointer !important;
       }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-checkbox-row input {
+          accent-color: #fafafa !important;
+        }
+      }
       .zenlink-modal-footer {
         padding: 12px 18px !important;
-        border-top: 1px solid #e2e8f0 !important;
+        border-top: 1px solid #e4e4e7 !important;
         display: flex !important;
         align-items: center !important;
         justify-content: space-between !important;
-        background: #f8fafc !important;
+        background: #fafafa !important;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-modal-footer {
-          border-color: #2d3748 !important;
-          background: #111726 !important;
+          border-color: #27272a !important;
+          background: #18181b !important;
         }
       }
       .zenlink-modal-status {
         font-size: 11.5px !important;
-        color: #64748b !important;
+        color: #71717a !important;
         flex: 1 !important;
         overflow: hidden !important;
         text-overflow: ellipsis !important;
@@ -664,7 +737,7 @@
         font-weight: 600 !important;
       }
       .zenlink-modal-status.error {
-        color: #ef4444 !important;
+        color: #dc2626 !important;
         font-weight: 600 !important;
       }
       .zenlink-modal-btns {
@@ -676,7 +749,7 @@
         padding: 6px 14px !important;
         font-size: 12px !important;
         font-weight: 500 !important;
-        border: 1px solid #cbd5e1 !important;
+        border: 1px solid #e4e4e7 !important;
         background: transparent !important;
         color: inherit !important;
         border-radius: 6px !important;
@@ -685,25 +758,39 @@
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-btn-cancel {
-          border-color: #334155 !important;
+          border-color: #27272a !important;
         }
       }
       .zenlink-btn-cancel:hover {
         background: rgba(0, 0, 0, 0.05) !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-btn-cancel:hover {
+          background: rgba(255, 255, 255, 0.08) !important;
+        }
       }
       .zenlink-btn-submit {
         padding: 6px 16px !important;
         font-size: 12px !important;
         font-weight: 600 !important;
         border: none !important;
-        background: #f1404b !important;
-        color: #ffffff !important;
+        background: #18181b !important;
+        color: #fafafa !important;
         border-radius: 6px !important;
         cursor: pointer !important;
         transition: background 0.15s, transform 0.1s !important;
       }
       .zenlink-btn-submit:hover {
-        background: #dc2626 !important;
+        background: #27272a !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-btn-submit {
+          background: #fafafa !important;
+          color: #18181b !important;
+        }
+        .zenlink-btn-submit:hover {
+          background: #e4e4e7 !important;
+        }
       }
       .zenlink-btn-submit:disabled {
         opacity: 0.65 !important;

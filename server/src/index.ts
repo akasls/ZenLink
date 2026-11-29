@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { isIP } from 'net';
 import crypto from 'crypto';
 
-import dbHelper, { initDatabase, flushAndCloseDatabase } from './db/index.js';
+import dbHelper, { initDatabase, flushAndCloseDatabase, DATA_DIR } from './db/index.js';
 import { seedDatabase } from './db/seed.js';
 import {
   getCachedIndexHtml,
@@ -178,7 +178,7 @@ await fastify.register(cookie);
 // JWT 密钥自动安全管理：优先读取环境变量；若未提供则在持久化数据卷 (server/data) 中自动生成并存储
 let jwtSecret = process.env.JWT_SECRET?.trim();
 if (!jwtSecret || jwtSecret === 'zenlink-dev-secret-change-in-production') {
-  const dataDir = join(__dirname, '../data');
+  const dataDir = DATA_DIR;
   const legacyDataDir = join(__dirname, '../../data');
   const secretFile = join(dataDir, '.jwt_secret');
   const legacySecretFile = join(legacyDataDir, '.jwt_secret');
