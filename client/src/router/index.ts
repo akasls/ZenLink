@@ -27,6 +27,12 @@ const router = createRouter({
       meta: { view: 'ai' },
     },
     {
+      path: '/imgbed',
+      name: 'imgbed',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'imgbed' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),

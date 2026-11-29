@@ -155,3 +155,31 @@ CREATE TABLE IF NOT EXISTS system_settings (
   value TEXT NOT NULL
 );
 
+-- 图床上传渠道配置表 (本机 / Cloudflare R2 / Telegram / 自定义接口)
+CREATE TABLE IF NOT EXISTS image_host_profiles (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  provider TEXT NOT NULL,
+  is_default INTEGER NOT NULL DEFAULT 0,
+  config TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 图床已上传图片历史记录表
+CREATE TABLE IF NOT EXISTS image_host_items (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT,
+  provider TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  storage_key TEXT NOT NULL,
+  url TEXT NOT NULL,
+  mime_type TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_imgbed_items_created ON image_host_items(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_imgbed_items_provider ON image_host_items(provider, created_at DESC);
+
+

@@ -10,7 +10,8 @@ server/data/*.db.*
 server/data/.jwt_secret
 server/data/.initial_admin_password
 server/data/favicons/*
-server/data/favicons_private/
+server/data/favicons_private
+server/data/imgbed/
 server/data/uploads/*
 client/dist
 server/dist

@@ -26,6 +26,7 @@ const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.
 const AdminPanel = defineAsyncComponent(() => import('@/components/AdminPanel.vue'));
 const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vue'));
 const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
+const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -34,12 +35,13 @@ const siteStore = useSiteStore();
 const showLoginDialog = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'admin' | 'notes' | 'ai'>(
+const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean }>({
+const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean }>({
   notes: currentView.value === 'notes',
   ai: currentView.value === 'ai',
+  imgbed: currentView.value === 'imgbed',
 });
 let skipNextScrollRestore = false;
 
@@ -59,6 +61,7 @@ const viewScrollPositions: Record<string, number> = {
   home: 0,
   notes: 0,
   ai: 0,
+  imgbed: 0,
   admin: 0,
 };
 
@@ -72,6 +75,7 @@ function onChangeAppView(v: string) {
   }
   if (v === 'notes') visitedViews.notes = true;
   if (v === 'ai') visitedViews.ai = true;
+  if (v === 'imgbed') visitedViews.imgbed = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
@@ -79,6 +83,7 @@ function onChangeAppView(v: string) {
     admin: '/admin',
     notes: '/notes',
     ai: '/ai',
+    imgbed: '/imgbed',
   };
   if (route.path !== (routes[v] || '/')) {
     router.push(routes[v] || '/');
@@ -89,6 +94,7 @@ function onChangeAppView(v: string) {
 watch(currentView, (newView, oldView) => {
   if (newView === 'notes') visitedViews.notes = true;
   if (newView === 'ai') visitedViews.ai = true;
+  if (newView === 'imgbed') visitedViews.imgbed = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
   }
@@ -117,6 +123,9 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
     } else if (e.key === '3' && siteStore.enableAi) {
       e.preventDefault();
       onChangeAppView('ai');
+    } else if (e.key === '4') {
+      e.preventDefault();
+      onChangeAppView('imgbed');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -152,6 +161,8 @@ const editingBookmark = ref<any>(null);
 
 const notesPanelRef = ref<any>(null);
 const aiChatPanelRef = ref<any>(null);
+const imageHostPanelRef = ref<any>(null);
+const selectedImgbedProvider = ref<string>('all');
 
 const notesData = ref<{
   notes: any[];
@@ -455,6 +466,7 @@ onUnmounted(() => {
       :ai-conversations="aiData.conversations"
       :active-ai-conversation-id="aiData.activeConversationId"
       :selected-admin-tab="selectedAdminTab"
+      :selected-imgbed-provider="selectedImgbedProvider"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
@@ -473,6 +485,8 @@ onUnmounted(() => {
       @add-bookmark="showAddDialog = true"
       @search-bookmark="(q) => searchQuery = q"
       @search-note="(q) => notesPanelRef?.setSearchQuery(q)"
+      @select-imgbed-provider="(p) => { selectedImgbedProvider = p; imageHostPanelRef?.setProviderFilter(p); }"
+      @open-imgbed-config="imageHostPanelRef?.openProfileManager()"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -632,6 +646,14 @@ onUnmounted(() => {
             v-show="currentView === 'ai'"
             :active="currentView === 'ai'"
             @state-change="onAiStateChange"
+          />
+          <ImageHostPanel
+            v-if="visitedViews.imgbed"
+            ref="imageHostPanelRef"
+            v-show="currentView === 'imgbed'"
+            :active="currentView === 'imgbed'"
+            :provider-filter="selectedImgbedProvider"
+            @update:provider-filter="(p) => selectedImgbedProvider = p"
           />
         </div>
       </SidebarInset>

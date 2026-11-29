@@ -74,6 +74,14 @@ function setupContextMenus() {
       }, () => {
         if (chrome.runtime.lastError) {}
       });
+
+      chrome.contextMenus.create({
+        id: 'zenlink_upload_image',
+        title: '上传图片到 ZenLink 图床',
+        contexts: ['image'],
+      }, () => {
+        if (chrome.runtime.lastError) {}
+      });
     });
   } catch (e) {
     console.error('注册右键菜单失败', e);
@@ -156,8 +164,13 @@ if (typeof chrome !== 'undefined' && chrome.action && chrome.action.onClicked) {
   });
 }
 
-// 处理右键菜单点击：弹出添加书签编辑表单，支持修改标题、描述、分类等
+// 处理右键菜单点击：弹出添加书签编辑表单 或 上传网页图片至图床
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === 'zenlink_upload_image') {
+    await handleContextUploadImage(info.srcUrl || '', tab);
+    return;
+  }
+
   let targetUrl = '';
   let targetTitle = '';
   let targetFavicon = '';
@@ -241,6 +254,75 @@ function notify(title, message) {
     });
   } catch (e) {
     console.log(`[Notification] ${title}: ${message}`);
+  }
+}
+
+// 右键网页图片直接上传至 ZenLink 图床并自动复制直链
+async function handleContextUploadImage(imageUrl, tab) {
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl.trim())) {
+    notify('图床上传失败', '仅支持上传 http/https 网络图片');
+    return;
+  }
+
+  const stored = await chrome.storage.local.get(['serverUrl', 'authToken', 'selectedImgbedProfileId', 'cachedImgbedItems']);
+  const serverUrl = (stored.serverUrl || '').trim().replace(/\/+$/, '');
+  const token = stored.authToken || '';
+  if (!serverUrl || !token || !/^https?:\/\//i.test(serverUrl)) {
+    notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
+    return;
+  }
+
+  try {
+    const imgRes = await fetch(imageUrl);
+    if (!imgRes.ok) {
+      throw new Error(`拉取原图失败 (HTTP ${imgRes.status})`);
+    }
+    const blob = await imgRes.blob();
+    if (!blob || blob.size === 0) {
+      throw new Error('图片内容为空');
+    }
+
+    let filename = 'image.png';
+    try {
+      const u = new URL(imageUrl);
+      const seg = u.pathname.split('/').filter(Boolean).pop();
+      if (seg && seg.length <= 120) filename = decodeURIComponent(seg);
+    } catch {}
+
+    const formData = new FormData();
+    if (stored.selectedImgbedProfileId) {
+      formData.append('profileId', stored.selectedImgbedProfileId);
+    }
+    formData.append('file', blob, filename);
+
+    const uploadRes = await fetch(`${serverUrl}/api/imgbed/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: formData,
+    });
+    const data = await uploadRes.json().catch(() => null);
+    if (!uploadRes.ok || !data || !data.url) {
+      throw new Error((data && data.error) || `上传失败 (HTTP ${uploadRes.status})`);
+    }
+
+    const fullUrl = /^https?:\/\//i.test(data.url) ? data.url : `${serverUrl}${data.url}`;
+    if (data.item) {
+      const list = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
+      list.unshift(data.item);
+      await chrome.storage.local.set({ cachedImgbedItems: list.slice(0, 60) });
+    }
+
+    let copied = false;
+    if (tab && tab.id) {
+      try {
+        const res = await chrome.tabs.sendMessage(tab.id, { action: 'COPY_TEXT_TO_CLIPBOARD', text: fullUrl });
+        copied = !!(res && res.success);
+      } catch {}
+    }
+
+    notify('图床上传成功', copied ? `直链已自动复制：${fullUrl}` : `上传完成：${fullUrl}`);
+  } catch (err) {
+    notify('图床上传失败', err.message || '请检查网络与图床渠道配置');
   }
 }
 

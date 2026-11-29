@@ -66,4 +66,4 @@ RESET_ADMIN_PASSWORD='new-strong-password' npm run dev:server  # 重置既有实
 - 入口 `onRequest` 钩子拦截 `/../`、反斜杠、空字节、重复斜杠与点段路径，命中即 400。新增路由不需要重复做这些判断。
 - 出站抓取（书签元信息、favicon、AI 接口）统一走 `services/meta-scraper.ts` 的 `safeFetch`：校验协议、禁止私有网段/环回/云元数据地址、锁定解析后的 IP 防 DNS Rebinding、限制响应体大小。
 - 认证仅接受 `Authorization: Bearer` 或 HttpOnly Cookie，禁止 URL query 传 token；JWT 校验固定 `HS256` 并比对数据库 `token_version`。
-- 安全回归测试位于 `server/src/test/security-blackbox-test.ts`（105 项），新增攻击面请在其中补用例。
+- 安全回归测试位于 `server/src/test/security-blackbox-test.ts`（106 项），新增攻击面请在其中补用例。

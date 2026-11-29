@@ -314,3 +314,82 @@ export const storageApi = {
     return api.post('/storage/test', data);
   },
 };
+
+// ==================== Image Host (图床) API ====================
+
+export type ImgbedProvider = 'local' | 'r2' | 'telegram' | 'custom';
+
+export interface ImgbedProfile {
+  id: string;
+  name: string;
+  provider: ImgbedProvider;
+  is_default: boolean;
+  config: Record<string, any>;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface ImgbedItem {
+  id: string;
+  profile_id: string | null;
+  profile_name?: string;
+  provider: ImgbedProvider;
+  filename: string;
+  storage_key: string;
+  url: string;
+  mime_type: string;
+  size: number;
+  created_at: string;
+}
+
+export const imgbedApi = {
+  getProfiles() {
+    return api.get<{ profiles: ImgbedProfile[] }>('/imgbed/profiles');
+  },
+  createProfile(data: {
+    name: string;
+    provider: ImgbedProvider;
+    is_default?: boolean;
+    config: Record<string, any>;
+  }) {
+    return api.post<{ profile: ImgbedProfile }>('/imgbed/profiles', data);
+  },
+  updateProfile(
+    id: string,
+    data: {
+      name: string;
+      provider: ImgbedProvider;
+      is_default?: boolean;
+      config: Record<string, any>;
+    }
+  ) {
+    return api.put<{ profile: ImgbedProfile }>(`/imgbed/profiles/${encodeURIComponent(id)}`, data);
+  },
+  setDefaultProfile(id: string) {
+    return api.post(`/imgbed/profiles/${encodeURIComponent(id)}/default`);
+  },
+  deleteProfile(id: string) {
+    return api.delete(`/imgbed/profiles/${encodeURIComponent(id)}`);
+  },
+  upload(file: File, profileId?: string) {
+    const formData = new FormData();
+    if (profileId) formData.append('profileId', profileId);
+    formData.append('file', file);
+    return api.post<{
+      item: ImgbedItem;
+      url: string;
+      markdown: string;
+      html: string;
+      bbcode: string;
+    }>('/imgbed/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  },
+  getItems(params?: { provider?: string; search?: string; limit?: number; offset?: number }) {
+    return api.get<{ items: ImgbedItem[]; total: number }>('/imgbed/items', { params });
+  },
+  deleteItem(id: string) {
+    return api.delete(`/imgbed/items/${encodeURIComponent(id)}`);
+  },
+};

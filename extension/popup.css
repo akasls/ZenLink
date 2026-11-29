@@ -1686,3 +1686,246 @@ input:checked + .slider:before {
     color: #09090b;
   }
 }
+
+/* ==================== 极速图床面板样式 ==================== */
+.imgbed-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px 6px;
+  flex-shrink: 0;
+}
+
+.imgbed-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  outline: none;
+}
+
+.imgbed-dropzone {
+  margin: 0 12px 8px;
+  padding: 14px 10px;
+  border: 1.5px dashed var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+  flex-shrink: 0;
+  outline: none;
+}
+
+.imgbed-dropzone:hover,
+.imgbed-dropzone.dragging {
+  border-color: var(--brand-primary);
+  background: var(--bg-card-hover);
+}
+
+.imgbed-upload-icon {
+  width: 22px;
+  height: 22px;
+  fill: var(--text-muted);
+  margin: 0 auto 4px;
+  display: block;
+}
+
+.imgbed-dropzone-text {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-main);
+}
+
+.imgbed-dropzone-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.imgbed-latest-bar {
+  margin: 0 12px 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.imgbed-latest-url {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.imgbed-latest-actions {
+  display: flex;
+  gap: 5px;
+}
+
+.imgbed-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 2px 12px 10px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+.imgbed-card {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.imgbed-thumb-wrap {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.imgbed-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.imgbed-provider-pill {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(9, 9, 11, 0.72);
+  color: #fafafa;
+}
+
+.imgbed-card-body {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.imgbed-card-name {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.imgbed-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.imgbed-card-actions .btn-xs {
+  flex: 1;
+  padding: 3px 4px;
+  font-size: 10px;
+}
+
+.imgbed-profiles-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.imgbed-profile-row {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  padding: 9px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.imgbed-profile-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.imgbed-profile-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-main);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.imgbed-profile-sub {
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.imgbed-profile-badge {
+  font-size: 9px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--brand-primary);
+  color: var(--brand-text);
+}
+
+.imgbed-profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.ib-inline-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ib-mini-select {
+  width: 82px;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.ib-mini-input {
+  flex: 1;
+  height: 34px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  padding: 0 10px;
+  font-size: 12px;
+}

@@ -26,6 +26,7 @@ import noteRoutes from './routes/notes.js';
 import aiRoutes from './routes/ai.js';
 import settingsRoutes from './routes/settings.js';
 import shareRoutes from './routes/shares.js';
+import imgbedRoutes from './routes/imgbed.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -67,7 +68,7 @@ fastify.addHook('onSend', async (request, reply) => {
   if (!reply.hasHeader('content-security-policy')) {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
     );
   }
 
@@ -227,6 +228,7 @@ await fastify.register(noteRoutes);
 await fastify.register(aiRoutes);
 await fastify.register(settingsRoutes);
 await fastify.register(shareRoutes);
+await fastify.register(imgbedRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')

@@ -39,6 +39,14 @@ const state = {
   aiHistory: [],
   isAiStreaming: false,
 
+  // 图床模块
+  imgbedProfiles: [],
+  imgbedItems: [],
+  selectedImgbedProfileId: '',
+  editingImgbedProfileId: null,
+  latestImgbedItem: null,
+  isImgbedUploading: false,
+
   // 浏览器当前活动标签页
   activeTab: null,
   isSyncing: false,
@@ -246,11 +254,13 @@ const elements = {
     add: document.getElementById('view-add'),
     noteEdit: document.getElementById('view-note-edit'),
     settings: document.getElementById('view-settings'),
+    imgbedConfig: document.getElementById('view-imgbed-config'),
   },
   panes: {
     nav: document.getElementById('pane-nav'),
     notes: document.getElementById('pane-notes'),
     ai: document.getElementById('pane-ai'),
+    imgbed: document.getElementById('pane-imgbed'),
   },
   toast: document.getElementById('toast'),
 
@@ -355,6 +365,57 @@ const elements = {
   btnSyncAll: document.getElementById('btn-sync-all'),
   btnReloadExt: document.getElementById('btn-reload-ext'),
   btnLogout: document.getElementById('btn-logout'),
+
+  // 图床面板
+  imgbedProfileSelect: document.getElementById('imgbed-profile-select'),
+  btnImgbedManage: document.getElementById('btn-imgbed-manage'),
+  imgbedDropzone: document.getElementById('imgbed-dropzone'),
+  imgbedFileInput: document.getElementById('imgbed-file-input'),
+  imgbedDropzoneText: document.getElementById('imgbed-dropzone-text'),
+  imgbedLatestBar: document.getElementById('imgbed-latest-bar'),
+  imgbedLatestUrl: document.getElementById('imgbed-latest-url'),
+  btnImgbedCopyUrl: document.getElementById('btn-imgbed-copy-url'),
+  btnImgbedCopyMd: document.getElementById('btn-imgbed-copy-md'),
+  btnImgbedCopyHtml: document.getElementById('btn-imgbed-copy-html'),
+  imgbedList: document.getElementById('imgbed-list'),
+  imgbedEmptyState: document.getElementById('imgbed-empty-state'),
+
+  // 图床渠道配置视图
+  btnBackFromImgbedCfg: document.getElementById('btn-back-from-imgbed-cfg'),
+  btnImgbedNewProfile: document.getElementById('btn-imgbed-new-profile'),
+  imgbedProfilesListWrap: document.getElementById('imgbed-profiles-list-wrap'),
+  imgbedProfilesList: document.getElementById('imgbed-profiles-list'),
+  imgbedProfileForm: document.getElementById('imgbed-profile-form'),
+  ibName: document.getElementById('ib-name'),
+  ibProvider: document.getElementById('ib-provider'),
+  ibFieldsLocal: document.getElementById('ib-fields-local'),
+  ibFieldsR2: document.getElementById('ib-fields-r2'),
+  ibFieldsTelegram: document.getElementById('ib-fields-telegram'),
+  ibFieldsCustom: document.getElementById('ib-fields-custom'),
+  ibLocalBase: document.getElementById('ib-local-base'),
+  ibR2UseSys: document.getElementById('ib-r2-use-sys'),
+  ibR2CustomCreds: document.getElementById('ib-r2-custom-creds'),
+  ibR2Account: document.getElementById('ib-r2-account'),
+  ibR2Bucket: document.getElementById('ib-r2-bucket'),
+  ibR2Ak: document.getElementById('ib-r2-ak'),
+  ibR2Sk: document.getElementById('ib-r2-sk'),
+  ibR2Domain: document.getElementById('ib-r2-domain'),
+  ibR2Prefix: document.getElementById('ib-r2-prefix'),
+  ibTgToken: document.getElementById('ib-tg-token'),
+  ibTgChat: document.getElementById('ib-tg-chat'),
+  ibTgApi: document.getElementById('ib-tg-api'),
+  ibTgProxy: document.getElementById('ib-tg-proxy'),
+  ibCustomEndpoint: document.getElementById('ib-custom-endpoint'),
+  ibCustomMethod: document.getElementById('ib-custom-method'),
+  ibCustomField: document.getElementById('ib-custom-field'),
+  ibCustomPath: document.getElementById('ib-custom-path'),
+  ibCustomPrefix: document.getElementById('ib-custom-prefix'),
+  ibCustomHeaders: document.getElementById('ib-custom-headers'),
+  ibCustomExtra: document.getElementById('ib-custom-extra'),
+  ibIsDefault: document.getElementById('ib-is-default'),
+  ibFormAlert: document.getElementById('ib-form-alert'),
+  btnIbCancel: document.getElementById('btn-ib-cancel'),
+  btnIbSave: document.getElementById('btn-ib-save'),
 };
 
 // ==================== 实用工具函数 ====================
@@ -564,6 +625,9 @@ async function init() {
     'selectedSubCatId',
     'activeModule',
     'selectedAiModel',
+    'cachedImgbedProfiles',
+    'cachedImgbedItems',
+    'selectedImgbedProfileId',
   ]);
 
   state.serverUrl = stored.serverUrl || '';
@@ -578,6 +642,9 @@ async function init() {
   state.selectedSubCatId = stored.selectedSubCatId || 'all';
   state.activeModule = stored.activeModule || 'nav';
   state.selectedAiModel = stored.selectedAiModel || '';
+  state.imgbedProfiles = Array.isArray(stored.cachedImgbedProfiles) ? stored.cachedImgbedProfiles : [];
+  state.imgbedItems = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
+  state.selectedImgbedProfileId = stored.selectedImgbedProfileId || '';
 
   // 绑定拖拽
   enableSmoothDragAndWheel(elements.categoryPills);
@@ -607,6 +674,8 @@ async function init() {
     renderSubCategoryPills();
     renderBookmarks();
     renderNotes();
+    renderImgbedProfileSelect();
+    renderImgbedItems();
 
     // 恢复 AI 输入草稿与最近会话
     if (localDraft && typeof localDraft.aiPromptDraft === 'string' && localDraft.aiPromptDraft) {
@@ -632,6 +701,7 @@ async function init() {
     // 5. 后台静默增量拉取最新数据
     silentSyncData();
     initAiSettings();
+    loadImgbedData(true);
 
     // 6. 检查是否存在右键菜单发起的「添加当前网页到书签」待处理任务（优先于草稿）
     let handledPendingBookmark = false;
@@ -708,7 +778,7 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 // ==================== 模块切换 (左下角 Dock) ====================
 
 function switchModule(modName) {
-  if (!['nav', 'notes', 'ai'].includes(modName)) modName = 'nav';
+  if (!['nav', 'notes', 'ai', 'imgbed'].includes(modName)) modName = 'nav';
   state.activeModule = modName;
   Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
@@ -738,13 +808,17 @@ function switchModule(modName) {
 
   // 更新顶栏主操作按钮
   updateMainActionButton();
-  // 更新顶栏左上角标题 (满足需求：我的书签 / 我的笔记 / AI对话)
+  // 更新顶栏左上角标题 (我的书签 / 我的笔记 / AI对话 / 我的图床)
   updateHeaderTitle();
   // 更新底栏状态文字
   updateFooterStat();
+
+  if (modName === 'imgbed' && state.serverUrl && state.token) {
+    loadImgbedData(true);
+  }
 }
 
-// 满足需求 1：左上角标题分别改成：我的书签 我的笔记 AI对话
+// 左上角标题：我的书签 / 我的笔记 / AI对话 / 我的图床
 function updateHeaderTitle() {
   if (!elements.siteTitle) return;
   if (state.activeModule === 'nav') {
@@ -756,6 +830,9 @@ function updateHeaderTitle() {
   } else if (state.activeModule === 'ai') {
     elements.siteTitle.textContent = 'AI对话';
     elements.siteTitle.title = 'AI对话';
+  } else if (state.activeModule === 'imgbed') {
+    elements.siteTitle.textContent = '我的图床';
+    elements.siteTitle.title = '我的图床';
   }
 }
 
@@ -787,6 +864,11 @@ function updateMainActionButton() {
     elements.btnMainAction.title = '开启新对话';
     elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
     elements.btnMainAction.classList.remove('hidden');
+  } else if (state.activeModule === 'imgbed') {
+    elements.txtMainAction.textContent = '上传图片';
+    elements.btnMainAction.title = '选择图片/视频上传至图床';
+    elements.iconMainAction.innerHTML = '<path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/>';
+    elements.btnMainAction.classList.remove('hidden');
   }
 }
 
@@ -797,8 +879,9 @@ function updateFooterStat() {
   } else if (state.activeModule === 'notes') {
     elements.statCount.textContent = `共 ${state.notes.length} 篇笔记`;
   } else if (state.activeModule === 'ai') {
-    // 满足需求 4：右下角底栏不用显示模型名称
     elements.statCount.textContent = '已就绪';
+  } else if (state.activeModule === 'imgbed') {
+    elements.statCount.textContent = `共 ${state.imgbedItems.length} 个文件`;
   }
 }
 
@@ -902,6 +985,9 @@ async function loadData(showSuccessToast = false) {
     renderSubCategoryPills();
     renderBookmarks();
     renderNotes();
+    renderImgbedProfileSelect();
+    renderImgbedItems();
+    await loadImgbedData(true);
     updateFooterStat();
 
     if (showSuccessToast) showToast('已成功同步全站最新数据');
@@ -1006,6 +1092,10 @@ async function handleLogout() {
   state.categories = [];
   state.notes = [];
   state.noteCategories = [];
+  state.imgbedProfiles = [];
+  state.imgbedItems = [];
+  state.selectedImgbedProfileId = '';
+  state.latestImgbedItem = null;
   await chrome.storage.local.remove([
     'authToken',
     'authUser',
@@ -1013,6 +1103,9 @@ async function handleLogout() {
     'cachedBookmarks',
     'cachedNotes',
     'cachedNoteCategories',
+    'cachedImgbedProfiles',
+    'cachedImgbedItems',
+    'selectedImgbedProfileId',
   ]);
   await clearAllDrafts();
   prepareLoginView(state.serverUrl);
@@ -2360,6 +2453,462 @@ function showAddAlert(msg, type = 'error') {
   elements.addAlert.className = `alert-box alert-${type}`;
 }
 
+// ==================== 极速图床模块 (本机 / R2 / Telegram / 自定义接口) ====================
+
+const IMGBED_PROVIDER_LABELS = {
+  local: '本机',
+  r2: 'R2',
+  telegram: 'TG',
+  custom: '自定义',
+};
+
+function resolveImgbedFullUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && state.serverUrl) {
+    return `${state.serverUrl.replace(/\/+$/, '')}${trimmed}`;
+  }
+  return '';
+}
+
+function buildImgbedCopyText(item, fmt) {
+  const fullUrl = resolveImgbedFullUrl(item.url);
+  const alt = (item.filename || 'image').replace(/[\[\]()\r\n]/g, '');
+  const isVid = (item.mime_type || '').startsWith('video/');
+  if (fmt === 'url') return fullUrl;
+  if (fmt === 'markdown') return isVid ? `[${alt}](${fullUrl})` : `![${alt}](${fullUrl})`;
+  if (fmt === 'html') return isVid ? `<video src="${fullUrl}" controls></video>` : `<img src="${fullUrl}" alt="${alt}" />`;
+  return fullUrl;
+}
+
+async function copyImgbedItem(item, fmt) {
+  const text = buildImgbedCopyText(item, fmt);
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    const map = { url: '直链 URL', markdown: 'Markdown', html: 'HTML' };
+    showToast(`已复制 ${map[fmt] || '链接'}`);
+  } catch {
+    showToast('复制失败，请检查剪贴板权限');
+  }
+}
+
+async function loadImgbedData(silent = false) {
+  if (!state.serverUrl || !state.token) return;
+  try {
+    const [profRes, itemsRes] = await Promise.all([
+      request('/api/imgbed/profiles').catch(() => null),
+      request('/api/imgbed/items?limit=40').catch(() => null),
+    ]);
+    if (profRes && Array.isArray(profRes.profiles)) {
+      state.imgbedProfiles = profRes.profiles;
+      if (!state.selectedImgbedProfileId || !state.imgbedProfiles.some((p) => p.id === state.selectedImgbedProfileId)) {
+        const def = state.imgbedProfiles.find((p) => p.is_default) || state.imgbedProfiles[0];
+        state.selectedImgbedProfileId = def ? def.id : '';
+      }
+      Promise.resolve(chrome.storage.local.set({
+        cachedImgbedProfiles: state.imgbedProfiles,
+        selectedImgbedProfileId: state.selectedImgbedProfileId,
+      })).catch(() => {});
+      renderImgbedProfileSelect();
+      if (state.currentView === 'imgbedConfig') renderImgbedConfigList();
+    }
+    if (itemsRes && Array.isArray(itemsRes.items)) {
+      state.imgbedItems = itemsRes.items;
+      Promise.resolve(chrome.storage.local.set({ cachedImgbedItems: state.imgbedItems })).catch(() => {});
+      renderImgbedItems();
+      updateFooterStat();
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message || '加载图床数据失败');
+  }
+}
+
+function renderImgbedProfileSelect() {
+  if (!elements.imgbedProfileSelect) return;
+  if (!state.imgbedProfiles.length) {
+    elements.imgbedProfileSelect.innerHTML = '<option value="local">本机存储 (默认)</option>';
+    return;
+  }
+  let html = '';
+  state.imgbedProfiles.forEach((p) => {
+    const selected = String(p.id) === String(state.selectedImgbedProfileId) ? 'selected' : '';
+    const suffix = p.is_default ? ' (默认)' : '';
+    html += `<option value="${escapeHtml(p.id)}" ${selected}>${escapeHtml(p.name)}${suffix}</option>`;
+  });
+  elements.imgbedProfileSelect.innerHTML = html;
+}
+
+function renderImgbedLatestBar() {
+  if (!elements.imgbedLatestBar || !elements.imgbedLatestUrl) return;
+  if (!state.latestImgbedItem) {
+    elements.imgbedLatestBar.classList.add('hidden');
+    return;
+  }
+  const fullUrl = resolveImgbedFullUrl(state.latestImgbedItem.url);
+  elements.imgbedLatestUrl.textContent = fullUrl;
+  elements.imgbedLatestUrl.title = fullUrl;
+  elements.imgbedLatestBar.classList.remove('hidden');
+}
+
+function renderImgbedItems() {
+  if (!elements.imgbedList) return;
+  if (!state.imgbedItems.length) {
+    elements.imgbedList.innerHTML = '';
+    if (elements.imgbedEmptyState) elements.imgbedEmptyState.classList.remove('hidden');
+    return;
+  }
+  if (elements.imgbedEmptyState) elements.imgbedEmptyState.classList.add('hidden');
+
+  let html = '';
+  state.imgbedItems.forEach((item) => {
+    const fullUrl = resolveImgbedFullUrl(item.url);
+    const isVid = (item.mime_type || '').startsWith('video/');
+    const badge = IMGBED_PROVIDER_LABELS[item.provider] || item.provider || '图床';
+    const mediaHtml = isVid
+      ? `<video class="imgbed-thumb" src="${escapeHtml(fullUrl)}" muted preload="metadata"></video>`
+      : `<img class="imgbed-thumb" src="${escapeHtml(fullUrl)}" loading="lazy" alt="" />`;
+
+    html += `
+      <div class="imgbed-card" data-item-id="${escapeHtml(item.id)}">
+        <div class="imgbed-thumb-wrap" data-open-url="${escapeHtml(fullUrl)}" title="新标签打开">
+          ${mediaHtml}
+          <span class="imgbed-provider-pill">${escapeHtml(badge)}</span>
+        </div>
+        <div class="imgbed-card-body">
+          <div class="imgbed-card-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+          <div class="imgbed-card-actions">
+            <button type="button" class="btn btn-xs btn-primary btn-ib-copy-url" data-id="${escapeHtml(item.id)}">URL</button>
+            <button type="button" class="btn btn-xs btn-secondary btn-ib-copy-md" data-id="${escapeHtml(item.id)}">MD</button>
+            <button type="button" class="btn-icon btn-ib-del" data-id="${escapeHtml(item.id)}" title="删除">
+              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  });
+
+  elements.imgbedList.innerHTML = html;
+
+  elements.imgbedList.querySelectorAll('.imgbed-thumb-wrap').forEach((wrap) => {
+    wrap.addEventListener('click', () => {
+      const url = wrap.dataset.openUrl;
+      if (isSafeHttpUrl(url)) chrome.tabs.create({ url });
+    });
+  });
+
+  elements.imgbedList.querySelectorAll('.btn-ib-copy-url').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.imgbedItems.find((x) => x.id === btn.dataset.id);
+      if (item) copyImgbedItem(item, 'url');
+    });
+  });
+
+  elements.imgbedList.querySelectorAll('.btn-ib-copy-md').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.imgbedItems.find((x) => x.id === btn.dataset.id);
+      if (item) copyImgbedItem(item, 'markdown');
+    });
+  });
+
+  elements.imgbedList.querySelectorAll('.btn-ib-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      if (!id || !confirm('确定删除该图床记录？（本机与 R2 将同步清理文件）')) return;
+      try {
+        await request(`/api/imgbed/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        state.imgbedItems = state.imgbedItems.filter((x) => x.id !== id);
+        if (state.latestImgbedItem && state.latestImgbedItem.id === id) {
+          state.latestImgbedItem = null;
+          renderImgbedLatestBar();
+        }
+        Promise.resolve(chrome.storage.local.set({ cachedImgbedItems: state.imgbedItems })).catch(() => {});
+        renderImgbedItems();
+        updateFooterStat();
+        showToast('已删除');
+      } catch (err) {
+        showToast(err.message || '删除失败');
+      }
+    });
+  });
+}
+
+async function uploadImgbedFiles(fileList) {
+  const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
+  if (!files.length || state.isImgbedUploading) return;
+  if (!state.serverUrl || !state.token) {
+    showToast('请先登录 ZenLink 账号');
+    return;
+  }
+
+  state.isImgbedUploading = true;
+  let successCount = 0;
+  let lastItem = null;
+
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (elements.imgbedDropzoneText) {
+        elements.imgbedDropzoneText.textContent = `正在上传 (${i + 1}/${files.length}): ${file.name}`;
+      }
+      const formData = new FormData();
+      if (state.selectedImgbedProfileId) {
+        formData.append('profileId', state.selectedImgbedProfileId);
+      }
+      formData.append('file', file, file.name || 'paste.png');
+
+      const res = await fetch(`${state.serverUrl}/api/imgbed/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${state.token}` },
+        body: formData,
+      });
+      const data = await res.json().catch(() => null);
+      if (res.status === 401) {
+        showToast('登录已过期，请重新登录');
+        handleLogout();
+        return;
+      }
+      if (!res.ok || !data || !data.item) {
+        showToast(`${file.name}: ${(data && data.error) || `上传失败 (${res.status})`}`);
+        continue;
+      }
+      successCount++;
+      lastItem = data.item;
+      state.imgbedItems.unshift(data.item);
+    }
+
+    if (lastItem) {
+      state.latestImgbedItem = lastItem;
+      renderImgbedLatestBar();
+      Promise.resolve(chrome.storage.local.set({ cachedImgbedItems: state.imgbedItems.slice(0, 60) })).catch(() => {});
+      renderImgbedItems();
+      updateFooterStat();
+      showToast(successCount > 1 ? `已成功上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
+    }
+  } catch (err) {
+    showToast(err.message || '上传失败，请检查网络连接');
+  } finally {
+    state.isImgbedUploading = false;
+    if (elements.imgbedDropzoneText) {
+      elements.imgbedDropzoneText.textContent = '点击选图、拖入文件，或 Ctrl+V 粘贴上传';
+    }
+    if (elements.imgbedFileInput) elements.imgbedFileInput.value = '';
+  }
+}
+
+function showImgbedFormAlert(msg) {
+  if (!elements.ibFormAlert) return;
+  if (!msg) {
+    elements.ibFormAlert.classList.add('hidden');
+    elements.ibFormAlert.textContent = '';
+    return;
+  }
+  elements.ibFormAlert.textContent = msg;
+  elements.ibFormAlert.className = 'alert-box alert-error';
+}
+
+function toggleImgbedProviderFields() {
+  const provider = elements.ibProvider ? elements.ibProvider.value : 'custom';
+  if (elements.ibFieldsLocal) elements.ibFieldsLocal.classList.toggle('hidden', provider !== 'local');
+  if (elements.ibFieldsR2) elements.ibFieldsR2.classList.toggle('hidden', provider !== 'r2');
+  if (elements.ibFieldsTelegram) elements.ibFieldsTelegram.classList.toggle('hidden', provider !== 'telegram');
+  if (elements.ibFieldsCustom) elements.ibFieldsCustom.classList.toggle('hidden', provider !== 'custom');
+  if (elements.ibR2CustomCreds && elements.ibR2UseSys) {
+    elements.ibR2CustomCreds.classList.toggle('hidden', !!elements.ibR2UseSys.checked);
+  }
+}
+
+function openImgbedConfigView() {
+  switchView('imgbedConfig');
+  if (elements.imgbedProfilesListWrap) elements.imgbedProfilesListWrap.classList.remove('hidden');
+  if (elements.imgbedProfileForm) elements.imgbedProfileForm.classList.add('hidden');
+  if (elements.btnImgbedNewProfile) elements.btnImgbedNewProfile.classList.remove('hidden');
+  renderImgbedConfigList();
+  loadImgbedData(true);
+}
+
+function renderImgbedConfigList() {
+  if (!elements.imgbedProfilesList) return;
+  if (!state.imgbedProfiles.length) {
+    elements.imgbedProfilesList.innerHTML = '<div class="empty-text text-center py-6">暂无渠道配置</div>';
+    return;
+  }
+  let html = '';
+  state.imgbedProfiles.forEach((p) => {
+    const label = IMGBED_PROVIDER_LABELS[p.provider] || p.provider;
+    let sub = '';
+    if (p.provider === 'local') sub = (p.config && p.config.public_base_url) || '本机相对路径 /api/imgbed/raw/...';
+    else if (p.provider === 'r2') sub = p.config && p.config.use_system_r2 ? '复用系统存储 R2 配置' : ((p.config && p.config.bucket_name) || 'R2 存储桶');
+    else if (p.provider === 'telegram') sub = `Chat ID: ${(p.config && p.config.chat_id) || '--'}`;
+    else sub = (p.config && p.config.endpoint) || '';
+
+    html += `
+      <div class="imgbed-profile-row">
+        <div class="imgbed-profile-info">
+          <div class="imgbed-profile-title">
+            <span>${escapeHtml(p.name)}</span>
+            <span class="imgbed-profile-badge">${escapeHtml(label)}</span>
+            ${p.is_default ? '<span class="imgbed-profile-badge">默认</span>' : ''}
+          </div>
+          <div class="imgbed-profile-sub" title="${escapeHtml(sub)}">${escapeHtml(sub)}</div>
+        </div>
+        <div class="imgbed-profile-actions">
+          ${!p.is_default ? `<button type="button" class="btn btn-xs btn-secondary btn-ib-prof-default" data-id="${escapeHtml(p.id)}">设默认</button>` : ''}
+          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-edit" data-id="${escapeHtml(p.id)}">编辑</button>
+          ${p.id !== 'local' ? `<button type="button" class="btn btn-xs btn-danger btn-ib-prof-del" data-id="${escapeHtml(p.id)}">删</button>` : ''}
+        </div>
+      </div>
+    `;
+  });
+  elements.imgbedProfilesList.innerHTML = html;
+
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-default').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await request(`/api/imgbed/profiles/${encodeURIComponent(btn.dataset.id)}/default`, { method: 'POST' });
+        state.selectedImgbedProfileId = btn.dataset.id;
+        showToast('已设为默认上传渠道');
+        await loadImgbedData(true);
+      } catch (err) {
+        showToast(err.message || '设置失败');
+      }
+    });
+  });
+
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-edit').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = state.imgbedProfiles.find((x) => x.id === btn.dataset.id);
+      if (target) openImgbedProfileForm(target);
+    });
+  });
+
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      if (!confirm('确定删除该上传渠道？')) return;
+      try {
+        await request(`/api/imgbed/profiles/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
+        showToast('渠道已删除');
+        await loadImgbedData(true);
+      } catch (err) {
+        showToast(err.message || '删除失败');
+      }
+    });
+  });
+}
+
+function openImgbedProfileForm(profile = null) {
+  state.editingImgbedProfileId = profile ? profile.id : null;
+  showImgbedFormAlert('');
+  if (elements.imgbedProfilesListWrap) elements.imgbedProfilesListWrap.classList.add('hidden');
+  if (elements.imgbedProfileForm) elements.imgbedProfileForm.classList.remove('hidden');
+  if (elements.btnImgbedNewProfile) elements.btnImgbedNewProfile.classList.add('hidden');
+
+  const cfg = (profile && profile.config) || {};
+  const provider = profile ? profile.provider : 'custom';
+
+  if (elements.ibName) elements.ibName.value = profile ? (profile.name || '') : '';
+  if (elements.ibProvider) {
+    elements.ibProvider.value = provider;
+    elements.ibProvider.disabled = profile && profile.id === 'local';
+  }
+  if (elements.ibIsDefault) elements.ibIsDefault.checked = !!(profile && profile.is_default);
+
+  if (elements.ibLocalBase) elements.ibLocalBase.value = cfg.public_base_url || '';
+  if (elements.ibR2UseSys) elements.ibR2UseSys.checked = profile ? !!cfg.use_system_r2 : true;
+  if (elements.ibR2Account) elements.ibR2Account.value = cfg.account_id || '';
+  if (elements.ibR2Bucket) elements.ibR2Bucket.value = cfg.bucket_name || '';
+  if (elements.ibR2Ak) elements.ibR2Ak.value = cfg.access_key_id || '';
+  if (elements.ibR2Sk) elements.ibR2Sk.value = cfg.secret_access_key || '';
+  if (elements.ibR2Domain) elements.ibR2Domain.value = cfg.public_domain || '';
+  if (elements.ibR2Prefix) elements.ibR2Prefix.value = cfg.path_prefix || 'imgbed';
+
+  if (elements.ibTgToken) elements.ibTgToken.value = cfg.bot_token || '';
+  if (elements.ibTgChat) elements.ibTgChat.value = cfg.chat_id || '';
+  if (elements.ibTgApi) elements.ibTgApi.value = cfg.api_base || 'https://api.telegram.org';
+  if (elements.ibTgProxy) elements.ibTgProxy.value = cfg.public_proxy_url || '';
+
+  if (elements.ibCustomEndpoint) elements.ibCustomEndpoint.value = cfg.endpoint || '';
+  if (elements.ibCustomMethod) elements.ibCustomMethod.value = cfg.method === 'PUT' ? 'PUT' : 'POST';
+  if (elements.ibCustomField) elements.ibCustomField.value = cfg.file_field || 'file';
+  if (elements.ibCustomPath) elements.ibCustomPath.value = cfg.response_url_path || '';
+  if (elements.ibCustomPrefix) elements.ibCustomPrefix.value = cfg.url_prefix || '';
+  if (elements.ibCustomHeaders) elements.ibCustomHeaders.value = cfg.headers_json || '';
+  if (elements.ibCustomExtra) elements.ibCustomExtra.value = cfg.extra_fields_json || '';
+
+  toggleImgbedProviderFields();
+}
+
+async function handleSaveImgbedProfile(e) {
+  e.preventDefault();
+  const name = elements.ibName ? elements.ibName.value.trim() : '';
+  const provider = elements.ibProvider ? elements.ibProvider.value : 'custom';
+  const is_default = elements.ibIsDefault ? !!elements.ibIsDefault.checked : false;
+  if (!name) {
+    showImgbedFormAlert('请输入渠道名称');
+    return;
+  }
+
+  let config = {};
+  if (provider === 'local') {
+    config = { public_base_url: elements.ibLocalBase ? elements.ibLocalBase.value.trim() : '' };
+  } else if (provider === 'r2') {
+    config = {
+      use_system_r2: elements.ibR2UseSys ? !!elements.ibR2UseSys.checked : true,
+      account_id: elements.ibR2Account ? elements.ibR2Account.value.trim() : '',
+      bucket_name: elements.ibR2Bucket ? elements.ibR2Bucket.value.trim() : '',
+      access_key_id: elements.ibR2Ak ? elements.ibR2Ak.value.trim() : '',
+      secret_access_key: elements.ibR2Sk ? elements.ibR2Sk.value.trim() : '',
+      public_domain: elements.ibR2Domain ? elements.ibR2Domain.value.trim() : '',
+      path_prefix: elements.ibR2Prefix ? elements.ibR2Prefix.value.trim() : 'imgbed',
+    };
+  } else if (provider === 'telegram') {
+    config = {
+      bot_token: elements.ibTgToken ? elements.ibTgToken.value.trim() : '',
+      chat_id: elements.ibTgChat ? elements.ibTgChat.value.trim() : '',
+      api_base: (elements.ibTgApi && elements.ibTgApi.value.trim()) || 'https://api.telegram.org',
+      public_proxy_url: elements.ibTgProxy ? elements.ibTgProxy.value.trim() : '',
+    };
+  } else {
+    config = {
+      endpoint: elements.ibCustomEndpoint ? elements.ibCustomEndpoint.value.trim() : '',
+      method: elements.ibCustomMethod ? elements.ibCustomMethod.value : 'POST',
+      file_field: (elements.ibCustomField && elements.ibCustomField.value.trim()) || 'file',
+      response_url_path: elements.ibCustomPath ? elements.ibCustomPath.value.trim() : '',
+      url_prefix: elements.ibCustomPrefix ? elements.ibCustomPrefix.value.trim() : '',
+      headers_json: elements.ibCustomHeaders ? elements.ibCustomHeaders.value.trim() : '',
+      extra_fields_json: elements.ibCustomExtra ? elements.ibCustomExtra.value.trim() : '',
+    };
+  }
+
+  setButtonLoading(elements.btnIbSave, true, '保存中...');
+  showImgbedFormAlert('');
+  try {
+    if (state.editingImgbedProfileId) {
+      await request(`/api/imgbed/profiles/${encodeURIComponent(state.editingImgbedProfileId)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ name, provider, is_default, config }),
+      });
+      showToast('图床渠道已更新');
+    } else {
+      const res = await request('/api/imgbed/profiles', {
+        method: 'POST',
+        body: JSON.stringify({ name, provider, is_default, config }),
+      });
+      if (res && res.profile && res.profile.id) {
+        state.selectedImgbedProfileId = res.profile.id;
+      }
+      showToast('图床渠道已添加');
+    }
+    openImgbedConfigView();
+  } catch (err) {
+    showImgbedFormAlert(err.message || '保存渠道失败');
+  } finally {
+    setButtonLoading(elements.btnIbSave, false, '保存渠道');
+  }
+}
+
 // ==================== 设置与账号视图 ====================
 
 async function openSettingsView() {
@@ -2417,6 +2966,8 @@ function bindEvents() {
       } else if (state.activeModule === 'ai') {
         // AI 模式下顶栏右上角新对话按钮
         startNewAiChat();
+      } else if (state.activeModule === 'imgbed') {
+        if (elements.imgbedFileInput) elements.imgbedFileInput.click();
       }
     });
   }
@@ -2728,7 +3279,93 @@ function bindEvents() {
     }
   });
 
-  // 11. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
+  // 11. 图床模块事件（选图 / 拖拽 / Ctrl+V 粘贴 / 渠道配置）
+  if (elements.imgbedProfileSelect) {
+    elements.imgbedProfileSelect.addEventListener('change', (e) => {
+      state.selectedImgbedProfileId = e.target.value;
+      Promise.resolve(chrome.storage.local.set({ selectedImgbedProfileId: state.selectedImgbedProfileId })).catch(() => {});
+    });
+  }
+  if (elements.btnImgbedManage) {
+    elements.btnImgbedManage.addEventListener('click', openImgbedConfigView);
+  }
+  if (elements.imgbedDropzone) {
+    elements.imgbedDropzone.addEventListener('click', () => {
+      if (elements.imgbedFileInput) elements.imgbedFileInput.click();
+    });
+    elements.imgbedDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      elements.imgbedDropzone.classList.add('dragging');
+    });
+    elements.imgbedDropzone.addEventListener('dragleave', (e) => {
+      e.preventDefault();
+      elements.imgbedDropzone.classList.remove('dragging');
+    });
+    elements.imgbedDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      elements.imgbedDropzone.classList.remove('dragging');
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        uploadImgbedFiles(e.dataTransfer.files);
+      }
+    });
+  }
+  if (elements.imgbedFileInput) {
+    elements.imgbedFileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        uploadImgbedFiles(e.target.files);
+      }
+    });
+  }
+  if (elements.btnImgbedCopyUrl) {
+    elements.btnImgbedCopyUrl.addEventListener('click', () => {
+      if (state.latestImgbedItem) copyImgbedItem(state.latestImgbedItem, 'url');
+    });
+  }
+  if (elements.btnImgbedCopyMd) {
+    elements.btnImgbedCopyMd.addEventListener('click', () => {
+      if (state.latestImgbedItem) copyImgbedItem(state.latestImgbedItem, 'markdown');
+    });
+  }
+  if (elements.btnImgbedCopyHtml) {
+    elements.btnImgbedCopyHtml.addEventListener('click', () => {
+      if (state.latestImgbedItem) copyImgbedItem(state.latestImgbedItem, 'html');
+    });
+  }
+  if (elements.btnBackFromImgbedCfg) {
+    elements.btnBackFromImgbedCfg.addEventListener('click', () => {
+      switchView('main');
+      switchModule('imgbed');
+      scheduleDraftSave(true);
+    });
+  }
+  if (elements.btnImgbedNewProfile) {
+    elements.btnImgbedNewProfile.addEventListener('click', () => openImgbedProfileForm(null));
+  }
+  if (elements.ibProvider) {
+    elements.ibProvider.addEventListener('change', toggleImgbedProviderFields);
+  }
+  if (elements.ibR2UseSys) {
+    elements.ibR2UseSys.addEventListener('change', toggleImgbedProviderFields);
+  }
+  if (elements.btnIbCancel) {
+    elements.btnIbCancel.addEventListener('click', openImgbedConfigView);
+  }
+  if (elements.imgbedProfileForm) {
+    elements.imgbedProfileForm.addEventListener('submit', handleSaveImgbedProfile);
+  }
+  window.addEventListener('paste', (e) => {
+    if (state.currentView !== 'main' || state.activeModule !== 'imgbed') return;
+    const clipFiles = e.clipboardData && e.clipboardData.files;
+    if (clipFiles && clipFiles.length > 0) {
+      const mediaFiles = Array.from(clipFiles).filter((f) => (f.type || '').startsWith('image/') || (f.type || '').startsWith('video/'));
+      if (mediaFiles.length > 0) {
+        e.preventDefault();
+        uploadImgbedFiles(mediaFiles);
+      }
+    }
+  });
+
+  // 12. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       flushDraftSave();

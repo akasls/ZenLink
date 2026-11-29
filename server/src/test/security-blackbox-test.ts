@@ -1359,6 +1359,112 @@ async function runSecurityAudit() {
     assertEqual(badShareDel.statusCode, 400, '非法分享码格式应返回 400');
   });
 
+  await runSecTest('[IMGBED] 图床鉴权隔离、SSRF阻断、跨源密钥防外发、危险SVG/HTML拦截与路径穿越防御', async () => {
+    // 1. 未授权访问图床配置与记录必须返回 401
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/imgbed/profiles' })).statusCode, 401, '未授权获取图床渠道应返回 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/imgbed/items' })).statusCode, 401, '未授权获取图床列表应返回 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/imgbed/upload' })).statusCode, 401, '未授权上传图床应返回 401');
+
+    // 重新登录取有效管理员 Token
+    const relogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.210' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(relogin.statusCode, 200, '管理员登录成功');
+    const tok = JSON.parse(relogin.body).token;
+
+    // 2. 自定义接口 SSRF（环回/元数据地址）应返回 400
+    const ssrfCustom = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: 'SSRF Custom',
+        provider: 'custom',
+        config: { endpoint: 'http://169.254.169.254/latest/meta-data/' },
+      },
+    });
+    assertEqual(ssrfCustom.statusCode, 400, '自定义接口指向云元数据地址应被阻断');
+
+    // 3. Telegram API 地址 SSRF 应返回 400
+    const ssrfTg = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: 'SSRF TG',
+        provider: 'telegram',
+        config: {
+          bot_token: '123456789:AAH_TestTokenValueForSecTest12345',
+          chat_id: '-1001234567890',
+          api_base: 'http://127.0.0.1:8080',
+        },
+      },
+    });
+    assertEqual(ssrfTg.statusCode, 400, 'Telegram API 指向环回地址应被阻断');
+
+    // 4. 跨源修改自定义接口域名时禁止复用脱敏敏感头
+    const createdCustom = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: 'Exfil Guard',
+        provider: 'custom',
+        config: {
+          endpoint: 'https://good-img.example.com/upload',
+          headers_json: JSON.stringify({ Authorization: 'Bearer real-secret' }),
+        },
+      },
+    });
+    assertEqual(createdCustom.statusCode, 201, '创建合法自定义渠道成功');
+    const profId = JSON.parse(createdCustom.body).profile.id;
+
+    const exfilAttempt = await fastify.inject({
+      method: 'PUT',
+      url: `/api/imgbed/profiles/${profId}`,
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: 'Exfil Guard',
+        provider: 'custom',
+        config: {
+          endpoint: 'https://evil-attacker.example.org/steal',
+          headers_json: JSON.stringify({ Authorization: '••••••••••••••••' }),
+        },
+      },
+    });
+    assertEqual(exfilAttempt.statusCode, 400, '更改自定义接口域名并传入脱敏头应被拒绝，防止凭据跨源外发');
+
+    await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${profId}`, headers: { authorization: `Bearer ${tok}` } });
+
+    // 5. 伪装成 PNG 的 SVG/HTML 脚本上传必须被魔数校验拒绝
+    const boundary = '----ZenLinkSecBoundary';
+    const xssPayload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="xss.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const xssRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/upload',
+      headers: {
+        authorization: `Bearer ${tok}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: xssPayload,
+    });
+    assertEqual(xssRes.statusCode, 400, '伪装成 PNG 的 SVG/HTML 必须返回 400');
+
+    // 6. 图床公开访问路径穿越阻断（编码路径与原始路径均不可泄漏文件）
+    const travEncoded = await fastify.inject({ method: 'GET', url: '/api/imgbed/raw/..%2F..%2Fpackage.json' });
+    assertEqual(travEncoded.statusCode, 400, '图床 raw 编码路径穿越应返回 400');
+    const travRaw = await fastify.inject({ method: 'GET', url: '/api/imgbed/raw/../../package.json' });
+    assert([400, 404].includes(travRaw.statusCode), `图床 raw 路径穿越应被阻断 (400/404)，实际: ${travRaw.statusCode}`);
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

@@ -25,6 +25,7 @@
 | :--- | :--- |
 | 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取与简介提炼、本地毫秒级即时搜索、Favicon 本地磁盘持久化缓存 |
 | 📝 **Markdown 云笔记** | 实时编辑与标签/分类归档、本地与 Cloudflare R2 附件存储、安全短链分享（公开访问 / 密码保护 / 阅后即焚） |
+| 🖼️ **多渠道极速图床** | 支持本机存储、Cloudflare R2、Telegram Bot 与自定义上传接口（支持 JSON 路径提取与固定前缀拼接），支持拖拽/粘贴上传、图片视频预览与 URL/Markdown/HTML/BBCode 一键复制 |
 | 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持 SSE 流式输出、自定义角色与无痕模式 |
 | 🛡️ **生产级安全基线** | 全量 SQL 参数化、SSRF 私网与 DNS Rebinding 防护、严格 CSP/CORS、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录 |
 | ⚡ **轻量高性能架构** | Vue 3 + TypeScript + Tailwind CSS + Radix Vue + Fastify + sql.js (WASM SQLite)，支持 Brotli/Gzip、弱 ETag 协商缓存与 PWA 安装 |
@@ -243,13 +244,21 @@ tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 npm install          # 安装全部 workspace 依赖
 npm run dev          # 同时启动前端 (5173) 与后端 (3000)
 npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
-npm test             # 运行全量功能测试 (71 项) 与黑盒安全攻防测试 (105 项)
+npm test             # 运行全量功能测试 (74 项) 与黑盒安全攻防测试 (106 项)
 npm run test:smoke   # 运行骨干链路冒烟测试
 ```
 
 ---
 
 ## 📋 更新日志
+
+### v1.3.0 (2026-11-30)
+
+- **全新多渠道极速图床（Web + 浏览器扩展 v1.3.0）**：
+  - 支持 **本机存储**、**Cloudflare R2**（可一键复用系统存储 R2 或独立配置）、**Telegram Bot**（`sendDocument` 原图上传 + 服务端代理防 Token 暴露）以及 **自定义 HTTP 上传接口**（支持自定义方法/文件字段/请求头/附加表单字段/JSON 嵌套路径如 `attachment.url` 提取与固定前缀拼接）。
+  - Web 端接入主侧边栏（快捷键 `⌘4`/`Ctrl+4`）与 `/imgbed` 路由，支持拖拽/点选/`Ctrl+V` 剪贴板粘贴上传常见图片与视频、大图预览与 URL/Markdown/HTML/BBCode 一键复制。
+  - 浏览器扩展同步新增「图床」标签页、扩展内四渠道配置管理与**网页图片右键直传图床并自动复制直链**。
+  - 严格对齐安全基线：图床配置敏感凭据脱敏与防跨源外发、自定义接口与 TG 端点全量走 `safeFetch` 阻断 SSRF、魔数校验拦截伪装 SVG/HTML 脚本上传、公开路由强制 `nosniff` + `sandbox` CSP。
 
 ### v1.2.2 (2026-11-29)
 

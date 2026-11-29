@@ -125,6 +125,17 @@
       return true;
     }
 
+    if (request && request.action === 'COPY_TEXT_TO_CLIPBOARD' && typeof request.text === 'string') {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(request.text)
+          .then(() => sendResponse({ success: true }))
+          .catch(() => sendResponse({ success: false }));
+      } else {
+        sendResponse({ success: false });
+      }
+      return true;
+    }
+
     if (request && request.action === 'SHOW_INPAGE_ADD_BOOKMARK') {
       if (typeof window.__zenlinkShowBookmarkModal === 'function') {
         window.__zenlinkShowBookmarkModal(request.data);

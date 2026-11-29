@@ -58,6 +58,12 @@ import {
   X,
   Sparkles,
   Loader2,
+  Image as ImageIcon,
+  HardDrive,
+  Cloud,
+  Send,
+  Webhook,
+  SlidersHorizontal,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -117,7 +123,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'admin' | 'notes' | 'ai';
+    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -131,6 +137,7 @@ const props = withDefaults(
     aiProjects?: ProjectItem[];
     selectedAiProjectId?: string | null;
     selectedAdminTab?: string;
+    selectedImgbedProvider?: string;
   }>(),
   {
     bookmarks: () => [],
@@ -145,13 +152,14 @@ const props = withDefaults(
     aiProjects: () => [],
     selectedAiProjectId: null,
     selectedAdminTab: 'bookmarks',
+    selectedImgbedProvider: 'all',
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'admin' | 'notes' | 'ai'];
+  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed'];
   login: [targetView?: string];
   createNote: [];
   selectNote: [note: NoteItem];
@@ -171,10 +179,12 @@ const emit = defineEmits<{
   deleteAiProject: [id: string];
   selectAdminTab: [tab: string];
   searchNote: [query: string];
+  selectImgbedProvider: [provider: string];
+  openImgbedConfig: [];
 }>();
 
 // ===================== 模式切换逻辑 =====================
-function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'admin') {
+function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'admin') {
   if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
     emit('login', mode);
     return;
@@ -439,6 +449,19 @@ function handleSelectAdminTab(tab: string) {
   emit('selectAdminTab', tab);
   if (isMobile.value) setOpen(false);
 }
+
+const imgbedProviderTabs = [
+  { value: 'all', label: '全部图片', icon: ImageIcon },
+  { value: 'local', label: '本机存储', icon: HardDrive },
+  { value: 'r2', label: 'Cloudflare R2', icon: Cloud },
+  { value: 'telegram', label: 'Telegram', icon: Send },
+  { value: 'custom', label: '自定义接口', icon: Webhook },
+];
+
+function handleSelectImgbedProvider(provider: string) {
+  emit('selectImgbedProvider', provider);
+  if (isMobile.value) setOpen(false);
+}
 </script>
 
 <template>
@@ -531,6 +554,25 @@ function handleSelectAdminTab(tab: string) {
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">AI 助手</TooltipContent>
+          </Tooltip>
+
+          <!-- 极速图床 -->
+          <Tooltip :delay-duration="0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                :class="
+                  currentView === 'imgbed'
+                    ? 'text-primary font-semibold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                "
+                @click="handleSwitchMode('imgbed')"
+              >
+                <ImageIcon :size="19" :stroke-width="1.8" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">我的图床</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -750,7 +792,23 @@ function handleSelectAdminTab(tab: string) {
           </div>
         </div>
 
-        <!-- 4. 系统管理模式：仅标题 -->
+        <!-- 4. 图床模式：标题 + 渠道配置入口 -->
+        <div v-else-if="currentView === 'imgbed'" class="flex w-full items-center justify-between">
+          <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            我的图床
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+            title="管理上传渠道"
+            @click="emit('openImgbedConfig')"
+          >
+            <SlidersHorizontal class="h-3.5 w-3.5" />
+          </Button>
+        </div>
+
+        <!-- 5. 系统管理模式：仅标题 -->
         <div v-else-if="currentView === 'admin'" class="flex w-full items-center justify-between">
           <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
             系统管理
@@ -933,7 +991,26 @@ function handleSelectAdminTab(tab: string) {
           </div>
         </SidebarGroup>
 
-        <!-- 4. 系统管理模式：Tab 列表 -->
+        <!-- 4. 图床模式：按渠道筛选 -->
+        <SidebarGroup v-else-if="currentView === 'imgbed'" class="p-1.5 space-y-1">
+          <button
+            v-for="tab in imgbedProviderTabs"
+            :key="tab.value"
+            type="button"
+            class="w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
+            :class="
+              selectedImgbedProvider === tab.value
+                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
+                : 'text-muted-foreground'
+            "
+            @click="handleSelectImgbedProvider(tab.value)"
+          >
+            <component :is="tab.icon" class="h-4 w-4 shrink-0" />
+            <span>{{ tab.label }}</span>
+          </button>
+        </SidebarGroup>
+
+        <!-- 5. 系统管理模式：Tab 列表 -->
         <SidebarGroup v-else-if="currentView === 'admin'" class="p-1.5 space-y-1">
           <button
             v-for="tab in adminTabs"

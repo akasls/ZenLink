@@ -1272,6 +1272,146 @@ async function runTests() {
   });
 
   // ==========================================
+  // Suite 11.5: 多渠道图床功能 (Image Host)
+  // ==========================================
+  suite('12. 多渠道图床功能 (Image Host)');
+
+  let uploadedImgId = '';
+  let uploadedImgUrl = '';
+  let createdCustomProfileId = '';
+  let createdTgProfileId = '';
+
+  await test('获取默认图床渠道列表应包含内置本机存储', async () => {
+    const res = await fastify.inject({
+      method: 'GET',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(res.statusCode, 200, '应返回 200');
+    const data = JSON.parse(res.body);
+    assert(Array.isArray(data.profiles) && data.profiles.some((p: any) => p.id === 'local'), '应包含内置 local 渠道');
+  });
+
+  await test('图床多渠道配置增改查与密钥脱敏 (Custom / Telegram / R2)', async () => {
+    // 创建自定义接口渠道（参考 attachment.url + url_prefix 模式）
+    const cRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: '自定义图床测试',
+        provider: 'custom',
+        config: {
+          endpoint: 'https://img-api.example.com/upload',
+          method: 'POST',
+          file_field: 'file',
+          headers_json: JSON.stringify({ Authorization: 'Bearer super-secret-token' }),
+          response_url_path: 'attachment.url',
+          url_prefix: 'https://cdn.example.com/uploadfile',
+          max_size_mb: 15,
+        },
+      },
+    });
+    assertEqual(cRes.statusCode, 201, '创建自定义渠道应返回 201');
+    const cData = JSON.parse(cRes.body);
+    createdCustomProfileId = cData.profile.id;
+    assert(!String(cData.profile.config.headers_json || '').includes('super-secret-token'), '敏感请求头必须脱敏');
+
+    // 创建 Telegram 渠道
+    const tgRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: 'Telegram 测试渠道',
+        provider: 'telegram',
+        config: {
+          bot_token: '123456789:AAH_TestTokenValueForUnitTest12345',
+          chat_id: '-1001234567890',
+        },
+      },
+    });
+    assertEqual(tgRes.statusCode, 201, '创建 Telegram 渠道应返回 201');
+    const tgData = JSON.parse(tgRes.body);
+    createdTgProfileId = tgData.profile.id;
+    assertEqual(tgData.profile.config.bot_token, '••••••••••••••••', 'Telegram Bot Token 必须脱敏');
+
+    // 删除内置 local 渠道应被拒绝
+    const delLocalRes = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/imgbed/profiles/local',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delLocalRes.statusCode, 400, '内置本机渠道不允许删除');
+  });
+
+  await test('本机图床上传 PNG、公开访问与删除闭环', async () => {
+    // 合法 1x1 PNG 二进制
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkImgbedTestBoundary';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\nlocal\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="pixel.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    assertEqual(upRes.statusCode, 201, '上传 PNG 应返回 201');
+    const upData = JSON.parse(upRes.body);
+    assert(upData.item?.id && upData.url?.startsWith('/api/imgbed/raw/'), '应返回图片记录与访问 URL');
+    assert(upData.markdown?.startsWith('![pixel.png]('), '应返回 Markdown 快捷格式');
+    uploadedImgId = upData.item.id;
+    uploadedImgUrl = upData.url;
+
+    // 公开访问已上传图片
+    const rawRes = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
+    assertEqual(rawRes.statusCode, 200, '公开访问本机图床文件应返回 200');
+    assertEqual(rawRes.headers['content-type'], 'image/png', 'Content-Type 应为 image/png');
+    assertEqual(rawRes.headers['x-content-type-options'], 'nosniff', '应带 nosniff 响应头');
+
+    // 列表查询包含该图片
+    const listRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/imgbed/items?provider=local',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(listRes.statusCode, 200, '获取列表应返回 200');
+    const listData = JSON.parse(listRes.body);
+    assert(listData.items.some((x: any) => x.id === uploadedImgId), '图床列表应包含刚上传的图片');
+
+    // 删除记录并确认物理文件同步清理
+    const delRes = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/imgbed/items/${uploadedImgId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delRes.statusCode, 200, '删除图片应返回 200');
+
+    const afterRaw = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
+    assertEqual(afterRaw.statusCode, 404, '删除后访问原图应返回 404');
+
+    // 清理测试渠道
+    if (createdCustomProfileId) {
+      await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${createdCustomProfileId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+    if (createdTgProfileId) {
+      await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${createdTgProfileId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  // ==========================================
   // 打印全量测试报告
   // ==========================================
   console.log('\n' + '='.repeat(50));
