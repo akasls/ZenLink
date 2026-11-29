@@ -47,7 +47,19 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     )
   `);
 
-  // 1. 获取公开站点设置（支持 ETag 304 协商缓存）
+  const PUBLIC_SETTING_KEYS = new Set([
+    'site_name',
+    'site_desc',
+    'site_logo',
+    'default_engine',
+    'search_bg_mode',
+    'search_bg_image',
+    'theme_primary_color',
+    'enable_ai',
+    'enable_notes',
+  ]);
+
+  // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存）
   fastify.get('/api/settings', async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('settings', 'public');
     reply.header('ETag', etag);
@@ -69,7 +81,9 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_notes: 'true',
     };
     for (const row of rows) {
-      settings[row.key] = row.value;
+      if (PUBLIC_SETTING_KEYS.has(row.key)) {
+        settings[row.key] = row.value;
+      }
     }
     return reply.send({ settings });
   });

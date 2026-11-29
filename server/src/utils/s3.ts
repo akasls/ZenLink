@@ -154,8 +154,19 @@ export function getR2Client(customConfig?: Partial<StorageConfig>): S3Client | n
 export async function testR2Connection(customConfig?: Partial<StorageConfig>): Promise<{ success: boolean; message: string }> {
   const saved = getStorageSettings();
   const mergedInput = { ...(customConfig || {}) };
-  if (!mergedInput.r2_secret_access_key || mergedInput.r2_secret_access_key === '••••••••••••••••' || String(mergedInput.r2_secret_access_key).includes('••••')) {
-    mergedInput.r2_secret_access_key = saved.r2_secret_access_key;
+  const isSecretOmittedOrMasked =
+    !mergedInput.r2_secret_access_key ||
+    mergedInput.r2_secret_access_key === '••••••••••••••••' ||
+    String(mergedInput.r2_secret_access_key).includes('••••');
+  if (isSecretOmittedOrMasked) {
+    // 仅当 Account ID 未变更（或未提供）时允许复用已存 Secret Key，防止将已存密钥发往其他账号端点
+    const targetAccountId = (mergedInput.r2_account_id ?? saved.r2_account_id ?? '').trim().toLowerCase();
+    const savedAccountId = (saved.r2_account_id ?? '').trim().toLowerCase();
+    if (!savedAccountId || targetAccountId === savedAccountId) {
+      mergedInput.r2_secret_access_key = saved.r2_secret_access_key;
+    } else {
+      return { success: false, message: '更改 Cloudflare Account ID 时请重新输入对应的 Secret Access Key' };
+    }
   }
   const cfg = { ...saved, ...mergedInput };
   if (!cfg.r2_account_id || !cfg.r2_access_key_id || !cfg.r2_secret_access_key || !cfg.r2_bucket_name) {

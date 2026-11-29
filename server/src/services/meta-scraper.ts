@@ -505,7 +505,10 @@ function extractFavicon($: cheerio.CheerioAPI, baseUrl: string): string {
     const el = $(selector).first();
     const href = el.attr('href') || el.attr('content');
     if (href && typeof href === 'string') {
-      return resolveUrl(href, baseUrl);
+      const resolved = resolveUrl(href.trim(), baseUrl);
+      if (resolved && isSafeUrl(resolved)) {
+        return resolved;
+      }
     }
   }
 
@@ -513,19 +516,19 @@ function extractFavicon($: cheerio.CheerioAPI, baseUrl: string): string {
 }
 
 /**
- * 将相对路径解析为绝对 URL
+ * 将相对路径安全解析为绝对 HTTP(S) URL（拒绝 javascript:/data:/私网地址）
  */
 function resolveUrl(href: string, baseUrl: string): string {
-  if (href.startsWith('http://') || href.startsWith('https://')) {
-    return href;
+  if (!href) return '';
+  try {
+    const parsed = new URL(href, baseUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    return parsed.toString();
+  } catch {
+    return '';
   }
-  if (href.startsWith('//')) {
-    return `https:${href}`;
-  }
-  if (href.startsWith('/')) {
-    return `${baseUrl}${href}`;
-  }
-  return `${baseUrl}/${href}`;
 }
 
 /**

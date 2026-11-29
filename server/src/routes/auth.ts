@@ -17,7 +17,7 @@ import type {
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { removeInitialPasswordFile } from '../db/seed.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, verifyToken } from '../middleware/auth.js';
 
 // WebAuthn 配置
 const RP_NAME = 'ZenLink';
@@ -35,15 +35,21 @@ const loginChallengeStore = new Map<string, number>();
 
 // 已使用的 TOTP 验证码防重放缓存（95s TTL，覆盖 ±1 窗口）
 const usedTotpCodes = new Map<string, number>();
+// 临时存储未完成验证的 TOTP setup secret（带 10 分钟 TTL），防止未确认前覆盖生效密钥
+const pendingTotpSecrets = new Map<number, { secret: string; expiresAt: number }>();
 
-// 登录防爆破滑动限制器 (同一 IP 连续 5 次失败锁定 15 分钟；同用户名分布式 20 次失败锁定 15 分钟)
+// 登录防爆破滑动限制器：
+// - 按来源 IP 连续 5 次失败锁定该 IP 15 分钟（阻断单源爆破且不会锁死合法管理员）
+// - TOTP 验证失败独立按 (IP + userId) 计次，避免与密码错误混桶
+// - 按用户名仅统计分布式失败压力用于退避延迟，不再全局硬锁定账号（消除未认证账号锁定 DoS）
 interface AttemptRecord {
   count: number;
   lockedUntil: number;
   lastAttempt: number;
 }
 const loginAttempts = new Map<string, AttemptRecord>();
-const usernameLoginAttempts = new Map<string, AttemptRecord>();
+const totpLoginAttempts = new Map<string, AttemptRecord>();
+const usernameFailureWindow = new Map<string, { count: number; windowStart: number; lastAttempt: number }>();
 const sensitiveActionAttempts = new Map<string, AttemptRecord>();
 const webauthnRateLimits = new Map<string, { count: number; resetAt: number }>();
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync('zenlink-dummy-timing-guard-key', 12);
@@ -55,6 +61,19 @@ function recordAttemptFailure(store: Map<string, AttemptRecord>, key: string, ma
   rec.lastAttempt = now;
   if (rec.count >= maxAttempts) rec.lockedUntil = now + lockMs;
   store.set(key, rec);
+}
+
+function recordUsernameFailure(usernameKey: string): number {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const rec = usernameFailureWindow.get(usernameKey);
+  if (!rec || now - rec.windowStart > windowMs) {
+    usernameFailureWindow.set(usernameKey, { count: 1, windowStart: now, lastAttempt: now });
+    return 1;
+  }
+  rec.count += 1;
+  rec.lastAttempt = now;
+  return rec.count;
 }
 
 function checkWebAuthnRateLimit(ip: string, limit = 30, windowMs = 60_000): boolean {
@@ -81,14 +100,22 @@ const authCleanupTimer = setInterval(() => {
   for (const [k, exp] of usedTotpCodes.entries()) {
     if (exp < now) usedTotpCodes.delete(k);
   }
+  for (const [uid, item] of pendingTotpSecrets.entries()) {
+    if (item.expiresAt < now) pendingTotpSecrets.delete(uid);
+  }
   for (const [ip, attempt] of loginAttempts.entries()) {
     if (attempt.lockedUntil < now && now - attempt.lastAttempt > 15 * 60 * 1000) {
       loginAttempts.delete(ip);
     }
   }
-  for (const [uname, attempt] of usernameLoginAttempts.entries()) {
+  for (const [key, attempt] of totpLoginAttempts.entries()) {
     if (attempt.lockedUntil < now && now - attempt.lastAttempt > 15 * 60 * 1000) {
-      usernameLoginAttempts.delete(uname);
+      totpLoginAttempts.delete(key);
+    }
+  }
+  for (const [uname, rec] of usernameFailureWindow.entries()) {
+    if (now - rec.lastAttempt > 15 * 60 * 1000) {
+      usernameFailureWindow.delete(uname);
     }
   }
   for (const [key, attempt] of sensitiveActionAttempts.entries()) {
@@ -132,30 +159,35 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     }
 
     const userAttemptKey = body.username.toLowerCase();
-    const userAttempt = usernameLoginAttempts.get(userAttemptKey);
-    if (userAttempt && userAttempt.lockedUntil > now) {
-      const waitMin = Math.ceil((userAttempt.lockedUntil - now) / 60000);
-      return reply.status(429).send({ error: `尝试次数过多，请 ${waitMin} 分钟后再试` });
-    }
 
     const user = dbHelper.get('SELECT * FROM users WHERE username = ?', [body.username]);
     if (!user) {
       // 恒定耗时比对，防止通过响应时间差枚举用户名
       bcrypt.compareSync(body.password, DUMMY_BCRYPT_HASH);
       recordAttemptFailure(loginAttempts, clientIp);
-      recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
+      recordUsernameFailure(userAttemptKey);
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
     const validPassword = bcrypt.compareSync(body.password, user.password_hash);
     if (!validPassword) {
       recordAttemptFailure(loginAttempts, clientIp);
-      recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
+      const failCount = recordUsernameFailure(userAttemptKey);
+      // 分布式爆破时仅对失败请求施加温和退避延迟（非测试环境），不锁死正常 IP 管理员登录
+      if (process.env.NODE_ENV !== 'test' && failCount >= 20) {
+        await new Promise((r) => setTimeout(r, Math.min(2000, (failCount - 19) * 200)));
+      }
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
-    // 检查是否启用了 2FA
+    // 检查是否启用了 2FA（TOTP 失败单独按 IP+userId 限流，不与密码失败桶混用）
     if (user.totp_enabled) {
+      const totpRateKey = `${clientIp}:${user.id}`;
+      const totpAttempt = totpLoginAttempts.get(totpRateKey);
+      if (totpAttempt && totpAttempt.lockedUntil > Date.now()) {
+        const waitMin = Math.ceil((totpAttempt.lockedUntil - Date.now()) / 60000);
+        return reply.status(429).send({ error: `动态验证码错误次数过多，请 ${waitMin} 分钟后再试` });
+      }
       const cleanTotp = body.totpCode ? String(body.totpCode).replace(/\D/g, '') : '';
       if (!cleanTotp) {
         return reply.status(200).send({ requireTotp: true, message: '请输入动态验证码' });
@@ -163,21 +195,21 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       const totpReplayKey = `${user.id}:${cleanTotp}`;
       const usedUntil = usedTotpCodes.get(totpReplayKey);
       if (usedUntil && usedUntil > Date.now()) {
-        recordAttemptFailure(loginAttempts, clientIp);
+        recordAttemptFailure(totpLoginAttempts, totpRateKey);
         return reply.status(401).send({ error: '该动态验证码已使用，请等待下一个周期重试' });
       }
       const isValid = authenticator.verify({ token: cleanTotp, secret: user.totp_secret });
       if (!isValid) {
-        recordAttemptFailure(loginAttempts, clientIp);
-        recordAttemptFailure(usernameLoginAttempts, userAttemptKey, 20);
+        recordAttemptFailure(totpLoginAttempts, totpRateKey);
         return reply.status(401).send({ error: '动态验证码错误或已过期，请重试' });
       }
       usedTotpCodes.set(totpReplayKey, Date.now() + 95_000);
+      totpLoginAttempts.delete(totpRateKey);
     }
 
-    // 登录成功，清除失败计数
+    // 登录成功，清除当前 IP 与用户名失败计数
     loginAttempts.delete(clientIp);
-    usernameLoginAttempts.delete(userAttemptKey);
+    usernameFailureWindow.delete(userAttemptKey);
 
     // 签发 JWT（嵌入 tokenVersion 实现会话版本与修改密码快速吊销）
     const token = fastify.jwt.sign(
@@ -205,9 +237,6 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
   });
 
   // ==================== TOTP 2FA ====================
-
-  // 临时存储未完成验证的 setup secret（带 10 分钟 TTL），防止未确认前覆盖生效密钥
-  const pendingTotpSecrets = new Map<number, { secret: string; expiresAt: number }>();
 
   fastify.post('/api/auth/totp/setup', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
@@ -314,12 +343,16 @@ function getWebAuthnContext(request: any) {
     hostname = hostHeader.split(':')[0] || 'localhost';
   }
 
-  const origins = new Set<string>([
-    'http://localhost:3000',
-    'http://localhost:5173',
-    'http://127.0.0.1:3000',
-    'http://127.0.0.1:5173',
-  ]);
+  const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || (!process.env.NODE_ENV && !process.env.APP_URL);
+  const isLoopbackReqHost = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+
+  const origins = new Set<string>();
+  if (isDevOrTest && isLoopbackReqHost) {
+    origins.add('http://localhost:3000');
+    origins.add('http://localhost:5173');
+    origins.add('http://127.0.0.1:3000');
+    origins.add('http://127.0.0.1:5173');
+  }
 
   if (process.env.ORIGIN) origins.add(process.env.ORIGIN);
   if (process.env.APP_URL) {
@@ -328,14 +361,14 @@ function getWebAuthnContext(request: any) {
     } catch {}
   }
 
-  // 严格校验 reqOrigin：仅当其 Host 与当前请求的主机一致或为本地回环时方可放行，拒绝任意外部不可信 Origin 反射
+  // 严格校验 reqOrigin：仅当其 Host 与当前请求的主机一致，或在本地开发模式下为环回地址时方可放行
   if (reqOrigin) {
     try {
       const parsed = new URL(reqOrigin);
       const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
       if (
         parsed.host.toLowerCase() === parsedHost ||
-        (process.env.NODE_ENV !== 'production' &&
+        (isDevOrTest && isLoopbackReqHost &&
           (originHostname === 'localhost' || originHostname === '127.0.0.1' || originHostname === '::1'))
       ) {
         origins.add(reqOrigin);
@@ -629,18 +662,41 @@ function getWebAuthnContext(request: any) {
   // ==================== 退出登录 ====================
 
   fastify.post('/api/auth/logout', async (request, reply) => {
-    reply.clearCookie('token', { path: '/' });
+    // 登出时服务端递增 token_version 立即吊销既有 JWT 会话，防止泄露令牌在有效期内继续使用
+    const authed = await verifyToken(request);
+    if (authed) {
+      dbHelper.run(
+        'UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime("now") WHERE id = ?',
+        [authed.userId]
+      );
+      saveDatabase();
+    }
+    reply.clearCookie('token', {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: request.protocol === 'https',
+    });
     return { success: true };
   });
 
   // ==================== 修改用户名 ====================
 
   const changeUsernameSchema = z.object({
-    newUsername: z.string().trim().min(2, '用户名至少2个字符').max(50, '用户名不能超过50个字符'),
+    newUsername: z
+      .string()
+      .trim()
+      .min(2, '用户名至少2个字符')
+      .max(50, '用户名不能超过50个字符')
+      .refine((v) => !/[\x00-\x1F\x7F]/.test(v), { message: '用户名不能包含控制字符' }),
   });
 
   fastify.post('/api/auth/change-username', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
+    const rateKey = `change_uname:${userId}:${request.ip || 'unknown'}`;
+    if (!checkWebAuthnRateLimit(rateKey, 10, 60_000)) {
+      return reply.status(429).send({ error: '修改用户名过于频繁，请稍后再试' });
+    }
     const parsed = changeUsernameSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '用户名至少2个字符' });
@@ -653,7 +709,7 @@ function getWebAuthnContext(request: any) {
       return reply.status(400).send({ error: '用户名已被使用' });
     }
 
-    dbHelper.run('UPDATE users SET username = ? WHERE id = ?', [newUsername, userId]);
+    dbHelper.run('UPDATE users SET username = ?, updated_at = datetime("now") WHERE id = ?', [newUsername, userId]);
     saveDatabase();
 
     return { success: true, message: '用户名已修改' };

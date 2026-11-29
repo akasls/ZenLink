@@ -1,7 +1,8 @@
 #!/bin/sh
 set -e
 
-mkdir -p /app/server/data/favicons /app/server/data/uploads
+mkdir -p /app/server/data/favicons /app/server/data/favicons_private /app/server/data/uploads
+chmod 700 /app/server/data/favicons_private 2>/dev/null || true
 
 # 自动清理旧版本可能遗留在数据卷中的明文初始密码文件，防止挂载目录不当导致泄露
 rm -f /app/server/data/.initial_admin_password

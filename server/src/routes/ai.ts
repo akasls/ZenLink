@@ -68,6 +68,27 @@ function safeSseEnd(reply: FastifyReply, emitDone = true): void {
   } catch {}
 }
 
+const aiSettingsUpdateSchema = z.object({
+  api_key: z.string().max(512).optional(),
+  base_url: z.string().max(1024).optional(),
+  model: z.string().max(200).optional(),
+  writing_model: z.string().max(200).optional(),
+  bookmark_model: z.string().max(200).optional(),
+  extension_model: z.string().max(200).optional(),
+  system_prompt: z.string().max(20000).optional(),
+  available_models: z.union([z.array(z.string().max(200)).max(500), z.string().max(50000)]).optional(),
+  all_models: z.union([z.array(z.string().max(200)).max(1000), z.string().max(100000)]).optional(),
+  temperature: z.union([z.number(), z.string()]).optional(),
+  top_p: z.union([z.number(), z.string()]).optional(),
+  max_tokens: z.union([z.number(), z.string()]).optional(),
+  reasoning_mode: z.union([z.boolean(), z.string()]).optional(),
+});
+
+const aiFetchModelsSchema = z.object({
+  base_url: z.string().max(1024).optional(),
+  api_key: z.string().max(512).optional(),
+});
+
 const aiProjectUpdateSchema = z.object({
   name: z.string().trim().min(1, '项目名称不能为空').max(100).optional(),
   icon: z.string().max(100).optional(),
@@ -86,6 +107,38 @@ const aiConversationUpdateSchema = z.object({
 
 const aiMessageUpdateSchema = z.object({
   content: z.string().max(500000).optional(),
+});
+
+const aiChatRequestSchema = z.object({
+  conversation_id: z.string().max(128).optional().nullable(),
+  message: z.string().max(200000),
+  stream: z.boolean().optional().default(true),
+  custom_prompt: z.string().max(20000).optional().nullable(),
+  model: z.string().max(200).optional().nullable(),
+  role_id: z.string().max(100).optional().nullable(),
+  temperature: z.number().finite().min(0).max(2).optional(),
+  top_p: z.number().finite().min(0).max(1).optional(),
+  max_tokens: z.number().int().min(1).max(200000).optional(),
+  is_private: z.boolean().optional().default(false),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(['user', 'assistant', 'system']),
+        content: z.string().max(100000),
+      })
+    )
+    .max(50)
+    .optional()
+    .default([]),
+  scene: z.string().max(50).optional(),
+});
+
+const aiWritingRequestSchema = z.object({
+  action: z.string().max(50).optional().default('continue'),
+  content: z.string().max(200000).optional().default(''),
+  context: z.string().max(100000).optional().default(''),
+  instruction: z.string().max(5000).optional().default(''),
+  model: z.string().max(200).optional().nullable(),
 });
 
 export default async function aiRoutes(fastify: FastifyInstance) {
@@ -146,9 +199,9 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.send({ settings });
   });
 
-  // 2. 更新 AI 配置（需要登录）
+  // 2. 更新 AI 配置（需要登录 + Zod 长度约束）
   fastify.post('/api/ai/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = (request.body as any) || {};
+    const body = aiSettingsUpdateSchema.parse(request.body || {});
     const { api_key, base_url, model, writing_model, bookmark_model, extension_model, system_prompt, available_models, all_models, temperature, top_p, max_tokens, reasoning_mode } = body;
 
     if (api_key !== undefined) {
@@ -213,25 +266,32 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true });
   });
 
-  // 2.1 一键在线读取大模型列表
+  // 2.1 一键在线读取大模型列表（严防将已保存 API Key 外发到不同的自定义 base_url 源）
   fastify.post('/api/ai/fetch-models', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = (request.body as any) || {};
-    let baseUrl = body.base_url;
-    let apiKey = body.api_key;
+    const body = aiFetchModelsSchema.parse(request.body || {});
+    const savedBaseRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'");
+    const savedBaseUrl = (savedBaseRow?.value || 'https://api.deepseek.com/v1').trim();
 
-    if (!baseUrl) {
-      const row = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'");
-      baseUrl = row?.value || 'https://api.deepseek.com/v1';
-    }
-    if (!apiKey) {
-      const row = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'");
-      apiKey = row?.value || '';
-    }
+    let baseUrl = body.base_url?.trim() || savedBaseUrl;
+    let apiKey = body.api_key?.trim() || '';
 
     const targetUrl = buildOpenAiEndpoint(baseUrl || 'https://api.deepseek.com/v1', 'models');
 
     if (!isSafeUrl(targetUrl)) {
       return reply.status(400).send({ error: '目标 AI 接口地址不合法或属于受保护的私有网段/环回地址' });
+    }
+
+    if (!apiKey || apiKey.includes('••••')) {
+      // 仅当目标源与已保存的 base_url 同源时，才允许复用数据库中的已存 API Key，防止密钥外泄至第三方地址
+      let sameOriginAsSaved = false;
+      try {
+        sameOriginAsSaved = new URL(targetUrl).origin === new URL(savedBaseUrl).origin;
+      } catch {}
+      if (!sameOriginAsSaved) {
+        return reply.status(400).send({ error: '切换新的 API Base URL 时请显式提供对应的 API Key（禁止将已存密钥发送至其他域）' });
+      }
+      const row = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'");
+      apiKey = row?.value || '';
     }
 
     const controller = new AbortController();
@@ -567,23 +627,26 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
   // 8. 流式对话接口 (SSE / Streaming Completion，支持私密模式不留痕)
   fastify.post('/api/ai/chat', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = (request.body as any) || {};
+    const parsedBody = aiChatRequestSchema.safeParse(request.body || {});
+    if (!parsedBody.success) {
+      return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
+    }
+    const body = parsedBody.data;
     let {
       conversation_id,
       message,
-      stream = true,
       custom_prompt,
       model: requestModel,
       role_id,
       temperature,
       top_p,
       max_tokens,
-      is_private = false,
-      history: clientHistory = [],
+      is_private,
+      history: clientHistory,
       scene,
     } = body;
 
-    if (typeof message !== 'string' || !message.trim()) {
+    if (!message.trim()) {
       return reply.status(400).send({ error: '消息内容不能为空' });
     }
 
@@ -817,8 +880,11 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
   // 9. 笔记专享 AI 智能写作协同助手 (流式 SSE)
   fastify.post('/api/ai/writing-assistant', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const body = (request.body as any) || {};
-    const { action = 'continue', content = '', context = '', instruction = '', model: requestModel } = body;
+    const parsedBody = aiWritingRequestSchema.safeParse(request.body || {});
+    if (!parsedBody.success) {
+      return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
+    }
+    const { action, content, context, instruction, model: requestModel } = parsedBody.data;
 
     if (!content && !context && action !== 'continue') {
       return reply.status(400).send({ error: '内容不能为空' });
@@ -1070,7 +1136,7 @@ function generateMockResponse(prompt: string): string[] {
   } else if (p.includes('代码') || p.includes('vue') || p.includes('js') || p.includes('python')) {
     full = `### 💻 编程与代码实现示例\n\n为你提供一份高效、干净的代码实现：\n\n\`\`\`typescript\n// 示例：轻量异步流式请求处理器\nexport async function streamChat(prompt: string, onChunk: (text: string) => void) {\n  const res = await fetch('/api/ai/chat', {\n    method: 'POST',\n    headers: { 'Content-Type': 'application/json' },\n    body: JSON.stringify({ message: prompt }),\n  });\n  \n  const reader = res.body?.getReader();\n  const decoder = new TextDecoder();\n  \n  while (reader) {\n    const { done, value } = await reader.read();\n    if (done) break;\n    onChunk(decoder.decode(value));\n  }\n}\n\`\`\`\n\n- 代码遵循现代 ES2022+ 规范，结构轻量且无冗余依赖。`;
   } else {
-    full = `你好！我是 **ZenLink / 不凡智能助理** 🤖。\n\n我支持与当前站点的 **网址导航**、**在线笔记** 和 **传输助手** 深度联动：\n\n- 🔍 **书签解析**：输入网址或点击书签卡片，快速获取网站介绍与同类工具推荐。\n- 📝 **灵感记录**：随时点击右上角 **「转存为笔记」**，将对话直接存入你的在线笔记。\n- 🚀 **文件与文本**：协助解析传输过来的代码片段与格式转换。\n\n> ⚙️ **配置提示**：前往左下角 **「系统设置」** 填入你的 DeepSeek / OpenAI API Key，即可接入最新云端大模型！`;
+    full = `你好！我是 **ZenLink 智能助理** 🤖。\n\n我支持与当前站点的 **网址导航**、**在线笔记** 和 **AI 对话** 深度联动：\n\n- 🔍 **书签解析**：在添加书签时使用 AI 智能提取网站标题与中文简介。\n- 📝 **灵感记录**：随时点击操作栏将对话一键转存为在线 Markdown 笔记。\n- ✨ **写作协同**：在在线笔记编辑器内随时呼出润色、续写、摘要与翻译助手。\n\n> ⚙️ **配置提示**：前往左下角 **「系统设置」** 填入你的 DeepSeek / OpenAI API Key，即可接入最新云端大模型！`;
   }
 
   // 分块切片模拟流式打字机

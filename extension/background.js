@@ -273,6 +273,9 @@ async function handleApiAddBookmark(payload) {
   if (!serverUrl || !token) {
     return { success: false, error: '请先打开 ZenLink 插件登录并连接您的自建服务' };
   }
+  if (!/^https?:\/\//i.test(String(serverUrl).trim())) {
+    return { success: false, error: '服务端地址协议不合法，仅支持 http:// 或 https://' };
+  }
 
   const cleanUrl = serverUrl.replace(/\/+$/, '');
   const endpoint = `${cleanUrl}/api/bookmarks`;
@@ -490,6 +493,9 @@ async function translateWithAi(text, targetLang) {
 
   if (!serverUrl || !token) {
     throw new Error('使用 AI 翻译前，请先点击插件图标连接并登录您的 ZenLink 账号');
+  }
+  if (!/^https?:\/\//i.test(String(serverUrl).trim())) {
+    throw new Error('服务端地址协议不合法，仅支持 http:// 或 https://');
   }
 
   const prompt = `你是一位专业精炼的翻译大师。请将以下文本精准、地道、自然地翻译为${targetLang === 'zh-CN' ? '简体中文' : '英文'}。

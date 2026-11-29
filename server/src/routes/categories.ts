@@ -11,16 +11,17 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     const user = (request as any).user;
     const etag = buildWeakEtag('categories', user ? 'auth' : 'public');
     reply.header('ETag', etag);
-    reply.header('Cache-Control', 'no-cache');
+    reply.header('Vary', 'Cookie, Authorization');
+    reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
     if (request.headers['if-none-match'] === etag) {
       return reply.status(304).send();
     }
 
-    let sql = 'SELECT * FROM categories';
+    let sql = 'SELECT c.* FROM categories c';
     if (!user) {
-      sql += ' WHERE is_private = 0';
+      sql += ' LEFT JOIN categories p ON c.parent_id = p.id WHERE c.is_private = 0 AND COALESCE(p.is_private, 0) = 0';
     }
-    sql += ' ORDER BY sort_order ASC, created_at ASC';
+    sql += ' ORDER BY c.sort_order ASC, c.created_at ASC';
 
     const categories = dbHelper.all(sql);
     return { categories };

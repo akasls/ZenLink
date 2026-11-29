@@ -15,6 +15,7 @@ data/*.db-wal
 data/*.db-shm
 data/favicons/*
 !data/favicons/.gitkeep
+data/favicons_private/
 data/uploads/*
 !data/uploads/.gitkeep
 server/data/*.db
@@ -22,6 +23,7 @@ server/data/*.db-wal
 server/data/*.db-shm
 server/data/favicons/*
 !server/data/favicons/.gitkeep
+server/data/favicons_private/
 server/data/uploads/*
 !server/data/uploads/.gitkeep
 zenlink_data/

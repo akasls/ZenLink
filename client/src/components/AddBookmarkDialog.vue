@@ -153,7 +153,12 @@ async function fetchMeta() {
   }
 
   let url = form.url.trim();
-  if (!url.startsWith('http://') && !url.startsWith('https://')) {
+  if (!/^https?:\/\//i.test(url)) {
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(url)) {
+      errors.url = '仅支持 http:// 或 https:// 协议';
+      toast.warning('仅支持 http:// 或 https:// 协议');
+      return;
+    }
     url = 'https://' + url;
     form.url = url;
   }

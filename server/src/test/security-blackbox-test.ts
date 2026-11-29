@@ -945,6 +945,420 @@ async function runSecurityAudit() {
     await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${created.id}`, headers: { authorization: `Bearer ${adminToken}` } });
   });
 
+  await runSecTest('[H1/M1/M2] Favicon 严格隔离私有书签、阻断子串域名绕过与任意 ?icon= 公网代理及陈旧图标 404', async () => {
+    const cryptoMod = await import('crypto');
+    const fsMod = await import('fs');
+    const pathMod = await import('path');
+    const { DATA_DIR } = await import('../db/index.js');
+    const faviconDir = pathMod.join(DATA_DIR, 'favicons');
+    if (!fsMod.existsSync(faviconDir)) fsMod.mkdirSync(faviconDir, { recursive: true });
+
+    // 1. 创建私有书签与公开书签
+    const privRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'RedTeamPrivateH1', url: 'https://secret-h1-only.example.org/', isPrivate: true },
+    });
+    const privBmId = JSON.parse(privRes.body).bookmark.id;
+
+    const pubRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'RedTeamPublicM1', url: 'https://www.exact-pub-host.example.org/', isPrivate: false },
+    });
+    const pubBmId = JSON.parse(pubRes.body).bookmark.id;
+
+    // 预置一个模拟历史遗留在公开目录中的私有域名 PNG 图标文件
+    const privHash = cryptoMod.createHash('md5').update('secret-h1-only.example.org').digest('hex');
+    const fakePrivFile = pathMod.join(faviconDir, `${privHash}.png`);
+    fsMod.writeFileSync(fakePrivFile, Buffer.from('FAKE_PRIVATE_PNG_DATA_1234567890'));
+
+    try {
+      // H1: 匿名访问私有书签域名必须返回默认 SVG 头像，绝不命中磁盘缓存或暴露存在性
+      const h1Res = await fastify.inject({
+        method: 'GET',
+        url: '/api/favicon?url=https://secret-h1-only.example.org',
+      });
+      assertEqual(h1Res.statusCode, 200, '匿名查询返回兜底 SVG');
+      assertEqual(h1Res.headers['content-type'], 'image/svg+xml', 'H1: 私有书签域名必须返回默认 SVG 头像而非真实图标');
+      assertEqual(h1Res.headers['cache-control'], 'public, max-age=3600', 'H1: 响应缓存头必须与未知域名完全一致');
+
+      // M2: 匿名直读公开目录中遗留的私有书签哈希文件必须立即 404
+      const m2Res = await fastify.inject({
+        method: 'GET',
+        url: `/api/favicon/${privHash}.png`,
+      });
+      assertEqual(m2Res.statusCode, 404, 'M2: 私有书签图标文件绝不可匿名读取');
+
+      // H1+M1: 子串域名变体 (w.exact-pub-host.example.org) 不可命中 www.exact-pub-host.example.org，且不可带 ?icon= 落盘
+      const m1SubHash = cryptoMod.createHash('md5').update('w.exact-pub-host.example.org').digest('hex');
+      const m1Res = await fastify.inject({
+        method: 'GET',
+        url: '/api/favicon?url=https://w.exact-pub-host.example.org&icon=https://www.google.com/favicon.ico',
+      });
+      assertEqual(m1Res.statusCode, 200, '子串变体返回兜底 SVG');
+      assertEqual(m1Res.headers['content-type'], 'image/svg+xml', 'M1: 子串域名变体必须回落默认 SVG，不得出站抓取');
+      const leakedFiles = fsMod.readdirSync(faviconDir).filter((f) => f.startsWith(m1SubHash));
+      assertEqual(leakedFiles.length, 0, 'M1: 匿名子串域名+任意 icon 不得在公开目录落盘');
+    } finally {
+      try { fsMod.unlinkSync(fakePrivFile); } catch {}
+      await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${privBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${pubBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  await runSecTest('[M3] 分布式登录失败不得触发全局管理员账号锁定 DoS（仅锁定攻击 IP）', async () => {
+    // 模拟 5 个不同外部攻击者 IP 各失败 5 次（共 25 次错误密码）
+    for (let i = 1; i <= 5; i++) {
+      const attackerIp = `198.51.100.${i}`;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await fastify.inject({
+          method: 'POST',
+          url: '/api/auth/login',
+          remoteAddress: '127.0.0.1',
+          headers: { 'x-forwarded-for': attackerIp },
+          payload: { username: 'admin', password: 'WrongPasswordDoS!' },
+        });
+      }
+      const lockedAttacker = await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-for': attackerIp },
+        payload: { username: 'admin', password: 'WrongPasswordDoS!' },
+      });
+      assertEqual(lockedAttacker.statusCode, 429, `攻击者 IP ${attackerIp} 连续失败 5 次必须被锁定 (429)`);
+    }
+
+    // 正常管理员从干净 IP 使用正确密码登录必须立刻放行，不得被全局锁死
+    const legitLogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.200' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(legitLogin.statusCode, 200, 'M3: 外部分布式失败爆破绝不可锁死正常 IP 管理员登录');
+  });
+
+  await runSecTest('[L1] 域名部署下 CORS 禁止向环回源反射凭据，且预检绝不反射任意自定义请求头', async () => {
+    const loopbackOrigins = ['http://localhost:5173', 'http://127.0.0.1:3000', 'http://[::1]:5173'];
+    for (const orig of loopbackOrigins) {
+      const res = await fastify.inject({
+        method: 'GET',
+        url: '/api/settings',
+        headers: { host: 'nav.775544.xyz', origin: orig },
+      });
+      assert(
+        res.headers['access-control-allow-origin'] !== orig,
+        `L1: 公网域名请求下绝不可向环回源 ${orig} 反射 ACAO`
+      );
+    }
+
+    const preflight = await fastify.inject({
+      method: 'OPTIONS',
+      url: '/api/settings',
+      headers: {
+        host: 'nav.775544.xyz',
+        origin: 'https://nav.775544.xyz',
+        'access-control-request-method': 'GET',
+        'access-control-request-headers': 'x-custom-evil',
+      },
+    });
+    const allowHeaders = String(preflight.headers['access-control-allow-headers'] || '').toLowerCase();
+    assert(!allowHeaders.includes('x-custom-evil'), `L1: CORS 预检不得反射未授权请求头 x-custom-evil，实际: ${allowHeaders}`);
+  });
+
+  await runSecTest('[L2] 分享密码最小长度校验、跨 IP 按分享码全局防爆破与 GET 分享节流', async () => {
+    const noteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'L2ShareNote', content: 'test' },
+    });
+    const noteId = JSON.parse(noteRes.body).note.id;
+
+    try {
+      // 1 位弱密码必须被 400 拒绝
+      const weakShareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: '1' },
+      });
+      assertEqual(weakShareRes.statusCode, 400, 'L2: 少于 4 位的分享密码必须被拒绝 (400)');
+
+      // 创建合法 4+ 位密码分享，测试跨不同 IP 尝试 15 次后触发按 code 全局锁定
+      const okShareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: 'GoodPass99' },
+      });
+      assertEqual(okShareRes.statusCode, 200, '合法长度分享密码应创建成功');
+      const code = JSON.parse(okShareRes.body).share.id;
+
+      for (let i = 0; i < 15; i++) {
+        const wrong = await fastify.inject({
+          method: 'POST',
+          url: `/api/shares/${code}/verify`,
+          remoteAddress: '127.0.0.1',
+          headers: { 'x-forwarded-for': `203.0.113.${10 + i}` },
+          payload: { password: 'wrong-password' },
+        });
+        assertEqual(wrong.statusCode, 401, '前 15 次不同 IP 错密返回 401');
+      }
+
+      const globalLocked = await fastify.inject({
+        method: 'POST',
+        url: `/api/shares/${code}/verify`,
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.99' },
+        payload: { password: 'GoodPass99' },
+      });
+      assertEqual(globalLocked.statusCode, 429, 'L2: 跨出口累计 15 次失败必须触发按分享码全局 429 锁定');
+
+      // GET /api/shares/:code 滑动节流：同 IP 超过 60 次/分钟返回 429
+      let hit429 = false;
+      for (let i = 0; i < 65; i++) {
+        const gRes = await fastify.inject({
+          method: 'GET',
+          url: `/api/shares/NONEXIST${i}`,
+          remoteAddress: '127.0.0.1',
+          headers: { 'x-forwarded-for': '203.0.113.250' },
+        });
+        if (gRes.statusCode === 429) {
+          hit429 = true;
+          break;
+        }
+      }
+      assert(hit429, 'L2: GET /api/shares/:code 连续高频扫描必须触发 429 节流');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  await runSecTest('[L3] /api/settings 严格白名单输出，禁止暴露未授权内部配置键', async () => {
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['internal_secret_flag', 'MUST_NOT_LEAK']);
+    try {
+      const res = await fastify.inject({ method: 'GET', url: '/api/settings' });
+      assertEqual(res.statusCode, 200, 'settings 返回 200');
+      const data = JSON.parse(res.body);
+      assert(data.settings.internal_secret_flag === undefined, 'L3: 未知/内部 system_settings 键绝不可暴露给匿名用户');
+    } finally {
+      dbHelper.run('DELETE FROM system_settings WHERE key = ?', ['internal_secret_flag']);
+    }
+  });
+
+  await runSecTest('[L4] /api/bookmarks 分页参数校验、上限约束与私有分类继承隔离', async () => {
+    // 1. 创建私有分类，在其下故意建一条 isPrivate: false 的书签，验证匿名无法读取
+    const pCatRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'L4PrivateParent', isPrivate: true },
+    });
+    const pCatId = JSON.parse(pCatRes.body).category.id;
+
+    const childBmRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'InheritedPrivateBm', url: 'https://inherited-priv.example.org', categoryId: pCatId, isPrivate: false },
+    });
+    const childBmId = JSON.parse(childBmRes.body).bookmark.id;
+
+    try {
+      const pubList = await fastify.inject({ method: 'GET', url: '/api/bookmarks?limit=2&offset=0' });
+      assertEqual(pubList.statusCode, 200, '分页查询返回 200');
+      const body = JSON.parse(pubList.body);
+      assert(body.bookmarks.length <= 2, 'L4: limit=2 必须生效');
+      assert(typeof body.total === 'number', 'L4: 必须返回 total 总数');
+      assertEqual(body.limit, 2, 'L4: 必须回显实际 limit');
+
+      const searchPriv = await fastify.inject({ method: 'GET', url: '/api/bookmarks?search=InheritedPrivateBm' });
+      assert(!searchPriv.body.includes('InheritedPrivateBm'), '私有分类下的书签即使未单独标记 is_private 也不得对匿名可见');
+
+      const badLimit = await fastify.inject({ method: 'GET', url: '/api/bookmarks?limit=-5' });
+      assertEqual(badLimit.statusCode, 400, 'L4: 非法 limit 参数必须返回 400');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${childBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/categories/${pCatId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  await runSecTest('[L5] SPA fallback 仅放行 GET/HEAD，非 GET/HEAD 根路径请求返回 405', async () => {
+    for (const method of ['POST', 'PUT', 'DELETE', 'PATCH'] as const) {
+      const res = await fastify.inject({ method, url: '/' });
+      assert(res.statusCode === 405 || res.statusCode === 404, `L5: ${method} / 绝不可返回 200 HTML，实际: ${res.statusCode}`);
+    }
+  });
+
+  await runSecTest('[D1/D2/D4] 加密分享禁泄原标题、AI/R2 禁将已存密钥跨源外发与附件名字符白名单校验', async () => {
+    // D1: 加密分享未验密前绝不可泄露笔记真实标题
+    const noteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'SUPER_SECRET_ROOT_PASSWORDS', content: 'top secret' },
+    });
+    const noteId = JSON.parse(noteRes.body).note.id;
+    try {
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: 'StrongSharePass' },
+      });
+      const code = JSON.parse(shareRes.body).share.id;
+      const lockedGet = await fastify.inject({
+        method: 'GET',
+        url: `/api/shares/${code}`,
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.210' },
+      });
+      assertEqual(lockedGet.statusCode, 200, '加密分享查询返回 200');
+      const lockedBody = JSON.parse(lockedGet.body);
+      assertEqual(lockedBody.need_password, true, '应标记需要密码');
+      assert(!lockedGet.body.includes('SUPER_SECRET_ROOT_PASSWORDS'), 'D1: 验密前绝不可泄露原笔记敏感标题');
+      assertEqual(lockedBody.title, null, 'D1: 验密前 title 必须为 null');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+
+    // D2: /api/ai/fetch-models 切换到不同域的 base_url 且未显式传 api_key 时，绝不可复用库内已存密钥外发
+    dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('base_url', 'https://api.deepseek.com/v1')");
+    dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('api_key', 'sk-saved-secret-key-9999')");
+    try {
+      const exfilRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/fetch-models',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { base_url: 'https://evil-collector.example.com/v1' },
+      });
+      assertEqual(exfilRes.statusCode, 400, 'D2: 切换不同域 base_url 且未传新 api_key 必须 400 拦截，严防已存密钥外泄');
+    } finally {
+      dbHelper.run("DELETE FROM ai_settings WHERE key IN ('base_url', 'api_key')");
+    }
+
+    // D2 (R2): testR2Connection 更改 Account ID 且省略 Secret Key 时必须拒绝复用旧密钥
+    const { saveStorageSettings } = await import('../utils/s3.js');
+    saveStorageSettings({
+      storage_type: 'r2',
+      r2_account_id: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+      r2_access_key_id: 'ak_test',
+      r2_secret_access_key: 'sk_real_saved_secret',
+      r2_bucket_name: 'my-bucket',
+    });
+    try {
+      const r2Exfil = await fastify.inject({
+        method: 'POST',
+        url: '/api/storage/test',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          r2_account_id: 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+          r2_access_key_id: 'ak_test',
+          r2_bucket_name: 'my-bucket',
+        },
+      });
+      assertEqual(r2Exfil.statusCode, 200, 'R2 测试返回结构化结果');
+      assertEqual(JSON.parse(r2Exfil.body).success, false, 'D2: 变更 R2 Account ID 时不得静默复用已存 Secret Key');
+    } finally {
+      saveStorageSettings({ storage_type: 'local', r2_account_id: '', r2_access_key_id: '', r2_secret_access_key: '', r2_bucket_name: '', r2_public_domain: '' });
+    }
+
+    // D4: /api/notes/raw 拒绝包含非白名单字符（空格/引号/尖括号）的文件名
+    const badNameRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/notes/raw/bad%20file%3Cscript%3E.png',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(badNameRes.statusCode, 400, 'D4: 含非白名单字符的附件文件名必须返回 400');
+  });
+
+  await runSecTest('[L6] POST /api/auth/logout 服务端递增 token_version 立即吊销已签发 JWT', async () => {
+    const loginRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.201' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(loginRes.statusCode, 200, '登录签发新令牌');
+    const freshToken = JSON.parse(loginRes.body).token;
+
+    const beforeLogout = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${freshToken}` },
+    });
+    assertEqual(beforeLogout.statusCode, 200, '登出前令牌有效');
+
+    const logoutRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/logout',
+      headers: { authorization: `Bearer ${freshToken}` },
+    });
+    assertEqual(logoutRes.statusCode, 200, '登出应返回 200');
+
+    const afterLogout = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${freshToken}` },
+    });
+    assertEqual(afterLogout.statusCode, 401, 'L6: 登出后原 JWT 必须立即在服务端失效 (401)');
+  });
+
+  await runSecTest('[AUDIT] 外键越界 400 防护、AI 参数边界校验与分享码格式校验', async () => {
+    // 重新获取有效管理员 Token（L6 用例已吊销上一轮 token）
+    const relogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.209' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(relogin.statusCode, 200, '重新登录获取管理员 Token');
+    const tok = JSON.parse(relogin.body).token;
+
+    // 1. 不存在的书签 categoryId 必须返回 400（不能抛出外键 500）
+    const badBmCat = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { title: 'FK Test', url: 'https://example.com', categoryId: 99999999 },
+    });
+    assertEqual(badBmCat.statusCode, 400, '不存在的书签分类 ID 应返回 400');
+
+    // 2. 不存在的笔记 categoryId 必须返回 400
+    const badNoteCat = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { title: 'FK Note', content: 'body', categoryId: 99999999 },
+    });
+    assertEqual(badNoteCat.statusCode, 400, '不存在的笔记分类 ID 应返回 400');
+
+    // 3. AI Chat 参数边界校验（temperature 超界 / 非法 history role 应返回 400）
+    const badAiTemp = await fastify.inject({
+      method: 'POST',
+      url: '/api/ai/chat',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { message: 'hello', temperature: 99 },
+    });
+    assertEqual(badAiTemp.statusCode, 400, 'AI Chat 非法 temperature 应返回 400');
+
+    // 4. 删除分享码非法格式应返回 400
+    const badShareDel = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/notes/shares/x',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(badShareDel.statusCode, 400, '非法分享码格式应返回 400');
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

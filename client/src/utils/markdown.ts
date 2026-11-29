@@ -76,9 +76,12 @@ export function renderMarkdown(content: string): string {
   try {
     const rawHtml = marked.parse(content) as string;
     const clean = DOMPurify.sanitize(rawHtml, {
+      ALLOW_DATA_ATTR: false,
       ADD_ATTR: ['target', 'data-code'],
       ADD_TAGS: ['button', 'svg', 'path', 'pre', 'code'],
-      FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'textarea', 'select'],
+      FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed', 'form', 'textarea', 'select', 'base', 'meta', 'link', 'foreignobject', 'animate', 'set'],
+      FORBID_ATTR: ['style', 'srcdoc', 'formaction', 'xlink:href'],
+      ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|[/#]|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
     });
     if (content.length <= 80_000) {
       if (mdRenderCache.size >= MD_CACHE_MAX) {

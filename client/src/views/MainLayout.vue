@@ -31,7 +31,6 @@ const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
-const currentYear = new Date().getFullYear();
 const showLoginDialog = ref(false);
 const pendingTargetView = ref<string>('');
 
@@ -257,6 +256,10 @@ const sectionBookmarksMap = computed(() => {
   }
   return map;
 });
+
+const uncategorizedBookmarks = computed(() =>
+  bookmarks.value.filter((b) => b.category_id == null)
+);
 
 // 前端本地毫秒级即时搜索，无需重新请求后端导致整页闪烁
 const filteredSearchBookmarks = computed(() => {
@@ -508,7 +511,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 分类区块列表 -->
-                <div v-else class="space-y-8">
+                <div v-else-if="topCategories.length || uncategorizedBookmarks.length" class="space-y-8">
                   <CategorySection
                     v-for="cat in topCategories"
                     :key="cat.id"
@@ -523,6 +526,57 @@ onUnmounted(() => {
                     @delete="onDelete"
                     @reorder="onReorder"
                   />
+
+                  <!-- 未分类书签区块（防止无分类时已添加书签不可见） -->
+                  <section v-if="uncategorizedBookmarks.length" class="scroll-mt-6 space-y-3">
+                    <div class="flex items-center gap-2">
+                      <FolderOpen class="h-4 w-4 text-primary/80" />
+                      <h2 class="text-sm font-semibold text-foreground tracking-tight m-0">未分类</h2>
+                    </div>
+                    <BookmarkGrid
+                      :bookmarks="uncategorizedBookmarks"
+                      :is-logged-in="authStore.isLoggedIn"
+                      @copy="onCopy"
+                      @edit="onEdit"
+                      @delete="onDelete"
+                      @reorder="onReorder"
+                    />
+                  </section>
+                </div>
+
+                <!-- 首次安装零数据空状态引导 -->
+                <div v-else class="py-24 flex flex-col items-center justify-center text-center text-muted-foreground">
+                  <FolderOpen class="h-10 w-10 mb-3 stroke-[1.5] text-muted-foreground/45" />
+                  <p class="text-sm font-medium text-foreground/80 m-0 mb-1">暂无导航分类与书签</p>
+                  <p class="text-xs text-muted-foreground m-0 mb-4">
+                    {{ authStore.isLoggedIn ? '点击下方按钮开始添加你的第一个书签，或前往系统设置创建分类与导入数据。' : '登录后即可创建分类、添加书签或批量导入导航数据。' }}
+                  </p>
+                  <div class="flex items-center gap-2">
+                    <button
+                      v-if="authStore.isLoggedIn"
+                      type="button"
+                      class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                      @click="showAddDialog = true"
+                    >
+                      添加书签
+                    </button>
+                    <button
+                      v-if="authStore.isLoggedIn"
+                      type="button"
+                      class="h-8 px-3.5 rounded-md border border-border bg-card text-foreground text-xs font-medium hover:bg-accent transition-colors cursor-pointer"
+                      @click="selectedAdminTab = 'categories'; onChangeAppView('admin')"
+                    >
+                      管理分类
+                    </button>
+                    <button
+                      v-else
+                      type="button"
+                      class="h-8 px-3.5 rounded-md bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 transition-opacity cursor-pointer"
+                      @click="onOpenLogin('admin')"
+                    >
+                      登录管理
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -538,12 +592,8 @@ onUnmounted(() => {
               style="padding-bottom: max(2rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));"
             >
               <p class="m-0 flex items-center justify-center gap-2 flex-wrap text-xs text-muted-foreground/75">
-                <span>Copyright &copy; {{ currentYear }}</span>
-                <span class="font-medium text-foreground/90">{{ siteStore.siteName || 'ZenLink' }}</span>
-                <template v-if="siteStore.siteDesc">
-                  <span class="opacity-40">·</span>
-                  <span class="text-muted-foreground/70">{{ siteStore.siteDesc }}</span>
-                </template>
+                <span>Copyright 2026</span>
+                <span class="font-medium text-foreground/90">ZenLink</span>
                 <span class="opacity-40">·</span>
                 <a
                   href="https://github.com/akasls/ZenLink"

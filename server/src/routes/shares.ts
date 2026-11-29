@@ -38,6 +38,20 @@ interface ShareAttempt {
   lastAttempt: number;
 }
 const shareVerifyAttempts = new Map<string, ShareAttempt>();
+const shareCodeAttempts = new Map<string, ShareAttempt>();
+const shareGetRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+function checkShareGetRateLimit(ip: string, limit = 60, windowMs = 60_000): boolean {
+  const now = Date.now();
+  const rec = shareGetRateLimits.get(ip);
+  if (rec && rec.resetAt > now) {
+    if (rec.count >= limit) return false;
+    rec.count += 1;
+    return true;
+  }
+  shareGetRateLimits.set(ip, { count: 1, resetAt: now + windowMs });
+  return true;
+}
 
 // 定期清理过期的频控记录，防止内存泄漏
 const shareCleanupTimer = setInterval(() => {
@@ -47,12 +61,26 @@ const shareCleanupTimer = setInterval(() => {
       shareVerifyAttempts.delete(key);
     }
   }
+  for (const [key, val] of shareCodeAttempts.entries()) {
+    if (val.lockedUntil < now && now - val.lastAttempt > 15 * 60 * 1000) {
+      shareCodeAttempts.delete(key);
+    }
+  }
+  for (const [ip, rec] of shareGetRateLimits.entries()) {
+    if (rec.resetAt < now) {
+      shareGetRateLimits.delete(ip);
+    }
+  }
 }, 60000);
 shareCleanupTimer.unref();
 
 export default async function shareRoutes(fastify: FastifyInstance) {
-  // 1. 获取公开笔记分享内容元数据及公开正文
+  // 1. 获取公开笔记分享内容元数据及公开正文（带 IP 滑动节流，防随机分享码扫描）
   fastify.get('/api/shares/:code', async (request: FastifyRequest<{ Params: { code: string } }>, reply: FastifyReply) => {
+    const clientIp = request.ip || 'unknown';
+    if (!checkShareGetRateLimit(clientIp, 60, 60_000)) {
+      return reply.status(429).send({ error: '请求过于频繁，请稍后再试' });
+    }
     const { code } = request.params;
     if (!code) {
       return reply.status(400).send({ error: '分享代码无效' });
@@ -75,12 +103,12 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       return reply.status(404).send({ error: '原笔记已被删除' });
     }
 
-    // 如果有访问密码，返回需要密码保护
+    // 如果有访问密码，返回需要密码保护（严禁在验密前泄露原笔记标题等敏感元数据）
     if (noteShare.password && noteShare.password.trim()) {
       return reply.send({
         need_password: true,
         type: 'note',
-        title: note.title,
+        title: null,
         file_name: null,
         file_size: null,
       });
@@ -141,11 +169,16 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     const rateLimitKey = `${clientIp}:${code}`;
     const nowTime = Date.now();
 
-    // 频控检查：防暴力破解密码
+    // 频控检查：双维度防暴力破解（同 IP+分享码 5 次/15 分钟；跨出口按分享码全局 15 次/15 分钟，防止 CF 边缘 IP 轮换绕过）
     const attempt = shareVerifyAttempts.get(rateLimitKey);
     if (attempt && attempt.lockedUntil > nowTime) {
       const waitMin = Math.ceil((attempt.lockedUntil - nowTime) / 60000);
       return reply.status(429).send({ error: `密码错误次数过多，请 ${waitMin} 分钟后再试` });
+    }
+    const codeAttempt = shareCodeAttempts.get(code);
+    if (codeAttempt && codeAttempt.lockedUntil > nowTime) {
+      const waitMin = Math.ceil((codeAttempt.lockedUntil - nowTime) / 60000);
+      return reply.status(429).send({ error: `该分享密码错误次数过多，请 ${waitMin} 分钟后再试` });
     }
 
     if (!code) {
@@ -173,11 +206,21 @@ export default async function shareRoutes(fastify: FastifyInstance) {
         rec.lockedUntil = nowTime + 15 * 60 * 1000;
       }
       shareVerifyAttempts.set(rateLimitKey, rec);
+
+      const codeRec = shareCodeAttempts.get(code) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
+      codeRec.count += 1;
+      codeRec.lastAttempt = nowTime;
+      if (codeRec.count >= 15) {
+        codeRec.lockedUntil = nowTime + 15 * 60 * 1000;
+      }
+      shareCodeAttempts.set(code, codeRec);
+
       return reply.status(401).send({ error: '提取密码错误' });
     }
 
     // 验证成功，清除尝试计数
     shareVerifyAttempts.delete(rateLimitKey);
+    shareCodeAttempts.delete(code);
 
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [noteShare.note_id]);
     if (!note) {

@@ -75,7 +75,7 @@ export const authApi = {
 // ==================== Bookmarks API ====================
 
 export const bookmarkApi = {
-  getAll(params?: { categoryId?: number; search?: string }) {
+  getAll(params?: { categoryId?: number; search?: string; limit?: number; offset?: number }) {
     return api.get('/bookmarks', { params });
   },
   create(data: any) {

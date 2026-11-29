@@ -4,8 +4,9 @@ import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
+import { isSafeUrl } from '../services/meta-scraper.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
-import { resolve, dirname, basename } from 'path';
+import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, createReadStream, statSync } from 'fs';
 
@@ -261,6 +262,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   fastify.post('/api/notes', { preHandler: [authenticate] }, async (request, reply) => {
     const { title, content, categoryId, tags } = createNoteSchema.parse(request.body || {});
 
+    if (categoryId) {
+      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      if (!catExists) {
+        return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+    }
+
     let tagsStr = '[]';
     if (Array.isArray(tags)) {
       tagsStr = JSON.stringify(tags.map(t => String(t).trim()).filter(Boolean));
@@ -303,6 +311,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
     const existing = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+
+    if (categoryId !== undefined && categoryId !== null) {
+      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      if (!catExists) {
+        return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+    }
 
     let finalTagsStr = existing.tags || '[]';
     if (tags !== undefined) {
@@ -366,7 +381,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   `);
 
   const createShareSchema = z.object({
-    password: z.string().max(64).optional(),
+    password: z
+      .string()
+      .max(64)
+      .refine((v) => !v.trim() || v.trim().length >= 4, {
+        message: '提取密码至少需要 4 位字符',
+      })
+      .optional(),
     expire_hours: z.number().finite().min(0).max(87600).optional(),
     burn_after_reading: z.boolean().optional(),
   });
@@ -442,8 +463,11 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   // 撤销笔记分享
-  fastify.delete('/api/notes/shares/:code', { preHandler: [authenticate] }, async (request) => {
+  fastify.delete('/api/notes/shares/:code', { preHandler: [authenticate] }, async (request, reply) => {
     const { code } = request.params as { code: string };
+    if (!code || !/^[a-zA-Z0-9_-]{4,64}$/.test(code)) {
+      return reply.status(400).send({ error: '无效的分享码' });
+    }
     dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
     saveDatabase();
     return { success: true };
@@ -507,6 +531,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+  const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,255}$/;
 
   /**
    * 检查附件访问权限：仅允许已登录用户、站点公开资源、已验证密码的分享会话或有效无密码公开分享访问
@@ -591,7 +616,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const { filename } = request.params as { filename: string };
     const safeFile = basename(filename);
 
-    if (WINDOWS_RESERVED.test(safeFile) || safeFile.includes('..') || !safeFile.trim()) {
+    if (WINDOWS_RESERVED.test(safeFile) || safeFile.includes('..') || !SAFE_FILENAME_REGEX.test(safeFile)) {
       return reply.status(400).send({ error: '无效的文件名' });
     }
 
@@ -609,7 +634,9 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (config.storage_type === 'r2' && config.r2_bucket_name) {
       if (config.r2_public_domain) {
         const domain = config.r2_public_domain.trim().replace(/\/+$/, '');
-        return reply.redirect(`${domain}/${safeFile}`);
+        if (isSafeUrl(domain)) {
+          return reply.redirect(`${domain}/${encodeURIComponent(safeFile)}`);
+        }
       }
 
       const client = getR2Client(config);
@@ -629,7 +656,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const filePath = resolve(UPLOAD_DIR, safeFile);
-    if (!existsSync(filePath) || !statSync(filePath).isFile()) {
+    if (!filePath.startsWith(UPLOAD_DIR + sep) || !existsSync(filePath) || !statSync(filePath).isFile()) {
       return reply.status(404).send({ error: '文件不存在' });
     }
 
@@ -657,7 +684,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const { name } = request.query as { name?: string };
     const safeFile = basename(filename);
 
-    if (WINDOWS_RESERVED.test(safeFile) || safeFile.includes('..') || !safeFile.trim()) {
+    if (WINDOWS_RESERVED.test(safeFile) || safeFile.includes('..') || !SAFE_FILENAME_REGEX.test(safeFile)) {
       return reply.status(400).send({ error: '无效的文件名' });
     }
 
@@ -674,7 +701,9 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (config.storage_type === 'r2' && config.r2_bucket_name) {
       if (config.r2_public_domain) {
         const domain = config.r2_public_domain.trim().replace(/\/+$/, '');
-        return reply.redirect(`${domain}/${safeFile}`);
+        if (isSafeUrl(domain)) {
+          return reply.redirect(`${domain}/${encodeURIComponent(safeFile)}`);
+        }
       }
 
       const client = getR2Client(config);
@@ -698,7 +727,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const localFile = resolve(UPLOAD_DIR, safeFile);
-    if (!existsSync(localFile) || !statSync(localFile).isFile()) {
+    if (!localFile.startsWith(UPLOAD_DIR + sep) || !existsSync(localFile) || !statSync(localFile).isFile()) {
       return reply.status(404).send({ error: '本地文件已被删除' });
     }
 

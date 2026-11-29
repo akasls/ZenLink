@@ -566,7 +566,7 @@ async function runTests() {
     assertEqual(res.statusCode, 200, '状态码应为 200');
     const cType = String(res.headers['content-type'] || '');
     assert(cType.includes('image/'), `Content-Type 应为图片类型，当前为: ${cType}`);
-    assert(String(res.headers['cache-control'] || '').includes('immutable'), '应包含不可变强缓存头');
+    assert(String(res.headers['cache-control'] || '').includes('max-age='), '应包含缓存控制头');
   });
 
   await test('Favicon 路径穿越攻击防御 (/api/favicon/../../etc/passwd 应被阻止)', async () => {

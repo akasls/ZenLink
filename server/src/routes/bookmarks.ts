@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
-import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
@@ -17,6 +17,10 @@ const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
     : resolve(__dirname, '../../data/favicons'));
 if (!existsSync(FAVICON_DIR)) {
   mkdirSync(FAVICON_DIR, { recursive: true });
+}
+const PRIVATE_FAVICON_DIR = resolve(FAVICON_DIR, '../favicons_private');
+if (!existsSync(PRIVATE_FAVICON_DIR)) {
+  mkdirSync(PRIVATE_FAVICON_DIR, { recursive: true });
 }
 
 export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<void> {
@@ -50,15 +54,24 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   const MAX_DISK_FAVICONS = 5000;
   const faviconDiskIndex = new Map<string, string>();
+  const privateFaviconDiskIndex = new Map<string, string>();
   const inFlightFaviconFetches = new Map<string, Promise<{ buffer: Buffer; contentType: string; filename: string }>>();
 
-  // 启动时扫描一次磁盘缓存目录建立 O(1) 内存索引，避免每次未命中串行探测 5 次文件系统
+  // 启动时扫描一次磁盘缓存目录建立 O(1) 内存索引，避免每次未命中串行探测文件系统
   try {
     if (existsSync(FAVICON_DIR)) {
       for (const fname of readdirSync(FAVICON_DIR)) {
         const dotIdx = fname.lastIndexOf('.');
         if (dotIdx > 0) {
           faviconDiskIndex.set(fname.slice(0, dotIdx), fname);
+        }
+      }
+    }
+    if (existsSync(PRIVATE_FAVICON_DIR)) {
+      for (const fname of readdirSync(PRIVATE_FAVICON_DIR)) {
+        const dotIdx = fname.lastIndexOf('.');
+        if (dotIdx > 0) {
+          privateFaviconDiskIndex.set(fname.slice(0, dotIdx), fname);
         }
       }
     }
@@ -81,20 +94,71 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return '.png';
   }
 
-  function isKnownBookmarkDomain(domain: string): boolean {
-    if (!domain) return false;
-    const clean = domain.toLowerCase();
-    const row = dbHelper.get(
-      'SELECT 1 FROM bookmarks WHERE lower(url) LIKE ? LIMIT 1',
-      [`%${clean}%`]
-    );
-    return !!row;
+  function extractNormalizedHost(rawUrl?: string): string {
+    if (!rawUrl) return '';
+    try {
+      const trimmed = rawUrl.trim();
+      const u = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      return new URL(u).hostname.toLowerCase().replace(/\.$/, '');
+    } catch {
+      return '';
+    }
   }
 
-  async function getDiskFavicon(key: string): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
-    const indexedFilename = faviconDiskIndex.get(key);
+  // 公开书签精确主机名、合法自定义图标与公开图标 Key 索引（按版本缓存，严格排除私有书签与私有分类下书签）
+  interface PublicBookmarkIndex {
+    version: string;
+    publicHosts: Set<string>;
+    publicCustomIcons: Set<string>;
+    publicFaviconKeys: Set<string>;
+  }
+  let cachedPublicIndex: PublicBookmarkIndex | null = null;
+
+  function getPublicBookmarkIndex(): PublicBookmarkIndex {
+    const ver = `${getCacheVersion('bookmarks')}:${getCacheVersion('categories')}`;
+    if (cachedPublicIndex && cachedPublicIndex.version === ver) {
+      return cachedPublicIndex;
+    }
+
+    const publicHosts = new Set<string>();
+    const publicCustomIcons = new Set<string>();
+    const publicFaviconKeys = new Set<string>();
+
+    const rows = dbHelper.all(
+      `SELECT b.url, b.favicon
+       FROM bookmarks b
+       LEFT JOIN categories c ON b.category_id = c.id
+       LEFT JOIN categories p ON c.parent_id = p.id
+       WHERE b.is_private = 0
+         AND COALESCE(c.is_private, 0) = 0
+         AND COALESCE(p.is_private, 0) = 0`
+    );
+
+    for (const row of rows) {
+      const host = extractNormalizedHost(row.url);
+      const fav = typeof row.favicon === 'string' ? row.favicon.trim() : '';
+      if (host) {
+        publicHosts.add(host);
+        publicFaviconKeys.add(getFaviconKey('', host, ''));
+      }
+      if (fav && /^https?:\/\//i.test(fav)) {
+        publicCustomIcons.add(fav);
+      }
+      if (row.url || host || fav) {
+        publicFaviconKeys.add(getFaviconKey(row.url || '', host, fav));
+      }
+    }
+
+    cachedPublicIndex = { version: ver, publicHosts, publicCustomIcons, publicFaviconKeys };
+    return cachedPublicIndex;
+  }
+
+  async function getDiskFavicon(key: string, isPrivateScope = false): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
+    const targetDir = isPrivateScope ? PRIVATE_FAVICON_DIR : FAVICON_DIR;
+    const targetIndex = isPrivateScope ? privateFaviconDiskIndex : faviconDiskIndex;
+    const indexedFilename = targetIndex.get(key);
     if (indexedFilename) {
-      const filePath = join(FAVICON_DIR, indexedFilename);
+      const filePath = join(targetDir, indexedFilename);
       try {
         const buffer = await fsPromises.readFile(filePath);
         if (buffer.length > 0) {
@@ -102,42 +166,52 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           return { buffer, contentType: contentTypeFromExt(ext), filename: indexedFilename };
         }
       } catch {
-        faviconDiskIndex.delete(key);
+        targetIndex.delete(key);
       }
       return null;
     }
     return null;
   }
 
-  async function saveDiskFavicon(key: string, buffer: Buffer, contentType: string): Promise<string> {
+  async function saveDiskFavicon(key: string, buffer: Buffer, contentType: string, isPrivateScope = false): Promise<string> {
     try {
+      const targetDir = isPrivateScope ? PRIVATE_FAVICON_DIR : FAVICON_DIR;
+      const targetIndex = isPrivateScope ? privateFaviconDiskIndex : faviconDiskIndex;
       // 超出磁盘缓存条数上限时跳过落盘，防止恶意/意外撑爆磁盘空间
-      if (faviconDiskIndex.size >= MAX_DISK_FAVICONS && !faviconDiskIndex.has(key)) {
+      if (targetIndex.size >= MAX_DISK_FAVICONS && !targetIndex.has(key)) {
         return '';
       }
-      if (!existsSync(FAVICON_DIR)) {
-        await fsPromises.mkdir(FAVICON_DIR, { recursive: true });
+      if (!existsSync(targetDir)) {
+        await fsPromises.mkdir(targetDir, { recursive: true });
       }
       const ext = extFromContentType(contentType);
       const filename = `${key}${ext}`;
-      const filePath = join(FAVICON_DIR, filename);
+      const filePath = join(targetDir, filename);
       await fsPromises.writeFile(filePath, buffer);
-      faviconDiskIndex.set(key, filename);
-      return `/api/favicon/${filename}`;
+      targetIndex.set(key, filename);
+      return isPrivateScope ? '' : `/api/favicon/${filename}`;
     } catch {
       return '';
     }
   }
 
-  async function fetchAndPersistFavicon(targetUrl: string, customIcon: string, siteTitle: string, key: string, domain: string): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
-    // 1. 优先读取磁盘（O(1) 索引命中）
-    const onDisk = await getDiskFavicon(key);
+  async function fetchAndPersistFavicon(
+    targetUrl: string,
+    customIcon: string,
+    siteTitle: string,
+    key: string,
+    domain: string,
+    isPrivateScope = false
+  ): Promise<{ buffer: Buffer; contentType: string; filename: string }> {
+    // 1. 优先读取对应隔离域磁盘（O(1) 索引命中）
+    const onDisk = await getDiskFavicon(key, isPrivateScope);
     if (onDisk) {
       return onDisk;
     }
 
-    // Singleflight 并发合并：同一 key 正在拉取时直接复用飞行中的 Promise
-    const existingFlight = inFlightFaviconFetches.get(key);
+    // Singleflight 并发合并：同一作用域与 key 正在拉取时直接复用飞行中的 Promise
+    const flightKey = `${isPrivateScope ? 'priv' : 'pub'}:${key}`;
+    const existingFlight = inFlightFaviconFetches.get(flightKey);
     if (existingFlight) {
       return existingFlight;
     }
@@ -236,7 +310,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
       const winner = (await raceBatch(primaryUrls)) || (await raceBatch(fallbackUrls));
       if (winner && winner.buffer) {
-        await saveDiskFavicon(key, winner.buffer, winner.contentType);
+        await saveDiskFavicon(key, winner.buffer, winner.contentType, isPrivateScope);
         const ext = extFromContentType(winner.contentType);
         return { buffer: winner.buffer, contentType: winner.contentType, filename: `${key}${ext}` };
       }
@@ -244,15 +318,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       // 3. Fallback 到原生 SVG 徽标并落盘
       const char = siteTitle || domain || targetUrl || 'Z';
       const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
-      await saveDiskFavicon(key, svgBuffer, 'image/svg+xml');
+      await saveDiskFavicon(key, svgBuffer, 'image/svg+xml', isPrivateScope);
       return { buffer: svgBuffer, contentType: 'image/svg+xml', filename: `${key}.svg` };
     })();
 
-    inFlightFaviconFetches.set(key, workPromise);
+    inFlightFaviconFetches.set(flightKey, workPromise);
     try {
       return await workPromise;
     } finally {
-      inFlightFaviconFetches.delete(key);
+      inFlightFaviconFetches.delete(flightKey);
     }
   }
 
@@ -266,13 +340,25 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   }, 60000);
   faviconRateCleanupTimer.unref();
 
-  // 静态直读本地缓存文件（极速 1ms 响应）
+  // 静态直读本地公开图标缓存文件（严格校验仅属于当前有效公开书签，已删除或私有书签立即 404）
   fastify.get('/api/favicon/:filename', async (request, reply) => {
     const { filename } = request.params as { filename: string };
     const safeName = basename(filename);
     if (WINDOWS_RESERVED.test(safeName) || safeName.includes('..') || !safeName.trim()) {
       return reply.status(404).send({ error: 'Favicon not found' });
     }
+    const dotIdx = safeName.lastIndexOf('.');
+    const fileKey = dotIdx > 0 ? safeName.slice(0, dotIdx).toLowerCase() : '';
+    if (!fileKey) {
+      return reply.status(404).send({ error: 'Favicon not found' });
+    }
+
+    const authedUser = await verifyToken(request);
+    const publicIdx = getPublicBookmarkIndex();
+    if (!authedUser && !publicIdx.publicFaviconKeys.has(fileKey)) {
+      return reply.status(404).send({ error: 'Favicon not found' });
+    }
+
     const filePath = join(FAVICON_DIR, safeName);
     try {
       const buffer = await fsPromises.readFile(filePath);
@@ -281,7 +367,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
       return reply
         .header('Content-Type', contentType)
-        .header('Cache-Control', 'public, max-age=31536000, immutable')
+        .header('Cache-Control', authedUser && !publicIdx.publicFaviconKeys.has(fileKey) ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')
         .header('Content-Security-Policy', contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
         .send(buffer);
     } catch {
@@ -289,11 +375,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
   });
 
-  // 主 Favicon 获取接口：优先 100% 磁盘读取，严防匿名磁盘耗尽与出站放大 DoS
+  // 主 Favicon 获取接口：严格隔离公开/私有书签域，匿名仅放行精确匹配的公开书签主机名并禁止注入任意外部 icon URL
   fastify.get('/api/favicon', async (request, reply) => {
     const { url, icon, title } = request.query as { url?: string; icon?: string; title?: string };
     const targetUrl = url || '';
-    const customIcon = icon || '';
+    const rawCustomIcon = (icon || '').trim();
     const siteTitle = title || '';
 
     let domain = '';
@@ -301,26 +387,17 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       if (targetUrl) {
         const u = targetUrl.startsWith('http') ? targetUrl : `https://${targetUrl}`;
         if (isSafeUrl(u)) {
-          domain = new URL(u).hostname;
+          domain = new URL(u).hostname.toLowerCase().replace(/\.$/, '');
         }
       }
     } catch {}
 
-    const key = getFaviconKey(targetUrl, domain, customIcon);
-
-    // 1. 优先直接从磁盘读取（O(1) 索引，0 外部请求，不计入频控）
-    const diskCached = await getDiskFavicon(key);
-    if (diskCached) {
-      return reply
-        .header('Content-Type', diskCached.contentType)
-        .header('Cache-Control', 'public, max-age=31536000, immutable')
-        .header('Content-Security-Policy', diskCached.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
-        .send(diskCached.buffer);
-    }
-
-    // 2. 磁盘未命中时，检查是否为已登录用户或已知书签域名；匿名未知域名直接返回内存 SVG 徽标不落盘、不发外网请求
     const authedUser = await verifyToken(request);
-    if (!authedUser && !isKnownBookmarkDomain(domain)) {
+    const publicIdx = getPublicBookmarkIndex();
+    const isPublicHost = Boolean(domain && publicIdx.publicHosts.has(domain));
+
+    // 1. 匿名请求严格校验：仅允许精确匹配的公开书签主机名；禁止探测私有书签或触发任意公网抓取
+    if (!authedUser && !isPublicHost) {
       const char = siteTitle || domain || targetUrl || 'Z';
       const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
       return reply
@@ -330,7 +407,27 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         .send(svgBuffer);
     }
 
-    // 3. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次）
+    // 2. 校验 customIcon：匿名只允许使用库内公开书签已登记的 icon URL，严防借助 ?icon= 驱使服务端代理任意外部图片
+    const isAllowedPublicIcon = Boolean(rawCustomIcon && publicIdx.publicCustomIcons.has(rawCustomIcon));
+    const effectiveCustomIcon = authedUser
+      ? rawCustomIcon
+      : (isAllowedPublicIcon ? rawCustomIcon : '');
+
+    // 非公开书签或管理员自定义预览图标走私有隔离缓存域，绝不写入公开目录
+    const isPrivateScope = Boolean(authedUser && (!isPublicHost || (effectiveCustomIcon && !isAllowedPublicIcon)));
+    const key = getFaviconKey(targetUrl, domain, effectiveCustomIcon);
+
+    // 3. 优先从对应隔离域磁盘读取（O(1) 索引，0 外部请求，不计入频控）
+    const diskCached = await getDiskFavicon(key, isPrivateScope);
+    if (diskCached) {
+      return reply
+        .header('Content-Type', diskCached.contentType)
+        .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')
+        .header('Content-Security-Policy', diskCached.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
+        .send(diskCached.buffer);
+    }
+
+    // 4. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次）
     const clientIp = request.ip || 'unknown';
     const now = Date.now();
     const rate = faviconRateLimitMap.get(clientIp);
@@ -343,33 +440,57 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       faviconRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60000 });
     }
 
-    // 4. 拉取并永久落盘
-    const result = await fetchAndPersistFavicon(targetUrl, customIcon, siteTitle, key, domain);
+    // 5. 拉取并落盘到对应隔离域
+    const result = await fetchAndPersistFavicon(targetUrl, effectiveCustomIcon, siteTitle, key, domain, isPrivateScope);
     return reply
       .header('Content-Type', result.contentType)
-      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')
       .header('Content-Security-Policy', result.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
       .send(result.buffer);
   });
 
-  // 后台静默预热（测试环境跳过）：启动后受控并发缓存存量公网书签图标到本地磁盘
+  // 后台静默预热（测试环境跳过）：仅预热公开书签图标，并自动清理公开目录中遗留的私有/已删除书签图标文件
   if (process.env.NODE_ENV !== 'test') {
     const warmupTimer = setTimeout(async () => {
       try {
-        const bookmarks = dbHelper.all('SELECT id, title, url, favicon FROM bookmarks');
+        const publicIdx = getPublicBookmarkIndex();
+        // 清理历史版本遗留在公开目录中的私有或已删除书签缓存文件
+        if (existsSync(FAVICON_DIR)) {
+          for (const fname of readdirSync(FAVICON_DIR)) {
+            if (fname === '.gitkeep') continue;
+            const dotIdx = fname.lastIndexOf('.');
+            const fkey = dotIdx > 0 ? fname.slice(0, dotIdx).toLowerCase() : '';
+            if (fkey && !publicIdx.publicFaviconKeys.has(fkey)) {
+              try {
+                await fsPromises.unlink(join(FAVICON_DIR, fname));
+                faviconDiskIndex.delete(fkey);
+              } catch {}
+            }
+          }
+        }
+
+        const bookmarks = dbHelper.all(
+          `SELECT b.id, b.title, b.url, b.favicon
+           FROM bookmarks b
+           LEFT JOIN categories c ON b.category_id = c.id
+           LEFT JOIN categories p ON c.parent_id = p.id
+           WHERE b.is_private = 0
+             AND COALESCE(c.is_private, 0) = 0
+             AND COALESCE(p.is_private, 0) = 0`
+        );
         for (const bm of bookmarks) {
           try {
             let domain = '';
             if (bm.url) {
               const u = bm.url.startsWith('http') ? bm.url : `https://${bm.url}`;
               if (!isSafeUrl(u)) continue;
-              domain = new URL(u).hostname;
+              domain = new URL(u).hostname.toLowerCase().replace(/\.$/, '');
             }
             const key = getFaviconKey(bm.url, domain, bm.favicon);
-            if (!(await getDiskFavicon(key))) {
+            if (!(await getDiskFavicon(key, false))) {
               // 先做异步 DNS 公网校验，避免将内网域名暴露给第三方 Favicon 服务
               if (domain && !(await isSafeUrlAsync(`https://${domain}`))) continue;
-              await fetchAndPersistFavicon(bm.url, bm.favicon, bm.title, key, domain);
+              await fetchAndPersistFavicon(bm.url, bm.favicon, bm.title, key, domain, false);
             }
           } catch {}
         }
@@ -382,43 +503,81 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   fastify.get('/api/bookmarks', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
-    const { categoryId, search } = request.query as { categoryId?: string; search?: string };
+    const { categoryId, search, limit, offset } = request.query as {
+      categoryId?: string;
+      search?: string;
+      limit?: string;
+      offset?: string;
+    };
 
-    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}`;
+    const maxLimit = user ? 5000 : 1000;
+    let effectiveLimit = maxLimit;
+    if (limit !== undefined && String(limit).trim() !== '') {
+      const parsedLimit = Number(limit);
+      if (!Number.isInteger(parsedLimit) || parsedLimit <= 0) {
+        return reply.status(400).send({ error: '无效的 limit 参数' });
+      }
+      effectiveLimit = Math.min(parsedLimit, maxLimit);
+    }
+
+    let effectiveOffset = 0;
+    if (offset !== undefined && String(offset).trim() !== '') {
+      const parsedOffset = Number(offset);
+      if (!Number.isInteger(parsedOffset) || parsedOffset < 0) {
+        return reply.status(400).send({ error: '无效的 offset 参数' });
+      }
+      effectiveOffset = parsedOffset;
+    }
+
+    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}:${effectiveLimit}:${effectiveOffset}`;
     const etag = buildWeakEtag('bookmarks', scope);
     reply.header('ETag', etag);
-    reply.header('Cache-Control', 'no-cache');
+    reply.header('Vary', 'Cookie, Authorization');
+    reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
     if (request.headers['if-none-match'] === etag) {
       return reply.status(304).send();
     }
 
-    let sql = 'SELECT * FROM bookmarks WHERE 1=1';
+    let fromClause = 'FROM bookmarks b';
+    const whereClauses: string[] = [];
     const params: any[] = [];
 
-    // 未登录用户只能看到公开书签
+    // 未登录用户只能看到公开书签，且强制继承所属分类及上级分类的私有属性
     if (!user) {
-      sql += ' AND is_private = 0';
+      fromClause += ' LEFT JOIN categories c ON b.category_id = c.id LEFT JOIN categories p ON c.parent_id = p.id';
+      whereClauses.push('b.is_private = 0 AND COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0');
     }
 
     if (categoryId) {
       const catNum = Number(categoryId);
       if (!Number.isInteger(catNum) || catNum <= 0) {
-        return { bookmarks: [] };
+        return { bookmarks: [], total: 0, limit: effectiveLimit, offset: effectiveOffset, hasMore: false };
       }
-      sql += ' AND category_id = ?';
+      whereClauses.push('b.category_id = ?');
       params.push(catNum);
     }
 
     if (search) {
-      sql += ' AND (title LIKE ? OR description LIKE ? OR url LIKE ?)';
+      whereClauses.push('(b.title LIKE ? OR b.description LIKE ? OR b.url LIKE ?)');
       const keyword = `%${search}%`;
       params.push(keyword, keyword, keyword);
     }
 
-    sql += ' ORDER BY sort_order ASC, created_at DESC';
+    const whereSql = whereClauses.length ? ` WHERE ${whereClauses.join(' AND ')}` : '';
+    const countRow = dbHelper.get(`SELECT COUNT(*) as total ${fromClause}${whereSql}`, params);
+    const total = Number(countRow?.total || 0);
 
-    const bookmarks = dbHelper.all(sql, params);
-    return { bookmarks };
+    const bookmarks = dbHelper.all(
+      `SELECT b.* ${fromClause}${whereSql} ORDER BY b.sort_order ASC, b.created_at DESC LIMIT ? OFFSET ?`,
+      [...params, effectiveLimit, effectiveOffset]
+    );
+    return {
+      bookmarks,
+      total,
+      limit: effectiveLimit,
+      offset: effectiveOffset,
+      hasMore: effectiveOffset + bookmarks.length < total,
+    };
   });
 
   // ==================== 前台快捷添加书签 ====================
@@ -469,6 +628,12 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
       const cleanBackupUrl = body.backupUrl ? body.backupUrl.trim() : null;
       const cleanCategoryId = (body.categoryId && body.categoryId > 0) ? body.categoryId : null;
+      if (cleanCategoryId !== null) {
+        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [cleanCategoryId]);
+        if (!catExists) {
+          return reply.status(400).send({ error: '指定的分类不存在' });
+        }
+      }
 
       const result = dbHelper.run(
         'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -526,8 +691,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
     if (body.favicon !== undefined) { fields.push('favicon = ?'); values.push(body.favicon); }
     if (body.categoryId !== undefined) {
+      const targetCatId = (body.categoryId && body.categoryId > 0) ? body.categoryId : null;
+      if (targetCatId !== null) {
+        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
+        if (!catExists) {
+          return reply.status(400).send({ error: '指定的分类不存在' });
+        }
+      }
       fields.push('category_id = ?');
-      values.push((body.categoryId && body.categoryId > 0) ? body.categoryId : null);
+      values.push(targetCatId);
     }
     if (body.isPrivate !== undefined) { fields.push('is_private = ?'); values.push(body.isPrivate ? 1 : 0); }
     if (body.sortOrder !== undefined) { fields.push('sort_order = ?'); values.push(body.sortOrder); }
@@ -537,13 +709,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     fields.push("updated_at = datetime('now')");
-    values.push(Number(id));
+    values.push(numId);
 
     dbHelper.run(`UPDATE bookmarks SET ${fields.join(', ')} WHERE id = ?`, values);
     bumpCacheVersion('bookmarks');
     saveDatabase();
 
-    const bookmark = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [Number(id)]);
+    const bookmark = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [numId]);
     return { bookmark };
   });
 
@@ -610,6 +782,12 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     if (action === 'update_category') {
       const targetCatId = categoryId && categoryId > 0 ? categoryId : null;
+      if (targetCatId !== null) {
+        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
+        if (!catExists) {
+          return reply.status(400).send({ error: '指定的目标分类不存在' });
+        }
+      }
       const result = dbHelper.run(
         `UPDATE bookmarks SET category_id = ?, updated_at = datetime('now') WHERE id IN (${placeholders})`,
         [targetCatId, ...ids]
@@ -769,11 +947,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           return existingId;
         }
         nextCatSort += 1;
-        const sortVal = typeof explicitSort === 'number' && explicitSort > 0 ? nextCatSort : nextCatSort;
         const cleanIcon = (icon && icon.trim().slice(0, 100)) || 'pi pi-folder';
         const res = dbHelper.run(
           'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, NULL, ?)',
-          [cleanName, cleanIcon, isPriv ? 1 : 0, sortVal]
+          [cleanName, cleanIcon, isPriv ? 1 : 0, nextCatSort]
         );
         const newId = Number(res.lastInsertRowid);
         topCatByName.set(cleanName, newId);
@@ -1255,6 +1432,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       "UPDATE bookmarks SET status = ?, last_check_at = datetime('now') WHERE id = ?",
       [status, numId]
     );
+    bumpCacheVersion('bookmarks');
     saveDatabase();
 
     return { id: numId, status };

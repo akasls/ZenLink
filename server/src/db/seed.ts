@@ -46,7 +46,7 @@ export interface SeedResult {
 }
 
 /**
- * 初始化种子数据：创建默认管理员账户、分类和示例书签
+ * 初始化种子数据：仅创建默认管理员账户（首次安装不预置分类与书签）
  */
 export function seedDatabase(): SeedResult {
   // 每次启动自动清理旧版本可能遗留在持久化挂载卷中的明文密码文件
@@ -55,23 +55,28 @@ export function seedDatabase(): SeedResult {
   const result = dbHelper.get('SELECT COUNT(*) as count FROM users');
   if (result && result.count > 0) {
     // 允许通过环境变量 ADMIN_PASSWORD 或 RESET_ADMIN_PASSWORD 强制重置已存在的数据卷密码
+    // 优先匹配 admin，若管理员已改名则回退至首个用户（ORDER BY id ASC）
+    const primaryAdmin =
+      dbHelper.get('SELECT id, username, password_hash, must_change_password FROM users WHERE username = ?', ['admin']) ||
+      dbHelper.get('SELECT id, username, password_hash, must_change_password FROM users ORDER BY id ASC LIMIT 1');
+
     const targetPassword = process.env.RESET_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD;
-    if (targetPassword) {
+    if (targetPassword && primaryAdmin) {
       const hash = bcrypt.hashSync(targetPassword, 12);
       dbHelper.run(
-        'UPDATE users SET password_hash = ?, totp_enabled = 0, totp_secret = NULL, must_change_password = 0, token_version = COALESCE(token_version, 1) + 1 WHERE username = ?',
-        [hash, 'admin']
+        'UPDATE users SET password_hash = ?, totp_enabled = 0, totp_secret = NULL, must_change_password = 0, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?',
+        [hash, primaryAdmin.id]
       );
       removeInitialPasswordFile();
       saveDatabase();
-      console.log(`🔐 管理员密码已通过环境变量同步/重置，既有会话已全部吊销`);
+      console.log(`🔐 管理员 (${primaryAdmin.username}) 密码已通过环境变量同步/重置，既有会话已全部吊销`);
+      return { initialAdminPassword: null };
     }
 
     // 检查既有管理员是否仍使用已知的危险默认口令 admin123
-    const admin = dbHelper.get('SELECT id, password_hash, must_change_password FROM users WHERE username = ?', ['admin']);
-    if (admin && bcrypt.compareSync('admin123', admin.password_hash)) {
-      if (!admin.must_change_password) {
-        dbHelper.run('UPDATE users SET must_change_password = 1 WHERE id = ?', [admin.id]);
+    if (primaryAdmin && bcrypt.compareSync('admin123', primaryAdmin.password_hash)) {
+      if (!primaryAdmin.must_change_password) {
+        dbHelper.run('UPDATE users SET must_change_password = 1 WHERE id = ?', [primaryAdmin.id]);
         saveDatabase();
       }
       console.log('\n================================================================');
@@ -82,7 +87,7 @@ export function seedDatabase(): SeedResult {
     return { initialAdminPassword: null };
   }
 
-  console.log('🌱 正在创建种子数据...');
+  console.log('🌱 正在初始化管理员账户（首次安装不自带默认分类与书签）...');
 
   const explicitPassword = process.env.ADMIN_PASSWORD || process.env.INITIAL_ADMIN_PASSWORD;
   let initialPassword = explicitPassword;
@@ -108,70 +113,7 @@ export function seedDatabase(): SeedResult {
     console.log(`✅ 默认管理员账户创建完成 (用户名: admin / 环境变量自定义初始密码)`);
   }
 
-  // ===== 一级分类 =====
-  const topCategories = [
-    ['常用工具', 'pi pi-wrench', 1, 0],
-    ['开发资源', 'pi pi-code', 2, 0],
-    ['设计素材', 'pi pi-palette', 3, 0],
-    ['学习教程', 'pi pi-book', 4, 0],
-  ];
-
-  for (const [name, icon, sortOrder, isPrivate] of topCategories) {
-    dbHelper.run(
-      'INSERT INTO categories (name, icon, sort_order, is_private) VALUES (?, ?, ?, ?)',
-      [name, icon, sortOrder, isPrivate]
-    );
-  }
-
-  // ===== 二级分类 =====
-  // 常用工具(id=1) 的子分类
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['效率工具', 'pi pi-bolt', 1, 0, 1]);
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['AI 助手', 'pi pi-microchip', 2, 0, 1]);
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['在线转换', 'pi pi-sync', 3, 0, 1]);
-
-  // 开发资源(id=2) 的子分类
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['前端框架', 'pi pi-desktop', 1, 0, 2]);
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['后端服务', 'pi pi-server', 2, 0, 2]);
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['DevOps', 'pi pi-cloud', 3, 0, 2]);
-
-  // 设计素材(id=3) 的子分类
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['图标素材', 'pi pi-image', 1, 0, 3]);
-  dbHelper.run('INSERT INTO categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, ?, ?)', ['配色工具', 'pi pi-palette', 2, 0, 3]);
-
-  // ===== 示例书签 =====
-  const bookmarks = [
-    // 常用工具 - 效率工具 (cat_id=6)
-    ['Notion', '一体化工作空间', 'https://www.notion.so', null, 'https://www.notion.so/images/favicon.ico', 6, 0, 1],
-    ['Todoist', '任务管理工具', 'https://todoist.com', null, 'https://todoist.com/favicon.ico', 6, 0, 2],
-    // 常用工具 - AI 助手 (cat_id=7)
-    ['ChatGPT', 'OpenAI 对话 AI', 'https://chat.openai.com', null, 'https://chat.openai.com/favicon.ico', 7, 0, 1],
-    ['Claude', 'Anthropic AI 助手', 'https://claude.ai', null, 'https://claude.ai/favicon.ico', 7, 0, 2],
-    // 开发资源 - 前端框架 (cat_id=9)
-    ['Vue.js', '渐进式 JavaScript 框架', 'https://vuejs.org', 'https://cn.vuejs.org', 'https://vuejs.org/logo.svg', 9, 0, 1],
-    ['React', 'Facebook 前端库', 'https://react.dev', null, 'https://react.dev/favicon.ico', 9, 0, 2],
-    ['Svelte', '编译型前端框架', 'https://svelte.dev', null, 'https://svelte.dev/favicon.png', 9, 0, 3],
-    // 开发资源 - 后端服务 (cat_id=10)
-    ['GitHub', '代码托管平台', 'https://github.com', null, 'https://github.com/favicon.ico', 10, 0, 1],
-    ['Docker Hub', '容器镜像仓库', 'https://hub.docker.com', null, 'https://hub.docker.com/favicon.ico', 10, 0, 2],
-    // 开发资源 - DevOps (cat_id=11)
-    ['Vercel', '前端部署平台', 'https://vercel.com', null, 'https://vercel.com/favicon.ico', 11, 0, 1],
-    ['Cloudflare', 'CDN 与安全服务', 'https://www.cloudflare.com', null, 'https://www.cloudflare.com/favicon.ico', 11, 0, 2],
-    // 设计素材 - 图标素材 (cat_id=12)
-    ['Iconify', '统一图标框架', 'https://iconify.design', null, 'https://iconify.design/favicon.ico', 12, 0, 1],
-    ['Lucide', '开源图标库', 'https://lucide.dev', null, 'https://lucide.dev/favicon.ico', 12, 0, 2],
-    // 学习教程 (cat_id=4，无子分类)
-    ['MDN Web Docs', 'Mozilla 开发者文档', 'https://developer.mozilla.org', null, 'https://developer.mozilla.org/favicon.ico', 4, 0, 1],
-    ['freeCodeCamp', '免费编程学习', 'https://www.freecodecamp.org', null, 'https://www.freecodecamp.org/favicon.ico', 4, 0, 2],
-  ];
-
-  for (const [title, desc, url, backupUrl, favicon, catId, isPrivate, sortOrder] of bookmarks) {
-    dbHelper.run(
-      'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      [title, desc, url, backupUrl, favicon, catId, isPrivate, sortOrder]
-    );
-  }
-
   saveDatabase();
-  console.log('✅ 种子数据创建完成');
+  console.log('✅ 数据库首次初始化完成（空导航状态，等待用户自行添加分类与书签）');
   return { initialAdminPassword: isAutoGenerated ? initialPassword : null };
 }

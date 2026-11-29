@@ -100,20 +100,25 @@ await fastify.register(compress, {
   threshold: 1024,
 });
 
-// CORS 配置：兼顾自建多网段即开即用与跨域数据安全防护
-const allowedOrigins = new Set([
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-]);
+// CORS 配置：严格来源白名单，生产/域名部署下禁止向环回源反射凭据，且固定允许请求头白名单防预检头反射
+const isDevOrTestEnv =
+  process.env.NODE_ENV === 'development' ||
+  process.env.NODE_ENV === 'test' ||
+  (!process.env.NODE_ENV && !process.env.APP_URL);
+
+const configuredOrigins = new Set<string>();
 if (process.env.ORIGIN) {
-  allowedOrigins.add(process.env.ORIGIN);
+  configuredOrigins.add(process.env.ORIGIN);
 }
 if (process.env.APP_URL) {
   try {
-    allowedOrigins.add(new URL(process.env.APP_URL).origin);
+    configuredOrigins.add(new URL(process.env.APP_URL).origin);
   } catch {}
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  const clean = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return clean === 'localhost' || clean === '127.0.0.1' || clean === '::1';
 }
 
 function parseHostHeader(rawHost: string | undefined): { host: string; hostname: string } {
@@ -121,55 +126,55 @@ function parseHostHeader(rawHost: string | undefined): { host: string; hostname:
   if (!h) return { host: '', hostname: '' };
   try {
     const parsed = new URL(`http://${h}`);
-    return { host: parsed.host.toLowerCase(), hostname: parsed.hostname.toLowerCase() };
+    return { host: parsed.host.toLowerCase(), hostname: parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase() };
   } catch {
     return { host: h, hostname: h.split(':')[0] };
   }
 }
 
-// CORS 配置：严格来源白名单校验，禁止任意 IP 反射，兼顾浏览器插件与自建部署同源访问
+const CORS_COMMON_OPTIONS = {
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  maxAge: 86400,
+};
+
 await fastify.register(cors, {
   delegator: (req, cb) => {
     const origin = req.headers.origin;
     if (!origin) {
-      return cb(null, { origin: true, credentials: true });
+      return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: true });
     }
 
     // 浏览器扩展仅使用 Authorization: Bearer，不放行 Cookie 凭据，防止第三方恶意扩展利用 Cookie
     if (origin.startsWith('chrome-extension://') || origin.startsWith('moz-extension://')) {
-      return cb(null, { origin: true, credentials: false });
+      return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: false });
     }
 
-    if (allowedOrigins.has(origin)) {
-      return cb(null, { origin: true, credentials: true });
+    if (configuredOrigins.has(origin)) {
+      return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: true });
     }
 
     try {
       const parsed = new URL(origin);
-      const hostname = parsed.hostname.toLowerCase();
-      const { host: reqHost } = parseHostHeader(req.headers.host);
+      const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+      const { host: reqHost, hostname: reqHostname } = parseHostHeader(req.headers.host);
 
       // 严格同 Host（含端口，兼容 IPv6）访问放行
       if (reqHost && parsed.host.toLowerCase() === reqHost) {
-        return cb(null, { origin: true, credentials: true });
+        return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: true });
       }
 
-      // 本地环回地址在非生产环境放行（开发者及测试套件）
-      if (
-        process.env.NODE_ENV !== 'production' &&
-        (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname === '::1')
-      ) {
-        return cb(null, { origin: true, credentials: true });
+      // 环回 Origin 仅在本地开发/测试环境且当前请求本身发往环回主机时放行，线上域名绝不向 localhost/127.0.0.1/[::1] 反射凭据
+      if (isDevOrTestEnv && isLoopbackHost(reqHostname) && isLoopbackHost(originHostname)) {
+        return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: true });
       }
     } catch {}
 
-    // 拦截任何未授权第三方外部跨域请求（包括任意外部恶意 IP 跨域）
-    cb(null, { origin: false });
+    // 拦截任何未授权第三方外部跨域请求（包括任意外部恶意 IP 及生产环境下的环回源）
+    cb(null, { ...CORS_COMMON_OPTIONS, origin: false, credentials: false });
   },
+  ...CORS_COMMON_OPTIONS,
   credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
-  maxAge: 86400,
 });
 
 // Cookie 支持：用于静态资源与附件鉴权
@@ -337,15 +342,18 @@ if (existsSync(clientDist)) {
     },
   });
 
-  // SPA fallback: 仅对 SPA 前端页面路由回退 index.html，对缺失的文件扩展名与 /api/ 接口安全返回 404
+  // SPA fallback: 仅对 GET/HEAD 的前端页面路由回退 index.html，非 GET/HEAD 返回 405，/api/ 与静态文件扩展名返回 404
   fastify.setNotFoundHandler((request, reply) => {
     const pathname = request.url.split('?')[0];
     const hasFileExt = /\.[a-z0-9]{1,10}$/i.test(pathname);
     if (!request.url.startsWith('/api/') && !hasFileExt) {
-      return reply
-        .type('text/html; charset=utf-8')
-        .header('Cache-Control', 'no-cache, no-store, must-revalidate')
-        .send(getRenderedIndexHtml());
+      if (request.method === 'GET' || request.method === 'HEAD') {
+        return reply
+          .type('text/html; charset=utf-8')
+          .header('Cache-Control', 'no-cache, no-store, must-revalidate')
+          .send(getRenderedIndexHtml());
+      }
+      return reply.status(405).header('Allow', 'GET, HEAD').send({ error: 'Method Not Allowed' });
     }
     reply.status(404).send({ error: 'Not Found' });
   });

@@ -1039,7 +1039,7 @@ function renderNotes() {
             ${note.is_pinned ? '<span class="note-pin-badge" title="置顶笔记">📌</span>' : ''}
             <span class="note-title">${escapeHtml(note.title || '无标题笔记')}</span>
           </div>
-          <span class="note-date">${dateStr}</span>
+          <span class="note-date">${escapeHtml(dateStr)}</span>
         </div>
         <p class="note-snippet">${escapeHtml(cleanSnippet || '暂无详细内容...')}</p>
         <div class="note-footer-row">
@@ -1750,7 +1750,7 @@ async function openConversation(conversationId) {
   }
 
   try {
-    const res = await request(`/api/ai/conversations/${conversationId}/messages`);
+    const res = await request(`/api/ai/conversations/${encodeURIComponent(conversationId)}/messages`);
     const messages = (res && res.messages) || [];
 
     if (elements.aiChatMessages) {
@@ -1845,7 +1845,14 @@ function openAddBookmarkView(targetOrTab = state.activeTab, isEdit = false) {
     if (elements.bmDesc) elements.bmDesc.value = targetOrTab.description || '';
     if (elements.bmFavicon) elements.bmFavicon.value = targetOrTab.favicon || '';
     if (elements.bmFaviconPreview) {
-      elements.bmFaviconPreview.src = targetOrTab.favicon || 'icons/icon16.png';
+      const rawFav = (targetOrTab.favicon || '').trim();
+      let safeFav = 'icons/icon16.png';
+      if (rawFav.startsWith('/') && !rawFav.startsWith('//')) {
+        safeFav = `${state.serverUrl}${rawFav}`;
+      } else if (isSafeHttpUrl(rawFav) || /^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(rawFav)) {
+        safeFav = rawFav;
+      }
+      elements.bmFaviconPreview.src = safeFav;
       elements.bmFaviconPreview.onerror = () => { elements.bmFaviconPreview.src = 'icons/icon16.png'; };
     }
     if (elements.bmPrivate) elements.bmPrivate.checked = !!targetOrTab.is_private;
