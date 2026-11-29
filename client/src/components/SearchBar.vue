@@ -24,8 +24,18 @@ const searchEngines: SearchEngine[] = [
 const selectedEngine = ref<SearchEngine>(
   searchEngines.find(e => e.id === siteStore.defaultEngine) || searchEngines[0]
 );
+const userPickedEngine = ref(false);
 const fxCanvasRef = ref<HTMLCanvasElement | null>(null);
 let animFrameId: number | null = null;
+
+watch(
+  () => siteStore.defaultEngine,
+  (engineId) => {
+    if (userPickedEngine.value) return;
+    const found = searchEngines.find(e => e.id === engineId);
+    if (found) selectedEngine.value = found;
+  }
+);
 
 const isCustomBg = computed(() => {
   return siteStore.searchBgMode === 'custom_image' && !!siteStore.searchBgImage;
@@ -46,17 +56,30 @@ const customBgStyle = computed(() => {
 
 function onEngineTabChange(val: string | number) {
   const found = searchEngines.find(e => e.id === String(val));
-  if (found) selectedEngine.value = found;
+  if (found) {
+    selectedEngine.value = found;
+    userPickedEngine.value = true;
+  }
 }
 
 function handleSearch() {
   const q = modelValue.value.trim();
   if (!q) return;
-  if (q.startsWith('http://') || q.startsWith('https://') || (q.includes('.') && !q.includes(' '))) {
-    window.open(q.startsWith('http') ? q : `https://${q}`, '_blank', 'noopener');
-    return;
+  const hasHttpProto = /^https?:\/\//i.test(q);
+  const looksLikeDomain = !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(q) && q.includes('.') && !q.includes(' ');
+  if (hasHttpProto || looksLikeDomain) {
+    const candidate = hasHttpProto ? q : `https://${q}`;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        window.open(parsed.href, '_blank', 'noopener,noreferrer');
+        return;
+      }
+    } catch {
+      // 非合法 URL 时回退到搜索引擎检索
+    }
   }
-  window.open(selectedEngine.value.url + encodeURIComponent(q), '_blank', 'noopener');
+  window.open(selectedEngine.value.url + encodeURIComponent(q), '_blank', 'noopener,noreferrer');
 }
 
 // ===== FX 15: 3D Ocean Wave Canvas 效果 =====

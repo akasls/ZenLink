@@ -153,14 +153,14 @@ function flushDraftSave() {
   try {
     const localDraft = buildLocalDraftPayload();
     if (chrome && chrome.storage && chrome.storage.local) {
-      chrome.storage.local.set({ [DRAFT_STORAGE_KEY]: localDraft });
+      Promise.resolve(chrome.storage.local.set({ [DRAFT_STORAGE_KEY]: localDraft })).catch(() => {});
     }
     if (hasSessionStorage()) {
       const secretDraft = buildLoginSecretDraftPayload();
       if (secretDraft) {
-        chrome.storage.session.set({ [LOGIN_SECRET_DRAFT_KEY]: secretDraft });
+        Promise.resolve(chrome.storage.session.set({ [LOGIN_SECRET_DRAFT_KEY]: secretDraft })).catch(() => {});
       } else {
-        chrome.storage.session.remove([LOGIN_SECRET_DRAFT_KEY]);
+        Promise.resolve(chrome.storage.session.remove([LOGIN_SECRET_DRAFT_KEY])).catch(() => {});
       }
     }
   } catch (e) {
@@ -710,7 +710,7 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 function switchModule(modName) {
   if (!['nav', 'notes', 'ai'].includes(modName)) modName = 'nav';
   state.activeModule = modName;
-  chrome.storage.local.set({ activeModule: modName });
+  Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
   // 切换底栏高亮
   elements.footerNavTabs.forEach((btn) => {
@@ -1808,7 +1808,7 @@ async function initAiSettings() {
     if (res && res.settings) {
       state.aiSettings = res.settings;
       if (res.settings.extension_model !== undefined) {
-        chrome.storage.local.set({ extensionAiModel: res.settings.extension_model || '' });
+        Promise.resolve(chrome.storage.local.set({ extensionAiModel: res.settings.extension_model || '' })).catch(() => {});
       }
       renderAiModelSelectOptions();
     }
@@ -2103,7 +2103,7 @@ async function openConversation(conversationId, options = {}) {
 async function deleteConversation(conversationId) {
   if (!confirm('确定要删除此条历史会话吗？')) return;
   try {
-    await request(`/api/ai/conversations/${conversationId}`, { method: 'DELETE' });
+    await request(`/api/ai/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' });
     showToast('会话已删除');
     if (state.aiConversationId === conversationId) {
       startNewAiChat();
@@ -2587,7 +2587,7 @@ function bindEvents() {
   if (elements.aiModelSelect) {
     elements.aiModelSelect.addEventListener('change', (e) => {
       state.selectedAiModel = e.target.value;
-      chrome.storage.local.set({ selectedAiModel: state.selectedAiModel });
+      Promise.resolve(chrome.storage.local.set({ selectedAiModel: state.selectedAiModel })).catch(() => {});
       const activeModel = state.selectedAiModel || (state.aiSettings && state.aiSettings.model) || 'AI 助手';
       showToast(`已切换模型: ${activeModel}`);
     });
@@ -2676,7 +2676,7 @@ function bindEvents() {
   if (elements.stTranslateEnabled) {
     elements.stTranslateEnabled.addEventListener('change', (e) => {
       const enabled = e.target.checked;
-      chrome.storage.local.set({ translationEnabled: enabled });
+      Promise.resolve(chrome.storage.local.set({ translationEnabled: enabled })).catch(() => {});
       showToast(enabled ? '已开启网页划词翻译' : '已关闭网页划词翻译');
     });
   }
@@ -2689,7 +2689,7 @@ function bindEvents() {
         return;
       }
       const selected = checkedBoxes.map((c) => c.value);
-      chrome.storage.local.set({ translationProviders: selected });
+      Promise.resolve(chrome.storage.local.set({ translationProviders: selected })).catch(() => {});
       showToast(`已选择 ${selected.length} 个翻译引擎`);
     });
   });

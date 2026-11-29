@@ -60,8 +60,13 @@ export const useAuthStore = defineStore('auth', () => {
       const { data } = await authApi.getMe();
       user.value = data.user;
       localStorage.setItem('zenlink_user', JSON.stringify(data.user));
-    } catch {
-      logout();
+    } catch (err: any) {
+      if (err?.response?.status === 401) {
+        user.value = null;
+        token.value = null;
+        localStorage.removeItem('zenlink_token');
+        localStorage.removeItem('zenlink_user');
+      }
     }
   }
 
