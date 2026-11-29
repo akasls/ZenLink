@@ -1,5 +1,5 @@
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, promises as fsPromises } from 'fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, chmodSync, promises as fsPromises } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -92,12 +92,13 @@ async function executeSave(): Promise<void> {
   try {
     const data = db.export();
     if (isShuttingDown) return;
-    await fsPromises.writeFile(tempPath, Buffer.from(data));
+    await fsPromises.writeFile(tempPath, Buffer.from(data), { mode: 0o600 });
     if (isShuttingDown) {
       await fsPromises.unlink(tempPath).catch(() => {});
       return;
     }
     await fsPromises.rename(tempPath, DB_PATH);
+    await fsPromises.chmod(DB_PATH, 0o600).catch(() => {});
   } catch (e) {
     await fsPromises.unlink(tempPath).catch(() => {});
     console.error('❌ 异步持久化数据库失败:', e);
@@ -125,8 +126,9 @@ export function saveDatabase(immediate = false): void {
     const tempPath = `${DB_PATH}.${process.pid}.sync.${seq}.tmp`;
     try {
       const data = db.export();
-      writeFileSync(tempPath, Buffer.from(data));
+      writeFileSync(tempPath, Buffer.from(data), { mode: 0o600 });
       renameSync(tempPath, DB_PATH);
+      try { chmodSync(DB_PATH, 0o600); } catch {}
     } catch (e) {
       console.error('❌ 同步写入数据库失败:', e);
     }

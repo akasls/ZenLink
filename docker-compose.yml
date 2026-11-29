@@ -14,7 +14,7 @@ services:
       - HOST=0.0.0.0
       # 绑定域名部署时建议配置（用于 CORS 与 Passkey/WebAuthn 校验）
       # - APP_URL=https://nav.yourdomain.com
-      # 首次建库可选指定管理员初始密码；不填则自动生成随机高强度密码并输出到日志与 data/.initial_admin_password
+      # 首次建库可选指定管理员初始密码；不填则自动生成随机强密码并输出到 docker logs（绝不写入挂载目录防泄露）
       # - ADMIN_PASSWORD=YourStrongPassword123!
       # JWT_SECRET 可选：不填会自动生成 256 位随机密钥并持久化在 data/.jwt_secret
       # - JWT_SECRET=your_custom_secret_key

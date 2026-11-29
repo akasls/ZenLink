@@ -3,8 +3,14 @@ set -e
 
 mkdir -p /app/server/data/favicons /app/server/data/uploads
 
+# 自动清理旧版本可能遗留在数据卷中的明文初始密码文件，防止挂载目录不当导致泄露
+rm -f /app/server/data/.initial_admin_password
+
 if [ "$(id -u)" = '0' ]; then
     chown -R node:node /app/server/data
+    # 收紧数据库与 JWT 密钥权限为仅属主可读写（0600）
+    [ -f /app/server/data/zenlink.db ] && chmod 600 /app/server/data/zenlink.db
+    [ -f /app/server/data/.jwt_secret ] && chmod 600 /app/server/data/.jwt_secret
     exec su-exec node "$@"
 fi
 

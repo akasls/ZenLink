@@ -98,48 +98,46 @@ docker run -d \
 - **默认管理员账号**：`admin`
 
 > [!IMPORTANT]
-> 为杜绝默认弱口令被公网扫描器接管，ZenLink **没有固定默认密码**。首次初始化空数据库时，可通过以下 **任意一种方式** 获取或指定管理员密码：
+> 为杜绝默认弱口令与明文泄露风险：
+> - ZenLink **没有固定默认密码**，且**绝不将明文密码写入宿主机挂载数据卷**（即使挂载目录配置不当也不会暴露密码文件）。
+> - 以下获取方式均**与宿主机 `-v` 目录映射路径完全无关**，任何部署路径通用：
 
-#### 1. 查看容器启动日志（最快捷）
-
-```bash
-docker logs zenlink | grep -A 6 "初始管理员密码"
-```
-
-日志中会直接输出自动生成的随机强密码：
-
-```text
-🚨 [重要安全配置] 未检测到 ADMIN_PASSWORD 环境变量，已自动生成高强度初始管理员密码：
-👤 用户名: admin
-🔑 随机初始密码: xxxxxxxxxxxxxxxx
-📁 密码文件位置: /app/server/data/.initial_admin_password
-```
-
-#### 2. 读取宿主机数据卷中的密码文件
+#### 1. 查看容器日志末尾（最推荐，永远输出在最底部）
 
 ```bash
-cat /opt/zenlink/data/.initial_admin_password
+docker logs zenlink --tail 20
 ```
 
-> 首次登录并修改密码后，系统会自动销毁 `.initial_admin_password` 文件，避免明文残留。
+或直接按关键词过滤：
 
-#### 3. 部署时直接通过环境变量自定义（推荐）
+```bash
+docker logs zenlink | grep -A 5 "初始管理员密码"
+```
 
-在 `docker run` 或 `docker-compose.yml` 中传入 `-e ADMIN_PASSWORD="YourStrongPassword123!"`，首次建库即生效，不会生成明文密码文件。
+#### 2. 通过容器内隔离临时文件获取（与宿主机挂载路径无关）
+
+```bash
+docker exec zenlink cat /tmp/.zenlink_initial_password
+```
+
+> 该文件仅存于容器内部 `/tmp`（`0600` 权限，不落盘至挂载卷），**首次登录后修改密码即自动销毁**。
+
+#### 3. 部署时直接通过环境变量自定义（生产环境推荐）
+
+在 `docker run` 或 `docker-compose.yml` 中传入 `-e ADMIN_PASSWORD="YourStrongPassword123!"`，首次建库即生效，不生成临时密码也不打印明文。
 
 <details>
-<summary><b>忘记密码或迁移旧库后需要重置管理员密码？</b>（点击展开）</summary>
+<summary><b>已有旧数据库或忘记密码？一行命令重置（与挂载目录无关）</b>（点击展开）</summary>
 
-1. 临时传入 `RESET_ADMIN_PASSWORD` 重建或一次性执行重置（会同步清除旧 2FA 并吊销全部历史登录会话）：
+1. 直接对运行中的容器执行密码重置（同步关闭旧 2FA 并吊销全部历史登录会话）：
 
 ```bash
 docker exec -e RESET_ADMIN_PASSWORD="NewStrongPassword123!" zenlink \
-  node -e "import('./server/dist/db/index.js').then(async m => { await m.initDatabase(); const s = await import('./server/dist/db/seed.js'); s.seedDatabase(); m.flushAndCloseDatabase(); })"
-
-docker restart zenlink
+  node -e "import('./server/dist/db/index.js').then(async m => { await m.initDatabase(); const s = await import('./server/dist/db/seed.js'); s.seedDatabase(); m.flushAndCloseDatabase(); })" \
+  && docker restart zenlink
 ```
 
-2. 若你是在 `docker-compose.yml` 里通过 `RESET_ADMIN_PASSWORD` 重置的，生效后请移除该环境变量再重启。
+2. 若你是在 `docker-compose.yml` 中临时添加 `RESET_ADMIN_PASSWORD` 重置的，生效后请移除该变量再重启。
 
 </details>
 
@@ -239,7 +237,7 @@ npm run test:smoke   # 运行骨干链路冒烟测试
 ### v1.2.1 (2026-11-29)
 
 - **修复容器健康检查误报**：将 [Dockerfile](Dockerfile) 与 [docker-compose.yml](docker-compose.yml) 的 `HEALTHCHECK` 改为 Node 22 原生 `fetch` 直连 `127.0.0.1`，彻底解决 Alpine BusyBox `wget` 参数不兼容及 IPv6 `localhost` 导致容器显示 `unhealthy` 的问题。
-- **强化初始密码落盘与文档**：统一后端 `DATA_DIR` 路径配置，确保 `.initial_admin_password` 稳定写入持久化数据卷并在日志中清晰展示；全面重构并美化 README，补齐首次安装获取密码指南与反代配置模板。
+- **强化初始密码防泄露与零路径依赖获取**：初始密码不再写入宿主机挂载数据卷（杜绝误挂 Web 目录导致明文泄露），改由容器启动完毕后输出至标准输出末尾（`docker logs zenlink --tail 20`）并仅在容器隔离 `/tmp` 留存一次性 `0600` 临时文件（改密即毁）；同步收紧 `zenlink.db` 与 `.jwt_secret` 权限至 `0600` 并全面美化 README。
 - **浏览器扩展视觉统一 (v1.2.6)**：移除插件弹窗、侧边栏、划词翻译悬浮球与页内收藏模态框中的旧红色主题，全面统一为主站 Shadcn Zinc 极简炭黑/深浅双色体系。
 
 ### v1.2.0 (2026-11-28)

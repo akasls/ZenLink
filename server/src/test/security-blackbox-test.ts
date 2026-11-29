@@ -895,6 +895,20 @@ async function runSecurityAudit() {
     await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bmId}`, headers: { authorization: `Bearer ${adminToken}` } });
   });
 
+  await runSecTest('数据卷防明文密码泄露：挂载目录绝不留存 .initial_admin_password，启动自动清理历史遗留文件', async () => {
+    const { existsSync, writeFileSync } = await import('fs');
+    const { join } = await import('path');
+    const { DATA_DIR } = await import('../db/index.js');
+    const { seedDatabase } = await import('../db/seed.js');
+
+    const legacyPassFile = join(DATA_DIR, '.initial_admin_password');
+    writeFileSync(legacyPassFile, 'LEAKED_LEGACY_SECRET\n');
+    assert(existsSync(legacyPassFile), '前置模拟历史遗留密码文件存在');
+
+    seedDatabase();
+    assert(!existsSync(legacyPassFile), '启动 seedDatabase 必须自动清理数据卷中遗留的明文密码文件');
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

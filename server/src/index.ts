@@ -7,12 +7,12 @@ import multipart from '@fastify/multipart';
 import compress from '@fastify/compress';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'fs';
 import { isIP } from 'net';
 import crypto from 'crypto';
 
 import dbHelper, { initDatabase, flushAndCloseDatabase, DATA_DIR } from './db/index.js';
-import { seedDatabase } from './db/seed.js';
+import { seedDatabase, EPHEMERAL_INITIAL_PASSWORD_FILE } from './db/seed.js';
 import {
   getCachedIndexHtml,
   setCachedIndexHtml,
@@ -31,7 +31,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // 初始化数据库（异步，需要加载 WASM）
 await initDatabase();
-seedDatabase();
+const seedResult = seedDatabase();
 
 // 创建 Fastify 实例（收敛可信内网反代 IP，防止伪造 X-Forwarded-For 穿透防爆破限流）
 const fastify = Fastify({
@@ -188,6 +188,7 @@ if (!jwtSecret || jwtSecret === 'zenlink-dev-secret-change-in-production') {
     }
     if (existsSync(secretFile)) {
       jwtSecret = readFileSync(secretFile, 'utf-8').trim();
+      try { chmodSync(secretFile, 0o600); } catch {}
     } else if (existsSync(legacySecretFile)) {
       jwtSecret = readFileSync(legacySecretFile, 'utf-8').trim();
       try {
@@ -378,7 +379,18 @@ if (process.env.NODE_ENV !== 'test') {
   try {
     await fastify.listen({ port: PORT, host: HOST });
     console.log(`\n🚀 ZenLink Server 运行在 http://localhost:${PORT}`);
-    console.log(`📁 数据库位置: server/data/zenlink.db\n`);
+    console.log(`📁 数据库位置: ${DATA_DIR}/zenlink.db`);
+    if (seedResult.initialAdminPassword) {
+      console.log('\n================================================================');
+      console.log('🔐 [首次启动] 已自动生成随机初始管理员密码（未写入挂载目录，防止泄露）：');
+      console.log('👤 用户名: admin');
+      console.log(`🔑 初始管理员密码: ${seedResult.initialAdminPassword}`);
+      console.log(`📋 容器内临时读取: docker exec zenlink cat ${EPHEMERAL_INITIAL_PASSWORD_FILE}`);
+      console.log('⚠️  请立即登录后台修改密码（改密后临时密码文件将自动销毁）');
+      console.log('================================================================\n');
+    } else {
+      console.log('');
+    }
   } catch (err) {
     fastify.log.error(err);
     process.exit(1);
