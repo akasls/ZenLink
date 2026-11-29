@@ -1294,8 +1294,14 @@
 
     modalCloseBtn.addEventListener('click', closeBookmarkModal);
     modalCancelBtn.addEventListener('click', closeBookmarkModal);
+    // 仅当按下和松开均在遮罩背景上时才关闭，防止在输入框内划选文字拖出卡片边界误关闭
+    let modalMouseDownOnOverlay = false;
+    modalOverlay.addEventListener('mousedown', (e) => {
+      modalMouseDownOnOverlay = e.target === modalOverlay;
+    });
     modalOverlay.addEventListener('click', (e) => {
-      if (e.target === modalOverlay) closeBookmarkModal();
+      if (e.target === modalOverlay && modalMouseDownOnOverlay) closeBookmarkModal();
+      modalMouseDownOnOverlay = false;
     });
 
     modalSubmitBtn.addEventListener('click', async () => {

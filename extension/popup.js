@@ -42,7 +42,201 @@ const state = {
   // 浏览器当前活动标签页
   activeTab: null,
   isSyncing: false,
+  currentView: 'main', // 'login' | 'main' | 'add' | 'noteEdit' | 'settings'
 };
+
+// ==================== 失焦防丢：全视图草稿自动持久化 ====================
+// 普通表单/搜索/AI 输入草稿存于 chrome.storage.local；
+// 登录密码与 2FA 仅存于内存级 chrome.storage.session（绝不落盘，登录成功或关闭浏览器即清空）
+const DRAFT_STORAGE_KEY = 'zenlinkUiDraft';
+const LOGIN_SECRET_DRAFT_KEY = 'zenlinkLoginSecretDraft';
+
+const draftState = {
+  timer: null,
+  initialized: false,
+  loginRequireTotp: false,
+  pendingBookmarkCategoryId: '',
+  pendingNoteCategoryId: '',
+};
+
+function hasSessionStorage() {
+  return typeof chrome !== 'undefined' && !!(chrome.storage && chrome.storage.session);
+}
+
+function resolveSafeFaviconPreview(rawFav) {
+  const trimmed = (rawFav || '').trim();
+  if (!trimmed) return 'icons/icon16.png';
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return `${state.serverUrl}${trimmed}`;
+  }
+  if (isSafeHttpUrl(trimmed) || /^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(trimmed)) {
+    return trimmed;
+  }
+  return 'icons/icon16.png';
+}
+
+function setSubmitButtonLabel(btn, text) {
+  if (!btn || !text) return;
+  const textEl = btn.querySelector('.btn-text');
+  if (textEl) {
+    textEl.textContent = text;
+  } else {
+    btn.textContent = text;
+  }
+}
+
+function resizeAiPromptInput() {
+  if (!elements.aiPromptInput) return;
+  elements.aiPromptInput.style.height = 'auto';
+  elements.aiPromptInput.style.height = Math.min(Math.max(elements.aiPromptInput.scrollHeight, 44), 120) + 'px';
+}
+
+function buildLocalDraftPayload() {
+  const payload = {
+    activeView: state.currentView || 'main',
+    searchQuery: state.searchQuery || '',
+    notesSearchQuery: state.notesSearchQuery || '',
+    aiPromptDraft: elements.aiPromptInput ? elements.aiPromptInput.value : '',
+    aiConversationId: state.aiConversationId || null,
+    aiSessionTitle: state.currentAiTitle || '新对话',
+    updatedAt: Date.now(),
+  };
+
+  if (state.currentView === 'login') {
+    payload.loginDraft = {
+      serverUrl: elements.serverUrlInput ? elements.serverUrlInput.value : '',
+      username: elements.loginUsernameInput ? elements.loginUsernameInput.value : '',
+      requireTotp: !!draftState.loginRequireTotp,
+    };
+  }
+
+  if (state.currentView === 'add') {
+    payload.addBookmarkDraft = {
+      editingBookmarkId: state.editingBookmarkId || null,
+      url: elements.bmUrl ? elements.bmUrl.value : '',
+      title: elements.bmTitle ? elements.bmTitle.value : '',
+      categoryId: elements.bmCategory ? elements.bmCategory.value : '',
+      description: elements.bmDesc ? elements.bmDesc.value : '',
+      favicon: elements.bmFavicon ? elements.bmFavicon.value : '',
+      isPrivate: elements.bmPrivate ? !!elements.bmPrivate.checked : false,
+    };
+  }
+
+  if (state.currentView === 'noteEdit') {
+    payload.noteEditDraft = {
+      editingNoteId: state.editingNoteId || null,
+      title: elements.noteTitleInput ? elements.noteTitleInput.value : '',
+      categoryId: elements.noteCategoryInput ? elements.noteCategoryInput.value : '',
+      tags: elements.noteTagsInput ? elements.noteTagsInput.value : '',
+      content: elements.noteContentInput ? elements.noteContentInput.value : '',
+      isPinned: elements.notePinnedInput ? !!elements.notePinnedInput.checked : false,
+    };
+  }
+
+  return payload;
+}
+
+function buildLoginSecretDraftPayload() {
+  if (state.currentView !== 'login') return null;
+  const password = elements.loginPasswordInput ? elements.loginPasswordInput.value : '';
+  const totpCode = elements.loginTotpInput ? elements.loginTotpInput.value : '';
+  if (!password && !totpCode) return null;
+  return { password, totpCode, updatedAt: Date.now() };
+}
+
+function flushDraftSave() {
+  if (!draftState.initialized) return;
+  if (draftState.timer) {
+    clearTimeout(draftState.timer);
+    draftState.timer = null;
+  }
+  try {
+    const localDraft = buildLocalDraftPayload();
+    if (chrome && chrome.storage && chrome.storage.local) {
+      chrome.storage.local.set({ [DRAFT_STORAGE_KEY]: localDraft });
+    }
+    if (hasSessionStorage()) {
+      const secretDraft = buildLoginSecretDraftPayload();
+      if (secretDraft) {
+        chrome.storage.session.set({ [LOGIN_SECRET_DRAFT_KEY]: secretDraft });
+      } else {
+        chrome.storage.session.remove([LOGIN_SECRET_DRAFT_KEY]);
+      }
+    }
+  } catch (e) {
+    console.warn('保存输入草稿失败:', e);
+  }
+}
+
+function scheduleDraftSave(immediate = false) {
+  if (!draftState.initialized) return;
+  if (immediate) {
+    flushDraftSave();
+    return;
+  }
+  if (draftState.timer) clearTimeout(draftState.timer);
+  draftState.timer = setTimeout(() => {
+    draftState.timer = null;
+    flushDraftSave();
+  }, 60);
+}
+
+async function loadSavedDrafts() {
+  let localDraft = null;
+  let secretDraft = null;
+  try {
+    const res = await chrome.storage.local.get([DRAFT_STORAGE_KEY]);
+    if (res && res[DRAFT_STORAGE_KEY] && typeof res[DRAFT_STORAGE_KEY] === 'object') {
+      localDraft = res[DRAFT_STORAGE_KEY];
+    }
+  } catch (e) {}
+  if (hasSessionStorage()) {
+    try {
+      const sRes = await chrome.storage.session.get([LOGIN_SECRET_DRAFT_KEY]);
+      if (sRes && sRes[LOGIN_SECRET_DRAFT_KEY] && typeof sRes[LOGIN_SECRET_DRAFT_KEY] === 'object') {
+        secretDraft = sRes[LOGIN_SECRET_DRAFT_KEY];
+      }
+    } catch (e) {}
+  }
+  return { localDraft, secretDraft };
+}
+
+async function clearLoginDraft() {
+  draftState.loginRequireTotp = false;
+  if (elements.loginPasswordInput) elements.loginPasswordInput.value = '';
+  if (elements.loginTotpInput) elements.loginTotpInput.value = '';
+  if (hasSessionStorage()) {
+    try {
+      await chrome.storage.session.remove([LOGIN_SECRET_DRAFT_KEY]);
+    } catch (e) {}
+  }
+  flushDraftSave();
+}
+
+async function clearAllDrafts() {
+  draftState.loginRequireTotp = false;
+  state.searchQuery = '';
+  state.notesSearchQuery = '';
+  state.editingBookmarkId = null;
+  state.editingNoteId = null;
+  state.aiConversationId = null;
+  state.currentAiTitle = '新对话';
+  if (elements.searchInput) elements.searchInput.value = '';
+  if (elements.btnClearSearch) elements.btnClearSearch.classList.add('hidden');
+  if (elements.notesSearchInput) elements.notesSearchInput.value = '';
+  if (elements.btnClearNotesSearch) elements.btnClearNotesSearch.classList.add('hidden');
+  if (elements.aiPromptInput) elements.aiPromptInput.value = '';
+  if (elements.loginPasswordInput) elements.loginPasswordInput.value = '';
+  if (elements.loginTotpInput) elements.loginTotpInput.value = '';
+  try {
+    await chrome.storage.local.remove([DRAFT_STORAGE_KEY]);
+  } catch (e) {}
+  if (hasSessionStorage()) {
+    try {
+      await chrome.storage.session.remove([LOGIN_SECRET_DRAFT_KEY]);
+    } catch (e) {}
+  }
+}
 
 // DOM 元素快速引用
 const elements = {
@@ -176,6 +370,7 @@ function showToast(message, duration = 2200) {
 }
 
 function switchView(viewName) {
+  state.currentView = viewName;
   Object.keys(elements.views).forEach((name) => {
     if (elements.views[name]) {
       if (name === viewName) {
@@ -389,8 +584,23 @@ async function init() {
   enableSmoothDragAndWheel(elements.subcategoryPills);
   bindEvents();
 
-  // 2. 检查登录态
+  // 2. 读取已保存草稿（防止弹窗失焦关闭后输入内容丢失）
+  const { localDraft, secretDraft } = await loadSavedDrafts();
+
+  // 3. 检查登录态
   if (state.serverUrl && state.token) {
+    // 恢复搜索关键词
+    if (localDraft && typeof localDraft.searchQuery === 'string' && localDraft.searchQuery) {
+      state.searchQuery = localDraft.searchQuery;
+      if (elements.searchInput) elements.searchInput.value = state.searchQuery;
+      if (elements.btnClearSearch) elements.btnClearSearch.classList.remove('hidden');
+    }
+    if (localDraft && typeof localDraft.notesSearchQuery === 'string' && localDraft.notesSearchQuery) {
+      state.notesSearchQuery = localDraft.notesSearchQuery;
+      if (elements.notesSearchInput) elements.notesSearchInput.value = state.notesSearchQuery;
+      if (elements.btnClearNotesSearch) elements.btnClearNotesSearch.classList.remove('hidden');
+    }
+
     switchView('main');
     switchModule(state.activeModule);
     renderCategoryPills();
@@ -398,7 +608,20 @@ async function init() {
     renderBookmarks();
     renderNotes();
 
-    // 3. 读取当前活动标签页
+    // 恢复 AI 输入草稿与最近会话
+    if (localDraft && typeof localDraft.aiPromptDraft === 'string' && localDraft.aiPromptDraft) {
+      if (elements.aiPromptInput) {
+        elements.aiPromptInput.value = localDraft.aiPromptDraft;
+        resizeAiPromptInput();
+      }
+    }
+    if (localDraft && localDraft.aiConversationId) {
+      state.aiConversationId = localDraft.aiConversationId;
+      updateAiSessionTitle(localDraft.aiSessionTitle || '对话');
+      openConversation(localDraft.aiConversationId, { preserveTitle: localDraft.aiSessionTitle });
+    }
+
+    // 4. 读取当前活动标签页
     getActiveWebTab().then((tab) => {
       if (tab) {
         state.activeTab = tab;
@@ -406,22 +629,38 @@ async function init() {
       }
     }).catch(() => {});
 
-    // 4. 后台静默增量拉取最新数据
+    // 5. 后台静默增量拉取最新数据
     silentSyncData();
     initAiSettings();
 
-    // 5. 检查是否存在右键菜单发起的「添加当前网页到书签」待处理任务
+    // 6. 检查是否存在右键菜单发起的「添加当前网页到书签」待处理任务（优先于草稿）
+    let handledPendingBookmark = false;
     try {
       const storedPending = await chrome.storage.local.get(['pendingAddBookmark']);
       if (storedPending && storedPending.pendingAddBookmark && Date.now() - storedPending.pendingAddBookmark.timestamp < 180000) {
         const pending = storedPending.pendingAddBookmark;
         await chrome.storage.local.remove(['pendingAddBookmark']);
         openAddBookmarkView(pending, false);
+        handledPendingBookmark = true;
       }
     } catch (e) {}
+
+    // 7. 恢复失焦关闭前正在编辑的子视图与表单草稿
+    if (!handledPendingBookmark && localDraft) {
+      if (localDraft.activeView === 'add' && localDraft.addBookmarkDraft) {
+        restoreAddBookmarkDraft(localDraft.addBookmarkDraft);
+      } else if (localDraft.activeView === 'noteEdit' && localDraft.noteEditDraft) {
+        restoreNoteEditDraft(localDraft.noteEditDraft);
+      } else if (localDraft.activeView === 'settings') {
+        openSettingsView();
+      }
+    }
   } else {
-    prepareLoginView(state.serverUrl || 'http://127.0.0.1:3000');
+    prepareLoginView(state.serverUrl || 'http://127.0.0.1:3000', localDraft && localDraft.loginDraft, secretDraft);
   }
+
+  draftState.initialized = true;
+  scheduleDraftSave(true);
 }
 
 function updateActiveTabBanners(tab) {
@@ -440,11 +679,30 @@ function updateActiveTabBanners(tab) {
   }
 }
 
-function prepareLoginView(defaultUrl) {
+function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
   switchView('login');
-  if (elements.serverUrlInput) elements.serverUrlInput.value = defaultUrl || '';
+  const savedServerUrl = loginDraft && typeof loginDraft.serverUrl === 'string' && loginDraft.serverUrl.trim()
+    ? loginDraft.serverUrl
+    : (defaultUrl || '');
+  if (elements.serverUrlInput) elements.serverUrlInput.value = savedServerUrl;
+  if (elements.loginUsernameInput) {
+    elements.loginUsernameInput.value = (loginDraft && typeof loginDraft.username === 'string') ? loginDraft.username : '';
+  }
+  if (elements.loginPasswordInput) {
+    elements.loginPasswordInput.value = (secretDraft && typeof secretDraft.password === 'string') ? secretDraft.password : '';
+  }
+  if (elements.loginTotpInput) {
+    elements.loginTotpInput.value = (secretDraft && typeof secretDraft.totpCode === 'string') ? secretDraft.totpCode : '';
+  }
   if (elements.loginAlert) elements.loginAlert.classList.add('hidden');
-  if (elements.totpGroup) elements.totpGroup.classList.add('hidden');
+  draftState.loginRequireTotp = !!(loginDraft && loginDraft.requireTotp);
+  if (elements.totpGroup) {
+    if (draftState.loginRequireTotp) {
+      elements.totpGroup.classList.remove('hidden');
+    } else {
+      elements.totpGroup.classList.add('hidden');
+    }
+  }
 }
 
 // ==================== 模块切换 (左下角 Dock) ====================
@@ -594,6 +852,21 @@ async function silentSyncData() {
       renderBookmarks();
       renderNotes();
       updateFooterStat();
+
+      // 若用户当前正在编辑表单且分类列表刚同步回来，无损刷新下拉选项并保留当前选中值
+      if (state.currentView === 'add' && elements.bmCategory) {
+        const curVal = elements.bmCategory.value || draftState.pendingBookmarkCategoryId || '';
+        renderBookmarkCategoryOptions(curVal);
+        if (elements.bmCategory.value) draftState.pendingBookmarkCategoryId = '';
+      }
+      if (state.currentView === 'noteEdit' && elements.noteCategoryInput) {
+        const curVal = elements.noteCategoryInput.value || draftState.pendingNoteCategoryId || '';
+        renderNoteCategoryOptions();
+        if (curVal) {
+          elements.noteCategoryInput.value = curVal;
+          if (elements.noteCategoryInput.value) draftState.pendingNoteCategoryId = '';
+        }
+      }
     }
   } catch (err) {
     console.warn('静默同步失败:', err);
@@ -670,10 +943,12 @@ async function handleLogin(e) {
     });
 
     if (res && res.requireTotp) {
+      draftState.loginRequireTotp = true;
       if (elements.totpGroup) {
         elements.totpGroup.classList.remove('hidden');
         if (elements.loginTotpInput) elements.loginTotpInput.focus();
       }
+      scheduleDraftSave(true);
       showLoginAlert(res.message || '该账户已开启两步验证 (2FA)，请输入 6 位动态验证码', 'error');
       return;
     }
@@ -691,6 +966,7 @@ async function handleLogin(e) {
       showToast('登录成功，正在进入');
       switchView('main');
       switchModule('nav');
+      await clearLoginDraft();
       await loadData();
       initAiSettings();
     } else {
@@ -699,10 +975,12 @@ async function handleLogin(e) {
   } catch (err) {
     const msg = err.message || '登录失败';
     if (msg.includes('两步验证') || msg.includes('2FA') || msg.includes('TOTP') || msg.includes('totp')) {
+      draftState.loginRequireTotp = true;
       if (elements.totpGroup) {
         elements.totpGroup.classList.remove('hidden');
         elements.loginTotpInput.focus();
       }
+      scheduleDraftSave(true);
     }
     showLoginAlert(msg, 'error');
   } finally {
@@ -736,7 +1014,9 @@ async function handleLogout() {
     'cachedNotes',
     'cachedNoteCategories',
   ]);
+  await clearAllDrafts();
   prepareLoginView(state.serverUrl);
+  scheduleDraftSave(true);
   showToast('已退出登录');
 }
 
@@ -1100,7 +1380,7 @@ function openNoteEditView(noteId = null) {
 
   if (noteId) {
     if (elements.noteEditHeaderTitle) elements.noteEditHeaderTitle.textContent = '编辑笔记';
-    if (elements.btnSubmitNote) elements.btnSubmitNote.textContent = '更新笔记';
+    setSubmitButtonLabel(elements.btnSubmitNote, '更新笔记');
     const note = state.notes.find(n => n.id === noteId);
     if (note) {
       if (elements.noteTitleInput) elements.noteTitleInput.value = note.title || '';
@@ -1113,7 +1393,7 @@ function openNoteEditView(noteId = null) {
     }
   } else {
     if (elements.noteEditHeaderTitle) elements.noteEditHeaderTitle.textContent = '新建笔记';
-    if (elements.btnSubmitNote) elements.btnSubmitNote.textContent = '保存笔记';
+    setSubmitButtonLabel(elements.btnSubmitNote, '保存笔记');
     if (elements.noteTitleInput) elements.noteTitleInput.value = '';
     if (elements.noteTagsInput) elements.noteTagsInput.value = '';
     if (elements.noteContentInput) elements.noteContentInput.value = '';
@@ -1121,9 +1401,37 @@ function openNoteEditView(noteId = null) {
     if (elements.noteCategoryInput) elements.noteCategoryInput.value = '';
   }
 
+  scheduleDraftSave(true);
+
   setTimeout(() => {
     if (elements.noteTitleInput) elements.noteTitleInput.focus();
   }, 80);
+}
+
+function restoreNoteEditDraft(draft) {
+  if (!draft || typeof draft !== 'object') return;
+  const noteId = draft.editingNoteId ? Number(draft.editingNoteId) : null;
+  state.editingNoteId = noteId;
+  switchView('noteEdit');
+  if (elements.noteEditAlert) elements.noteEditAlert.classList.add('hidden');
+
+  renderNoteCategoryOptions(noteId);
+
+  if (elements.noteEditHeaderTitle) {
+    elements.noteEditHeaderTitle.textContent = noteId ? '编辑笔记' : '新建笔记';
+  }
+  setSubmitButtonLabel(elements.btnSubmitNote, noteId ? '更新笔记' : '保存笔记');
+
+  if (elements.noteTitleInput) elements.noteTitleInput.value = draft.title || '';
+  if (elements.noteTagsInput) elements.noteTagsInput.value = draft.tags || '';
+  if (elements.noteContentInput) elements.noteContentInput.value = draft.content || '';
+  if (elements.notePinnedInput) elements.notePinnedInput.checked = !!draft.isPinned;
+  const noteCatVal = draft.categoryId != null ? String(draft.categoryId) : '';
+  draftState.pendingNoteCategoryId = noteCatVal;
+  if (elements.noteCategoryInput) {
+    elements.noteCategoryInput.value = noteCatVal;
+    if (elements.noteCategoryInput.value) draftState.pendingNoteCategoryId = '';
+  }
 }
 
 function renderNoteCategoryOptions(noteId) {
@@ -1187,6 +1495,7 @@ function insertMarkdownToEditor(type) {
   textarea.value = val.substring(0, start) + replacement + val.substring(end);
   textarea.focus();
   textarea.setSelectionRange(start + cursorOffset, start + cursorOffset);
+  scheduleDraftSave(true);
 }
 
 // AI 智能分析笔记正文生成标题与标签
@@ -1258,6 +1567,7 @@ ${content.slice(0, 2500)}`;
       if (Array.isArray(result.tags) && elements.noteTagsInput) {
         elements.noteTagsInput.value = result.tags.join(', ');
       }
+      scheduleDraftSave(true);
       showToast('✨ AI 已成功提炼标题与标签');
     } else {
       throw new Error('未能提取结构化数据');
@@ -1311,6 +1621,7 @@ async function handleQuickClipNote() {
     if (elements.noteContentInput) {
       elements.noteContentInput.value = `> 来源网页: [${tab.title || tab.url}](${tab.url})\n\n> (浏览器系统内部页面受安全策略限制无法读取正文，可在下方直接记录笔记)`;
     }
+    scheduleDraftSave(true);
     showToast('系统内部页面已载入网址，请直接记录');
     return;
   }
@@ -1420,6 +1731,7 @@ async function handleQuickClipNote() {
   if (elements.noteContentInput) {
     elements.noteContentInput.value = clipMarkdown;
   }
+  scheduleDraftSave(true);
 }
 
 // 提交保存笔记
@@ -1466,8 +1778,10 @@ async function handleNoteSubmit(e) {
 
     await chrome.storage.local.set({ cachedNotes: state.notes });
     renderNotes();
+    state.editingNoteId = null;
     switchView('main');
     switchModule('notes');
+    scheduleDraftSave(true);
   } catch (err) {
     showNoteEditAlert(err.message || '保存笔记失败', 'error');
   } finally {
@@ -1528,7 +1842,7 @@ function renderAiModelSelectOptions() {
   }
 }
 
-function startNewAiChat() {
+function startNewAiChat(silent = false) {
   state.aiConversationId = null;
   state.aiHistory = [];
   updateAiSessionTitle('新对话');
@@ -1538,10 +1852,12 @@ function startNewAiChat() {
   }
   if (elements.aiPromptInput) {
     elements.aiPromptInput.value = '';
-    elements.aiPromptInput.focus();
+    resizeAiPromptInput();
+    if (!silent) elements.aiPromptInput.focus();
   }
   closeAiHistoryDrawer();
-  showToast('已开启新对话');
+  scheduleDraftSave(true);
+  if (!silent) showToast('已开启新对话');
 }
 
 function appendAiMessage(role, content) {
@@ -1566,12 +1882,16 @@ async function sendAiMessage(userPrompt) {
   const prompt = (userPrompt || (elements.aiPromptInput ? elements.aiPromptInput.value : '')).trim();
   if (!prompt) return;
 
-  if (elements.aiPromptInput) elements.aiPromptInput.value = '';
+  if (elements.aiPromptInput) {
+    elements.aiPromptInput.value = '';
+    resizeAiPromptInput();
+  }
 
   // 若当前为新对话，更新副顶栏会话标题为首条问题摘要
   if (state.currentAiTitle === '新对话') {
     updateAiSessionTitle(prompt.slice(0, 16));
   }
+  scheduleDraftSave(true);
 
   appendAiMessage('user', prompt);
   state.aiHistory.push({ role: 'user', content: prompt });
@@ -1633,6 +1953,7 @@ async function sendAiMessage(userPrompt) {
           const parsed = JSON.parse(dataStr);
           if (parsed.conversation_id && !state.aiConversationId) {
             state.aiConversationId = parsed.conversation_id;
+            scheduleDraftSave(true);
           }
           if (parsed.text) {
             fullAnswer += parsed.text;
@@ -1738,12 +2059,15 @@ async function loadAiConversations() {
   }
 }
 
-async function openConversation(conversationId) {
+async function openConversation(conversationId, options = {}) {
   state.aiConversationId = conversationId;
   const targetConv = state.aiConversations.find(c => c.id === conversationId);
   if (targetConv) {
     updateAiSessionTitle(targetConv.title || '对话');
+  } else if (options && options.preserveTitle) {
+    updateAiSessionTitle(options.preserveTitle);
   }
+  scheduleDraftSave(true);
 
   if (elements.aiChatMessages) {
     elements.aiChatMessages.innerHTML = '<div class="text-center py-6 text-xs text-muted-foreground">正在加载消息历史...</div>';
@@ -1768,6 +2092,10 @@ async function openConversation(conversationId) {
       }
     }
   } catch (err) {
+    if (options && options.preserveTitle) {
+      startNewAiChat(true);
+      return;
+    }
     showToast(`加载消息失败: ${err.message}`);
   }
 }
@@ -1800,6 +2128,29 @@ async function clearAllConversations() {
 
 // ==================== 新增书签视图 ====================
 
+function renderBookmarkCategoryOptions(defaultSelected = '') {
+  if (!elements.bmCategory) return;
+  let catOptions = '<option value="">默认分类 (未归类)</option>';
+  const tops = getTopCategories();
+  const targetVal = defaultSelected != null ? String(defaultSelected) : '';
+
+  for (const top of tops) {
+    const isTopSel = targetVal === String(top.id) ? 'selected' : '';
+    catOptions += `<option value="${top.id}" ${isTopSel}>📁 ${escapeHtml(top.name)}</option>`;
+
+    const subs = getSubCategories(top.id);
+    for (const sub of subs) {
+      const isSubSel = targetVal === String(sub.id) ? 'selected' : '';
+      catOptions += `<option value="${sub.id}" ${isSubSel}>&nbsp;&nbsp;&nbsp;&nbsp;└ 📄 ${escapeHtml(sub.name)}</option>`;
+    }
+  }
+
+  elements.bmCategory.innerHTML = catOptions;
+  if (targetVal) {
+    elements.bmCategory.value = targetVal;
+  }
+}
+
 function openAddBookmarkView(targetOrTab = state.activeTab, isEdit = false) {
   state.editingBookmarkId = isEdit && targetOrTab ? targetOrTab.id : null;
   switchView('add');
@@ -1808,36 +2159,17 @@ function openAddBookmarkView(targetOrTab = state.activeTab, isEdit = false) {
   if (elements.addBookmarkHeaderTitle) {
     elements.addBookmarkHeaderTitle.textContent = isEdit ? '编辑导航书签' : '添加书签至导航';
   }
-  if (elements.btnSubmitAdd) {
-    elements.btnSubmitAdd.textContent = isEdit ? '更新书签' : '保存至导航';
+  setSubmitButtonLabel(elements.btnSubmitAdd, isEdit ? '更新书签' : '保存至导航');
+
+  let defaultSelected = '';
+  if (isEdit && targetOrTab && targetOrTab.category_id) {
+    defaultSelected = String(targetOrTab.category_id);
+  } else if (state.selectedSubCatId !== 'all') {
+    defaultSelected = String(state.selectedSubCatId);
+  } else if (state.selectedTopCatId !== 'all') {
+    defaultSelected = String(state.selectedTopCatId);
   }
-
-  if (elements.bmCategory) {
-    let catOptions = '<option value="">默认分类 (未归类)</option>';
-    const tops = getTopCategories();
-
-    let defaultSelected = '';
-    if (isEdit && targetOrTab && targetOrTab.category_id) {
-      defaultSelected = String(targetOrTab.category_id);
-    } else if (state.selectedSubCatId !== 'all') {
-      defaultSelected = String(state.selectedSubCatId);
-    } else if (state.selectedTopCatId !== 'all') {
-      defaultSelected = String(state.selectedTopCatId);
-    }
-
-    for (const top of tops) {
-      const isTopSel = defaultSelected === String(top.id) ? 'selected' : '';
-      catOptions += `<option value="${top.id}" ${isTopSel}>📁 ${escapeHtml(top.name)}</option>`;
-
-      const subs = getSubCategories(top.id);
-      for (const sub of subs) {
-        const isSubSel = defaultSelected === String(sub.id) ? 'selected' : '';
-        catOptions += `<option value="${sub.id}" ${isSubSel}>&nbsp;&nbsp;&nbsp;&nbsp;└ 📄 ${escapeHtml(sub.name)}</option>`;
-      }
-    }
-
-    elements.bmCategory.innerHTML = catOptions;
-  }
+  renderBookmarkCategoryOptions(defaultSelected);
 
   if (isEdit && targetOrTab) {
     if (elements.bmUrl) elements.bmUrl.value = targetOrTab.url || '';
@@ -1845,26 +2177,20 @@ function openAddBookmarkView(targetOrTab = state.activeTab, isEdit = false) {
     if (elements.bmDesc) elements.bmDesc.value = targetOrTab.description || '';
     if (elements.bmFavicon) elements.bmFavicon.value = targetOrTab.favicon || '';
     if (elements.bmFaviconPreview) {
-      const rawFav = (targetOrTab.favicon || '').trim();
-      let safeFav = 'icons/icon16.png';
-      if (rawFav.startsWith('/') && !rawFav.startsWith('//')) {
-        safeFav = `${state.serverUrl}${rawFav}`;
-      } else if (isSafeHttpUrl(rawFav) || /^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(rawFav)) {
-        safeFav = rawFav;
-      }
-      elements.bmFaviconPreview.src = safeFav;
+      elements.bmFaviconPreview.src = resolveSafeFaviconPreview(targetOrTab.favicon || '');
       elements.bmFaviconPreview.onerror = () => { elements.bmFaviconPreview.src = 'icons/icon16.png'; };
     }
     if (elements.bmPrivate) elements.bmPrivate.checked = !!targetOrTab.is_private;
   } else if (targetOrTab && targetOrTab.url) {
     if (elements.bmUrl) elements.bmUrl.value = targetOrTab.url || '';
     if (elements.bmTitle) elements.bmTitle.value = targetOrTab.title || '';
-    if (elements.bmFavicon) elements.bmFavicon.value = targetOrTab.favIconUrl || '';
+    const tabFav = targetOrTab.favicon || targetOrTab.favIconUrl || '';
+    if (elements.bmFavicon) elements.bmFavicon.value = tabFav;
     if (elements.bmFaviconPreview) {
-      elements.bmFaviconPreview.src = targetOrTab.favIconUrl || 'icons/icon16.png';
+      elements.bmFaviconPreview.src = resolveSafeFaviconPreview(tabFav);
       elements.bmFaviconPreview.onerror = () => { elements.bmFaviconPreview.src = 'icons/icon16.png'; };
     }
-    if (elements.bmDesc) elements.bmDesc.value = '';
+    if (elements.bmDesc) elements.bmDesc.value = targetOrTab.description || '';
     if (elements.bmPrivate) elements.bmPrivate.checked = false;
   } else {
     if (elements.bmUrl) elements.bmUrl.value = '';
@@ -1875,9 +2201,41 @@ function openAddBookmarkView(targetOrTab = state.activeTab, isEdit = false) {
     if (elements.bmPrivate) elements.bmPrivate.checked = false;
   }
 
+  scheduleDraftSave(true);
+
   setTimeout(() => {
     if (elements.bmTitle) elements.bmTitle.focus();
   }, 80);
+}
+
+function restoreAddBookmarkDraft(draft) {
+  if (!draft || typeof draft !== 'object') return;
+  const bmId = draft.editingBookmarkId ? Number(draft.editingBookmarkId) : null;
+  const isEdit = !!bmId;
+  state.editingBookmarkId = bmId;
+  switchView('add');
+  if (elements.addAlert) elements.addAlert.classList.add('hidden');
+
+  if (elements.addBookmarkHeaderTitle) {
+    elements.addBookmarkHeaderTitle.textContent = isEdit ? '编辑导航书签' : '添加书签至导航';
+  }
+  setSubmitButtonLabel(elements.btnSubmitAdd, isEdit ? '更新书签' : '保存至导航');
+  const bmCatVal = draft.categoryId != null ? String(draft.categoryId) : '';
+  draftState.pendingBookmarkCategoryId = bmCatVal;
+  renderBookmarkCategoryOptions(bmCatVal);
+  if (elements.bmCategory && elements.bmCategory.value) {
+    draftState.pendingBookmarkCategoryId = '';
+  }
+
+  if (elements.bmUrl) elements.bmUrl.value = draft.url || '';
+  if (elements.bmTitle) elements.bmTitle.value = draft.title || '';
+  if (elements.bmDesc) elements.bmDesc.value = draft.description || '';
+  if (elements.bmFavicon) elements.bmFavicon.value = draft.favicon || '';
+  if (elements.bmFaviconPreview) {
+    elements.bmFaviconPreview.src = resolveSafeFaviconPreview(draft.favicon || '');
+    elements.bmFaviconPreview.onerror = () => { elements.bmFaviconPreview.src = 'icons/icon16.png'; };
+  }
+  if (elements.bmPrivate) elements.bmPrivate.checked = !!draft.isPrivate;
 }
 
 async function fetchMetaForActiveTab() {
@@ -1902,10 +2260,10 @@ async function fetchMetaForActiveTab() {
       if (meta.title && elements.bmTitle) elements.bmTitle.value = meta.title;
       if (meta.description && elements.bmDesc) elements.bmDesc.value = meta.description;
       if (meta.favicon && elements.bmFavicon) {
-        const favUrl = meta.favicon.startsWith('/') ? `${state.serverUrl}${meta.favicon}` : meta.favicon;
         elements.bmFavicon.value = meta.favicon;
-        if (elements.bmFaviconPreview) elements.bmFaviconPreview.src = favUrl;
+        if (elements.bmFaviconPreview) elements.bmFaviconPreview.src = resolveSafeFaviconPreview(meta.favicon);
       }
+      scheduleDraftSave(true);
       showToast(res.aiUsed ? '已由 AI 提炼精准标题与简介' : '已成功抓取网站元信息');
     }
   } catch (err) {
@@ -1958,8 +2316,10 @@ async function handleAddSubmit(e) {
       renderCategoryPills();
       renderSubCategoryPills();
       renderBookmarks();
+      state.editingBookmarkId = null;
       switchView('main');
       switchModule('nav');
+      scheduleDraftSave(true);
       showToast('✅ 书签已成功更新');
     } else {
       const res = await request('/api/bookmarks', {
@@ -1974,8 +2334,10 @@ async function handleAddSubmit(e) {
         renderCategoryPills();
         renderSubCategoryPills();
         renderBookmarks();
+        state.editingBookmarkId = null;
         switchView('main');
         switchModule('nav');
+        scheduleDraftSave(true);
       } else {
         throw new Error('保存失败，服务端未返回有效结果');
       }
@@ -2002,6 +2364,7 @@ function showAddAlert(msg, type = 'error') {
 
 async function openSettingsView() {
   switchView('settings');
+  scheduleDraftSave(true);
   if (elements.stServerUrl) elements.stServerUrl.textContent = state.serverUrl || '--';
   if (elements.stUsername) elements.stUsername.textContent = (state.user && state.user.username) || '已连接';
 
@@ -2037,9 +2400,11 @@ async function openSettingsView() {
 // ==================== 事件监听绑定 ====================
 
 function bindEvents() {
-  // 1. 登录表单
+  // 1. 登录表单（输入时实时保存草稿，防止切换窗口复制密码/2FA 导致浮窗关闭丢数据）
   if (elements.loginForm) {
     elements.loginForm.addEventListener('submit', handleLogin);
+    elements.loginForm.addEventListener('input', () => scheduleDraftSave(false));
+    elements.loginForm.addEventListener('change', () => scheduleDraftSave(true));
   }
 
   // 2. 顶栏操作
@@ -2141,6 +2506,7 @@ function bindEvents() {
         else elements.btnClearSearch.classList.add('hidden');
       }
       renderBookmarks();
+      scheduleDraftSave(false);
     });
   }
   if (elements.btnClearSearch) {
@@ -2149,6 +2515,7 @@ function bindEvents() {
       state.searchQuery = '';
       elements.btnClearSearch.classList.add('hidden');
       renderBookmarks();
+      scheduleDraftSave(true);
     });
   }
 
@@ -2164,6 +2531,7 @@ function bindEvents() {
         else elements.btnClearNotesSearch.classList.add('hidden');
       }
       renderNotes();
+      scheduleDraftSave(false);
     });
   }
   if (elements.btnClearNotesSearch) {
@@ -2172,22 +2540,29 @@ function bindEvents() {
       state.notesSearchQuery = '';
       elements.btnClearNotesSearch.classList.add('hidden');
       renderNotes();
+      scheduleDraftSave(true);
     });
   }
   if (elements.btnBackFromNote) {
     elements.btnBackFromNote.addEventListener('click', () => {
+      state.editingNoteId = null;
       switchView('main');
       switchModule('notes');
+      scheduleDraftSave(true);
     });
   }
   if (elements.btnCancelNote) {
     elements.btnCancelNote.addEventListener('click', () => {
+      state.editingNoteId = null;
       switchView('main');
       switchModule('notes');
+      scheduleDraftSave(true);
     });
   }
   if (elements.noteEditForm) {
     elements.noteEditForm.addEventListener('submit', handleNoteSubmit);
+    elements.noteEditForm.addEventListener('input', () => scheduleDraftSave(false));
+    elements.noteEditForm.addEventListener('change', () => scheduleDraftSave(true));
   }
   if (elements.btnAiGenerateNoteMeta) {
     elements.btnAiGenerateNoteMeta.addEventListener('click', handleAiGenerateNoteMeta);
@@ -2225,8 +2600,8 @@ function bindEvents() {
       }
     });
     elements.aiPromptInput.addEventListener('input', () => {
-      elements.aiPromptInput.style.height = 'auto';
-      elements.aiPromptInput.style.height = Math.min(Math.max(elements.aiPromptInput.scrollHeight, 44), 120) + 'px';
+      resizeAiPromptInput();
+      scheduleDraftSave(false);
     });
   }
   if (elements.aiComposerBox) {
@@ -2253,14 +2628,18 @@ function bindEvents() {
   // 8. 新增书签表单事件
   if (elements.btnBackFromAdd) {
     elements.btnBackFromAdd.addEventListener('click', () => {
+      state.editingBookmarkId = null;
       switchView('main');
       switchModule('nav');
+      scheduleDraftSave(true);
     });
   }
   if (elements.btnCancelAdd) {
     elements.btnCancelAdd.addEventListener('click', () => {
+      state.editingBookmarkId = null;
       switchView('main');
       switchModule('nav');
+      scheduleDraftSave(true);
     });
   }
   if (elements.btnFetchMeta) {
@@ -2268,19 +2647,24 @@ function bindEvents() {
   }
   if (elements.addForm) {
     elements.addForm.addEventListener('submit', handleAddSubmit);
+    elements.addForm.addEventListener('input', () => scheduleDraftSave(false));
+    elements.addForm.addEventListener('change', () => scheduleDraftSave(true));
   }
   if (elements.bmFavicon) {
     elements.bmFavicon.addEventListener('input', (e) => {
       const val = e.target.value.trim();
       if (elements.bmFaviconPreview) {
-        elements.bmFaviconPreview.src = val || 'icons/icon16.png';
+        elements.bmFaviconPreview.src = resolveSafeFaviconPreview(val);
       }
     });
   }
 
   // 9. 设置视图事件
   if (elements.btnBackFromSettings) {
-    elements.btnBackFromSettings.addEventListener('click', () => switchView('main'));
+    elements.btnBackFromSettings.addEventListener('click', () => {
+      switchView('main');
+      scheduleDraftSave(true);
+    });
   }
   if (elements.stOpenSidepanel) {
     elements.stOpenSidepanel.addEventListener('change', async (e) => {
@@ -2343,6 +2727,15 @@ function bindEvents() {
       openAddBookmarkView(msg.data, false);
     }
   });
+
+  // 11. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushDraftSave();
+    }
+  });
+  window.addEventListener('pagehide', flushDraftSave);
+  window.addEventListener('blur', flushDraftSave);
 }
 
 // 页面 DOM 加载完毕后启动

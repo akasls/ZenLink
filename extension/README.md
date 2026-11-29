@@ -1,18 +1,22 @@
-# ZenLink Chrome 快捷扩展助手
+# ZenLink 浏览器快捷扩展助手 (MV3)
 
-专为 **ZenLink 个人网址导航与知识工作台** 打造的浏览器快捷扩展（基于 Chrome Manifest V3 规范），支持快速连接任意自建 ZenLink 服务端、一键收藏当前网页、即时搜索与浏览书签。
+专为 **ZenLink 个人网址导航与知识工作台** 打造的官方配套浏览器扩展（基于 Chrome Manifest V3 规范），支持快速连接任意自建 ZenLink 服务端，集 **一键收藏书签 · 在线云笔记剪藏 · 多引擎划词翻译 · 多模型 AI 对话** 于一体。
+
+- **📦 一键下载最新扩展包**：[**zenlink-extension-latest.zip**](https://github.com/akasls/ZenLink/releases/latest/download/zenlink-extension-latest.zip)
+- **📋 查看历史版本**：[GitHub Releases](https://github.com/akasls/ZenLink/releases)
 
 ---
 
 ## 🌟 核心特性
 
 - 🔗 **自建服务自由连接**：支持输入任意自建 ZenLink 实例地址（公网域名、内网 IP、Localhost 均可）。
-- 🔐 **安全认证与 2FA 支持**：支持管理员账号密码登录与 TOTP 两步验证码，Token 安全加密保存在浏览器本地。
-- ⚡ **一键极速收藏**：自动读取当前活动标签页的 URL、网页标题与高清 Favicon 图标。
-- 🤖 **AI / 自动元数据提取**：支持调用服务端的网站爬虫与大模型元数据提炼引擎，一键精炼地道中文简介与核心品牌名称。
-- 🔍 **即时搜索与分类筛选**：在扩展弹窗内随心搜索书签（支持标题、描述、URL 模糊匹配），支持横向滑动胶囊分类筛选。
-- 🖱️ **右键上下文菜单快速收藏**：无需点开插件弹窗，在任意网页右键即可选择「添加当前网页至 ZenLink」或「添加链接至 ZenLink」。
-- 🌓 **原生暗黑/明亮主题自适应**：根据您的系统偏好无缝切换暗黑与浅色模式。
+- 📌 **侧边栏 / 浮窗双模式 + 草稿防丢失**：默认在浏览器侧边栏常驻打开（点击网页其他区域不关闭）；浮窗模式下自动保存登录、书签、笔记、AI 与搜索草稿（密码/2FA 仅存内存级 `chrome.storage.session` 不落盘），重新点开自动恢复。
+- 🔐 **安全认证与 2FA 支持**：支持管理员账号密码登录与 TOTP 两步验证码，Token 安全保存在浏览器本地。
+- ⚡ **一键收藏与 AI 元数据提炼**：自动读取当前标签页 URL、标题与图标，支持右键菜单快捷收藏及服务端 AI 自动提炼标题与简介。
+- 📝 **网页智能剪藏与 Markdown 云笔记**：一键提取当前网页正文并转为 Markdown，支持快捷排版工具条与 AI 生成标题/标签。
+- 🌐 **多引擎网页划词翻译**：网页选中文字即刻弹出悬浮翻译，支持 Google / Microsoft / Baidu / ZenLink 自建 AI 多引擎对比。
+- 🤖 **内置多模型 AI 工作台**：支持流式输出、模型切换与历史会话管理。
+- 🌓 **原生暗黑/明亮主题自适应**：与 ZenLink 主站保持一致的极简 Zinc 炭黑视觉体系。
 
 ---
 
@@ -20,16 +24,18 @@
 
 适用于 **Google Chrome**、**Microsoft Edge**、**Brave**、**Arc**、**Vivaldi** 等所有 Chromium 内核浏览器：
 
-1. **打开浏览器扩展管理页面**：
+1. **获取扩展程序目录（二选一）**：
+   - **直接下载（推荐）**：下载 [**zenlink-extension-latest.zip**](https://github.com/akasls/ZenLink/releases/latest/download/zenlink-extension-latest.zip) 并解压到任意固定目录；
+   - **源码用户**：直接使用本仓库下的 `extension/` 文件夹。
+2. **打开浏览器扩展管理页面**：
    - **Chrome**: 在地址栏输入 `chrome://extensions/` 并按回车。
    - **Edge**: 在地址栏输入 `edge://extensions/` 并按回车。
-2. **开启「开发者模式」**：
-   - 在扩展管理页面的右上角（Edge 为左侧或右上角），将 **「开发者模式 (Developer mode)」** 开关打开。
-3. **加载已解压的扩展程序**：
-   - 点击左上角的 **「加载已解压的扩展程序 (Load unpacked)」** 按钮。
-   - 在弹出的文件夹选择框中，选择本项目下的 **`extension`** 文件夹（即包含 `manifest.json` 的目录）。
-4. **固定到工具栏**：
-   - 点击浏览器右上角的扩展拼图图标 🧩，找到 **ZenLink 快捷助手**，点击图钉 📌 按钮将其固定到工具栏，方便随时调用！
+3. **开启「开发者模式」**：
+   - 在扩展管理页面右上角（Edge 为左侧或右上角），打开 **「开发者模式 (Developer mode)」** 开关。
+4. **加载已解压的扩展程序**：
+   - 点击 **「加载已解压的扩展程序 (Load unpacked)」**，选择解压后的目录（即包含 `manifest.json` 的目录）。
+5. **固定到工具栏**：
+   - 点击浏览器右上角的扩展拼图图标 🧩，将 **ZenLink 快捷助手** 固定到工具栏，按 `Alt + Z`（macOS 为 `Option + Z`）随时呼出。
 
 ---
 

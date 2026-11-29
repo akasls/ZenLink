@@ -7,12 +7,13 @@
 **极简、高速、单容器自托管的个人工作台 — 网址导航 · Markdown 云笔记 · 多模型 AI 助手 · 浏览器扩展**
 
 [![Build Docker Image](https://img.shields.io/github/actions/workflow/status/akasls/ZenLink/docker-build.yml?style=flat-square&label=Docker%20Build&logo=githubactions&logoColor=white)](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml)
+[![Extension Release](https://img.shields.io/github/v/release/akasls/ZenLink?style=flat-square&label=Extension&logo=googlechrome&logoColor=white&color=18181b)](https://github.com/akasls/ZenLink/releases/latest)
 [![GHCR](https://img.shields.io/badge/GHCR-ghcr.io%2Fakasls%2Fzenlink-18181b?style=flat-square&logo=docker&logoColor=white)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
 [![Platform](https://img.shields.io/badge/Arch-amd64%20%7C%20arm64-3f3f46?style=flat-square)](https://github.com/akasls/ZenLink/pkgs/container/zenlink)
 [![Node](https://img.shields.io/badge/Node.js-22%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/License-MIT-52525b?style=flat-square)](LICENSE)
 
-[核心特性](#-核心特性) · [Docker 部署](#-docker-快速部署) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
+[核心特性](#-核心特性) · [Docker 部署](#-docker-快速部署) · [浏览器扩展](#-浏览器扩展chrome--edge) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
 
 </div>
 
@@ -27,6 +28,21 @@
 | 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持 SSE 流式输出、自定义角色与无痕模式 |
 | 🛡️ **生产级安全基线** | 全量 SQL 参数化、SSRF 私网与 DNS Rebinding 防护、严格 CSP/CORS、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录 |
 | ⚡ **轻量高性能架构** | Vue 3 + TypeScript + Tailwind CSS + Radix Vue + Fastify + sql.js (WASM SQLite)，支持 Brotli/Gzip、弱 ETag 协商缓存与 PWA 安装 |
+| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展，支持侧边栏与浮窗双模式、一键收藏书签、网页剪藏云笔记、多引擎划词翻译、AI 流式对话与输入草稿防丢失 |
+
+---
+
+## 🧩 浏览器扩展（Chrome / Edge）
+
+ZenLink 提供官方配套 **Manifest V3 浏览器扩展**（适用 Chrome、Edge、Brave、Arc、Vivaldi 等所有 Chromium 内核浏览器），开箱连接你的自建服务：
+
+- **一键下载最新扩展包**：[**下载 zenlink-extension-latest.zip**](https://github.com/akasls/ZenLink/releases/latest/download/zenlink-extension-latest.zip) · [查看全部历史版本 (Releases)](https://github.com/akasls/ZenLink/releases)
+- **安装步骤（30 秒完成）**：
+  1. 下载上方 ZIP 压缩包并解压到本地固定目录（例如 `D:\ZenLink-Extension` 或 `~/zenlink-extension`）；
+  2. 打开浏览器扩展管理页（Chrome 访问 `chrome://extensions/`，Edge 访问 `edge://extensions/`），开启 **开发者模式**；
+  3. 点击 **加载已解压的扩展程序**，选择刚才解压出来的目录（内含 `manifest.json`）；
+  4. 点击浏览器右上角扩展图标固定 **ZenLink 快捷助手**，填写你的 ZenLink 服务地址与管理员账号即可使用（快捷键 `Alt + Z` / `Option + Z`）。
+- **核心能力**：侧边栏/浮窗双模式（默认侧边栏常驻不失焦，浮窗模式自动保存草稿防丢失）、右键网页快速收藏、网页正文智能剪藏存为云笔记、多引擎划词翻译（Google / Microsoft / Baidu / 自建 AI）、内置多模型 AI 流式对话。更多细节见 [extension/README.md](extension/README.md)。
 
 ---
 
@@ -237,6 +253,7 @@ npm run test:smoke   # 运行骨干链路冒烟测试
 
 ### v1.2.2 (2026-11-29)
 
+- **浏览器扩展 v1.2.7 与自动发包下载**：新增 GitHub Actions 扩展包自动构建与 Releases 发布流，在 README 顶部及专区提供一键下载直链；修复浮窗失焦关闭后输入内容丢失问题（全视图草稿自动保存与恢复，登录密码/2FA 仅存于内存级 `chrome.storage.session` 不落盘），补充浏览器启动时侧边栏状态同步并修复页面内弹窗拖拽选字误关闭。
 - **纯净首次安装与空态引导**：首次建库仅初始化管理员账号，不再预置默认分类与示例书签；主界面新增空导航引导提示与未分类书签独立展示区，页脚版权信息更新为 `Copyright 2026 ZenLink · GitHub`。
 - **全量安全审计与纵深加固**：
   - **私有资源与接口隔离**：私有书签 Favicon 物理隔离至 `data/favicons_private/`（`0700` 权限，纳入 `.gitignore` / `.dockerignore`），拦截子串域名绕过与任意 `?icon=` 公网代理；加密分享在验密前隐藏原标题；`/api/settings` 改为严格白名单输出；AI/R2 接口阻断将已保存密钥跨源外发；SPA fallback 仅放行 `GET`/`HEAD`。

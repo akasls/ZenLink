@@ -96,12 +96,19 @@ async function injectContentScriptToAllTabs() {
   } catch (e) {}
 }
 
-// 扩展安装或更新时注册
+// 扩展安装、更新或浏览器启动时同步侧边栏偏好与右键菜单
 chrome.runtime.onInstalled.addListener(() => {
   initSidePanelPreference();
   setupContextMenus();
   injectContentScriptToAllTabs();
 });
+
+if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onStartup) {
+  chrome.runtime.onStartup.addListener(() => {
+    initSidePanelPreference();
+    setupContextMenus();
+  });
+}
 
 // Service Worker 启动阶段即刻执行，确保右键菜单立即更新生效
 setupContextMenus();
