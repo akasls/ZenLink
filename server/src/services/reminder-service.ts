@@ -1,0 +1,1092 @@
+import crypto from 'crypto';
+import dbHelper, { saveDatabase } from '../db/index.js';
+import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
+
+export type ReminderType = 'todo' | 'subscription';
+export type ReminderStatus = 'pending' | 'completed';
+export type ReminderPriority = 'low' | 'medium' | 'high';
+export type BillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'once';
+export type NotifyChannel = 'telegram' | 'bark';
+
+export interface ReminderItem {
+  id: string;
+  type: ReminderType;
+  title: string;
+  notes: string;
+  status: ReminderStatus;
+  priority: ReminderPriority;
+  due_at: string | null;
+  remind_at: string | null;
+  advance_days: number;
+  billing_cycle: BillingCycle;
+  price: number | null;
+  currency: string;
+  auto_renew: boolean;
+  notify_channels: NotifyChannel[];
+  last_notified_at: string | null;
+  source: 'manual' | 'ai';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NotifySettings {
+  tg_enabled: boolean;
+  tg_bot_token: string;
+  tg_chat_id: string;
+  tg_api_base: string;
+  bark_enabled: boolean;
+  bark_url: string;
+  bark_group: string;
+  bark_sound: string;
+  public_base_url: string;
+}
+
+export interface CreateReminderInput {
+  type?: ReminderType;
+  title: string;
+  notes?: string;
+  priority?: ReminderPriority;
+  due_at?: string | null;
+  remind_at?: string | null;
+  advance_days?: number;
+  billing_cycle?: BillingCycle;
+  price?: number | null;
+  currency?: string;
+  auto_renew?: boolean;
+  notify_channels?: NotifyChannel[];
+  source?: 'manual' | 'ai';
+}
+
+export const SECRET_MASK = '••••••••••••••••';
+
+export function isMaskedSecret(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  return s === '' || s === SECRET_MASK || s.includes('••••');
+}
+
+function getOriginSafe(urlStr: string): string {
+  try {
+    return new URL(urlStr.trim()).origin.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+export function maskBarkUrl(rawUrl: string): string {
+  const s = (rawUrl || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    const segs = u.pathname.split('/').filter(Boolean);
+    if (segs.length >= 1) {
+      const key = segs[0];
+      const maskedKey = key.length > 6 ? `${key.slice(0, 3)}••••${key.slice(-2)}` : SECRET_MASK;
+      return `${u.origin}/${maskedKey}${segs.length > 1 ? '/' + segs.slice(1).join('/') : ''}`;
+    }
+    return u.origin;
+  } catch {
+    return SECRET_MASK;
+  }
+}
+
+export function getRawNotifySettings(): NotifySettings {
+  const rows = dbHelper.all('SELECT key, value FROM reminder_notify_settings') as Array<{ key: string; value: string }>;
+  const map: Record<string, string> = {};
+  for (const r of rows) {
+    map[r.key] = r.value;
+  }
+  return {
+    tg_enabled: map.tg_enabled === 'true',
+    tg_bot_token: map.tg_bot_token || '',
+    tg_chat_id: map.tg_chat_id || '',
+    tg_api_base: map.tg_api_base || 'https://api.telegram.org',
+    bark_enabled: map.bark_enabled === 'true',
+    bark_url: map.bark_url || '',
+    bark_group: map.bark_group || 'ZenLink',
+    bark_sound: map.bark_sound || '',
+    public_base_url: map.public_base_url || '',
+  };
+}
+
+export function getMaskedNotifySettings(): NotifySettings & {
+  has_tg_token: boolean;
+  has_bark_url: boolean;
+} {
+  const raw = getRawNotifySettings();
+  return {
+    ...raw,
+    tg_bot_token: raw.tg_bot_token ? SECRET_MASK : '',
+    bark_url: raw.bark_url ? maskBarkUrl(raw.bark_url) : '',
+    has_tg_token: !!raw.tg_bot_token,
+    has_bark_url: !!raw.bark_url,
+  };
+}
+
+export function saveNotifySettings(input: Partial<NotifySettings>): NotifySettings {
+  const prev = getRawNotifySettings();
+
+  const nextTgEnabled = input.tg_enabled !== undefined ? Boolean(input.tg_enabled) : prev.tg_enabled;
+  const nextTgApiBase = (input.tg_api_base !== undefined ? String(input.tg_api_base) : prev.tg_api_base)
+    .trim()
+    .replace(/\/+$/, '') || 'https://api.telegram.org';
+  if (!isSafeUrl(nextTgApiBase)) {
+    throw new Error('Telegram API 地址不合法或指向受保护的内网/环回地址');
+  }
+
+  let nextTgToken = prev.tg_bot_token;
+  if (input.tg_bot_token !== undefined) {
+    const incoming = String(input.tg_bot_token).trim();
+    if (incoming === '') {
+      nextTgToken = '';
+    } else if (isMaskedSecret(incoming)) {
+      if (getOriginSafe(prev.tg_api_base) !== getOriginSafe(nextTgApiBase)) {
+        throw new Error('修改 Telegram API 地址时请重新填写 Bot Token，防止凭据跨源外发');
+      }
+      nextTgToken = prev.tg_bot_token;
+    } else {
+      nextTgToken = incoming;
+    }
+  }
+
+  const nextTgChatId = input.tg_chat_id !== undefined ? String(input.tg_chat_id).trim() : prev.tg_chat_id;
+
+  const nextBarkEnabled = input.bark_enabled !== undefined ? Boolean(input.bark_enabled) : prev.bark_enabled;
+  let nextBarkUrl = prev.bark_url;
+  if (input.bark_url !== undefined) {
+    const incoming = String(input.bark_url).trim().replace(/\/+$/, '');
+    if (incoming === '') {
+      nextBarkUrl = '';
+    } else if (isMaskedSecret(incoming)) {
+      if (getOriginSafe(prev.bark_url) !== getOriginSafe(incoming)) {
+        throw new Error('修改 Bark 服务器域名时请重新填写完整推送地址，防止凭据跨源外发');
+      }
+      nextBarkUrl = prev.bark_url;
+    } else {
+      if (!isSafeUrl(incoming)) {
+        throw new Error('Bark 推送地址不合法或指向受保护的内网/环回地址');
+      }
+      nextBarkUrl = incoming;
+    }
+  }
+
+  const nextBarkGroup = (input.bark_group !== undefined ? String(input.bark_group) : prev.bark_group).trim() || 'ZenLink';
+  const nextBarkSound = (input.bark_sound !== undefined ? String(input.bark_sound) : prev.bark_sound).trim();
+
+  let nextPublicBaseUrl = prev.public_base_url;
+  if (input.public_base_url !== undefined) {
+    const rawPublic = String(input.public_base_url).trim().replace(/\/+$/, '');
+    if (rawPublic === '') {
+      nextPublicBaseUrl = '';
+    } else {
+      let parsed: URL | null = null;
+      try {
+        parsed = new URL(rawPublic);
+      } catch {
+        parsed = null;
+      }
+      if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || /[<>"'\s]/.test(rawPublic)) {
+        throw new Error('站点访问地址格式不合法，仅支持 http:// 或 https:// 协议');
+      }
+      nextPublicBaseUrl = parsed.origin;
+    }
+  }
+
+  const entries: Array<[string, string]> = [
+    ['tg_enabled', nextTgEnabled ? 'true' : 'false'],
+    ['tg_bot_token', nextTgToken],
+    ['tg_chat_id', nextTgChatId],
+    ['tg_api_base', nextTgApiBase],
+    ['bark_enabled', nextBarkEnabled ? 'true' : 'false'],
+    ['bark_url', nextBarkUrl],
+    ['bark_group', nextBarkGroup],
+    ['bark_sound', nextBarkSound],
+    ['public_base_url', nextPublicBaseUrl],
+  ];
+
+  dbHelper.transaction(() => {
+    for (const [k, v] of entries) {
+      dbHelper.run(
+        `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))`,
+        [k, v]
+      );
+    }
+  });
+  saveDatabase();
+
+  return getRawNotifySettings();
+}
+
+export function normalizeIsoDate(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  const s = raw.trim();
+  if (!s) return null;
+  // 若仅传 YYYY-MM-DD，默认取当天上午 09:00 本地时间
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(`${s}T09:00:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const d = new Date(s);
+  return Number.isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+export function computeRemindAt(
+  dueAtIso: string | null,
+  explicitRemindAtIso: string | null,
+  advanceDays: number
+): string | null {
+  if (explicitRemindAtIso) return explicitRemindAtIso;
+  if (!dueAtIso) return null;
+  const dueMs = new Date(dueAtIso).getTime();
+  if (Number.isNaN(dueMs)) return null;
+  const days = Math.max(0, Math.min(365, Math.floor(advanceDays || 0)));
+  if (days === 0) return dueAtIso;
+  return new Date(dueMs - days * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export function advanceDateByCycle(isoStr: string, cycle: BillingCycle): string {
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return new Date().toISOString();
+  const next = new Date(d.getTime());
+  if (cycle === 'weekly') {
+    next.setDate(next.getDate() + 7);
+  } else if (cycle === 'monthly') {
+    next.setMonth(next.getMonth() + 1);
+  } else if (cycle === 'quarterly') {
+    next.setMonth(next.getMonth() + 3);
+  } else if (cycle === 'yearly') {
+    next.setFullYear(next.getFullYear() + 1);
+  }
+  return next.toISOString();
+}
+
+export function serializeReminderRow(row: any): ReminderItem {
+  let channels: NotifyChannel[] = ['telegram', 'bark'];
+  try {
+    const parsed = JSON.parse(row.notify_channels || '[]');
+    if (Array.isArray(parsed)) {
+      channels = parsed.filter((c): c is NotifyChannel => c === 'telegram' || c === 'bark');
+    }
+  } catch {}
+  return {
+    id: String(row.id),
+    type: row.type === 'subscription' ? 'subscription' : 'todo',
+    title: String(row.title || ''),
+    notes: String(row.notes || ''),
+    status: row.status === 'completed' ? 'completed' : 'pending',
+    priority: row.priority === 'high' || row.priority === 'low' ? row.priority : 'medium',
+    due_at: row.due_at || null,
+    remind_at: row.remind_at || null,
+    advance_days: Number(row.advance_days) || 0,
+    billing_cycle: (['weekly', 'monthly', 'quarterly', 'yearly', 'once'].includes(row.billing_cycle)
+      ? row.billing_cycle
+      : 'monthly') as BillingCycle,
+    price: row.price !== null && row.price !== undefined && row.price !== '' ? Number(row.price) : null,
+    currency: String(row.currency || 'CNY'),
+    auto_renew: row.auto_renew !== 0,
+    notify_channels: channels,
+    last_notified_at: row.last_notified_at || null,
+    source: row.source === 'ai' ? 'ai' : 'manual',
+    created_at: String(row.created_at || ''),
+    updated_at: String(row.updated_at || ''),
+  };
+}
+
+export function createReminderRecord(input: CreateReminderInput): ReminderItem {
+  const id = crypto.randomUUID();
+  const type: ReminderType = input.type === 'subscription' ? 'subscription' : 'todo';
+  const title = String(input.title || '').trim().slice(0, 120);
+  if (!title) {
+    throw new Error('标题不能为空');
+  }
+  const notes = String(input.notes || '').trim().slice(0, 1000);
+  const priority: ReminderPriority =
+    input.priority === 'high' || input.priority === 'low' ? input.priority : 'medium';
+  const dueAt = normalizeIsoDate(input.due_at);
+  const advanceDays =
+    input.advance_days !== undefined && Number.isFinite(Number(input.advance_days))
+      ? Math.max(0, Math.min(365, Math.floor(Number(input.advance_days))))
+      : type === 'subscription'
+        ? 3
+        : 0;
+  const explicitRemind = normalizeIsoDate(input.remind_at);
+  const remindAt = computeRemindAt(dueAt, explicitRemind, advanceDays);
+  const billingCycle: BillingCycle =
+    input.billing_cycle && ['weekly', 'monthly', 'quarterly', 'yearly', 'once'].includes(input.billing_cycle)
+      ? input.billing_cycle
+      : 'monthly';
+  const price =
+    input.price !== undefined && input.price !== null && Number.isFinite(Number(input.price)) && Number(input.price) >= 0
+      ? Number(input.price)
+      : null;
+  const currency = String(input.currency || 'CNY').trim().toUpperCase().slice(0, 8) || 'CNY';
+  const autoRenew = input.auto_renew !== false ? 1 : 0;
+  const channels: NotifyChannel[] = Array.isArray(input.notify_channels)
+    ? input.notify_channels.filter((c): c is NotifyChannel => c === 'telegram' || c === 'bark')
+    : ['telegram', 'bark'];
+  const source = input.source === 'ai' ? 'ai' : 'manual';
+
+  dbHelper.run(
+    `INSERT INTO reminders (
+      id, type, title, notes, status, priority, due_at, remind_at, advance_days,
+      billing_cycle, price, currency, auto_renew, notify_channels, source
+    ) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      id,
+      type,
+      title,
+      notes,
+      priority,
+      dueAt,
+      remindAt,
+      advanceDays,
+      billingCycle,
+      price,
+      currency,
+      autoRenew,
+      JSON.stringify(channels),
+      source,
+    ]
+  );
+  saveDatabase();
+
+  const row = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+  return serializeReminderRow(row);
+}
+
+function escapeHtml(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getOrCreateActionSecret(): string {
+  const row = dbHelper.get(
+    `SELECT value FROM reminder_notify_settings WHERE key = 'internal_action_secret'`
+  ) as { value?: string } | undefined;
+  if (row && row.value && row.value.length >= 32) {
+    return row.value;
+  }
+  const secret = crypto.randomBytes(32).toString('hex');
+  dbHelper.run(
+    `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES ('internal_action_secret', ?, datetime('now'))`,
+    [secret]
+  );
+  saveDatabase();
+  return secret;
+}
+
+export type QuickActionKind = 'done' | 'renew';
+
+export function createReminderActionCode(
+  reminderId: string,
+  action: QuickActionKind,
+  ttlSeconds = 30 * 86400,
+  expectedDueStamp = 0
+): string {
+  const exp = Math.floor(Date.now() / 1000) + Math.max(60, ttlSeconds);
+  const stamp = Number.isFinite(expectedDueStamp) && expectedDueStamp > 0 ? Math.floor(expectedDueStamp) : 0;
+  const payload = `${reminderId}.${action}.${exp}.${stamp}`;
+  const sig = crypto
+    .createHmac('sha256', getOrCreateActionSecret())
+    .update(payload)
+    .digest('hex')
+    .slice(0, 32);
+  return `${payload}.${sig}`;
+}
+
+export function verifyReminderActionCode(
+  code: string
+): { reminderId: string; action: QuickActionKind; expectedDueStamp: number } | null {
+  const parts = String(code || '').trim().split('.');
+  if (parts.length !== 5) return null;
+  const [reminderId, action, expStr, stampStr, sigHex] = parts;
+  if (!/^[0-9a-f-]{36}$/i.test(reminderId)) return null;
+  if (action !== 'done' && action !== 'renew') return null;
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return null;
+  const expectedDueStamp = Number(stampStr);
+  if (!Number.isFinite(expectedDueStamp) || expectedDueStamp < 0) return null;
+  if (!/^[0-9a-f]{32}$/i.test(sigHex)) return null;
+
+  const expectedHex = crypto
+    .createHmac('sha256', getOrCreateActionSecret())
+    .update(`${reminderId}.${action}.${expStr}.${stampStr}`)
+    .digest('hex')
+    .slice(0, 32);
+
+  try {
+    const a = Buffer.from(sigHex, 'hex');
+    const b = Buffer.from(expectedHex, 'hex');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return { reminderId, action, expectedDueStamp };
+}
+
+export function completeOrRenewReminderById(
+  id: string,
+  action: QuickActionKind,
+  expectedDueStamp = 0
+): { reminder: ReminderItem; statusLabel: string } | null {
+  const row = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+  if (!row) return null;
+  const existing = serializeReminderRow(row);
+
+  if (action === 'done' || existing.type !== 'subscription' || existing.billing_cycle === 'once') {
+    dbHelper.run(
+      `UPDATE reminders SET status = 'completed', updated_at = datetime('now') WHERE id = ?`,
+      [id]
+    );
+    saveDatabase();
+    const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    const serialized = serializeReminderRow(updated);
+    return {
+      reminder: serialized,
+      statusLabel: existing.type === 'subscription' ? '已完成续费（不再提醒）' : '已完成待办',
+    };
+  }
+
+  // 幂等防重放：若该周期的 due_at 已经顺延，重复刷新确认页不会再次推进周期
+  if (expectedDueStamp > 0) {
+    const curStamp = existing.due_at ? Math.floor(new Date(existing.due_at).getTime() / 1000) : 0;
+    if (curStamp !== expectedDueStamp) {
+      return {
+        reminder: existing,
+        statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(existing.due_at)}`,
+      };
+    }
+  }
+
+  const baseDue = existing.due_at || new Date().toISOString();
+  const nextDue = advanceDateByCycle(baseDue, existing.billing_cycle);
+  const nextRemind = computeRemindAt(nextDue, null, existing.advance_days);
+  dbHelper.run(
+    `UPDATE reminders
+     SET status = 'pending', due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
+     WHERE id = ?`,
+    [nextDue, nextRemind, id]
+  );
+  saveDatabase();
+  const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+  const serialized = serializeReminderRow(updated);
+  return {
+    reminder: serialized,
+    statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(serialized.due_at)}`,
+  };
+}
+
+export async function sendTelegramPush(
+  title: string,
+  body: string,
+  settings?: NotifySettings,
+  item?: ReminderItem
+): Promise<void> {
+  const cfg = settings || getRawNotifySettings();
+  if (!cfg.tg_bot_token || !cfg.tg_chat_id) {
+    throw new Error('请先配置 Telegram Bot Token 与 Chat ID');
+  }
+  const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
+  if (!isSafeUrl(apiBase)) {
+    throw new Error('Telegram API 地址不合法');
+  }
+  const text = `<b>${escapeHtml(title)}</b>\n${escapeHtml(body)}`;
+  const reqBody: Record<string, any> = {
+    chat_id: cfg.tg_chat_id,
+    text,
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  };
+
+  if (item) {
+    const isSub = item.type === 'subscription';
+    const action: QuickActionKind = isSub ? 'renew' : 'done';
+    const btnText = isSub ? '✅ 已完成续费' : '✅ 已完成待办';
+    reqBody.reply_markup = {
+      inline_keyboard: [[{ text: btnText, callback_data: `zr:${action}:${item.id}` }]],
+    };
+  }
+
+  const res = await safeFetch(
+    `${apiBase}/bot${cfg.tg_bot_token}/sendMessage`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(reqBody),
+      signal: AbortSignal.timeout(15000),
+    },
+    0
+  );
+  const respText = await getBoundedResponseText(res, 64 * 1024);
+  let json: any = null;
+  try {
+    json = JSON.parse(respText);
+  } catch {}
+  if (!res.ok || !json?.ok) {
+    throw new Error(`Telegram 推送失败: ${json?.description || `HTTP ${res.status}`}`);
+  }
+}
+
+export async function sendBarkPush(
+  title: string,
+  body: string,
+  settings?: NotifySettings,
+  actionUrl?: string
+): Promise<void> {
+  const cfg = settings || getRawNotifySettings();
+  if (!cfg.bark_url) {
+    throw new Error('请先配置 Bark 推送地址');
+  }
+  const barkUrl = cfg.bark_url.trim().replace(/\/+$/, '');
+  if (!isSafeUrl(barkUrl)) {
+    throw new Error('Bark 推送地址不合法');
+  }
+
+  const payload: Record<string, string> = {
+    title,
+    body,
+    group: cfg.bark_group || 'ZenLink',
+  };
+  if (cfg.bark_sound) {
+    payload.sound = cfg.bark_sound;
+  }
+  if (actionUrl && /^https?:\/\//i.test(actionUrl)) {
+    payload.url = actionUrl;
+  }
+
+  const res = await safeFetch(
+    barkUrl,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(15000),
+    },
+    1
+  );
+  const respText = await getBoundedResponseText(res, 32 * 1024);
+  if (!res.ok) {
+    throw new Error(`Bark 推送失败 (HTTP ${res.status}): ${respText.slice(0, 120)}`);
+  }
+}
+
+export function formatReminderTimeCn(isoStr: string | null): string {
+  if (!isoStr) return '未设置时间';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export async function dispatchReminderPush(
+  item: ReminderItem,
+  originFallback?: string
+): Promise<{ sent: NotifyChannel[]; errors: string[] }> {
+  const cfg = getRawNotifySettings();
+  const sent: NotifyChannel[] = [];
+  const errors: string[] = [];
+
+  const isSub = item.type === 'subscription';
+  const pushTitle = isSub ? `🔔 订阅续费提醒：${item.title}` : `✅ 待办提醒：${item.title}`;
+  const lines: string[] = [];
+  if (item.due_at) {
+    lines.push(`${isSub ? '到期时间' : '截止时间'}：${formatReminderTimeCn(item.due_at)}`);
+  }
+  if (isSub && item.price !== null) {
+    const cycleMap: Record<string, string> = {
+      weekly: '每周',
+      monthly: '每月',
+      quarterly: '每季',
+      yearly: '每年',
+      once: '一次性',
+    };
+    lines.push(`费用：${item.currency} ${item.price} (${cycleMap[item.billing_cycle] || item.billing_cycle})`);
+  }
+  if (item.notes) {
+    lines.push(`备注：${item.notes}`);
+  }
+  const actionKind: QuickActionKind = isSub ? 'renew' : 'done';
+  const actionLabel = isSub ? '已完成续费' : '已完成待办';
+  const baseUrl = (cfg.public_base_url || originFallback || '').trim().replace(/\/+$/, '');
+  const dueStamp = isSub && item.due_at ? Math.floor(new Date(item.due_at).getTime() / 1000) : 0;
+  const actionUrl =
+    baseUrl && /^https?:\/\//i.test(baseUrl)
+      ? `${baseUrl}/api/reminders/quick-action/${createReminderActionCode(item.id, actionKind, 30 * 86400, dueStamp)}`
+      : undefined;
+
+  const baseBody = lines.join('\n') || '来自 ZenLink 智能提醒';
+  const tgBody = baseBody;
+  const barkBody = actionUrl ? `${baseBody}\n👉 点击通知自动标记「${actionLabel}」` : baseBody;
+
+  if (cfg.tg_enabled && item.notify_channels.includes('telegram')) {
+    try {
+      await sendTelegramPush(pushTitle, tgBody, cfg, item);
+      sent.push('telegram');
+    } catch (e: any) {
+      errors.push(e?.message || 'Telegram 推送失败');
+    }
+  }
+  if (cfg.bark_enabled && item.notify_channels.includes('bark')) {
+    try {
+      await sendBarkPush(pushTitle, barkBody, cfg, actionUrl);
+      sent.push('bark');
+    } catch (e: any) {
+      errors.push(e?.message || 'Bark 推送失败');
+    }
+  }
+
+  return { sent, errors };
+}
+
+export function handleTelegramCallbackData(callbackData: string): {
+  ok: boolean;
+  message: string;
+  reminder?: ReminderItem;
+} {
+  const m = String(callbackData || '').trim().match(/^zr:(done|renew):([0-9a-f-]{36})$/i);
+  if (!m) {
+    return { ok: false, message: '无效的操作指令' };
+  }
+  const action = m[1].toLowerCase() as QuickActionKind;
+  const id = m[2];
+  const res = completeOrRenewReminderById(id, action);
+  if (!res) {
+    return { ok: false, message: '该提醒已删除或不存在' };
+  }
+  return {
+    ok: true,
+    message: `✅ ${res.statusLabel}`,
+    reminder: res.reminder,
+  };
+}
+
+let tgPollTimer: NodeJS.Timeout | null = null;
+let isPollingTg = false;
+
+export async function pollTelegramCallbacksOnce(): Promise<void> {
+  if (isPollingTg) return;
+  const cfg = getRawNotifySettings();
+  if (!cfg.tg_enabled || !cfg.tg_bot_token) return;
+  const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
+  if (!isSafeUrl(apiBase)) return;
+
+  isPollingTg = true;
+  try {
+    const offsetRow = dbHelper.get(
+      `SELECT value FROM reminder_notify_settings WHERE key = 'internal_tg_offset'`
+    ) as { value?: string } | undefined;
+    let offset = Number(offsetRow?.value || 0);
+    if (!Number.isFinite(offset) || offset < 0) offset = 0;
+
+    const params = new URLSearchParams({
+      timeout: '0',
+      limit: '20',
+      allowed_updates: JSON.stringify(['callback_query']),
+    });
+    if (offset > 0) params.set('offset', String(offset));
+
+    const res = await safeFetch(
+      `${apiBase}/bot${cfg.tg_bot_token}/getUpdates?${params.toString()}`,
+      { method: 'GET', signal: AbortSignal.timeout(10000) },
+      0
+    );
+    const respText = await getBoundedResponseText(res, 256 * 1024);
+    if (!res.ok) return;
+    let json: any = null;
+    try {
+      json = JSON.parse(respText);
+    } catch {
+      return;
+    }
+    if (!json?.ok || !Array.isArray(json.result) || json.result.length === 0) return;
+
+    let maxUpdateId = offset - 1;
+    for (const upd of json.result) {
+      if (typeof upd.update_id === 'number' && upd.update_id > maxUpdateId) {
+        maxUpdateId = upd.update_id;
+      }
+      const cq = upd.callback_query;
+      if (!cq || typeof cq.data !== 'string' || !cq.data.startsWith('zr:')) continue;
+
+      const msgChatId = String(cq.message?.chat?.id ?? '');
+      const fromId = String(cq.from?.id ?? '');
+      const configuredChatId = cfg.tg_chat_id.trim();
+      const authorized =
+        !configuredChatId || msgChatId === configuredChatId || fromId === configuredChatId;
+
+      if (!authorized) {
+        await safeFetch(
+          `${apiBase}/bot${cfg.tg_bot_token}/answerCallbackQuery`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ callback_query_id: cq.id, text: '无权操作该提醒', show_alert: true }),
+            signal: AbortSignal.timeout(8000),
+          },
+          0
+        ).catch(() => {});
+        continue;
+      }
+
+      const result = handleTelegramCallbackData(cq.data);
+
+      await safeFetch(
+        `${apiBase}/bot${cfg.tg_bot_token}/answerCallbackQuery`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ callback_query_id: cq.id, text: result.message }),
+          signal: AbortSignal.timeout(8000),
+        },
+        0
+      ).catch(() => {});
+
+      if (result.ok && cq.message?.chat?.id && cq.message?.message_id) {
+        await safeFetch(
+          `${apiBase}/bot${cfg.tg_bot_token}/editMessageReplyMarkup`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: cq.message.chat.id,
+              message_id: cq.message.message_id,
+              reply_markup: { inline_keyboard: [[{ text: result.message, callback_data: 'noop' }]] },
+            }),
+            signal: AbortSignal.timeout(8000),
+          },
+          0
+        ).catch(() => {});
+      }
+    }
+
+    if (maxUpdateId >= offset) {
+      dbHelper.run(
+        `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES ('internal_tg_offset', ?, datetime('now'))`,
+        [String(maxUpdateId + 1)]
+      );
+      saveDatabase();
+    }
+  } catch {
+  } finally {
+    isPollingTg = false;
+  }
+}
+
+// ==================== 后台定时巡检调度器 ====================
+
+let schedulerTimer: NodeJS.Timeout | null = null;
+let isScanning = false;
+
+export async function runReminderScanOnce(): Promise<number> {
+  if (isScanning) return 0;
+  isScanning = true;
+  let notifiedCount = 0;
+  try {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const rows = dbHelper.all(
+      `SELECT * FROM reminders
+       WHERE status = 'pending'
+         AND (
+           (remind_at IS NOT NULL AND remind_at <= ?)
+           OR (remind_at IS NULL AND due_at IS NOT NULL AND due_at <= ?)
+         )`,
+      [nowIso, nowIso]
+    );
+
+    const cfg = getRawNotifySettings();
+    const hasAnyPush = cfg.tg_enabled || cfg.bark_enabled;
+
+    for (const row of rows) {
+      const item = serializeReminderRow(row);
+
+      // 1. 若尚未推送过当前周期，且启用了通知渠道，执行推送
+      if (!item.last_notified_at && hasAnyPush && item.notify_channels.length > 0) {
+        const result = await dispatchReminderPush(item);
+        if (result.sent.length > 0) {
+          dbHelper.run(
+            `UPDATE reminders SET last_notified_at = ?, updated_at = datetime('now') WHERE id = ?`,
+            [nowIso, item.id]
+          );
+          notifiedCount++;
+        }
+      }
+
+      // 2. 订阅续费：若已过 due_at 且开启了自动续期，自动顺延到下一周期并清零 last_notified_at
+      if (
+        item.type === 'subscription' &&
+        item.auto_renew &&
+        item.billing_cycle !== 'once' &&
+        item.due_at &&
+        new Date(item.due_at).getTime() <= now.getTime()
+      ) {
+        let nextDue = item.due_at;
+        let guard = 0;
+        while (new Date(nextDue).getTime() <= now.getTime() && guard < 24) {
+          nextDue = advanceDateByCycle(nextDue, item.billing_cycle);
+          guard++;
+        }
+        const nextRemind = computeRemindAt(nextDue, null, item.advance_days);
+        dbHelper.run(
+          `UPDATE reminders
+           SET due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
+           WHERE id = ?`,
+          [nextDue, nextRemind, item.id]
+        );
+      }
+    }
+
+    if (rows.length > 0) {
+      saveDatabase();
+    }
+  } catch (err) {
+    console.error('[ReminderScheduler] 巡检异常:', err);
+  } finally {
+    isScanning = false;
+  }
+  return notifiedCount;
+}
+
+export function startReminderScheduler(): void {
+  if (schedulerTimer || process.env.NODE_ENV === 'test') return;
+  // 服务启动 10 秒后首次巡检，之后每 60 秒检查一次到期提醒
+  setTimeout(() => {
+    runReminderScanOnce().catch(() => {});
+  }, 10_000);
+  schedulerTimer = setInterval(() => {
+    runReminderScanOnce().catch(() => {});
+  }, 60_000);
+  if (schedulerTimer.unref) schedulerTimer.unref();
+
+  // 每 6 秒轻量检查 Telegram 通知底部「已完成待办 / 已完成续费」按钮回调
+  if (!tgPollTimer) {
+    tgPollTimer = setInterval(() => {
+      pollTelegramCallbacksOnce().catch(() => {});
+    }, 6_000);
+    if (tgPollTimer.unref) tgPollTimer.unref();
+  }
+}
+
+export function stopReminderScheduler(): void {
+  if (schedulerTimer) {
+    clearInterval(schedulerTimer);
+    schedulerTimer = null;
+  }
+  if (tgPollTimer) {
+    clearInterval(tgPollTimer);
+    tgPollTimer = null;
+  }
+}
+
+// ==================== AI 对话快速新建待办/提醒意图识别 ====================
+
+const REMINDER_INTENT_PREFIX_RE =
+  /^(?:\/(?:todo|remind|reminder|sub)\s+|(?:请|帮我|给我|麻烦)?(?:设置|添加|新建|创建|记一下|记个|定个|定一个|加个|加一个)(?:[^？?\n]{0,80}?(?:待办|提醒|日程|任务|订阅|续费提醒|续费))|(?:请|帮我)?提醒我|(?:待办|提醒|续费提醒|订阅提醒)[:：\s])/i;
+
+const REMINDER_LEAD_STRIP_RE =
+  /^(?:\/(?:todo|remind|reminder|sub)\s+|(?:请|帮我|给我|麻烦)?(?:设置|添加|新建|创建|记一下|记个|定个|定一个|加个|加一个)(?:一个|条)?(?:待办|提醒|日程|任务|订阅|续费提醒)?|(?:请|帮我)?提醒我|(?:待办|提醒|续费提醒|订阅提醒)[:：\s])/i;
+
+const QUESTION_EXCLUDE_RE = /(?:怎么|如何|什么是|为什么|怎样|吗[？?]?$|[？?]$)/;
+
+export function hasExplicitReminderIntent(rawMsg: string): boolean {
+  const msg = rawMsg.trim();
+  if (!msg || msg.length > 300) return false;
+  if (/^\/(?:todo|remind|reminder|sub)\s+/i.test(msg)) return true;
+  if (QUESTION_EXCLUDE_RE.test(msg) && !/^(?:请|帮我)?(?:提醒我|设置|添加|新建)/.test(msg)) {
+    return false;
+  }
+  return REMINDER_INTENT_PREFIX_RE.test(msg);
+}
+
+/**
+ * 本地确定性自然语言解析兜底（支持常见中文/英文相对时间、具体日期、订阅周期与价格）
+ */
+export function parseReminderFromNaturalText(rawMsg: string, now = new Date()): CreateReminderInput | null {
+  const msg = rawMsg.trim();
+  if (!hasExplicitReminderIntent(msg)) return null;
+
+  const isSub =
+    /^\/sub\s+/i.test(msg) ||
+    /(?:订阅|续费|会员|VPS|域名|云服务|每月|每年|每季|包月|包年)/.test(msg);
+
+  // 1. 解析相对时间 / 具体日期时间
+  let dueDate: Date | null = null;
+  const base = new Date(now.getTime());
+
+  // N 分钟/小时/天后
+  const relMin = msg.match(/(\d+)\s*(?:分钟|分)\s*后/);
+  const relHour = msg.match(/(\d+)\s*(?:小时|钟头)\s*后/);
+  const relDay = msg.match(/(\d+)\s*天\s*后/);
+  if (relMin) {
+    dueDate = new Date(base.getTime() + Number(relMin[1]) * 60_000);
+  } else if (relHour) {
+    dueDate = new Date(base.getTime() + Number(relHour[1]) * 3600_000);
+  } else if (relDay) {
+    dueDate = new Date(base.getTime() + Number(relDay[1]) * 86400_000);
+    dueDate.setHours(9, 0, 0, 0);
+  }
+
+  // YYYY-MM-DD / YYYY年M月D日 / M月D日 / 每月D号
+  if (!dueDate) {
+    const fullDateMatch = msg.match(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/);
+    const mdMatch = msg.match(/(?<!\d)(\d{1,2})月(\d{1,2})[日号]/);
+    const monthlyDayMatch = msg.match(/每月\s*(\d{1,2})\s*[日号]/);
+    if (fullDateMatch) {
+      dueDate = new Date(Number(fullDateMatch[1]), Number(fullDateMatch[2]) - 1, Number(fullDateMatch[3]), 9, 0, 0, 0);
+    } else if (mdMatch) {
+      dueDate = new Date(base.getFullYear(), Number(mdMatch[1]) - 1, Number(mdMatch[2]), 9, 0, 0, 0);
+      if (dueDate.getTime() < base.getTime() - 3600_000) {
+        dueDate.setFullYear(dueDate.getFullYear() + 1);
+      }
+    } else if (monthlyDayMatch) {
+      const day = Math.min(28, Math.max(1, Number(monthlyDayMatch[1])));
+      dueDate = new Date(base.getFullYear(), base.getMonth(), day, 9, 0, 0, 0);
+      if (dueDate.getTime() <= base.getTime()) {
+        dueDate.setMonth(dueDate.getMonth() + 1);
+      }
+    } else if (/后天/.test(msg)) {
+      dueDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 2, 9, 0, 0, 0);
+    } else if (/明天/.test(msg)) {
+      dueDate = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1, 9, 0, 0, 0);
+    } else if (/今天|今晚|今早/.test(msg)) {
+      dueDate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), /今晚/.test(msg) ? 20 : 18, 0, 0, 0);
+    }
+  }
+
+  // 解析时刻 (下午3点半 / 15:30 / 晚上8点 / 上午10点)
+  const timeMatch = msg.match(/(上午|早上|中午|下午|晚上|今晚)?\s*(\d{1,2})\s*(?::|：|点)\s*(\d{1,2}|半)?/);
+  if (timeMatch) {
+    const period = timeMatch[1] || '';
+    let hour = Number(timeMatch[2]);
+    const minRaw = timeMatch[3];
+    const minute = minRaw === '半' ? 30 : minRaw ? Number(minRaw) : 0;
+    if ((period === '下午' || period === '晚上' || period === '今晚') && hour < 12) {
+      hour += 12;
+    } else if (period === '中午' && hour < 11) {
+      hour += 12;
+    }
+    if (hour >= 0 && hour <= 23 && minute >= 0 && minute <= 59) {
+      if (!dueDate) {
+        dueDate = new Date(base.getFullYear(), base.getMonth(), base.getDate(), hour, minute, 0, 0);
+        if (dueDate.getTime() <= base.getTime()) {
+          dueDate.setDate(dueDate.getDate() + 1);
+        }
+      } else {
+        dueDate.setHours(hour, minute, 0, 0);
+      }
+    }
+  }
+
+  // 2. 订阅周期与价格解析
+  let billingCycle: BillingCycle = 'monthly';
+  if (/每年|年付|包年/.test(msg)) billingCycle = 'yearly';
+  else if (/每季|季付/.test(msg)) billingCycle = 'quarterly';
+  else if (/每周|周付/.test(msg)) billingCycle = 'weekly';
+
+  let price: number | null = null;
+  let currency = 'CNY';
+  const priceMatch = msg.match(/(?:([$€£¥￥])\s*(\d+(?:\.\d{1,2})?))|(?:(\d+(?:\.\d{1,2})?)\s*(元|块|人民币|美元|刀|USD|CNY|EUR|HKD))/i);
+  if (priceMatch) {
+    if (priceMatch[1] && priceMatch[2]) {
+      price = Number(priceMatch[2]);
+      if (priceMatch[1] === '$') currency = 'USD';
+      else if (priceMatch[1] === '€') currency = 'EUR';
+    } else if (priceMatch[3]) {
+      price = Number(priceMatch[3]);
+      const unit = (priceMatch[4] || '').toUpperCase();
+      if (unit === '美元' || unit === '刀' || unit === 'USD') currency = 'USD';
+      else if (unit === 'EUR') currency = 'EUR';
+      else if (unit === 'HKD') currency = 'HKD';
+    }
+  }
+
+  const advMatch = msg.match(/提前\s*(\d+)\s*天/);
+  const advanceDays = advMatch ? Number(advMatch[1]) : isSub ? 3 : 0;
+
+  // 3. 提炼干净标题
+  let cleanTitle = msg
+    .replace(REMINDER_LEAD_STRIP_RE, '')
+    .replace(/^[：:，,\s]+/, '')
+    .replace(/(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?/g, '')
+    .replace(/(?<!\d)(\d{1,2})月(\d{1,2})[日号]/g, '')
+    .replace(/每月\s*\d{1,2}\s*[日号]/g, '')
+    .replace(/(?:今天|明天|后天|今晚|今早)/g, '')
+    .replace(/\d+\s*(?:分钟|分|小时|钟头|天)\s*后/g, '')
+    .replace(/(?:上午|早上|中午|下午|晚上)?\s*\d{1,2}\s*(?::|：|点)\s*(?:\d{1,2}|半)?/g, '')
+    .replace(/提前\s*\d+\s*天(?:提醒)?/g, '')
+    .replace(/(?:[$€£¥￥]\s*\d+(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?\s*(?:元|块|人民币|美元|刀|USD|CNY|EUR|HKD))/gi, '')
+    .replace(/(?:的)?(?:续费提醒|订阅提醒|待办提醒|提醒|待办)\s*$/g, '')
+    .replace(/^[：:，,、\s]+|[：:，,、。\s]+$/g, '')
+    .trim();
+
+  if (!cleanTitle) {
+    cleanTitle = msg.replace(REMINDER_LEAD_STRIP_RE, '').trim() || msg;
+  }
+
+  return {
+    type: isSub ? 'subscription' : 'todo',
+    title: cleanTitle.slice(0, 100),
+    due_at: dueDate ? dueDate.toISOString() : null,
+    advance_days: advanceDays,
+    billing_cycle: billingCycle,
+    price,
+    currency,
+    priority: /紧急|重要|务必|千万/.test(msg) ? 'high' : 'medium',
+    source: 'ai',
+  };
+}
+
+export function buildAiReminderSystemPrompt(): string {
+  const now = new Date();
+  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const localNowStr = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())} (${weekdays[now.getDay()]})`;
+
+  return `\n\n[ZenLink 待办与订阅提醒能力]
+当前系统时间：${localNowStr}。
+当且仅当用户明确要求创建、添加或设置待办事项、日程提醒或订阅续费提醒时（例如「提醒我明天下午3点开会」「加个待办：提交周报」「设置 Netflix 每月15号 68元续费提醒」），请正常简短回复确认，并在回复末尾附带一行标准标记（用户不会看到该标记，系统会自动入库并触发 TG/Bark 通知）：
+<!--ZENLINK_REMINDER:{"type":"todo","title":"简洁事项标题","due_at":"2026-12-01T15:00:00","advance_days":0,"billing_cycle":"monthly","price":null,"currency":"CNY","priority":"medium","notes":""}-->
+规则：
+- 若为订阅续费，type 设为 "subscription"，advance_days 默认 3，按需填 billing_cycle (weekly/monthly/quarterly/yearly/once)、price、currency；
+- due_at 使用当前本地时区的 ISO 格式（如 YYYY-MM-DDTHH:mm:ss），未指定时间时填 null；
+- 若用户只是普通聊天或咨询问题，切勿输出该标记。`;
+}
+
+export function extractAndStripAiReminderTag(fullText: string): {
+  cleanText: string;
+  parsedInput: CreateReminderInput | null;
+} {
+  const tagRe = /<!--\s*ZENLINK_REMINDER\s*:\s*(\{[\s\S]*?\})\s*-->/i;
+  const match = fullText.match(tagRe);
+  if (!match) {
+    return { cleanText: fullText, parsedInput: null };
+  }
+  const cleanText = fullText.replace(tagRe, '').trimEnd();
+  try {
+    const obj = JSON.parse(match[1]);
+    if (obj && typeof obj.title === 'string' && obj.title.trim()) {
+      return {
+        cleanText,
+        parsedInput: {
+          type: obj.type === 'subscription' ? 'subscription' : 'todo',
+          title: obj.title.trim(),
+          notes: typeof obj.notes === 'string' ? obj.notes : '',
+          priority: obj.priority === 'high' || obj.priority === 'low' ? obj.priority : 'medium',
+          due_at: typeof obj.due_at === 'string' ? obj.due_at : null,
+          remind_at: typeof obj.remind_at === 'string' ? obj.remind_at : null,
+          advance_days: Number.isFinite(Number(obj.advance_days)) ? Number(obj.advance_days) : undefined,
+          billing_cycle: obj.billing_cycle,
+          price: obj.price !== null && obj.price !== undefined && Number.isFinite(Number(obj.price)) ? Number(obj.price) : null,
+          currency: typeof obj.currency === 'string' ? obj.currency : 'CNY',
+          auto_renew: obj.auto_renew !== false,
+          source: 'ai',
+        },
+      };
+    }
+  } catch {}
+  return { cleanText, parsedInput: null };
+}

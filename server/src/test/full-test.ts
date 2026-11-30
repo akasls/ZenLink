@@ -8,6 +8,13 @@ import bcrypt from 'bcryptjs';
 import { existsSync } from 'fs';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import {
+  parseReminderFromNaturalText,
+  extractAndStripAiReminderTag,
+  hasExplicitReminderIntent,
+  createReminderActionCode,
+  handleTelegramCallbackData,
+} from '../services/reminder-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -1370,16 +1377,20 @@ async function runTests() {
     });
     assertEqual(upRes.statusCode, 201, '上传 PNG 应返回 201');
     const upData = JSON.parse(upRes.body);
-    assert(upData.item?.id && upData.url?.startsWith('/api/imgbed/raw/'), '应返回图片记录与访问 URL');
+    assert(upData.item?.id && upData.url === `/api/imgbed/v/${upData.item.id}`, '应返回图片记录与本站统一容灾 URL (/api/imgbed/v/:id)');
     assert(upData.markdown?.startsWith('![pixel.png]('), '应返回 Markdown 快捷格式');
     uploadedImgId = upData.item.id;
     uploadedImgUrl = upData.url;
+    const rawFileUrl = upData.replicas?.[0]?.url || `/api/imgbed/raw/${upData.item.storage_key}`;
 
-    // 公开访问已上传图片
-    const rawRes = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
-    assertEqual(rawRes.statusCode, 200, '公开访问本机图床文件应返回 200');
-    assertEqual(rawRes.headers['content-type'], 'image/png', 'Content-Type 应为 image/png');
-    assertEqual(rawRes.headers['x-content-type-options'], 'nosniff', '应带 nosniff 响应头');
+    // 公开访问已上传图片（容灾入口 & 原始路径均应返回 200）
+    const vRes = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
+    assertEqual(vRes.statusCode, 200, '公开访问统一容灾地址应返回 200');
+    assertEqual(vRes.headers['content-type'], 'image/png', 'Content-Type 应为 image/png');
+    assertEqual(vRes.headers['x-content-type-options'], 'nosniff', '应带 nosniff 响应头');
+
+    const rawRes = await fastify.inject({ method: 'GET', url: rawFileUrl });
+    assertEqual(rawRes.statusCode, 200, '公开访问本机图床原始文件应返回 200');
 
     // 列表查询包含该图片
     const listRes = await fastify.inject({
@@ -1399,15 +1410,533 @@ async function runTests() {
     });
     assertEqual(delRes.statusCode, 200, '删除图片应返回 200');
 
-    const afterRaw = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
+    const afterRaw = await fastify.inject({ method: 'GET', url: rawFileUrl });
     assertEqual(afterRaw.statusCode, 404, '删除后访问原图应返回 404');
+  });
 
-    // 清理测试渠道
+  await test('图床分类管理、渠道排序与 A 失效自动回退 B 加载 (/api/imgbed/v/:id)', async () => {
+    // 1. 创建图床分类并重命名
+    const createCatRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: '自动化测试图集' },
+    });
+    assertEqual(createCatRes.statusCode, 201, '创建图片分类应返回 201');
+    const imgCatId = JSON.parse(createCatRes.body).category.id;
+
+    const renameCatRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/imgbed/categories/${imgCatId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: '测试分类已重命名' },
+    });
+    assertEqual(renameCatRes.statusCode, 200, '重命名图片分类应返回 200');
+
+    // 2. 确保本机渠道开启、停用测试用外部渠道，测试渠道优先级排序
+    await fastify.inject({
+      method: 'PUT',
+      url: '/api/imgbed/profiles/local',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: true },
+    });
+    if (createdCustomProfileId) {
+      await fastify.inject({
+        method: 'PUT',
+        url: `/api/imgbed/profiles/${createdCustomProfileId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: false },
+      });
+    }
+    if (createdTgProfileId) {
+      await fastify.inject({
+        method: 'PUT',
+        url: `/api/imgbed/profiles/${createdTgProfileId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: false },
+      });
+    }
+
+    if (createdCustomProfileId) {
+      const reorderRes = await fastify.inject({
+        method: 'PUT',
+        url: '/api/imgbed/profiles/reorder',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { ids: [createdCustomProfileId, 'local'] },
+      });
+      assertEqual(reorderRes.statusCode, 200, '渠道排序应返回 200');
+      const listProfRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/imgbed/profiles',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const reordered = JSON.parse(listProfRes.body).profiles;
+      const customIdx = reordered.findIndex((p: any) => p.id === createdCustomProfileId);
+      const localIdx = reordered.findIndex((p: any) => p.id === 'local');
+      assert(customIdx >= 0 && localIdx >= 0 && customIdx < localIdx, '排序后自定义渠道应排在本机渠道之前');
+    }
+
+    // 3. 上传图片至指定分类（不传 profileId，走自动同步所有已启用渠道模式）
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkImgbedFailoverBoundary';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="categoryId"\r\n\r\n${imgCatId}\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="failover.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    assertEqual(upRes.statusCode, 201, '按分类自动上传应返回 201');
+    const upData = JSON.parse(upRes.body);
+    const failoverItemId = upData.item.id;
+    const localReplica = Array.isArray(upData.replicas)
+      ? upData.replicas.find((r: any) => r.profile_id === 'local')
+      : null;
+    const validLocalKey = localReplica ? localReplica.storage_key : upData.item.storage_key;
+    assertEqual(upData.item.category_id, imgCatId, '图片应归属到指定分类');
+    assert(Array.isArray(upData.replicas) && upData.replicas.length >= 1 && !!localReplica, '自动同步上传应至少包含本机存储副本');
+
+    // 按分类筛选应能查到该图片
+    const catListRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/imgbed/items?categoryId=${imgCatId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(catListRes.statusCode, 200, '按分类筛选图床应返回 200');
+    assert(JSON.parse(catListRes.body).items.some((x: any) => x.id === failoverItemId), '分类下应包含该图片');
+
+    // 移动至未分类
+    const moveRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/imgbed/items/${failoverItemId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { categoryId: null },
+    });
+    assertEqual(moveRes.statusCode, 200, '移动图片分类应返回 200');
+    const uncatRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/imgbed/items?categoryId=uncategorized',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert(JSON.parse(uncatRes.body).items.some((x: any) => x.id === failoverItemId), '移动后应在未分类列表中找到该图片');
+
+    // 4. 模拟渠道 A 失效、渠道 B 正常，验证 /api/imgbed/v/:id 自动容灾切换
+    const simulatedReplicas = [
+      {
+        profile_id: 'broken-channel-a',
+        profile_name: '失效渠道 A',
+        provider: 'local',
+        url: '/api/imgbed/raw/definitely-missing-a.png',
+        storage_key: 'definitely-missing-a.png',
+      },
+      {
+        profile_id: 'local',
+        profile_name: '本机存储',
+        provider: 'local',
+        url: `/api/imgbed/raw/${validLocalKey}`,
+        storage_key: validLocalKey,
+      },
+    ];
+    dbHelper.run('UPDATE image_host_items SET replicas = ? WHERE id = ?', [
+      JSON.stringify(simulatedReplicas),
+      failoverItemId,
+    ]);
+
+    const failoverRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/imgbed/v/${failoverItemId}`,
+    });
+    assertEqual(failoverRes.statusCode, 200, 'A 渠道失效时 /api/imgbed/v/:id 应自动从 B 渠道加载并返回 200');
+    assertEqual(failoverRes.headers['content-type'], 'image/png', '容灾返回 Content-Type 应为 image/png');
+    assertEqual(failoverRes.headers['x-imgbed-profile'], 'local', '容灾命中的应是 B 渠道 (local)');
+
+    // 5. 清理测试图片、分类与渠道
+    await fastify.inject({
+      method: 'DELETE',
+      url: `/api/imgbed/items/${failoverItemId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const afterFailover = await fastify.inject({ method: 'GET', url: `/api/imgbed/v/${failoverItemId}` });
+    assertEqual(afterFailover.statusCode, 404, '删除后访问容灾地址应返回 404');
+
+    const delCatRes = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/imgbed/categories/${imgCatId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delCatRes.statusCode, 200, '删除图片分类应返回 200');
+
+    // 6. 批量修改分类与批量删除闭环 (/api/imgbed/items/batch)
+    const batchCatRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: '批量归类测试' },
+    });
+    assertEqual(batchCatRes.statusCode, 201, '创建批量测试分类应返回 201');
+    const batchCatId = JSON.parse(batchCatRes.body).category.id;
+
+    const uploadOne = async (fname: string) => {
+      const bnd = `----ZenLinkBatch_${fname}`;
+      const payload = Buffer.concat([
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\nlocal\r\n`),
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="file"; filename="${fname}"\r\nContent-Type: image/png\r\n\r\n`),
+        pngBuf,
+        Buffer.from(`\r\n--${bnd}--\r\n`),
+      ]);
+      const r = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/upload',
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          'content-type': `multipart/form-data; boundary=${bnd}`,
+        },
+        payload,
+      });
+      assertEqual(r.statusCode, 201, `批量测试上传 ${fname} 应返回 201`);
+      return JSON.parse(r.body);
+    };
+
+    const up1 = await uploadOne('batch1.png');
+    const up2 = await uploadOne('batch2.png');
+
+    // 非法目标分类 ID 应返回 400
+    const badCatBatch = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/items/batch',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'move_category', ids: [up1.item.id], categoryId: 999999 },
+    });
+    assertEqual(badCatBatch.statusCode, 400, '批量移动至不存在分类应返回 400');
+
+    // 批量修改分类
+    const moveBatchRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/items/batch',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'move_category', ids: [up1.item.id, up2.item.id], categoryId: batchCatId },
+    });
+    assertEqual(moveBatchRes.statusCode, 200, '批量修改分类应返回 200');
+    assertEqual(JSON.parse(moveBatchRes.body).affected, 2, '应成功更新 2 条记录');
+
+    const checkCatItems = await fastify.inject({
+      method: 'GET',
+      url: `/api/imgbed/items?categoryId=${batchCatId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const catItems = JSON.parse(checkCatItems.body).items;
+    assert(
+      catItems.some((x: any) => x.id === up1.item.id) && catItems.some((x: any) => x.id === up2.item.id),
+      '批量分类后两条记录均应在目标分类下'
+    );
+
+    // 批量删除并验证物理文件同步清理
+    const delBatchRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/items/batch',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { action: 'delete', ids: [up1.item.id, up2.item.id] },
+    });
+    assertEqual(delBatchRes.statusCode, 200, '批量删除应返回 200');
+    assertEqual(JSON.parse(delBatchRes.body).affected, 2, '应成功删除 2 条记录');
+
+    const checkDeleted1 = await fastify.inject({ method: 'GET', url: `/api/imgbed/raw/${up1.item.storage_key}` });
+    const checkDeleted2 = await fastify.inject({ method: 'GET', url: `/api/imgbed/raw/${up2.item.storage_key}` });
+    assertEqual(checkDeleted1.statusCode, 404, '批量删除后文件 1 物理清理应返回 404');
+    assertEqual(checkDeleted2.statusCode, 404, '批量删除后文件 2 物理清理应返回 404');
+
+    await fastify.inject({
+      method: 'DELETE',
+      url: `/api/imgbed/categories/${batchCatId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+
     if (createdCustomProfileId) {
       await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${createdCustomProfileId}`, headers: { authorization: `Bearer ${adminToken}` } });
     }
     if (createdTgProfileId) {
       await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${createdTgProfileId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  // ==========================================
+  // 13. 待办提醒与订阅续费 + TG/Bark 配置 + AI 快速创建
+  // ==========================================
+  suite('13. 待办提醒、订阅续费与 AI 快速创建');
+
+  let testTodoId = '';
+  let testSubId = '';
+  let aiCreatedReminderId = '';
+
+  await test('创建待办与订阅续费并验证列表筛选与统计', async () => {
+    const dueTomorrow = new Date(Date.now() + 24 * 3600_000).toISOString();
+    const dueNextMonth = new Date(Date.now() + 3 * 86400_000).toISOString();
+
+    const todoRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        type: 'todo',
+        title: '提交季度复盘报告',
+        notes: '补充核心指标对比',
+        priority: 'high',
+        due_at: dueTomorrow,
+        advance_days: 0,
+        notify_channels: ['telegram', 'bark'],
+      },
+    });
+    assertEqual(todoRes.statusCode, 201, '创建待办应返回 201');
+    const todoBody = JSON.parse(todoRes.body);
+    testTodoId = todoBody.reminder.id;
+    assert(!!testTodoId, '创建待办应返回 UUID');
+    assertEqual(todoBody.reminder.type, 'todo', '类型应为 todo');
+
+    const subRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        type: 'subscription',
+        title: '测试云主机 VPS',
+        priority: 'medium',
+        due_at: dueNextMonth,
+        advance_days: 3,
+        billing_cycle: 'monthly',
+        price: 35.5,
+        currency: 'CNY',
+        auto_renew: true,
+        notify_channels: ['telegram'],
+      },
+    });
+    assertEqual(subRes.statusCode, 201, '创建订阅应返回 201');
+    const subBody = JSON.parse(subRes.body);
+    testSubId = subBody.reminder.id;
+    assertEqual(subBody.reminder.type, 'subscription', '类型应为 subscription');
+    assertEqual(subBody.reminder.price, 35.5, '订阅价格应正确保存');
+
+    const listRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/reminders?filter=subscription&search=VPS',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(listRes.statusCode, 200, '查询订阅列表应返回 200');
+    const listBody = JSON.parse(listRes.body);
+    assert(listBody.reminders.some((r: any) => r.id === testSubId), '筛选订阅列表应命中新建 VPS 订阅');
+    assert(listBody.stats.monthlySpendCny >= 35.5, '月均 CNY 支出统计应包含测试订阅');
+    assert(listBody.stats.upcomingCount >= 2, '7 天内到期计数应至少为 2');
+  });
+
+  await test('切换待办完成状态与订阅一键顺延续费', async () => {
+    const completeRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/reminders/${testTodoId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: 'completed' },
+    });
+    assertEqual(completeRes.statusCode, 200, '更新待办状态应返回 200');
+    assertEqual(JSON.parse(completeRes.body).reminder.status, 'completed', '状态应更新为 completed');
+
+    const beforeSubRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/reminders?filter=subscription',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const beforeSub = JSON.parse(beforeSubRes.body).reminders.find((r: any) => r.id === testSubId);
+    const beforeDueMs = new Date(beforeSub.due_at).getTime();
+
+    const renewRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/reminders/${testSubId}/renew`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(renewRes.statusCode, 200, '订阅一键续费应返回 200');
+    const renewedSub = JSON.parse(renewRes.body).reminder;
+    const afterDueMs = new Date(renewedSub.due_at).getTime();
+    assert(afterDueMs > beforeDueMs + 25 * 86400_000, '月付订阅顺延后到期时间应至少向后推进 25 天');
+  });
+
+  await test('TG / Bark 通知配置保存与敏感字段严格脱敏', async () => {
+    const prevRows = dbHelper.all('SELECT key, value FROM reminder_notify_settings') as Array<{ key: string; value: string }>;
+    try {
+      const saveRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/notify-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          tg_enabled: true,
+          tg_bot_token: '123456:ABCDEF-test-token-value',
+          tg_chat_id: '987654321',
+          tg_api_base: 'https://api.telegram.org',
+          bark_enabled: true,
+          bark_url: 'https://api.day.app/TestSecretBarkKey123',
+          bark_group: 'ZenLinkTest',
+          bark_sound: 'bell',
+        },
+      });
+      assertEqual(saveRes.statusCode, 200, '保存通知配置应返回 200');
+      const savedSettings = JSON.parse(saveRes.body).settings;
+      assertEqual(savedSettings.has_tg_token, true, 'has_tg_token 应为 true');
+      assert(!savedSettings.tg_bot_token.includes('ABCDEF-test-token-value'), 'TG Token 返回不得泄露明文');
+      assert(savedSettings.tg_bot_token.includes('••••'), 'TG Token 返回应使用脱敏掩码');
+      assert(savedSettings.has_bark_url === true && !savedSettings.bark_url.includes('TestSecretBarkKey123'), 'Bark URL 路径密钥应严格脱敏');
+    } finally {
+      dbHelper.run('DELETE FROM reminder_notify_settings');
+      for (const r of prevRows) {
+        dbHelper.run('INSERT INTO reminder_notify_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('自然语言解析与 AI 对话隐式标签/兜底快速新建提醒', async () => {
+    assertEqual(hasExplicitReminderIntent('帮我写个快排'), false, '普通编程问题不应触发提醒意图');
+    assertEqual(hasExplicitReminderIntent('提醒我明天下午3点开会'), true, '显式提醒话术应识别意图');
+
+    const parsedTodo = parseReminderFromNaturalText('提醒我明天下午3点半提交季度汇报');
+    assert(parsedTodo !== null && parsedTodo.type === 'todo', '自然语言应解析出 todo 类型');
+    assert(!!parsedTodo?.due_at, '自然语言应解析出 due_at');
+
+    const parsedSub = parseReminderFromNaturalText('设置每月15号 VPS 28.5元 续费提醒');
+    assert(parsedSub !== null && parsedSub.type === 'subscription', '自然语言应解析出 subscription 类型');
+    assertEqual(parsedSub?.price, 28.5, '自然语言应提取订阅金额 28.5');
+    assertEqual(parsedSub?.billing_cycle, 'monthly', '自然语言应提取 monthly 周期');
+
+    const tagOut = extractAndStripAiReminderTag(
+      '好的，已为你安排好。\n<!--ZENLINK_REMINDER:{"type":"todo","title":"检查线上证书","due_at":"2026-12-01T10:00:00+08:00","priority":"high"}-->'
+    );
+    assertEqual(tagOut.cleanText, '好的，已为你安排好。', '应剥离隐式结构化标签');
+    assertEqual(tagOut.parsedInput?.title, '检查线上证书', '应正确提取标签中的提醒标题');
+
+    // 通过 /api/ai/chat 无 Key 兜底端到端验证 SSE 返回 created_reminder 并入库
+    const prevKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'");
+    try {
+      dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('api_key', '')");
+      saveDatabase();
+
+      const chatRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/chat',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          message: '提醒我明天上午10点给 测试域名 续费 68元每年',
+          is_private: true,
+        },
+      });
+      assertEqual(chatRes.statusCode, 200, 'AI 对话接口应返回 200 SSE 流');
+      assert(chatRes.body.includes('created_reminder'), 'SSE 响应应包含 created_reminder 事件数据');
+
+      const dataLines = chatRes.body
+        .split('\n')
+        .filter((l: string) => l.startsWith('data: ') && !l.includes('[DONE]'));
+      for (const line of dataLines) {
+        const parsed = JSON.parse(line.slice(6));
+        if (parsed.created_reminder?.id) {
+          aiCreatedReminderId = parsed.created_reminder.id;
+        }
+      }
+      assert(!!aiCreatedReminderId, 'AI 对话兜底应成功入库并返回 created_reminder.id');
+    } finally {
+      if (prevKeyRow) {
+        dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('api_key', ?)", [prevKeyRow.value]);
+      } else {
+        dbHelper.run("DELETE FROM ai_settings WHERE key = 'api_key'");
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('推送快捷完成签名短链 (Bark) 与 Telegram 按钮回调自动标记完成/续费', async () => {
+    // 1. 先将 testTodoId 恢复为 pending 并测试 quick-action 签名链接 + 爬虫预取防护
+    await fastify.inject({
+      method: 'PUT',
+      url: `/api/reminders/${testTodoId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: 'pending' },
+    });
+
+    const todoCode = createReminderActionCode(testTodoId, 'done');
+    const previewRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/reminders/quick-action/${todoCode}`,
+      headers: { 'user-agent': 'TelegramBot (like TwitterBot)' },
+    });
+    assertEqual(previewRes.statusCode, 200, '链接预览爬虫访问 quick-action 应返回 200');
+    const afterPreviewRow = dbHelper.get('SELECT status FROM reminders WHERE id = ?', [testTodoId]);
+    assertEqual(afterPreviewRow.status, 'pending', '预览爬虫访问不得误修改待办状态');
+
+    const realActionRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/reminders/quick-action/${todoCode}`,
+      headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+    });
+    assertEqual(realActionRes.statusCode, 200, '真实用户点击 Bark 快捷完成链接应返回 200 HTML');
+    assert(realActionRes.body.includes('已完成待办'), '确认页应展示已完成待办状态');
+    const afterRealRow = dbHelper.get('SELECT status FROM reminders WHERE id = ?', [testTodoId]);
+    assertEqual(afterRealRow.status, 'completed', '点击快捷完成短链后待办应自动标记为 completed');
+
+    // 2. 验证 Telegram inline_keyboard 按钮回调处理
+    await fastify.inject({
+      method: 'PUT',
+      url: `/api/reminders/${testTodoId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { status: 'pending' },
+    });
+    const tgTodoCb = handleTelegramCallbackData(`zr:done:${testTodoId}`);
+    assertEqual(tgTodoCb.ok, true, 'TG 待办按钮回调处理应成功');
+    assertEqual(tgTodoCb.reminder?.status, 'completed', 'TG 点击已完成待办后状态应更新为 completed');
+
+    const beforeRenewRow = dbHelper.get('SELECT due_at FROM reminders WHERE id = ?', [testSubId]);
+    const dueStamp = Math.floor(new Date(beforeRenewRow.due_at).getTime() / 1000);
+    const subCode = createReminderActionCode(testSubId, 'renew', 3600, dueStamp);
+    const firstQuickRenew = await fastify.inject({
+      method: 'GET',
+      url: `/api/reminders/quick-action/${subCode}`,
+      headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+    });
+    assertEqual(firstQuickRenew.statusCode, 200, '首次订阅快捷续费应返回 200');
+    const afterFirstQuick = dbHelper.get('SELECT due_at FROM reminders WHERE id = ?', [testSubId]);
+    assert(
+      new Date(afterFirstQuick.due_at).getTime() > new Date(beforeRenewRow.due_at).getTime() + 25 * 86400_000,
+      '首次点击快捷续费应顺延一个周期'
+    );
+
+    const replayQuickRenew = await fastify.inject({
+      method: 'GET',
+      url: `/api/reminders/quick-action/${subCode}`,
+      headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' },
+    });
+    assertEqual(replayQuickRenew.statusCode, 200, '重复刷新同一订阅确认链接应返回 200 幂等页面');
+    const afterReplay = dbHelper.get('SELECT due_at FROM reminders WHERE id = ?', [testSubId]);
+    assertEqual(afterReplay.due_at, afterFirstQuick.due_at, '同一签名链接重复访问不得二次顺延订阅周期');
+
+    const tgSubCb = handleTelegramCallbackData(`zr:renew:${testSubId}`);
+    assertEqual(tgSubCb.ok, true, 'TG 订阅续费按钮回调处理应成功');
+    assert(
+      new Date(tgSubCb.reminder!.due_at!).getTime() > new Date(afterReplay.due_at).getTime() + 25 * 86400_000,
+      'TG 点击已完成续费后应顺延下个计费周期'
+    );
+  });
+
+  await test('清理提醒测试数据', async () => {
+    for (const id of [testTodoId, testSubId, aiCreatedReminderId].filter(Boolean)) {
+      const delRes = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/reminders/${id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(delRes.statusCode, 200, `删除测试提醒 ${id} 应返回 200`);
     }
   });
 

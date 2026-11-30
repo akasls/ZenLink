@@ -27,6 +27,8 @@ import aiRoutes from './routes/ai.js';
 import settingsRoutes from './routes/settings.js';
 import shareRoutes from './routes/shares.js';
 import imgbedRoutes from './routes/imgbed.js';
+import reminderRoutes from './routes/reminders.js';
+import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -229,6 +231,7 @@ await fastify.register(aiRoutes);
 await fastify.register(settingsRoutes);
 await fastify.register(shareRoutes);
 await fastify.register(imgbedRoutes);
+await fastify.register(reminderRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')
@@ -364,6 +367,7 @@ if (existsSync(clientDist)) {
 // 优雅停机保证数据完整落盘
 const handleShutdown = () => {
   console.log('\n🛑 正在安全持久化数据库并关闭服务...');
+  stopReminderScheduler();
   flushAndCloseDatabase();
   process.exit(0);
 };
@@ -387,6 +391,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 
 if (process.env.NODE_ENV !== 'test') {
   try {
+    startReminderScheduler();
     await fastify.listen({ port: PORT, host: HOST });
     console.log(`\n🚀 ZenLink Server 运行在 http://localhost:${PORT}`);
     console.log(`📁 数据库位置: ${DATA_DIR}/zenlink.db`);

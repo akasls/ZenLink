@@ -264,7 +264,7 @@ async function handleContextUploadImage(imageUrl, tab) {
     return;
   }
 
-  const stored = await chrome.storage.local.get(['serverUrl', 'authToken', 'selectedImgbedProfileId', 'cachedImgbedItems']);
+  const stored = await chrome.storage.local.get(['serverUrl', 'authToken', 'cachedImgbedItems']);
   const serverUrl = (stored.serverUrl || '').trim().replace(/\/+$/, '');
   const token = stored.authToken || '';
   if (!serverUrl || !token || !/^https?:\/\//i.test(serverUrl)) {
@@ -290,9 +290,6 @@ async function handleContextUploadImage(imageUrl, tab) {
     } catch {}
 
     const formData = new FormData();
-    if (stored.selectedImgbedProfileId) {
-      formData.append('profileId', stored.selectedImgbedProfileId);
-    }
     formData.append('file', blob, filename);
 
     const uploadRes = await fetch(`${serverUrl}/api/imgbed/upload`, {
@@ -305,7 +302,8 @@ async function handleContextUploadImage(imageUrl, tab) {
       throw new Error((data && data.error) || `上传失败 (HTTP ${uploadRes.status})`);
     }
 
-    const fullUrl = /^https?:\/\//i.test(data.url) ? data.url : `${serverUrl}${data.url}`;
+    const rawTarget = data.failover_url || (data.item && data.item.id ? `/api/imgbed/v/${data.item.id}` : data.url);
+    const fullUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `${serverUrl}${rawTarget}`;
     if (data.item) {
       const list = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
       list.unshift(data.item);

@@ -324,9 +324,26 @@ export interface ImgbedProfile {
   name: string;
   provider: ImgbedProvider;
   is_default: boolean;
+  enabled: boolean;
+  sort_order: number;
   config: Record<string, any>;
   created_at?: string;
   updated_at?: string;
+}
+
+export interface ImgbedCategory {
+  id: number;
+  name: string;
+  sort_order?: number;
+  count: number;
+}
+
+export interface ImgbedReplica {
+  profile_id: string;
+  provider: ImgbedProvider;
+  profile_name: string;
+  storage_key: string;
+  url: string;
 }
 
 export interface ImgbedItem {
@@ -334,9 +351,13 @@ export interface ImgbedItem {
   profile_id: string | null;
   profile_name?: string;
   provider: ImgbedProvider;
+  category_id: number | null;
+  category_name?: string | null;
   filename: string;
   storage_key: string;
   url: string;
+  failover_url?: string;
+  replicas?: ImgbedReplica[];
   mime_type: string;
   size: number;
   created_at: string;
@@ -350,6 +371,8 @@ export const imgbedApi = {
     name: string;
     provider: ImgbedProvider;
     is_default?: boolean;
+    enabled?: boolean;
+    sort_order?: number;
     config: Record<string, any>;
   }) {
     return api.post<{ profile: ImgbedProfile }>('/imgbed/profiles', data);
@@ -357,13 +380,18 @@ export const imgbedApi = {
   updateProfile(
     id: string,
     data: {
-      name: string;
-      provider: ImgbedProvider;
+      name?: string;
+      provider?: ImgbedProvider;
       is_default?: boolean;
-      config: Record<string, any>;
+      enabled?: boolean;
+      sort_order?: number;
+      config?: Record<string, any>;
     }
   ) {
     return api.put<{ profile: ImgbedProfile }>(`/imgbed/profiles/${encodeURIComponent(id)}`, data);
+  },
+  reorderProfiles(ids: string[]) {
+    return api.put('/imgbed/profiles/reorder', { ids });
   },
   setDefaultProfile(id: string) {
     return api.post(`/imgbed/profiles/${encodeURIComponent(id)}/default`);
@@ -371,13 +399,29 @@ export const imgbedApi = {
   deleteProfile(id: string) {
     return api.delete(`/imgbed/profiles/${encodeURIComponent(id)}`);
   },
-  upload(file: File, profileId?: string) {
+  getCategories() {
+    return api.get<{ categories: ImgbedCategory[]; total: number; uncategorized: number }>('/imgbed/categories');
+  },
+  createCategory(name: string) {
+    return api.post<{ category: ImgbedCategory }>('/imgbed/categories', { name });
+  },
+  updateCategory(id: number, name: string) {
+    return api.put<{ category: ImgbedCategory }>(`/imgbed/categories/${id}`, { name });
+  },
+  deleteCategory(id: number) {
+    return api.delete(`/imgbed/categories/${id}`);
+  },
+  upload(file: File, options?: { profileId?: string; categoryId?: number | null }) {
     const formData = new FormData();
-    if (profileId) formData.append('profileId', profileId);
+    if (options?.profileId) formData.append('profileId', options.profileId);
+    if (options?.categoryId) formData.append('categoryId', String(options.categoryId));
     formData.append('file', file);
     return api.post<{
       item: ImgbedItem;
       url: string;
+      failover_url: string;
+      replicas: ImgbedReplica[];
+      warnings?: string[];
       markdown: string;
       html: string;
       bbcode: string;
@@ -386,10 +430,128 @@ export const imgbedApi = {
       timeout: 60000,
     });
   },
-  getItems(params?: { provider?: string; search?: string; limit?: number; offset?: number }) {
+  getItems(params?: { categoryId?: string | number; provider?: string; search?: string; limit?: number; offset?: number }) {
     return api.get<{ items: ImgbedItem[]; total: number }>('/imgbed/items', { params });
+  },
+  updateItem(id: string, data: { categoryId: number | null }) {
+    return api.put(`/imgbed/items/${encodeURIComponent(id)}`, data);
+  },
+  batchItems(data: { action: 'move_category' | 'delete'; ids: string[]; categoryId?: number | null }) {
+    return api.post<{ success: boolean; affected: number }>('/imgbed/items/batch', data);
   },
   deleteItem(id: string) {
     return api.delete(`/imgbed/items/${encodeURIComponent(id)}`);
+  },
+};
+
+// ==================== 待办提醒与订阅续费 API ====================
+
+export type ReminderType = 'todo' | 'subscription';
+export type ReminderStatus = 'pending' | 'completed';
+export type ReminderPriority = 'low' | 'medium' | 'high';
+export type BillingCycle = 'weekly' | 'monthly' | 'quarterly' | 'yearly' | 'once';
+export type NotifyChannel = 'telegram' | 'bark';
+
+export interface ReminderItem {
+  id: string;
+  type: ReminderType;
+  title: string;
+  notes: string;
+  status: ReminderStatus;
+  priority: ReminderPriority;
+  due_at: string | null;
+  remind_at: string | null;
+  advance_days: number;
+  billing_cycle: BillingCycle;
+  price: number | null;
+  currency: string;
+  auto_renew: boolean;
+  notify_channels: NotifyChannel[];
+  last_notified_at: string | null;
+  source: 'manual' | 'ai';
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReminderStats {
+  totalPending: number;
+  pendingTodos: number;
+  activeSubscriptions: number;
+  upcomingCount: number;
+  completedCount: number;
+  monthlySpendCny: number;
+}
+
+export interface ReminderNotifySettings {
+  tg_enabled: boolean;
+  tg_bot_token: string;
+  tg_chat_id: string;
+  tg_api_base: string;
+  bark_enabled: boolean;
+  bark_url: string;
+  bark_group: string;
+  bark_sound: string;
+  public_base_url: string;
+  has_tg_token?: boolean;
+  has_bark_url?: boolean;
+}
+
+export const remindersApi = {
+  getAll(params?: { filter?: string; type?: string; status?: string; search?: string }) {
+    return api.get<{ reminders: ReminderItem[]; stats: ReminderStats }>('/reminders', { params });
+  },
+  create(data: {
+    type?: ReminderType;
+    title: string;
+    notes?: string;
+    priority?: ReminderPriority;
+    due_at?: string | null;
+    remind_at?: string | null;
+    advance_days?: number;
+    billing_cycle?: BillingCycle;
+    price?: number | null;
+    currency?: string;
+    auto_renew?: boolean;
+    notify_channels?: NotifyChannel[];
+  }) {
+    return api.post<{ reminder: ReminderItem }>('/reminders', data);
+  },
+  update(
+    id: string,
+    data: Partial<{
+      type: ReminderType;
+      title: string;
+      notes: string;
+      status: ReminderStatus;
+      priority: ReminderPriority;
+      due_at: string | null;
+      remind_at: string | null;
+      advance_days: number;
+      billing_cycle: BillingCycle;
+      price: number | null;
+      currency: string;
+      auto_renew: boolean;
+      notify_channels: NotifyChannel[];
+    }>
+  ) {
+    return api.put<{ reminder: ReminderItem }>(`/reminders/${encodeURIComponent(id)}`, data);
+  },
+  renew(id: string) {
+    return api.post<{ reminder: ReminderItem }>(`/reminders/${encodeURIComponent(id)}/renew`);
+  },
+  notifyNow(id: string) {
+    return api.post<{ success: boolean; sent: NotifyChannel[]; warnings: string[] }>(`/reminders/${encodeURIComponent(id)}/notify`);
+  },
+  delete(id: string) {
+    return api.delete(`/reminders/${encodeURIComponent(id)}`);
+  },
+  getNotifySettings() {
+    return api.get<{ settings: ReminderNotifySettings }>('/reminders/notify-settings');
+  },
+  saveNotifySettings(data: Partial<ReminderNotifySettings>) {
+    return api.post<{ settings: ReminderNotifySettings }>('/reminders/notify-settings', data);
+  },
+  testNotify(channel: NotifyChannel) {
+    return api.post<{ success: boolean }>('/reminders/notify-settings/test', { channel });
   },
 };

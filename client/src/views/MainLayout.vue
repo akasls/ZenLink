@@ -27,6 +27,7 @@ const AdminPanel = defineAsyncComponent(() => import('@/components/AdminPanel.vu
 const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vue'));
 const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
 const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
+const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -35,13 +36,14 @@ const siteStore = useSiteStore();
 const showLoginDialog = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed'>(
+const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean }>({
+const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean }>({
   notes: currentView.value === 'notes',
   ai: currentView.value === 'ai',
   imgbed: currentView.value === 'imgbed',
+  reminders: currentView.value === 'reminders',
 });
 let skipNextScrollRestore = false;
 
@@ -62,6 +64,7 @@ const viewScrollPositions: Record<string, number> = {
   notes: 0,
   ai: 0,
   imgbed: 0,
+  reminders: 0,
   admin: 0,
 };
 
@@ -76,6 +79,7 @@ function onChangeAppView(v: string) {
   if (v === 'notes') visitedViews.notes = true;
   if (v === 'ai') visitedViews.ai = true;
   if (v === 'imgbed') visitedViews.imgbed = true;
+  if (v === 'reminders') visitedViews.reminders = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
@@ -84,6 +88,7 @@ function onChangeAppView(v: string) {
     notes: '/notes',
     ai: '/ai',
     imgbed: '/imgbed',
+    reminders: '/reminders',
   };
   if (route.path !== (routes[v] || '/')) {
     router.push(routes[v] || '/');
@@ -95,6 +100,7 @@ watch(currentView, (newView, oldView) => {
   if (newView === 'notes') visitedViews.notes = true;
   if (newView === 'ai') visitedViews.ai = true;
   if (newView === 'imgbed') visitedViews.imgbed = true;
+  if (newView === 'reminders') visitedViews.reminders = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
   }
@@ -111,21 +117,24 @@ watch(currentView, (newView, oldView) => {
   });
 });
 
-// 监听快捷键 ⌘1/Ctrl+1 (导航), ⌘2/Ctrl+2 (笔记), ⌘3/Ctrl+3 (AI), ⌘,/Ctrl+, (设置)
+// 监听快捷键 ⌘1/Ctrl+1 (导航), ⌘2/Ctrl+2 (AI对话), ⌘3/Ctrl+3 (我的笔记), ⌘4/Ctrl+4 (我的图床), ⌘5/Ctrl+5 (待办提醒), ⌘,/Ctrl+, (设置)
 function handleGlobalShortcuts(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
     if (e.key === '1') {
       e.preventDefault();
       onChangeAppView('home');
-    } else if (e.key === '2' && siteStore.enableNotes) {
-      e.preventDefault();
-      onChangeAppView('notes');
-    } else if (e.key === '3' && siteStore.enableAi) {
+    } else if (e.key === '2' && siteStore.enableAi) {
       e.preventDefault();
       onChangeAppView('ai');
+    } else if (e.key === '3' && siteStore.enableNotes) {
+      e.preventDefault();
+      onChangeAppView('notes');
     } else if (e.key === '4') {
       e.preventDefault();
       onChangeAppView('imgbed');
+    } else if (e.key === '5') {
+      e.preventDefault();
+      onChangeAppView('reminders');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -162,7 +171,29 @@ const editingBookmark = ref<any>(null);
 const notesPanelRef = ref<any>(null);
 const aiChatPanelRef = ref<any>(null);
 const imageHostPanelRef = ref<any>(null);
-const selectedImgbedProvider = ref<string>('all');
+const remindersPanelRef = ref<any>(null);
+const reminderData = ref({
+  stats: {
+    totalPending: 0,
+    pendingTodos: 0,
+    activeSubscriptions: 0,
+    upcomingCount: 0,
+    completedCount: 0,
+    monthlySpendCny: 0,
+  },
+  activeFilter: 'all',
+});
+const imgbedData = ref<{
+  categories: Array<{ id: number; name: string; count: number }>;
+  total: number;
+  uncategorized: number;
+  selectedCategoryId: string | number;
+}>({
+  categories: [],
+  total: 0,
+  uncategorized: 0,
+  selectedCategoryId: 'all',
+});
 
 const notesData = ref<{
   notes: any[];
@@ -194,7 +225,7 @@ const aiData = ref<{
   isPrivateMode: false,
 });
 
-const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'ai' | 'security' | 'site'>('bookmarks');
+const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'>('bookmarks');
 
 function onNotesStateChange(state: any) {
   notesData.value = state;
@@ -466,7 +497,12 @@ onUnmounted(() => {
       :ai-conversations="aiData.conversations"
       :active-ai-conversation-id="aiData.activeConversationId"
       :selected-admin-tab="selectedAdminTab"
-      :selected-imgbed-provider="selectedImgbedProvider"
+      :imgbed-categories="imgbedData.categories"
+      :imgbed-total="imgbedData.total"
+      :imgbed-uncategorized="imgbedData.uncategorized"
+      :selected-imgbed-category-id="imgbedData.selectedCategoryId"
+      :reminder-stats="reminderData.stats"
+      :selected-reminder-filter="reminderData.activeFilter"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
@@ -485,8 +521,15 @@ onUnmounted(() => {
       @add-bookmark="showAddDialog = true"
       @search-bookmark="(q) => searchQuery = q"
       @search-note="(q) => notesPanelRef?.setSearchQuery(q)"
-      @select-imgbed-provider="(p) => { selectedImgbedProvider = p; imageHostPanelRef?.setProviderFilter(p); }"
-      @open-imgbed-config="imageHostPanelRef?.openProfileManager()"
+      @select-imgbed-category="(cid) => imageHostPanelRef?.selectCategory(cid)"
+      @upload-imgbed="imageHostPanelRef?.triggerUpload()"
+      @create-imgbed-category="imageHostPanelRef?.openCreateCategory()"
+      @rename-imgbed-category="(cat) => imageHostPanelRef?.openRenameCategory(cat)"
+      @delete-imgbed-category="(cat) => imageHostPanelRef?.deleteCategory(cat)"
+      @search-imgbed="(q) => imageHostPanelRef?.setSearchQuery(q)"
+      @select-reminder-filter="(f) => remindersPanelRef?.selectFilter(f)"
+      @create-reminder="remindersPanelRef?.openCreate()"
+      @search-reminder="(q) => remindersPanelRef?.setSearchQuery(q)"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -631,7 +674,7 @@ onUnmounted(() => {
             :categories="categories"
             :active-tab="selectedAdminTab"
             @update:active-tab="(tab) => selectedAdminTab = tab"
-            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories()"
+            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload()"
           />
           <NotesPanel
             v-if="visitedViews.notes"
@@ -652,8 +695,14 @@ onUnmounted(() => {
             ref="imageHostPanelRef"
             v-show="currentView === 'imgbed'"
             :active="currentView === 'imgbed'"
-            :provider-filter="selectedImgbedProvider"
-            @update:provider-filter="(p) => selectedImgbedProvider = p"
+            @state-change="(s) => imgbedData = s"
+          />
+          <RemindersPanel
+            v-if="visitedViews.reminders"
+            ref="remindersPanelRef"
+            v-show="currentView === 'reminders'"
+            :active="currentView === 'reminders'"
+            @state-change="(s) => reminderData = s"
           />
         </div>
       </SidebarInset>

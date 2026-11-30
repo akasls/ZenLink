@@ -656,7 +656,11 @@ async function sendMessage(customText?: string) {
   let userDisplayText = (customText || inputPrompt.value).trim();
   if ((!userDisplayText && attachments.value.length === 0) || isStreaming.value) return;
 
-  if (!selectedModel.value && modelOptions.value.length === 0) {
+  const looksLikeReminderCommand =
+    /^(?:\/(?:todo|remind|reminder|sub)\s+|(?:请|帮我|给我|麻烦)?(?:设置|添加|新建|创建|记一下|记个|定个|定一个|加个|加一个)(?:[^？?\n]{0,80}?(?:待办|提醒|日程|任务|订阅|续费提醒|续费))|(?:请|帮我)?提醒我|(?:待办|提醒|续费提醒|订阅提醒)[:：\s])/i.test(
+      userDisplayText
+    );
+  if (!selectedModel.value && modelOptions.value.length === 0 && !looksLikeReminderCommand) {
     toast.warning('暂无可用模型，请前往系统设置添加并启用模型');
     return;
   }
@@ -786,6 +790,10 @@ async function sendMessage(customText?: string) {
             if (parsed.text) {
               messages.value[assistantMsgIndex].content += parsed.text;
               scrollToBottom();
+            }
+            if (parsed.created_reminder) {
+              const r = parsed.created_reminder;
+              toast.success(`已创建${r.type === 'subscription' ? '订阅续费' : '待办'}提醒：${r.title}`);
             }
           } catch {}
         }

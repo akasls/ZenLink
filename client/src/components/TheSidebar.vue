@@ -59,11 +59,13 @@ import {
   Sparkles,
   Loader2,
   Image as ImageIcon,
-  HardDrive,
-  Cloud,
-  Send,
-  Webhook,
-  SlidersHorizontal,
+  Upload,
+  CheckSquare,
+  Bell,
+  Clock,
+  Repeat,
+  CheckCircle2,
+  ListTodo,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -123,7 +125,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed';
+    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -137,7 +139,19 @@ const props = withDefaults(
     aiProjects?: ProjectItem[];
     selectedAiProjectId?: string | null;
     selectedAdminTab?: string;
-    selectedImgbedProvider?: string;
+    imgbedCategories?: Array<{ id: number; name: string; count: number }>;
+    imgbedTotal?: number;
+    imgbedUncategorized?: number;
+    selectedImgbedCategoryId?: string | number;
+    reminderStats?: {
+      totalPending: number;
+      pendingTodos: number;
+      activeSubscriptions: number;
+      upcomingCount: number;
+      completedCount: number;
+      monthlySpendCny: number;
+    };
+    selectedReminderFilter?: string;
   }>(),
   {
     bookmarks: () => [],
@@ -152,14 +166,26 @@ const props = withDefaults(
     aiProjects: () => [],
     selectedAiProjectId: null,
     selectedAdminTab: 'bookmarks',
-    selectedImgbedProvider: 'all',
+    imgbedCategories: () => [],
+    imgbedTotal: 0,
+    imgbedUncategorized: 0,
+    selectedImgbedCategoryId: 'all',
+    reminderStats: () => ({
+      totalPending: 0,
+      pendingTodos: 0,
+      activeSubscriptions: 0,
+      upcomingCount: 0,
+      completedCount: 0,
+      monthlySpendCny: 0,
+    }),
+    selectedReminderFilter: 'all',
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed'];
+  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders'];
   login: [targetView?: string];
   createNote: [];
   selectNote: [note: NoteItem];
@@ -179,12 +205,19 @@ const emit = defineEmits<{
   deleteAiProject: [id: string];
   selectAdminTab: [tab: string];
   searchNote: [query: string];
-  selectImgbedProvider: [provider: string];
-  openImgbedConfig: [];
+  selectImgbedCategory: [catId: string | number];
+  uploadImgbed: [];
+  createImgbedCategory: [];
+  renameImgbedCategory: [cat: { id: number; name: string }];
+  deleteImgbedCategory: [cat: { id: number; name: string }];
+  searchImgbed: [query: string];
+  selectReminderFilter: [filter: string];
+  createReminder: [];
+  searchReminder: [query: string];
 }>();
 
 // ===================== 模式切换逻辑 =====================
-function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'admin') {
+function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'admin') {
   if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
     emit('login', mode);
     return;
@@ -260,12 +293,56 @@ function closeAiSearch() {
   searchInputQuery.value = '';
 }
 
+// 图床图片搜索在同一行展开/收起
+const isImgbedSearchOpen = ref(false);
+const imgbedSearchInputRef = ref<HTMLInputElement | null>(null);
+
+function openImgbedSearch() {
+  isImgbedSearchOpen.value = true;
+  nextTick(() => {
+    imgbedSearchInputRef.value?.focus();
+  });
+}
+
+function closeImgbedSearch() {
+  isImgbedSearchOpen.value = false;
+  searchInputQuery.value = '';
+  emit('searchImgbed', '');
+}
+
+// 待办与订阅提醒搜索
+const isReminderSearchOpen = ref(false);
+const reminderSearchInputRef = ref<HTMLInputElement | null>(null);
+
+function openReminderSearch() {
+  isReminderSearchOpen.value = true;
+  nextTick(() => {
+    reminderSearchInputRef.value?.focus();
+  });
+}
+
+function closeReminderSearch() {
+  isReminderSearchOpen.value = false;
+  searchInputQuery.value = '';
+  emit('searchReminder', '');
+}
+
 let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchInputQuery, (q) => {
   if (props.currentView === 'notes') {
     if (noteSearchTimer) clearTimeout(noteSearchTimer);
     noteSearchTimer = setTimeout(() => {
       emit('searchNote', q);
+    }, 180);
+  } else if (props.currentView === 'imgbed') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchImgbed', q);
+    }, 180);
+  } else if (props.currentView === 'reminders') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchReminder', q);
     }, 180);
   }
 });
@@ -276,9 +353,13 @@ watch(
     searchInputQuery.value = '';
     isNotesSearchOpen.value = false;
     isAiSearchOpen.value = false;
+    isImgbedSearchOpen.value = false;
+    isReminderSearchOpen.value = false;
     bookmarkSearchQuery.value = '';
     isBookmarkSearchOpen.value = false;
     emit('searchBookmark', '');
+    emit('searchImgbed', '');
+    emit('searchReminder', '');
   }
 );
 
@@ -440,26 +521,35 @@ const adminTabs = [
   { value: 'bookmarks', label: '书签管理', icon: Bookmark },
   { value: 'categories', label: '书签分类', icon: Folder },
   { value: 'note_categories', label: '笔记分类', icon: SquarePen },
+  { value: 'imgbed', label: '图床渠道', icon: ImageIcon },
+  { value: 'notify', label: '通知提醒', icon: Bell },
   { value: 'ai', label: 'AI 模型配置', icon: Cpu },
   { value: 'security', label: '安全与认证', icon: ShieldCheck },
   { value: 'site', label: '系统常规设置', icon: Settings },
 ];
+
+function handleSelectReminderFilter(filter: string) {
+  emit('selectReminderFilter', filter);
+  if (isMobile.value) setOpen(false);
+}
+
+function handleCreateReminder() {
+  emit('createReminder');
+  if (isMobile.value) setOpen(false);
+}
 
 function handleSelectAdminTab(tab: string) {
   emit('selectAdminTab', tab);
   if (isMobile.value) setOpen(false);
 }
 
-const imgbedProviderTabs = [
-  { value: 'all', label: '全部图片', icon: ImageIcon },
-  { value: 'local', label: '本机存储', icon: HardDrive },
-  { value: 'r2', label: 'Cloudflare R2', icon: Cloud },
-  { value: 'telegram', label: 'Telegram', icon: Send },
-  { value: 'custom', label: '自定义接口', icon: Webhook },
-];
+function handleSelectImgbedCategory(catId: string | number) {
+  emit('selectImgbedCategory', catId);
+  if (isMobile.value) setOpen(false);
+}
 
-function handleSelectImgbedProvider(provider: string) {
-  emit('selectImgbedProvider', provider);
+function handleUploadImgbed() {
+  emit('uploadImgbed');
   if (isMobile.value) setOpen(false);
 }
 </script>
@@ -518,25 +608,6 @@ function handleSelectImgbedProvider(provider: string) {
             <TooltipContent side="right">网址导航</TooltipContent>
           </Tooltip>
 
-          <!-- 在线笔记 -->
-          <Tooltip v-if="siteStore.enableNotes" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'notes'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('notes')"
-              >
-                <SquarePen :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">在线笔记</TooltipContent>
-          </Tooltip>
-
           <!-- AI 对话 -->
           <Tooltip v-if="siteStore.enableAi" :delay-duration="0">
             <TooltipTrigger as-child>
@@ -553,10 +624,29 @@ function handleSelectImgbedProvider(provider: string) {
                 <Bot :size="19" :stroke-width="1.8" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">AI 助手</TooltipContent>
+            <TooltipContent side="right">AI 对话</TooltipContent>
           </Tooltip>
 
-          <!-- 极速图床 -->
+          <!-- 我的笔记 -->
+          <Tooltip v-if="siteStore.enableNotes" :delay-duration="0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                :class="
+                  currentView === 'notes'
+                    ? 'text-primary font-semibold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                "
+                @click="handleSwitchMode('notes')"
+              >
+                <SquarePen :size="19" :stroke-width="1.8" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">我的笔记</TooltipContent>
+          </Tooltip>
+
+          <!-- 我的图床 -->
           <Tooltip :delay-duration="0">
             <TooltipTrigger as-child>
               <button
@@ -573,6 +663,25 @@ function handleSelectImgbedProvider(provider: string) {
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">我的图床</TooltipContent>
+          </Tooltip>
+
+          <!-- 待办提醒 -->
+          <Tooltip :delay-duration="0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                :class="
+                  currentView === 'reminders'
+                    ? 'text-primary font-semibold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                "
+                @click="handleSwitchMode('reminders')"
+              >
+                <CheckSquare :size="19" :stroke-width="1.8" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">待办提醒</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -792,20 +901,108 @@ function handleSelectImgbedProvider(provider: string) {
           </div>
         </div>
 
-        <!-- 4. 图床模式：标题 + 渠道配置入口 -->
-        <div v-else-if="currentView === 'imgbed'" class="flex w-full items-center justify-between">
-          <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-            我的图床
+        <!-- 4. 图床模式：平时显示 图片分类 + 搜索与新建；点击搜索在同一行展开输入框 -->
+        <div v-else-if="currentView === 'imgbed'" class="w-full">
+          <div v-if="isImgbedSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+            <div class="relative flex-1 flex items-center">
+              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
+              <input
+                ref="imgbedSearchInputRef"
+                v-model="searchInputQuery"
+                type="text"
+                placeholder="搜索图片..."
+                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                @keydown.esc="closeImgbedSearch"
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              title="关闭搜索"
+              @click="closeImgbedSearch"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-            title="管理上传渠道"
-            @click="emit('openImgbedConfig')"
-          >
-            <SlidersHorizontal class="h-3.5 w-3.5" />
-          </Button>
+
+          <div v-else class="flex w-full items-center justify-between">
+            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              我的图床
+            </div>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="搜索图片"
+                @click="openImgbedSearch"
+              >
+                <Search class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="上传图片"
+                @click="handleUploadImgbed"
+              >
+                <Upload class="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4.5 待办提醒模式：标题 + 搜索与新建 -->
+        <div v-else-if="currentView === 'reminders'" class="w-full">
+          <div v-if="isReminderSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+            <div class="relative flex-1 flex items-center">
+              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
+              <input
+                ref="reminderSearchInputRef"
+                v-model="searchInputQuery"
+                type="text"
+                placeholder="搜索待办/订阅..."
+                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                @keydown.esc="closeReminderSearch"
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              title="关闭搜索"
+              @click="closeReminderSearch"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div v-else class="flex w-full items-center justify-between">
+            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              我的待办
+            </div>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="搜索待办或订阅"
+                @click="openReminderSearch"
+              >
+                <Search class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="新建提醒"
+                @click="handleCreateReminder"
+              >
+                <Plus class="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
         </div>
 
         <!-- 5. 系统管理模式：仅标题 -->
@@ -991,22 +1188,191 @@ function handleSelectImgbedProvider(provider: string) {
           </div>
         </SidebarGroup>
 
-        <!-- 4. 图床模式：按渠道筛选 -->
+        <!-- 4. 图床模式：图片分类列表 -->
         <SidebarGroup v-else-if="currentView === 'imgbed'" class="p-1.5 space-y-1">
           <button
-            v-for="tab in imgbedProviderTabs"
-            :key="tab.value"
             type="button"
-            class="w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
             :class="
-              selectedImgbedProvider === tab.value
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
-                : 'text-muted-foreground'
+              selectedImgbedCategoryId === 'all'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
             "
-            @click="handleSelectImgbedProvider(tab.value)"
+            @click="handleSelectImgbedCategory('all')"
           >
-            <component :is="tab.icon" class="h-4 w-4 shrink-0" />
-            <span>{{ tab.label }}</span>
+            <div class="flex items-center gap-2.5 min-w-0">
+              <ImageIcon class="size-4 shrink-0 text-primary" />
+              <span class="truncate font-medium">全部图片</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ imgbedTotal }}
+            </span>
+          </button>
+
+          <div
+            v-for="cat in imgbedCategories"
+            :key="cat.id"
+            class="group/imgcat flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer select-none"
+            :class="
+              String(selectedImgbedCategoryId) === String(cat.id)
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectImgbedCategory(cat.id)"
+          >
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <Folder class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">{{ cat.name }}</span>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                {{ cat.count }}
+              </span>
+              <DropdownMenu>
+                <DropdownMenuTrigger as-child>
+                  <button
+                    type="button"
+                    class="opacity-100 sm:opacity-0 sm:group-hover/imgcat:opacity-100 p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-opacity"
+                    @click.stop
+                  >
+                    <MoreHorizontal class="h-3.5 w-3.5" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" class="w-32">
+                  <DropdownMenuItem class="cursor-pointer text-xs" @click.stop="emit('renameImgbedCategory', cat)">
+                    <Pencil class="mr-2 h-3.5 w-3.5" />
+                    <span>重命名</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem class="cursor-pointer text-xs text-destructive focus:text-destructive" @click.stop="emit('deleteImgbedCategory', cat)">
+                    <Trash2 class="mr-2 h-3.5 w-3.5" />
+                    <span>删除分类</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+          </div>
+
+          <button
+            v-if="imgbedUncategorized > 0"
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedImgbedCategoryId === 'uncategorized'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectImgbedCategory('uncategorized')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Folder class="size-4 shrink-0 text-muted-foreground/70" />
+              <span class="truncate">未分类</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ imgbedUncategorized }}
+            </span>
+          </button>
+
+          <div v-if="!imgbedCategories.length" class="py-6 text-center text-xs text-muted-foreground">
+            可在系统设置中添加分类
+          </div>
+        </SidebarGroup>
+
+        <!-- 4.5 待办提醒模式：视图筛选分组 -->
+        <SidebarGroup v-else-if="currentView === 'reminders'" class="p-1.5 space-y-1">
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedReminderFilter === 'all'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectReminderFilter('all')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <ListTodo class="size-4 shrink-0 text-primary" />
+              <span class="truncate font-medium">全部事项</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ reminderStats.totalPending }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedReminderFilter === 'upcoming'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectReminderFilter('upcoming')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Clock class="size-4 shrink-0 text-amber-500" />
+              <span class="truncate">近期到期 (7天内)</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ reminderStats.upcomingCount }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedReminderFilter === 'todo'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectReminderFilter('todo')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <CheckSquare class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">待办事项</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ reminderStats.pendingTodos }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedReminderFilter === 'subscription'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectReminderFilter('subscription')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Repeat class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">订阅续费</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ reminderStats.activeSubscriptions }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              selectedReminderFilter === 'completed'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectReminderFilter('completed')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <CheckCircle2 class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">已完成</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ reminderStats.completedCount }}
+            </span>
           </button>
         </SidebarGroup>
 

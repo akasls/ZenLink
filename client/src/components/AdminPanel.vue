@@ -73,6 +73,8 @@ import {
 import { startRegistration } from '@simplewebauthn/browser';
 import Sortable from 'sortablejs';
 import IconPicker from '@/components/IconPicker.vue';
+import AdminImgbedTab from '@/components/AdminImgbedTab.vue';
+import AdminNotifyTab from '@/components/AdminNotifyTab.vue';
 import { mapIcon } from '@/utils/icon-map';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 
@@ -82,7 +84,7 @@ const siteStore = useSiteStore();
 const props = withDefaults(
   defineProps<{
     categories: any[];
-    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'ai' | 'security' | 'site';
+    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site';
   }>(),
   {
     activeTab: 'bookmarks',
@@ -90,7 +92,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   refresh: [];
-  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'ai' | 'security' | 'site'];
+  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'];
 }>();
 
 const rowImgErrors = ref<Record<number, boolean>>({});
@@ -114,7 +116,7 @@ onUnmounted(() => {
   noteCategorySortable = null;
 });
 
-const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'ai' | 'security' | 'site'>(props.activeTab || 'bookmarks');
+const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'ai' | 'notify' | 'security' | 'site'>(props.activeTab || 'bookmarks');
 watch(() => props.activeTab, (val) => {
   if (val) activeTab.value = val;
 });
@@ -127,7 +129,9 @@ const activeTabTitle = computed(() => {
     case 'bookmarks': return '书签管理';
     case 'categories': return '书签分类管理';
     case 'note_categories': return '笔记分类管理';
+    case 'imgbed': return '图床渠道与分类';
     case 'ai': return 'AI 模型配置';
+    case 'notify': return '通知推送配置 (TG / Bark)';
     case 'security': return '安全与认证';
     case 'site': return '系统常规设置';
     default: return '系统管理';
@@ -2495,6 +2499,16 @@ onMounted(() => {
               支持 ZenLink 结构化备份 JSON（保留一二级分类、图标、私有状态与备用链接）、旧版平铺 JSON 以及浏览器书签 HTML 文件，导入时自动按 URL 去重。
             </p>
           </div>
+        </TabsContent>
+
+        <!-- Tab 7：图床渠道配置与优先级排序 -->
+        <TabsContent value="imgbed" class="space-y-4 mt-0">
+          <AdminImgbedTab @changed="emit('refresh')" />
+        </TabsContent>
+
+        <!-- Tab 8：待办与订阅通知渠道配置 (Telegram / Bark) -->
+        <TabsContent value="notify" class="space-y-4 mt-0">
+          <AdminNotifyTab />
         </TabsContent>
       </Tabs>
     </div>

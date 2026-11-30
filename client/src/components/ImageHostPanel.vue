@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
-import { imgbedApi, type ImgbedProfile, type ImgbedItem, type ImgbedProvider } from '@/api';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { imgbedApi, type ImgbedProfile, type ImgbedItem, type ImgbedCategory } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -19,132 +24,99 @@ import {
   Upload,
   Copy,
   Trash2,
-  SlidersHorizontal,
-  RefreshCw,
-  Search,
-  Plus,
-  Check,
-  Star,
-  Pencil,
   ExternalLink,
   Loader2,
   Image as ImageIcon,
   Film,
-  HardDrive,
-  Cloud,
-  Send,
-  Webhook,
+  Check,
+  CheckSquare,
   X,
 } from 'lucide-vue-next';
 
 const props = withDefaults(
   defineProps<{
     active?: boolean;
-    providerFilter?: string;
   }>(),
   {
     active: false,
-    providerFilter: 'all',
   }
 );
 
 const emit = defineEmits<{
-  'update:providerFilter': [provider: string];
+  stateChange: [state: {
+    categories: ImgbedCategory[];
+    total: number;
+    uncategorized: number;
+    selectedCategoryId: string | number;
+  }];
 }>();
 
 const profiles = ref<ImgbedProfile[]>([]);
+const profilesLoaded = ref(false);
+const categories = ref<ImgbedCategory[]>([]);
+const totalCount = ref(0);
+const uncategorizedCount = ref(0);
+const selectedCategoryId = ref<string | number>('all');
+
 const items = ref<ImgbedItem[]>([]);
-const totalItems = ref(0);
-const selectedProfileId = ref<string>('');
 const searchQuery = ref('');
-const loadingItems = ref(false);
+const loading = ref(false);
 const uploading = ref(false);
-const uploadProgressText = ref('');
-const isDraggingOver = ref(false);
+const uploadText = ref('');
+const isDragging = ref(false);
+let dragCounter = 0;
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
-// 最近一次上传结果（便于秒复制多种格式）
-const latestResult = ref<{
-  item: ImgbedItem;
-  fullUrl: string;
-} | null>(null);
+// 多选批量操作状态
+const selectionMode = ref(false);
+const selectedIds = ref<Set<string>>(new Set());
+const lastClickedIndex = ref<number | null>(null);
+const batchBusy = ref(false);
+const batchMovePlaceholder = ref('');
 
-// 大图/视频预览弹窗
+// 记录每张图片当前已尝试到的容灾副本索引（优先走本站容灾跳转 /api/imgbed/v/:id，异常时依次回退具体副本）
+const replicaAttemptMap = ref<Record<string, number>>({});
+
 const previewItem = ref<ImgbedItem | null>(null);
 
-// 渠道管理弹窗
-const showConfigDialog = ref(false);
-const editingProfileId = ref<string | null>(null);
-const savingProfile = ref(false);
-const showProfileForm = ref(false);
+// 重命名分类弹窗（供侧边栏更多菜单调用）
+const showCatDialog = ref(false);
+const editingCat = ref<{ id: number; name: string } | null>(null);
+const catNameInput = ref('');
+const savingCat = ref(false);
 
-const profileForm = reactive<{
-  name: string;
-  provider: ImgbedProvider;
-  is_default: boolean;
-  // local
-  public_base_url: string;
-  // r2
-  use_system_r2: boolean;
-  account_id: string;
-  access_key_id: string;
-  secret_access_key: string;
-  bucket_name: string;
-  public_domain: string;
-  path_prefix: string;
-  // telegram
-  bot_token: string;
-  chat_id: string;
-  api_base: string;
-  public_proxy_url: string;
-  // custom
-  endpoint: string;
-  method: 'POST' | 'PUT';
-  file_field: string;
-  headers_json: string;
-  extra_fields_json: string;
-  response_url_path: string;
-  url_prefix: string;
-  max_size_mb: number;
-}>({
-  name: '',
-  provider: 'custom',
-  is_default: false,
-  public_base_url: '',
-  use_system_r2: true,
-  account_id: '',
-  access_key_id: '',
-  secret_access_key: '',
-  bucket_name: '',
-  public_domain: '',
-  path_prefix: 'imgbed',
-  bot_token: '',
-  chat_id: '',
-  api_base: 'https://api.telegram.org',
-  public_proxy_url: '',
-  endpoint: '',
-  method: 'POST',
-  file_field: 'file',
-  headers_json: '',
-  extra_fields_json: '',
-  response_url_path: '',
-  url_prefix: '',
-  max_size_mb: 20,
+const enabledProfilesCount = computed(() => profiles.value.filter((p) => p.enabled !== false).length);
+
+const isSelecting = computed(() => selectionMode.value || selectedIds.value.size > 0);
+const selectedCount = computed(() => selectedIds.value.size);
+const isAllSelected = computed(
+  () => items.value.length > 0 && items.value.every((it) => selectedIds.value.has(it.id))
+);
+
+const currentCategoryName = computed(() => {
+  if (searchQuery.value.trim()) return '搜索结果';
+  if (selectedCategoryId.value === 'all') return '全部图片';
+  if (selectedCategoryId.value === 'uncategorized') return '未分类';
+  const found = categories.value.find((c) => String(c.id) === String(selectedCategoryId.value));
+  return found ? found.name : '全部图片';
 });
 
-const providerLabels: Record<ImgbedProvider, string> = {
-  local: '本机存储',
-  r2: 'Cloudflare R2',
-  telegram: 'Telegram',
-  custom: '自定义接口',
-};
+const previewCategoryValue = computed({
+  get: () => (previewItem.value?.category_id != null ? String(previewItem.value.category_id) : 'none'),
+  set: (val: string) => {
+    if (!previewItem.value) return;
+    handleMoveItemCategory(previewItem.value, val === 'none' ? '' : val);
+  },
+});
 
-const activeProfile = computed(() =>
-  profiles.value.find((p) => p.id === selectedProfileId.value) ||
-  profiles.value.find((p) => p.is_default) ||
-  profiles.value[0] ||
-  null
-);
+function emitSidebarState() {
+  emit('stateChange', {
+    categories: categories.value,
+    total: totalCount.value,
+    uncategorized: uncategorizedCount.value,
+    selectedCategoryId: selectedCategoryId.value,
+  });
+}
 
 function resolveFullUrl(rawUrl: string): string {
   if (!rawUrl) return '';
@@ -155,582 +127,726 @@ function resolveFullUrl(rawUrl: string): string {
   return rawUrl;
 }
 
-function isVideoItem(item: ImgbedItem): boolean {
+function isVideo(item: ImgbedItem): boolean {
   return (item.mime_type || '').startsWith('video/');
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+// 统一返回本站域名容灾跳转链接（访问时自动按渠道排序跳转，失效自动切下一渠道）
+function getCopyUrl(item: ImgbedItem): string {
+  return resolveFullUrl(item.failover_url || `/api/imgbed/v/${item.id}`);
 }
 
-function formatDate(iso: string): string {
-  if (!iso) return '';
-  const d = new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z');
-  if (isNaN(d.getTime())) return iso;
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function buildSnippet(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode'): string {
-  const fullUrl = resolveFullUrl(item.url);
-  const safeAlt = (item.filename || 'image').replace(/[\[\]()\r\n]/g, '');
-  const isVid = isVideoItem(item);
-  if (format === 'url') return fullUrl;
-  if (format === 'markdown') return isVid ? `[${safeAlt}](${fullUrl})` : `![${safeAlt}](${fullUrl})`;
-  if (format === 'html') {
-    return isVid ? `<video src="${fullUrl}" controls></video>` : `<img src="${fullUrl}" alt="${safeAlt}" />`;
+function getMediaCandidates(item: ImgbedItem): string[] {
+  const urls: string[] = [];
+  const failover = getCopyUrl(item);
+  if (failover) urls.push(failover);
+  if (Array.isArray(item.replicas)) {
+    for (const r of item.replicas) {
+      const full = resolveFullUrl(r.url);
+      if (full && !urls.includes(full)) urls.push(full);
+    }
   }
-  return isVid ? `[url]${fullUrl}[/url]` : `[img]${fullUrl}[/img]`;
+  return urls;
+}
+
+function getMediaSrc(item: ImgbedItem): string {
+  const candidates = getMediaCandidates(item);
+  const idx = replicaAttemptMap.value[item.id] || 0;
+  return candidates[idx] || candidates[0] || '';
+}
+
+function onMediaError(item: ImgbedItem) {
+  const candidates = getMediaCandidates(item);
+  const cur = replicaAttemptMap.value[item.id] || 0;
+  if (cur + 1 < candidates.length) {
+    replicaAttemptMap.value = { ...replicaAttemptMap.value, [item.id]: cur + 1 };
+  }
+}
+
+function formatSnippet(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode'): string {
+  const fullUrl = getCopyUrl(item);
+  const alt = (item.filename || 'image').replace(/[\[\]()\r\n]/g, '');
+  const vid = isVideo(item);
+  if (format === 'url') return fullUrl;
+  if (format === 'markdown') return vid ? `[${alt}](${fullUrl})` : `![${alt}](${fullUrl})`;
+  if (format === 'html') return vid ? `<video src="${fullUrl}" controls></video>` : `<img src="${fullUrl}" alt="${alt}" />`;
+  return vid ? `[url]${fullUrl}[/url]` : `[img]${fullUrl}[/img]`;
+}
+
+async function copyText(text: string, label = '链接') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`已复制 ${label}`);
+  } catch {
+    toast.error('复制失败，请检查剪贴板权限');
+  }
 }
 
 async function copyFormat(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode') {
-  const text = buildSnippet(item, format);
-  try {
-    await navigator.clipboard.writeText(text);
-    const labelMap = { url: '直链 URL', markdown: 'Markdown', html: 'HTML', bbcode: 'BBCode' };
-    toast.success(`已复制 ${labelMap[format]}`);
-  } catch {
-    toast.error('复制失败，请检查浏览器剪贴板权限');
+  const labels = { url: '本站容灾直链', markdown: 'Markdown', html: 'HTML', bbcode: 'BBCode' };
+  await copyText(formatSnippet(item, format), labels[format]);
+}
+
+// ==================== 多选批量操作逻辑 ====================
+
+function exitSelectionMode() {
+  selectionMode.value = false;
+  selectedIds.value = new Set();
+  lastClickedIndex.value = null;
+  batchMovePlaceholder.value = '';
+}
+
+function enterSelectionMode() {
+  selectionMode.value = true;
+}
+
+function toggleSelectItem(item: ImgbedItem, index: number, shiftKey = false) {
+  const next = new Set(selectedIds.value);
+  if (shiftKey && lastClickedIndex.value !== null && lastClickedIndex.value !== index) {
+    const start = Math.min(lastClickedIndex.value, index);
+    const end = Math.max(lastClickedIndex.value, index);
+    const shouldSelect = !next.has(item.id);
+    for (let i = start; i <= end; i++) {
+      const target = items.value[i];
+      if (!target) continue;
+      if (shouldSelect) next.add(target.id);
+      else next.delete(target.id);
+    }
+  } else {
+    if (next.has(item.id)) next.delete(item.id);
+    else next.add(item.id);
+  }
+  selectedIds.value = next;
+  lastClickedIndex.value = index;
+  if (next.size > 0) {
+    selectionMode.value = true;
   }
 }
+
+function toggleSelectAll() {
+  if (isAllSelected.value) {
+    selectedIds.value = new Set();
+  } else {
+    selectedIds.value = new Set(items.value.map((it) => it.id));
+    selectionMode.value = true;
+  }
+}
+
+function onCardMediaClick(item: ImgbedItem, index: number, e: MouseEvent) {
+  if (isSelecting.value) {
+    toggleSelectItem(item, index, e.shiftKey);
+  } else {
+    previewItem.value = item;
+  }
+}
+
+async function handleBatchCopyUrls() {
+  const chosen = items.value.filter((it) => selectedIds.value.has(it.id));
+  if (!chosen.length) return;
+  const text = chosen.map((it) => getCopyUrl(it)).join('\n');
+  await copyText(text, `${chosen.length} 条本站容灾链接`);
+}
+
+async function handleBatchMoveCategory(val: string) {
+  if (!val || batchBusy.value) return;
+  const ids = Array.from(selectedIds.value);
+  if (!ids.length) {
+    batchMovePlaceholder.value = '';
+    return;
+  }
+  const categoryId = val === 'none' ? null : Number(val);
+  batchBusy.value = true;
+  try {
+    await imgbedApi.batchItems({ action: 'move_category', ids, categoryId });
+    toast.success(`已将 ${ids.length} 张图片移至目标分类`);
+    exitSelectionMode();
+    await Promise.all([loadCategories(), loadItems()]);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '批量修改分类失败');
+  } finally {
+    batchBusy.value = false;
+    batchMovePlaceholder.value = '';
+  }
+}
+
+async function handleBatchDelete() {
+  if (batchBusy.value) return;
+  const ids = Array.from(selectedIds.value);
+  if (!ids.length) return;
+  const ok = await confirmDialog({
+    title: '批量删除文件',
+    message: `确定永久删除选中的 ${ids.length} 个文件吗？本机与 R2 副本将同步清理，此操作不可撤销。`,
+    confirmText: `删除 (${ids.length})`,
+    destructive: true,
+  });
+  if (!ok) return;
+
+  batchBusy.value = true;
+  try {
+    await imgbedApi.batchItems({ action: 'delete', ids });
+    if (previewItem.value && selectedIds.value.has(previewItem.value.id)) {
+      previewItem.value = null;
+    }
+    toast.success(`已删除 ${ids.length} 个文件`);
+    exitSelectionMode();
+    await Promise.all([loadCategories(), loadItems()]);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '批量删除失败');
+  } finally {
+    batchBusy.value = false;
+  }
+}
+
+// ==================== 数据加载与上传 ====================
 
 async function loadProfiles() {
   try {
     const { data } = await imgbedApi.getProfiles();
     profiles.value = data.profiles || [];
-    if (!selectedProfileId.value || !profiles.value.some((p) => p.id === selectedProfileId.value)) {
-      const def = profiles.value.find((p) => p.is_default) || profiles.value[0];
-      selectedProfileId.value = def ? def.id : '';
-    }
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载图床渠道失败');
+  } catch {
+  } finally {
+    profilesLoaded.value = true;
   }
 }
 
-async function loadItems() {
-  loadingItems.value = true;
+async function loadCategories() {
   try {
-    const params: { provider?: string; search?: string; limit: number } = { limit: 120 };
-    if (props.providerFilter && props.providerFilter !== 'all') {
-      params.provider = props.providerFilter;
+    const { data } = await imgbedApi.getCategories();
+    categories.value = data.categories || [];
+    totalCount.value = data.total || 0;
+    uncategorizedCount.value = data.uncategorized || 0;
+
+    // 防止当前选中的分类在系统设置被删除或未分类已清空后停留在失效视图
+    if (
+      selectedCategoryId.value === 'uncategorized' &&
+      uncategorizedCount.value === 0
+    ) {
+      selectedCategoryId.value = 'all';
+    } else if (
+      typeof selectedCategoryId.value === 'number' &&
+      !categories.value.some((c) => c.id === selectedCategoryId.value)
+    ) {
+      selectedCategoryId.value = 'all';
+    }
+    emitSidebarState();
+  } catch {}
+}
+
+async function loadItems() {
+  loading.value = true;
+  try {
+    const params: { categoryId?: string | number; search?: string; limit: number } = { limit: 120 };
+    if (selectedCategoryId.value !== 'all') {
+      params.categoryId = selectedCategoryId.value;
     }
     if (searchQuery.value.trim()) {
       params.search = searchQuery.value.trim();
     }
     const { data } = await imgbedApi.getItems(params);
     items.value = data.items || [];
-    totalItems.value = data.total || 0;
+    replicaAttemptMap.value = {};
+    // 清理不在当前可见列表中的选中项，避免误操作隐藏图片
+    if (selectedIds.value.size > 0) {
+      const visibleSet = new Set(items.value.map((it) => it.id));
+      const pruned = new Set(Array.from(selectedIds.value).filter((id) => visibleSet.has(id)));
+      selectedIds.value = pruned;
+      if (pruned.size === 0 && !items.value.length) {
+        selectionMode.value = false;
+      }
+    }
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载图片记录失败');
+    toast.error(err?.response?.data?.error || '加载图片列表失败');
   } finally {
-    loadingItems.value = false;
+    loading.value = false;
   }
+}
+
+function triggerUpload() {
+  if (uploading.value) return;
+  if (profilesLoaded.value && enabledProfilesCount.value === 0) {
+    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床渠道」启用');
+    return;
+  }
+  fileInputRef.value?.click();
 }
 
 async function uploadFiles(fileList: File[] | FileList) {
   const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
-  if (!files.length) return;
-  if (uploading.value) return;
+  if (!files.length || uploading.value) return;
+  if (profilesLoaded.value && enabledProfilesCount.value === 0) {
+    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床渠道」启用');
+    return;
+  }
 
   uploading.value = true;
-  let successCount = 0;
-  let lastUploadedItem: ImgbedItem | null = null;
+  const targetCatId =
+    typeof selectedCategoryId.value === 'number'
+      ? selectedCategoryId.value
+      : null;
+
+  let okCount = 0;
+  let last: ImgbedItem | null = null;
 
   try {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
-      uploadProgressText.value = `正在上传 (${i + 1}/${files.length}): ${f.name}`;
+      uploadText.value = `正在上传 (${i + 1}/${files.length})...`;
       try {
-        const { data } = await imgbedApi.upload(f, selectedProfileId.value || undefined);
+        const { data } = await imgbedApi.upload(f, { categoryId: targetCatId });
         if (data?.item) {
-          successCount++;
-          lastUploadedItem = data.item;
+          okCount++;
+          last = data.item;
+          if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+            toast.warning(`部分渠道未同步: ${data.warnings[0]}`);
+          }
         }
       } catch (err: any) {
         toast.error(`${f.name}: ${err?.response?.data?.error || '上传失败'}`);
       }
     }
 
-    if (lastUploadedItem) {
-      latestResult.value = {
-        item: lastUploadedItem,
-        fullUrl: resolveFullUrl(lastUploadedItem.url),
-      };
-      toast.success(successCount > 1 ? `已成功上传 ${successCount} 个文件` : '上传成功，点击即可复制链接');
-      await loadItems();
+    if (last) {
+      const synced = last.replicas?.length || 1;
+      toast.success(okCount > 1 ? `已上传 ${okCount} 个文件` : `上传成功（已同步 ${synced} 个渠道）`);
+      await Promise.all([loadCategories(), loadItems()]);
+      // 自动弹出预览弹窗，方便用户直接复制本站容灾链接或归类
+      const refreshed = items.value.find((it) => it.id === last!.id);
+      previewItem.value = refreshed || last;
     }
   } finally {
     uploading.value = false;
-    uploadProgressText.value = '';
+    uploadText.value = '';
     if (fileInputRef.value) fileInputRef.value.value = '';
   }
 }
 
 function onFileChange(e: Event) {
   const target = e.target as HTMLInputElement;
-  if (target.files && target.files.length > 0) {
-    uploadFiles(target.files);
-  }
+  if (target.files?.length) uploadFiles(target.files);
+}
+
+function onDragEnter(e: DragEvent) {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  dragCounter++;
+  isDragging.value = true;
+}
+
+function onDragLeave(e: DragEvent) {
+  if (!e.dataTransfer?.types?.includes('Files')) return;
+  dragCounter = Math.max(0, dragCounter - 1);
+  if (dragCounter === 0) isDragging.value = false;
 }
 
 function onDrop(e: DragEvent) {
-  e.preventDefault();
-  isDraggingOver.value = false;
-  if (e.dataTransfer?.files && e.dataTransfer.files.length > 0) {
+  dragCounter = 0;
+  isDragging.value = false;
+  if (e.dataTransfer?.files?.length) {
     uploadFiles(e.dataTransfer.files);
   }
 }
 
 function onPaste(e: ClipboardEvent) {
-  if (!props.active || showConfigDialog.value) return;
-  const activeTag = (document.activeElement?.tagName || '').toLowerCase();
-  if (activeTag === 'input' || activeTag === 'textarea') return;
+  if (!props.active || showCatDialog.value) return;
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') return;
   const clipFiles = e.clipboardData?.files;
-  if (clipFiles && clipFiles.length > 0) {
-    const mediaFiles = Array.from(clipFiles).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
-    if (mediaFiles.length > 0) {
+  if (clipFiles?.length) {
+    const media = Array.from(clipFiles).filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+    if (media.length) {
       e.preventDefault();
-      uploadFiles(mediaFiles);
+      uploadFiles(media);
     }
+  }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (!props.active) return;
+  if (e.key === 'Escape' && isSelecting.value && !previewItem.value && !showCatDialog.value) {
+    exitSelectionMode();
   }
 }
 
 async function handleDeleteItem(item: ImgbedItem) {
   const ok = await confirmDialog({
-    title: '删除文件记录',
-    message: `确定要删除「${item.filename}」吗？本机存储与 R2 将同步清理底层文件。`,
-    confirmText: '确认删除',
+    title: '删除文件',
+    message: `确定删除「${item.filename}」吗？`,
+    confirmText: '删除',
     destructive: true,
   });
   if (!ok) return;
   try {
     await imgbedApi.deleteItem(item.id);
-    items.value = items.value.filter((x) => x.id !== item.id);
-    totalItems.value = Math.max(0, totalItems.value - 1);
-    if (latestResult.value?.item.id === item.id) latestResult.value = null;
     if (previewItem.value?.id === item.id) previewItem.value = null;
+    if (selectedIds.value.has(item.id)) {
+      const next = new Set(selectedIds.value);
+      next.delete(item.id);
+      selectedIds.value = next;
+    }
     toast.success('已删除');
+    await Promise.all([loadCategories(), loadItems()]);
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '删除失败');
   }
 }
 
-// ==================== 渠道管理表单 ====================
-
-function resetProfileForm(provider: ImgbedProvider = 'custom') {
-  editingProfileId.value = null;
-  profileForm.name = '';
-  profileForm.provider = provider;
-  profileForm.is_default = false;
-  profileForm.public_base_url = '';
-  profileForm.use_system_r2 = true;
-  profileForm.account_id = '';
-  profileForm.access_key_id = '';
-  profileForm.secret_access_key = '';
-  profileForm.bucket_name = '';
-  profileForm.public_domain = '';
-  profileForm.path_prefix = 'imgbed';
-  profileForm.bot_token = '';
-  profileForm.chat_id = '';
-  profileForm.api_base = 'https://api.telegram.org';
-  profileForm.public_proxy_url = '';
-  profileForm.endpoint = '';
-  profileForm.method = 'POST';
-  profileForm.file_field = 'file';
-  profileForm.headers_json = '';
-  profileForm.extra_fields_json = '';
-  profileForm.response_url_path = '';
-  profileForm.url_prefix = '';
-  profileForm.max_size_mb = 20;
+async function handleMoveItemCategory(item: ImgbedItem, rawVal: string) {
+  const categoryId = rawVal ? Number(rawVal) : null;
+  try {
+    await imgbedApi.updateItem(item.id, { categoryId });
+    item.category_id = categoryId;
+    toast.success('已更新图片分类');
+    await Promise.all([loadCategories(), loadItems()]);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '修改分类失败');
+  }
 }
 
-function openCreateProfile(provider: ImgbedProvider = 'custom') {
-  resetProfileForm(provider);
-  showProfileForm.value = true;
+// ==================== 供侧边栏调用的操作 ====================
+
+function selectCategory(catId: string | number) {
+  selectedCategoryId.value = catId;
+  exitSelectionMode();
+  emitSidebarState();
+  loadItems();
 }
 
-function openEditProfile(profile: ImgbedProfile) {
-  resetProfileForm(profile.provider);
-  editingProfileId.value = profile.id;
-  profileForm.name = profile.name;
-  profileForm.provider = profile.provider;
-  profileForm.is_default = profile.is_default;
-  const c = profile.config || {};
-  if (profile.provider === 'local') {
-    profileForm.public_base_url = c.public_base_url || '';
-  } else if (profile.provider === 'r2') {
-    profileForm.use_system_r2 = Boolean(c.use_system_r2);
-    profileForm.account_id = c.account_id || '';
-    profileForm.access_key_id = c.access_key_id || '';
-    profileForm.secret_access_key = c.secret_access_key || '';
-    profileForm.bucket_name = c.bucket_name || '';
-    profileForm.public_domain = c.public_domain || '';
-    profileForm.path_prefix = c.path_prefix || 'imgbed';
-  } else if (profile.provider === 'telegram') {
-    profileForm.bot_token = c.bot_token || '';
-    profileForm.chat_id = c.chat_id || '';
-    profileForm.api_base = c.api_base || 'https://api.telegram.org';
-    profileForm.public_proxy_url = c.public_proxy_url || '';
-  } else if (profile.provider === 'custom') {
-    profileForm.endpoint = c.endpoint || '';
-    profileForm.method = c.method === 'PUT' ? 'PUT' : 'POST';
-    profileForm.file_field = c.file_field || 'file';
-    profileForm.headers_json = c.headers_json || '';
-    profileForm.extra_fields_json = c.extra_fields_json || '';
-    profileForm.response_url_path = c.response_url_path || '';
-    profileForm.url_prefix = c.url_prefix || '';
-    profileForm.max_size_mb = Number(c.max_size_mb) || 20;
-  }
-  showProfileForm.value = true;
+function setSearchQuery(q: string) {
+  searchQuery.value = q;
 }
 
-function buildProfileConfigPayload(): Record<string, any> {
-  if (profileForm.provider === 'local') {
-    return { public_base_url: profileForm.public_base_url.trim() };
-  }
-  if (profileForm.provider === 'r2') {
-    return {
-      use_system_r2: profileForm.use_system_r2,
-      account_id: profileForm.account_id.trim(),
-      access_key_id: profileForm.access_key_id.trim(),
-      secret_access_key: profileForm.secret_access_key.trim(),
-      bucket_name: profileForm.bucket_name.trim(),
-      public_domain: profileForm.public_domain.trim(),
-      path_prefix: profileForm.path_prefix.trim(),
-    };
-  }
-  if (profileForm.provider === 'telegram') {
-    return {
-      bot_token: profileForm.bot_token.trim(),
-      chat_id: profileForm.chat_id.trim(),
-      api_base: profileForm.api_base.trim() || 'https://api.telegram.org',
-      public_proxy_url: profileForm.public_proxy_url.trim(),
-    };
-  }
-  return {
-    endpoint: profileForm.endpoint.trim(),
-    method: profileForm.method,
-    file_field: profileForm.file_field.trim() || 'file',
-    headers_json: profileForm.headers_json.trim(),
-    extra_fields_json: profileForm.extra_fields_json.trim(),
-    response_url_path: profileForm.response_url_path.trim(),
-    url_prefix: profileForm.url_prefix.trim(),
-    max_size_mb: Number(profileForm.max_size_mb) || 20,
-  };
+function openCreateCategory() {
+  editingCat.value = null;
+  catNameInput.value = '';
+  showCatDialog.value = true;
 }
 
-async function handleSaveProfile() {
-  if (!profileForm.name.trim()) {
-    toast.error('请填写渠道名称');
+function openRenameCategory(cat: { id: number; name: string }) {
+  editingCat.value = cat;
+  catNameInput.value = cat.name;
+  showCatDialog.value = true;
+}
+
+async function handleSaveCategory() {
+  const name = catNameInput.value.trim();
+  if (!name) {
+    toast.error('请输入分类名称');
     return;
   }
-  savingProfile.value = true;
+  savingCat.value = true;
   try {
-    const payload = {
-      name: profileForm.name.trim(),
-      provider: profileForm.provider,
-      is_default: profileForm.is_default,
-      config: buildProfileConfigPayload(),
-    };
-    if (editingProfileId.value) {
-      await imgbedApi.updateProfile(editingProfileId.value, payload);
-      toast.success('图床渠道已更新');
+    if (editingCat.value) {
+      await imgbedApi.updateCategory(editingCat.value.id, name);
+      toast.success('分类已重命名');
     } else {
-      const { data } = await imgbedApi.createProfile(payload);
-      if (data?.profile?.id) selectedProfileId.value = data.profile.id;
-      toast.success('图床渠道已添加');
+      const { data } = await imgbedApi.createCategory(name);
+      if (data?.category?.id) selectedCategoryId.value = data.category.id;
+      toast.success('分类已创建');
     }
-    showProfileForm.value = false;
-    await loadProfiles();
+    showCatDialog.value = false;
+    await Promise.all([loadCategories(), loadItems()]);
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '保存渠道配置失败');
+    toast.error(err?.response?.data?.error || '保存分类失败');
   } finally {
-    savingProfile.value = false;
+    savingCat.value = false;
   }
 }
 
-async function handleSetDefault(profile: ImgbedProfile) {
-  try {
-    await imgbedApi.setDefaultProfile(profile.id);
-    selectedProfileId.value = profile.id;
-    toast.success(`已将「${profile.name}」设为默认上传渠道`);
-    await loadProfiles();
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '设置默认渠道失败');
-  }
-}
-
-async function handleDeleteProfile(profile: ImgbedProfile) {
+async function deleteCategory(cat: { id: number; name: string }) {
   const ok = await confirmDialog({
-    title: '删除上传渠道',
-    message: `确定要删除渠道「${profile.name}」吗？已上传历史记录将保留。`,
+    title: '删除图片分类',
+    message: `确定删除分类「${cat.name}」吗？该分类下的图片将自动移入「未分类」，不会被删除。`,
     confirmText: '确认删除',
     destructive: true,
   });
   if (!ok) return;
   try {
-    await imgbedApi.deleteProfile(profile.id);
-    toast.success('渠道已删除');
-    await loadProfiles();
+    await imgbedApi.deleteCategory(cat.id);
+    if (String(selectedCategoryId.value) === String(cat.id)) {
+      selectedCategoryId.value = 'all';
+    }
+    toast.success('分类已删除');
+    await Promise.all([loadCategories(), loadItems()]);
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '删除渠道失败');
+    toast.error(err?.response?.data?.error || '删除分类失败');
   }
 }
 
-function setProviderFilter(provider: string) {
-  emit('update:providerFilter', provider);
-}
-
-function openProfileManager() {
-  showProfileForm.value = false;
-  showConfigDialog.value = true;
-}
-
 defineExpose({
-  setProviderFilter,
-  openProfileManager,
-  reload: () => Promise.all([loadProfiles(), loadItems()]),
+  triggerUpload,
+  selectCategory,
+  setSearchQuery,
+  openCreateCategory,
+  openRenameCategory,
+  deleteCategory,
+  reload: () => Promise.all([loadProfiles(), loadCategories(), loadItems()]),
 });
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchQuery, () => {
   if (searchTimer) clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => loadItems(), 220);
+  searchTimer = setTimeout(() => loadItems(), 180);
 });
 
 watch(
-  () => props.providerFilter,
-  () => {
-    loadItems();
+  () => props.active,
+  (isActive) => {
+    if (isActive) {
+      loadProfiles();
+      loadCategories().then(() => loadItems());
+    } else {
+      exitSelectionMode();
+    }
   }
 );
 
 onMounted(() => {
   loadProfiles();
+  loadCategories();
   loadItems();
   window.addEventListener('paste', onPaste);
+  window.addEventListener('keydown', onKeydown);
 });
 
 onUnmounted(() => {
   window.removeEventListener('paste', onPaste);
+  window.removeEventListener('keydown', onKeydown);
   if (searchTimer) clearTimeout(searchTimer);
 });
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-screen w-full bg-background">
+  <div
+    class="relative flex-1 flex flex-col min-h-screen w-full bg-background"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
+  >
+    <!-- 隐藏的文件选择器（由侧边栏上传按钮触发） -->
+    <input
+      ref="fileInputRef"
+      type="file"
+      class="hidden"
+      multiple
+      accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/mp4,video/webm,video/quicktime"
+      @change="onFileChange"
+    />
+
+    <!-- 全页拖拽上传浮层（仅拖入文件时浮现，平时零占位） -->
     <div
-      class="flex-1 w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 pb-10 space-y-5 box-border"
-      style="padding-top: max(1.5rem, calc(0.75rem + env(safe-area-inset-top, 0px)));"
+      v-if="isDragging"
+      class="fixed inset-0 z-40 bg-background/80 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none"
     >
-      <!-- 顶部标题与渠道切换栏 -->
-      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 class="text-base sm:text-lg font-semibold tracking-tight text-foreground m-0">极速图床</h1>
-          <p class="text-xs text-muted-foreground m-0 mt-0.5">
-            支持本机存储、Cloudflare R2、Telegram 与自定义上传接口，可直接拖拽、点选或 Ctrl+V 粘贴上传
-          </p>
+      <div class="rounded-2xl border-2 border-dashed border-primary bg-card/95 px-10 py-8 flex flex-col items-center gap-2.5 shadow-lg">
+        <Upload class="h-8 w-8 text-primary" />
+        <div class="text-sm font-semibold text-foreground">松开鼠标立即上传</div>
+        <div class="text-xs text-muted-foreground">
+          自动同步至 {{ enabledProfilesCount }} 个已启用渠道
+        </div>
+      </div>
+    </div>
+
+    <div
+      class="flex-1 w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 pb-10 space-y-4 box-border"
+      style="padding-top: max(1.25rem, calc(0.75rem + env(safe-area-inset-top, 0px)));"
+    >
+      <!-- 顶部栏：平时极简标题 + 多选入口；多选模式下切换为紧凑批量操作栏 -->
+      <div v-if="isSelecting" class="flex items-center justify-between gap-2 flex-wrap rounded-xl border border-border bg-card px-3 py-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold text-foreground">已选 {{ selectedCount }} 项</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs cursor-pointer"
+            @click="toggleSelectAll"
+          >
+            {{ isAllSelected ? '取消全选' : `全选 (${items.length})` }}
+          </Button>
         </div>
 
-        <div class="flex items-center gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5 bg-card border border-border rounded-lg px-2.5 h-8">
-            <span class="text-[11px] text-muted-foreground shrink-0">上传渠道</span>
-            <select
-              v-model="selectedProfileId"
-              class="bg-transparent text-xs font-medium text-foreground outline-none cursor-pointer pr-1 max-w-[170px]"
-            >
-              <option v-for="p in profiles" :key="p.id" :value="p.id">
-                {{ p.name }}{{ p.is_default ? ' (默认)' : '' }}
-              </option>
-            </select>
-          </div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <Select
+            v-model="batchMovePlaceholder"
+            :disabled="selectedCount === 0 || batchBusy"
+            @update:model-value="handleBatchMoveCategory"
+          >
+            <SelectTrigger class="w-[132px] h-7 text-xs">
+              <SelectValue placeholder="移动到分类..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none">未分类</SelectItem>
+              <SelectItem v-for="c in categories" :key="c.id" :value="String(c.id)">
+                {{ c.name }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
 
-          <Button size="sm" variant="outline" class="h-8 gap-1.5 text-xs cursor-pointer" @click="openProfileManager">
-            <SlidersHorizontal class="h-3.5 w-3.5" />
-            <span>渠道配置</span>
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+            :disabled="selectedCount === 0 || batchBusy"
+            @click="handleBatchCopyUrls"
+          >
+            <Copy class="h-3.5 w-3.5" />
+            <span class="hidden sm:inline">复制链接</span>
+          </Button>
+
+          <Button
+            size="sm"
+            variant="destructive"
+            class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+            :disabled="selectedCount === 0 || batchBusy"
+            @click="handleBatchDelete"
+          >
+            <Loader2 v-if="batchBusy" class="h-3.5 w-3.5 animate-spin" />
+            <Trash2 v-else class="h-3.5 w-3.5" />
+            <span>删除</span>
           </Button>
 
           <Button
             size="sm"
             variant="ghost"
-            class="h-8 w-8 p-0 cursor-pointer"
-            title="刷新列表"
-            @click="loadItems"
+            class="h-7 w-7 p-0 cursor-pointer"
+            title="退出多选 (Esc)"
+            @click="exitSelectionMode"
           >
-            <RefreshCw class="h-3.5 w-3.5" :class="{ 'animate-spin': loadingItems }" />
-          </Button>
-        </div>
-      </div>
-
-      <!-- 上传拖拽与剪贴板粘贴区 -->
-      <div
-        class="relative rounded-xl border-2 border-dashed transition-all duration-150 px-5 py-7 sm:py-9 text-center cursor-pointer select-none"
-        :class="
-          isDraggingOver
-            ? 'border-primary bg-primary/5'
-            : 'border-border/80 bg-card/50 hover:border-foreground/30 hover:bg-muted/30'
-        "
-        @click="fileInputRef?.click()"
-        @dragover.prevent="isDraggingOver = true"
-        @dragleave.prevent="isDraggingOver = false"
-        @drop="onDrop"
-      >
-        <input
-          ref="fileInputRef"
-          type="file"
-          class="hidden"
-          multiple
-          accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/mp4,video/webm,video/quicktime"
-          @change="onFileChange"
-        />
-
-        <div class="flex flex-col items-center gap-2">
-          <div class="h-10 w-10 rounded-full bg-muted flex items-center justify-center text-foreground">
-            <Loader2 v-if="uploading" class="h-5 w-5 animate-spin" />
-            <Upload v-else class="h-5 w-5" />
-          </div>
-          <p class="text-sm font-medium text-foreground m-0">
-            {{ uploading ? uploadProgressText : '点击选择、拖拽文件到此处，或直接 Ctrl+V 粘贴截图上传' }}
-          </p>
-          <p class="text-xs text-muted-foreground m-0">
-            当前目标：
-            <span class="font-medium text-foreground">{{ activeProfile?.name || '本机存储' }}</span>
-            · 支持 PNG / JPG / GIF / WebP / AVIF / MP4 / WebM
-          </p>
-        </div>
-      </div>
-
-      <!-- 最新上传快捷复制条 -->
-      <div
-        v-if="latestResult"
-        class="rounded-xl border border-border bg-card p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center gap-3"
-      >
-        <div class="flex items-center gap-3 min-w-0 flex-1">
-          <div class="h-11 w-11 rounded-lg overflow-hidden bg-muted border border-border/60 shrink-0 flex items-center justify-center">
-            <video
-              v-if="isVideoItem(latestResult.item)"
-              :src="latestResult.fullUrl"
-              class="h-full w-full object-cover"
-              muted
-            />
-            <img
-              v-else
-              :src="latestResult.fullUrl"
-              :alt="latestResult.item.filename"
-              class="h-full w-full object-cover"
-            />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-medium text-foreground truncate">{{ latestResult.item.filename }}</div>
-            <div class="text-[11px] font-mono text-muted-foreground truncate mt-0.5">{{ latestResult.fullUrl }}</div>
-          </div>
-        </div>
-        <div class="flex items-center gap-1.5 flex-wrap shrink-0">
-          <Button size="sm" variant="default" class="h-7 px-2.5 text-xs cursor-pointer" @click="copyFormat(latestResult.item, 'url')">
-            复制直链
-          </Button>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="copyFormat(latestResult.item, 'markdown')">
-            Markdown
-          </Button>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="copyFormat(latestResult.item, 'html')">
-            HTML
-          </Button>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="copyFormat(latestResult.item, 'bbcode')">
-            BBCode
-          </Button>
-          <Button size="sm" variant="ghost" class="h-7 w-7 p-0 cursor-pointer" @click="latestResult = null">
             <X class="h-3.5 w-3.5" />
           </Button>
         </div>
       </div>
 
-      <!-- 搜索与历史筛选工具栏 -->
-      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div v-else class="flex items-center justify-between gap-2 min-h-[28px]">
+        <div class="flex items-center gap-2 min-w-0">
+          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-foreground m-0 truncate">
+            {{ currentCategoryName }}
+          </h1>
+          <span class="text-[11px] font-mono text-muted-foreground">({{ items.length }})</span>
+        </div>
+
         <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-foreground/90">上传历史</span>
-          <Badge variant="secondary" class="text-[10px] font-mono">{{ totalItems }}</Badge>
-        </div>
-        <div class="relative w-full sm:w-64">
-          <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-          <Input
-            v-model="searchQuery"
-            placeholder="搜索文件名或链接..."
-            class="h-8 pl-8 text-xs"
-          />
-        </div>
-      </div>
-
-      <!-- 历史图库网格 -->
-      <div v-if="loadingItems && !items.length" class="py-16 flex flex-col items-center justify-center text-muted-foreground">
-        <Loader2 class="h-6 w-6 animate-spin mb-2" />
-        <span class="text-xs">正在加载图床记录...</span>
-      </div>
-
-      <div v-else-if="!items.length" class="py-16 flex flex-col items-center justify-center text-center text-muted-foreground">
-        <ImageIcon class="h-10 w-10 mb-2 stroke-[1.5] opacity-40" />
-        <p class="text-xs m-0">暂无上传记录，拖入或粘贴图片即可开始使用</p>
-      </div>
-
-      <div v-else class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
-        <div
-          v-for="item in items"
-          :key="item.id"
-          class="group rounded-xl border border-border bg-card overflow-hidden flex flex-col transition-all hover:border-foreground/25 hover:shadow-sm"
-        >
-          <!-- 缩略图 -->
           <div
-            class="relative aspect-[4/3] bg-muted/60 overflow-hidden cursor-pointer flex items-center justify-center"
-            @click="previewItem = item"
+            v-if="uploading"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-xs text-foreground"
+          >
+            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+            <span>{{ uploadText }}</span>
+          </div>
+          <Button
+            v-if="items.length > 0"
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
+            @click="enterSelectionMode"
+          >
+            <CheckSquare class="h-3.5 w-3.5" />
+            <span>多选</span>
+          </Button>
+        </div>
+      </div>
+
+      <!-- 清爽图片网格 -->
+      <div v-if="loading && !items.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
+        <Loader2 class="h-6 w-6 animate-spin mb-2" />
+        <span class="text-xs">加载中...</span>
+      </div>
+
+      <div v-else-if="!items.length" class="py-28 flex flex-col items-center justify-center text-muted-foreground text-center px-4">
+        <ImageIcon class="h-9 w-9 mb-2.5 stroke-[1.5] opacity-35" />
+        <span class="text-xs">
+          {{
+            searchQuery.trim()
+              ? '未找到匹配图片'
+              : profilesLoaded && enabledProfilesCount === 0
+                ? '暂无已启用上传渠道，请先前往「系统设置 → 图床渠道」启用'
+                : '暂无图片，点击左侧上传按钮、直接拖入页面或 Ctrl+V 粘贴上传'
+          }}
+        </span>
+      </div>
+
+      <div v-else class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+        <div
+          v-for="(item, idx) in items"
+          :key="item.id"
+          class="group rounded-xl border bg-card overflow-hidden flex flex-col transition-all min-w-0"
+          :class="
+            selectedIds.has(item.id)
+              ? 'border-primary ring-2 ring-primary/30'
+              : 'border-border/80 hover:border-foreground/25'
+          "
+        >
+          <div
+            class="relative aspect-[4/3] bg-muted/50 overflow-hidden cursor-pointer flex items-center justify-center select-none"
+            :title="item.filename"
+            @click="onCardMediaClick(item, idx, $event)"
           >
             <video
-              v-if="isVideoItem(item)"
-              :src="resolveFullUrl(item.url)"
+              v-if="isVideo(item)"
+              :src="getMediaSrc(item)"
               class="h-full w-full object-cover"
               muted
               preload="metadata"
+              @error="onMediaError(item)"
             />
             <img
               v-else
-              :src="resolveFullUrl(item.url)"
+              :src="getMediaSrc(item)"
               :alt="item.filename"
               loading="lazy"
               class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
+              @error="onMediaError(item)"
             />
-            <span class="absolute top-1.5 left-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60">
-              {{ item.profile_name || providerLabels[item.provider] }}
+
+            <!-- 多选勾选圆钮（悬停显现，进入多选模式后常显；支持 Shift 连选） -->
+            <button
+              type="button"
+              class="absolute top-1.5 right-1.5 h-5 w-5 rounded-full flex items-center justify-center border transition-all cursor-pointer z-10"
+              :class="
+                selectedIds.has(item.id)
+                  ? 'bg-primary border-primary text-primary-foreground opacity-100 shadow-xs'
+                  : isSelecting
+                    ? 'bg-background/85 border-border text-transparent opacity-100 hover:border-primary'
+                    : 'bg-background/80 border-border/80 text-transparent opacity-0 group-hover:opacity-100 hover:border-primary'
+              "
+              :title="selectedIds.has(item.id) ? '取消选中' : '选中（支持 Shift 连选）'"
+              @click.stop="toggleSelectItem(item, idx, $event.shiftKey)"
+            >
+              <Check class="h-3 w-3 stroke-[2.5]" />
+            </button>
+
+            <span
+              v-if="(item.replicas?.length || 0) > 1"
+              class="absolute top-1.5 left-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60"
+              :title="`已同步 ${item.replicas?.length} 个渠道，访问本站链接自动按优先级容灾跳转`"
+            >
+              {{ item.replicas?.length }} 渠道
             </span>
             <span
-              v-if="isVideoItem(item)"
-              class="absolute top-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white inline-flex items-center gap-0.5"
+              v-if="isVideo(item)"
+              class="absolute bottom-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white inline-flex items-center gap-0.5"
             >
-              <Film class="h-3 w-3" /> 视频
+              <Film class="h-3 w-3" />
             </span>
           </div>
 
-          <!-- 信息与快捷按钮 -->
-          <div class="p-2.5 flex flex-col gap-2">
-            <div class="min-w-0">
-              <div class="text-xs font-medium text-foreground truncate" :title="item.filename">{{ item.filename }}</div>
-              <div class="flex items-center justify-between text-[10px] text-muted-foreground mt-0.5">
-                <span>{{ formatSize(item.size) }}</span>
-                <span>{{ formatDate(item.created_at) }}</span>
-              </div>
+          <div class="px-2 pt-1.5 pb-2 space-y-1.5 min-w-0">
+            <div class="text-[11px] text-muted-foreground truncate" :title="item.filename">
+              {{ item.filename }}
             </div>
-
-            <div class="flex items-center gap-1 pt-1 border-t border-border/50">
+            <div class="flex items-center gap-1 min-w-0">
               <Button
                 size="sm"
                 variant="secondary"
-                class="h-6 px-2 text-[11px] flex-1 cursor-pointer"
+                class="h-6 px-1.5 text-[11px] flex-1 min-w-0 cursor-pointer gap-1"
                 @click="copyFormat(item, 'url')"
               >
-                <Copy class="h-3 w-3 mr-1" /> URL
+                <Copy class="h-3 w-3 shrink-0" />
+                <span class="truncate">链接</span>
               </Button>
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-2 text-[11px] flex-1 cursor-pointer"
+                class="h-6 px-1.5 text-[11px] flex-1 min-w-0 cursor-pointer"
                 @click="copyFormat(item, 'markdown')"
               >
                 MD
@@ -750,300 +866,119 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 媒体大图预览弹窗 -->
+    <!-- 媒体预览、分类调整与统一容灾链接弹窗（上传成功后自动弹出） -->
     <Dialog :open="!!previewItem" @update:open="(v) => { if (!v) previewItem = null; }">
-      <DialogContent class="sm:max-w-[760px]">
+      <DialogContent class="sm:max-w-[700px] overflow-hidden">
         <DialogHeader>
           <DialogTitle class="truncate pr-6 text-sm">{{ previewItem?.filename }}</DialogTitle>
-          <DialogDescription class="sr-only">图床文件预览与快捷复制链接</DialogDescription>
+          <DialogDescription class="sr-only">预览图片、修改分类或复制本站容灾链接</DialogDescription>
         </DialogHeader>
-        <div v-if="previewItem" class="space-y-3">
-          <div class="max-h-[60vh] overflow-auto rounded-lg bg-muted/40 border border-border flex items-center justify-center p-2">
+        <div v-if="previewItem" class="space-y-3 min-w-0">
+          <div class="max-h-[52vh] overflow-auto rounded-lg bg-muted/40 border border-border flex items-center justify-center p-2">
             <video
-              v-if="isVideoItem(previewItem)"
-              :src="resolveFullUrl(previewItem.url)"
+              v-if="isVideo(previewItem)"
+              :src="getMediaSrc(previewItem)"
               controls
-              class="max-h-[56vh] max-w-full rounded"
+              class="max-h-[48vh] max-w-full rounded"
+              @error="onMediaError(previewItem)"
             />
             <img
               v-else
-              :src="resolveFullUrl(previewItem.url)"
+              :src="getMediaSrc(previewItem)"
               :alt="previewItem.filename"
-              class="max-h-[56vh] max-w-full object-contain rounded"
+              class="max-h-[48vh] max-w-full object-contain rounded"
+              @error="onMediaError(previewItem)"
             />
           </div>
-          <div class="text-[11px] font-mono bg-muted/50 px-2.5 py-1.5 rounded-md break-all text-muted-foreground">
-            {{ resolveFullUrl(previewItem.url) }}
+
+          <!-- 本站统一容灾跳转地址展示 -->
+          <div class="flex items-center gap-2 rounded-lg border border-border/80 bg-muted/30 px-2.5 py-1.5 min-w-0">
+            <span class="text-[11px] font-mono text-foreground/85 truncate flex-1 min-w-0" :title="getCopyUrl(previewItem)">
+              {{ getCopyUrl(previewItem) }}
+            </span>
+            <Button size="sm" class="h-7 px-2.5 text-xs shrink-0 cursor-pointer gap-1" @click="copyFormat(previewItem, 'url')">
+              <Copy class="h-3 w-3" /> 复制链接
+            </Button>
           </div>
+
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <Button size="sm" class="h-7 text-xs cursor-pointer" @click="copyFormat(previewItem, 'url')">复制 URL</Button>
-              <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="copyFormat(previewItem, 'markdown')">Markdown</Button>
-              <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="copyFormat(previewItem, 'html')">HTML</Button>
-              <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="copyFormat(previewItem, 'bbcode')">BBCode</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'markdown')">Markdown</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'html')">HTML</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'bbcode')">BBCode</Button>
             </div>
-            <a
-              :href="resolveFullUrl(previewItem.url)"
-              target="_blank"
-              rel="noopener noreferrer"
-              class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+
+            <div class="flex items-center gap-2">
+              <Select v-model="previewCategoryValue">
+                <SelectTrigger class="w-[140px] h-8 text-xs">
+                  <SelectValue placeholder="选择分类" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">未分类</SelectItem>
+                  <SelectItem v-for="c in categories" :key="c.id" :value="String(c.id)">
+                    {{ c.name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <a
+                :href="getCopyUrl(previewItem)"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="h-8 w-8 rounded-md border border-border inline-flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
+                title="新标签打开"
+              >
+                <ExternalLink class="h-3.5 w-3.5" />
+              </a>
+            </div>
+          </div>
+
+          <!-- 已同步渠道列表（按优先级自动跳转与回退） -->
+          <div v-if="previewItem.replicas && previewItem.replicas.length > 0" class="space-y-1.5 pt-2 border-t border-border/60 min-w-0">
+            <div class="text-[11px] font-medium text-muted-foreground">
+              已同步渠道（访问上方本站链接时按此优先级自动跳转，失效换下一个）：
+            </div>
+            <div
+              v-for="(rep, rIdx) in previewItem.replicas"
+              :key="rep.profile_id + ':' + rIdx"
+              class="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-[11px] min-w-0"
             >
-              <span>新窗口打开</span>
-              <ExternalLink class="h-3.5 w-3.5" />
-            </a>
+              <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+                <span class="font-mono text-muted-foreground shrink-0">#{{ rIdx + 1 }}</span>
+                <span class="font-medium text-foreground shrink-0">{{ rep.profile_name }}</span>
+                <span class="font-mono text-muted-foreground truncate">{{ resolveFullUrl(rep.url) }}</span>
+              </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-6 px-2 text-[11px] shrink-0 cursor-pointer"
+                @click="copyText(resolveFullUrl(rep.url), rep.profile_name)"
+              >
+                直链
+              </Button>
+            </div>
           </div>
         </div>
       </DialogContent>
     </Dialog>
 
-    <!-- 上传渠道配置弹窗 -->
-    <Dialog v-model:open="showConfigDialog">
-      <DialogContent class="sm:max-w-[620px] max-h-[85vh] overflow-y-auto">
+    <!-- 重命名图片分类弹窗（侧边栏快捷操作） -->
+    <Dialog v-model:open="showCatDialog">
+      <DialogContent class="sm:max-w-[380px]">
         <DialogHeader>
-          <DialogTitle>{{ showProfileForm ? (editingProfileId ? '编辑上传渠道' : '新增上传渠道') : '图床上传渠道配置' }}</DialogTitle>
-          <DialogDescription>
-            支持配置本机存储、Cloudflare R2、Telegram Bot 以及任意自定义 HTTP 上传接口。
-          </DialogDescription>
+          <DialogTitle>{{ editingCat ? '重命名分类' : '新建图片分类' }}</DialogTitle>
+          <DialogDescription class="sr-only">输入图片分类名称</DialogDescription>
         </DialogHeader>
-
-        <!-- 渠道列表视图 -->
-        <div v-if="!showProfileForm" class="space-y-3 py-1">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="text-xs text-muted-foreground">已配置 {{ profiles.length }} 个渠道</span>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <Button size="sm" variant="outline" class="h-7 text-xs gap-1 cursor-pointer" @click="openCreateProfile('r2')">
-                <Cloud class="h-3.5 w-3.5" /> + CF R2
-              </Button>
-              <Button size="sm" variant="outline" class="h-7 text-xs gap-1 cursor-pointer" @click="openCreateProfile('telegram')">
-                <Send class="h-3.5 w-3.5" /> + Telegram
-              </Button>
-              <Button size="sm" class="h-7 text-xs gap-1 cursor-pointer" @click="openCreateProfile('custom')">
-                <Plus class="h-3.5 w-3.5" /> 自定义接口
-              </Button>
-            </div>
-          </div>
-
-          <div class="space-y-2">
-            <div
-              v-for="p in profiles"
-              :key="p.id"
-              class="rounded-lg border border-border bg-card p-3 flex items-center justify-between gap-3"
-            >
-              <div class="flex items-center gap-2.5 min-w-0">
-                <div class="h-8 w-8 rounded-md bg-muted flex items-center justify-center shrink-0 text-foreground">
-                  <HardDrive v-if="p.provider === 'local'" class="h-4 w-4" />
-                  <Cloud v-else-if="p.provider === 'r2'" class="h-4 w-4" />
-                  <Send v-else-if="p.provider === 'telegram'" class="h-4 w-4" />
-                  <Webhook v-else class="h-4 w-4" />
-                </div>
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-xs font-semibold text-foreground truncate">{{ p.name }}</span>
-                    <Badge v-if="p.is_default" variant="default" class="text-[10px] h-4 px-1.5">默认</Badge>
-                    <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ providerLabels[p.provider] }}</Badge>
-                  </div>
-                  <div class="text-[11px] text-muted-foreground truncate mt-0.5">
-                    <template v-if="p.provider === 'local'">{{ p.config?.public_base_url || '相对路径 /api/imgbed/raw/...' }}</template>
-                    <template v-else-if="p.provider === 'r2'">{{ p.config?.use_system_r2 ? '复用系统存储 R2 配置' : (p.config?.bucket_name || 'R2 存储桶') }}</template>
-                    <template v-else-if="p.provider === 'telegram'">Chat ID: {{ p.config?.chat_id }}</template>
-                    <template v-else>{{ p.config?.endpoint }}</template>
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center gap-1 shrink-0">
-                <Button
-                  v-if="!p.is_default"
-                  size="sm"
-                  variant="ghost"
-                  class="h-7 px-2 text-xs cursor-pointer"
-                  title="设为默认"
-                  @click="handleSetDefault(p)"
-                >
-                  <Star class="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="h-7 px-2 text-xs cursor-pointer"
-                  title="编辑"
-                  @click="openEditProfile(p)"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  v-if="p.id !== 'local'"
-                  size="sm"
-                  variant="ghost"
-                  class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
-                  title="删除"
-                  @click="handleDeleteProfile(p)"
-                >
-                  <Trash2 class="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            </div>
-          </div>
+        <div class="py-2">
+          <Input
+            v-model="catNameInput"
+            placeholder="例如：壁纸 / 截图 / 博客配图"
+            class="h-9 text-xs"
+            @keyup.enter="handleSaveCategory"
+          />
         </div>
-
-        <!-- 新增 / 编辑渠道表单 -->
-        <div v-else class="space-y-3.5 py-1">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-foreground">渠道名称 *</label>
-              <Input v-model="profileForm.name" placeholder="例如：主站 R2 / 私人 TG / 外部图床" class="h-8 text-xs" />
-            </div>
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-foreground">驱动类型 *</label>
-              <select
-                v-model="profileForm.provider"
-                :disabled="editingProfileId === 'local'"
-                class="w-full h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none"
-              >
-                <option value="local">本机存储 (Local)</option>
-                <option value="r2">Cloudflare R2</option>
-                <option value="telegram">Telegram Bot</option>
-                <option value="custom">自定义上传接口 (Custom API)</option>
-              </select>
-            </div>
-          </div>
-
-          <!-- 1. 本机存储 -->
-          <template v-if="profileForm.provider === 'local'">
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-foreground">公开访问前缀（可选）</label>
-              <Input v-model="profileForm.public_base_url" placeholder="留空则自动使用当前站点域名，例如 https://nav.example.com" class="h-8 text-xs" />
-            </div>
-          </template>
-
-          <!-- 2. Cloudflare R2 -->
-          <template v-else-if="profileForm.provider === 'r2'">
-            <label class="flex items-center gap-2 text-xs cursor-pointer select-none">
-              <input v-model="profileForm.use_system_r2" type="checkbox" class="rounded border-input" />
-              <span>复用「系统设置 → 常规/存储」中已配置的 Cloudflare R2 凭据</span>
-            </label>
-
-            <div v-if="!profileForm.use_system_r2" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Account ID (32位十六进制) *</label>
-                <Input v-model="profileForm.account_id" placeholder="32 位 Cloudflare Account ID" class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">存储桶名称 (Bucket) *</label>
-                <Input v-model="profileForm.bucket_name" placeholder="如 zenlink-images" class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Access Key ID *</label>
-                <Input v-model="profileForm.access_key_id" placeholder="R2 Access Key ID" class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Secret Access Key *</label>
-                <Input v-model="profileForm.secret_access_key" type="password" placeholder="留空或保持掩码则不修改原密钥" class="h-8 text-xs font-mono" />
-              </div>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">公开访问域名（可选）</label>
-                <Input v-model="profileForm.public_domain" placeholder="如 https://img.yourdomain.com（留空走服务端代理）" class="h-8 text-xs" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">对象路径前缀（可选）</label>
-                <Input v-model="profileForm.path_prefix" placeholder="如 imgbed" class="h-8 text-xs font-mono" />
-              </div>
-            </div>
-          </template>
-
-          <!-- 3. Telegram -->
-          <template v-else-if="profileForm.provider === 'telegram'">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Bot Token *</label>
-                <Input v-model="profileForm.bot_token" type="password" placeholder="123456789:AAH..." class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Chat ID（频道/群组/个人）*</label>
-                <Input v-model="profileForm.chat_id" placeholder="-1001234567890 或 @channel" class="h-8 text-xs font-mono" />
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">Telegram API 地址（可选反代）</label>
-                <Input v-model="profileForm.api_base" placeholder="默认 https://api.telegram.org" class="h-8 text-xs" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">对外访问域名（可选）</label>
-                <Input v-model="profileForm.public_proxy_url" placeholder="留空则由本服务 /api/imgbed/tg/:id 安全代理" class="h-8 text-xs" />
-              </div>
-            </div>
-            <p class="text-[11px] text-muted-foreground m-0">
-              使用 <code>sendDocument</code> 原图无损上传至目标频道/会话，图片链接通过服务端代理访问，Bot Token 绝不对外暴露。
-            </p>
-          </template>
-
-          <!-- 4. 自定义接口 -->
-          <template v-else>
-            <div class="space-y-1">
-              <label class="text-xs font-medium text-foreground">上传接口地址 (Endpoint URL) *</label>
-              <Input v-model="profileForm.endpoint" placeholder="https://api.example.com/upload" class="h-8 text-xs font-mono" />
-            </div>
-            <div class="grid grid-cols-3 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">请求方法</label>
-                <select v-model="profileForm.method" class="w-full h-8 rounded-md border border-input bg-background px-2 text-xs">
-                  <option value="POST">POST</option>
-                  <option value="PUT">PUT</option>
-                </select>
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">文件表单字段</label>
-                <Input v-model="profileForm.file_field" placeholder="file" class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">大小上限 (MB)</label>
-                <Input v-model.number="profileForm.max_size_mb" type="number" min="1" max="50" class="h-8 text-xs font-mono" />
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">响应 JSON 链接路径</label>
-                <Input v-model="profileForm.response_url_path" placeholder="如 attachment.url / data.links.url（留空自动识别）" class="h-8 text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">固定拼接前缀（返回相对路径时必填）</label>
-                <Input v-model="profileForm.url_prefix" placeholder="如 https://cdn.example.com/uploadfile" class="h-8 text-xs font-mono" />
-              </div>
-            </div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">自定义请求头 (JSON，可选)</label>
-                <Textarea v-model="profileForm.headers_json" rows="2" placeholder='{"Authorization": "Bearer your-token"}' class="text-xs font-mono" />
-              </div>
-              <div class="space-y-1">
-                <label class="text-xs font-medium text-foreground">附加表单字段 (JSON，可选)</label>
-                <Textarea v-model="profileForm.extra_fields_json" rows="2" placeholder='{"strategy_id": "1"}' class="text-xs font-mono" />
-              </div>
-            </div>
-          </template>
-
-          <label class="flex items-center gap-2 text-xs cursor-pointer select-none pt-1">
-            <input v-model="profileForm.is_default" type="checkbox" class="rounded border-input" />
-            <span>保存后设为默认上传渠道</span>
-          </label>
-        </div>
-
-        <DialogFooter>
-          <template v-if="showProfileForm">
-            <Button variant="outline" size="sm" class="cursor-pointer" @click="showProfileForm = false">返回列表</Button>
-            <Button size="sm" class="cursor-pointer gap-1" :disabled="savingProfile" @click="handleSaveProfile">
-              <Loader2 v-if="savingProfile" class="h-3.5 w-3.5 animate-spin" />
-              <Check v-else class="h-3.5 w-3.5" />
-              <span>保存渠道</span>
-            </Button>
-          </template>
-          <template v-else>
-            <Button variant="outline" size="sm" class="cursor-pointer" @click="showConfigDialog = false">完成</Button>
-          </template>
+        <DialogFooter class="gap-2">
+          <Button variant="outline" size="sm" class="cursor-pointer" @click="showCatDialog = false">取消</Button>
+          <Button size="sm" class="cursor-pointer" :disabled="savingCat" @click="handleSaveCategory">保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -41,11 +41,19 @@ const state = {
 
   // 图床模块
   imgbedProfiles: [],
+  imgbedCategories: [],
   imgbedItems: [],
-  selectedImgbedProfileId: '',
+  selectedImgbedCategoryId: 'all',
   editingImgbedProfileId: null,
   latestImgbedItem: null,
   isImgbedUploading: false,
+
+  // 待办与订阅提醒模块
+  reminders: [],
+  reminderStats: null,
+  selectedReminderFilter: 'all',
+  remindersSearchQuery: '',
+  editingReminderId: null,
 
   // 浏览器当前活动标签页
   activeTab: null,
@@ -255,12 +263,14 @@ const elements = {
     noteEdit: document.getElementById('view-note-edit'),
     settings: document.getElementById('view-settings'),
     imgbedConfig: document.getElementById('view-imgbed-config'),
+    reminderEdit: document.getElementById('view-reminder-edit'),
   },
   panes: {
     nav: document.getElementById('pane-nav'),
     notes: document.getElementById('pane-notes'),
     ai: document.getElementById('pane-ai'),
     imgbed: document.getElementById('pane-imgbed'),
+    reminders: document.getElementById('pane-reminders'),
   },
   toast: document.getElementById('toast'),
 
@@ -361,17 +371,19 @@ const elements = {
   stOpenSidepanel: document.getElementById('st-open-sidepanel'),
   stTranslateEnabled: document.getElementById('st-translate-enabled'),
   stTranslateProvider: document.getElementById('st-translate-provider'),
+  btnSettingsImgbed: document.getElementById('btn-settings-imgbed'),
   btnOpenWeb: document.getElementById('btn-open-web'),
   btnSyncAll: document.getElementById('btn-sync-all'),
   btnReloadExt: document.getElementById('btn-reload-ext'),
   btnLogout: document.getElementById('btn-logout'),
 
   // 图床面板
-  imgbedProfileSelect: document.getElementById('imgbed-profile-select'),
+  imgbedCategorySelect: document.getElementById('imgbed-category-select'),
   btnImgbedManage: document.getElementById('btn-imgbed-manage'),
   imgbedDropzone: document.getElementById('imgbed-dropzone'),
   imgbedFileInput: document.getElementById('imgbed-file-input'),
   imgbedDropzoneText: document.getElementById('imgbed-dropzone-text'),
+  imgbedDropzoneSub: document.getElementById('imgbed-dropzone-sub'),
   imgbedLatestBar: document.getElementById('imgbed-latest-bar'),
   imgbedLatestUrl: document.getElementById('imgbed-latest-url'),
   btnImgbedCopyUrl: document.getElementById('btn-imgbed-copy-url'),
@@ -412,10 +424,38 @@ const elements = {
   ibCustomPrefix: document.getElementById('ib-custom-prefix'),
   ibCustomHeaders: document.getElementById('ib-custom-headers'),
   ibCustomExtra: document.getElementById('ib-custom-extra'),
-  ibIsDefault: document.getElementById('ib-is-default'),
+  ibEnabled: document.getElementById('ib-enabled'),
   ibFormAlert: document.getElementById('ib-form-alert'),
   btnIbCancel: document.getElementById('btn-ib-cancel'),
   btnIbSave: document.getElementById('btn-ib-save'),
+
+  // 待办面板与编辑表单
+  remindersSearchInput: document.getElementById('reminders-search-input'),
+  btnClearRemindersSearch: document.getElementById('btn-clear-reminders-search'),
+  remindersFilterPills: document.getElementById('reminders-filter-pills'),
+  remindersSpendPill: document.getElementById('reminders-spend-pill'),
+  remindersList: document.getElementById('reminders-list'),
+  remindersEmptyState: document.getElementById('reminders-empty-state'),
+  btnBackFromRem: document.getElementById('btn-back-from-rem'),
+  remEditHeaderTitle: document.getElementById('rem-edit-header-title'),
+  reminderEditForm: document.getElementById('reminder-edit-form'),
+  remType: document.getElementById('rem-type'),
+  remPriority: document.getElementById('rem-priority'),
+  remTitle: document.getElementById('rem-title'),
+  remDueLabel: document.getElementById('rem-due-label'),
+  remDue: document.getElementById('rem-due'),
+  remAdvance: document.getElementById('rem-advance'),
+  remSubFields: document.getElementById('rem-sub-fields'),
+  remCycle: document.getElementById('rem-cycle'),
+  remPrice: document.getElementById('rem-price'),
+  remCurrency: document.getElementById('rem-currency'),
+  remAutoRenew: document.getElementById('rem-auto-renew'),
+  remNotes: document.getElementById('rem-notes'),
+  remNotifyTg: document.getElementById('rem-notify-tg'),
+  remNotifyBark: document.getElementById('rem-notify-bark'),
+  remFormAlert: document.getElementById('rem-form-alert'),
+  btnCancelRem: document.getElementById('btn-cancel-rem'),
+  btnSubmitRem: document.getElementById('btn-submit-rem'),
 };
 
 // ==================== 实用工具函数 ====================
@@ -627,7 +667,11 @@ async function init() {
     'selectedAiModel',
     'cachedImgbedProfiles',
     'cachedImgbedItems',
-    'selectedImgbedProfileId',
+    'cachedImgbedCategories',
+    'selectedImgbedCategoryId',
+    'cachedReminders',
+    'cachedReminderStats',
+    'selectedReminderFilter',
   ]);
 
   state.serverUrl = stored.serverUrl || '';
@@ -643,8 +687,12 @@ async function init() {
   state.activeModule = stored.activeModule || 'nav';
   state.selectedAiModel = stored.selectedAiModel || '';
   state.imgbedProfiles = Array.isArray(stored.cachedImgbedProfiles) ? stored.cachedImgbedProfiles : [];
+  state.imgbedCategories = Array.isArray(stored.cachedImgbedCategories) ? stored.cachedImgbedCategories : [];
   state.imgbedItems = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
-  state.selectedImgbedProfileId = stored.selectedImgbedProfileId || '';
+  state.selectedImgbedCategoryId = stored.selectedImgbedCategoryId || 'all';
+  state.reminders = Array.isArray(stored.cachedReminders) ? stored.cachedReminders : [];
+  state.reminderStats = stored.cachedReminderStats || null;
+  state.selectedReminderFilter = stored.selectedReminderFilter || 'all';
 
   // 绑定拖拽
   enableSmoothDragAndWheel(elements.categoryPills);
@@ -674,8 +722,9 @@ async function init() {
     renderSubCategoryPills();
     renderBookmarks();
     renderNotes();
-    renderImgbedProfileSelect();
+    renderImgbedCategorySelect();
     renderImgbedItems();
+    renderReminders();
 
     // 恢复 AI 输入草稿与最近会话
     if (localDraft && typeof localDraft.aiPromptDraft === 'string' && localDraft.aiPromptDraft) {
@@ -778,7 +827,7 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 // ==================== 模块切换 (左下角 Dock) ====================
 
 function switchModule(modName) {
-  if (!['nav', 'notes', 'ai', 'imgbed'].includes(modName)) modName = 'nav';
+  if (!['nav', 'ai', 'notes', 'imgbed', 'reminders'].includes(modName)) modName = 'nav';
   state.activeModule = modName;
   Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
@@ -808,17 +857,19 @@ function switchModule(modName) {
 
   // 更新顶栏主操作按钮
   updateMainActionButton();
-  // 更新顶栏左上角标题 (我的书签 / 我的笔记 / AI对话 / 我的图床)
+  // 更新顶栏左上角标题 (我的书签 / AI对话 / 我的笔记 / 我的图床 / 我的待办)
   updateHeaderTitle();
   // 更新底栏状态文字
   updateFooterStat();
 
   if (modName === 'imgbed' && state.serverUrl && state.token) {
     loadImgbedData(true);
+  } else if (modName === 'reminders' && state.serverUrl && state.token) {
+    loadRemindersData(true);
   }
 }
 
-// 左上角标题：我的书签 / 我的笔记 / AI对话 / 我的图床
+// 左上角标题：我的书签 / AI对话 / 我的笔记 / 我的图床 / 我的待办
 function updateHeaderTitle() {
   if (!elements.siteTitle) return;
   if (state.activeModule === 'nav') {
@@ -833,6 +884,9 @@ function updateHeaderTitle() {
   } else if (state.activeModule === 'imgbed') {
     elements.siteTitle.textContent = '我的图床';
     elements.siteTitle.title = '我的图床';
+  } else if (state.activeModule === 'reminders') {
+    elements.siteTitle.textContent = '我的待办';
+    elements.siteTitle.title = '我的待办';
   }
 }
 
@@ -869,6 +923,11 @@ function updateMainActionButton() {
     elements.btnMainAction.title = '选择图片/视频上传至图床';
     elements.iconMainAction.innerHTML = '<path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/>';
     elements.btnMainAction.classList.remove('hidden');
+  } else if (state.activeModule === 'reminders') {
+    elements.txtMainAction.textContent = state.selectedReminderFilter === 'subscription' ? '新建订阅' : '新建待办';
+    elements.btnMainAction.title = state.selectedReminderFilter === 'subscription' ? '新建订阅提醒' : '新建待办';
+    elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
+    elements.btnMainAction.classList.remove('hidden');
   }
 }
 
@@ -882,6 +941,11 @@ function updateFooterStat() {
     elements.statCount.textContent = '已就绪';
   } else if (state.activeModule === 'imgbed') {
     elements.statCount.textContent = `共 ${state.imgbedItems.length} 个文件`;
+  } else if (state.activeModule === 'reminders') {
+    const pendingCount = state.reminderStats && typeof state.reminderStats.totalPending === 'number'
+      ? state.reminderStats.totalPending
+      : state.reminders.filter((r) => r.status !== 'completed').length;
+    elements.statCount.textContent = `待办 ${pendingCount} 项`;
   }
 }
 
@@ -985,9 +1049,10 @@ async function loadData(showSuccessToast = false) {
     renderSubCategoryPills();
     renderBookmarks();
     renderNotes();
-    renderImgbedProfileSelect();
+    renderImgbedCategorySelect();
     renderImgbedItems();
-    await loadImgbedData(true);
+    renderReminders();
+    await Promise.all([loadImgbedData(true), loadRemindersData(true)]);
     updateFooterStat();
 
     if (showSuccessToast) showToast('已成功同步全站最新数据');
@@ -2048,6 +2113,17 @@ async function sendAiMessage(userPrompt) {
             state.aiConversationId = parsed.conversation_id;
             scheduleDraftSave(true);
           }
+          if (parsed.created_reminder && parsed.created_reminder.id) {
+            state.reminders.unshift(parsed.created_reminder);
+            Promise.resolve(chrome.storage.local.set({ cachedReminders: state.reminders.slice(0, 100) })).catch(() => {});
+            renderReminders();
+            showToast(
+              parsed.created_reminder.type === 'subscription'
+                ? `已创建订阅提醒: ${parsed.created_reminder.title}`
+                : `已创建待办: ${parsed.created_reminder.title}`,
+              2800
+            );
+          }
           if (parsed.text) {
             fullAnswer += parsed.text;
             aiBubble.textContent = fullAnswer;
@@ -2473,7 +2549,7 @@ function resolveImgbedFullUrl(rawUrl) {
 }
 
 function buildImgbedCopyText(item, fmt) {
-  const fullUrl = resolveImgbedFullUrl(item.url);
+  const fullUrl = resolveImgbedFullUrl((item && item.failover_url) || (item && item.id ? `/api/imgbed/v/${item.id}` : item && item.url));
   const alt = (item.filename || 'image').replace(/[\[\]()\r\n]/g, '');
   const isVid = (item.mime_type || '').startsWith('video/');
   if (fmt === 'url') return fullUrl;
@@ -2494,25 +2570,59 @@ async function copyImgbedItem(item, fmt) {
   }
 }
 
+function getImgbedCandidateUrls(item) {
+  const list = [];
+  if (item && Array.isArray(item.replicas) && item.replicas.length > 0) {
+    item.replicas.forEach((r) => {
+      const full = resolveImgbedFullUrl(r && r.url);
+      if (full && !list.includes(full)) list.push(full);
+    });
+  }
+  const failover = resolveImgbedFullUrl(item && item.failover_url);
+  if (failover && !list.includes(failover)) list.push(failover);
+  const primary = resolveImgbedFullUrl(item && item.url);
+  if (primary && !list.includes(primary)) list.push(primary);
+  return list;
+}
+
+function updateImgbedChannelHint() {
+  const enabledCount = state.imgbedProfiles.filter((p) => p.enabled !== false).length;
+  if (elements.btnImgbedManage) {
+    elements.btnImgbedManage.textContent = enabledCount > 0 ? `渠道 (${enabledCount})` : '渠道';
+  }
+  if (elements.imgbedDropzoneSub) {
+    elements.imgbedDropzoneSub.textContent = enabledCount > 1
+      ? `自动同步至 ${enabledCount} 个已启用渠道，A 失效自动回退 B`
+      : '点击管理渠道可配置多渠道自动同步与优先级容灾';
+  }
+}
+
 async function loadImgbedData(silent = false) {
   if (!state.serverUrl || !state.token) return;
   try {
-    const [profRes, itemsRes] = await Promise.all([
+    const itemParams = new URLSearchParams({ limit: '40' });
+    if (state.selectedImgbedCategoryId && state.selectedImgbedCategoryId !== 'all') {
+      itemParams.set('categoryId', String(state.selectedImgbedCategoryId));
+    }
+    const [profRes, catRes, itemsRes] = await Promise.all([
       request('/api/imgbed/profiles').catch(() => null),
-      request('/api/imgbed/items?limit=40').catch(() => null),
+      request('/api/imgbed/categories').catch(() => null),
+      request(`/api/imgbed/items?${itemParams.toString()}`).catch(() => null),
     ]);
     if (profRes && Array.isArray(profRes.profiles)) {
       state.imgbedProfiles = profRes.profiles;
-      if (!state.selectedImgbedProfileId || !state.imgbedProfiles.some((p) => p.id === state.selectedImgbedProfileId)) {
-        const def = state.imgbedProfiles.find((p) => p.is_default) || state.imgbedProfiles[0];
-        state.selectedImgbedProfileId = def ? def.id : '';
-      }
       Promise.resolve(chrome.storage.local.set({
         cachedImgbedProfiles: state.imgbedProfiles,
-        selectedImgbedProfileId: state.selectedImgbedProfileId,
       })).catch(() => {});
-      renderImgbedProfileSelect();
+      updateImgbedChannelHint();
       if (state.currentView === 'imgbedConfig') renderImgbedConfigList();
+    }
+    if (catRes && Array.isArray(catRes.categories)) {
+      state.imgbedCategories = catRes.categories;
+      Promise.resolve(chrome.storage.local.set({
+        cachedImgbedCategories: state.imgbedCategories,
+      })).catch(() => {});
+      renderImgbedCategorySelect();
     }
     if (itemsRes && Array.isArray(itemsRes.items)) {
       state.imgbedItems = itemsRes.items;
@@ -2525,19 +2635,18 @@ async function loadImgbedData(silent = false) {
   }
 }
 
-function renderImgbedProfileSelect() {
-  if (!elements.imgbedProfileSelect) return;
-  if (!state.imgbedProfiles.length) {
-    elements.imgbedProfileSelect.innerHTML = '<option value="local">本机存储 (默认)</option>';
-    return;
-  }
-  let html = '';
-  state.imgbedProfiles.forEach((p) => {
-    const selected = String(p.id) === String(state.selectedImgbedProfileId) ? 'selected' : '';
-    const suffix = p.is_default ? ' (默认)' : '';
-    html += `<option value="${escapeHtml(p.id)}" ${selected}>${escapeHtml(p.name)}${suffix}</option>`;
+function renderImgbedCategorySelect() {
+  if (!elements.imgbedCategorySelect) return;
+  const cur = String(state.selectedImgbedCategoryId || 'all');
+  let html = `<option value="all" ${cur === 'all' ? 'selected' : ''}>全部图片</option>`;
+  state.imgbedCategories.forEach((c) => {
+    const selected = cur === String(c.id) ? 'selected' : '';
+    const countSuffix = typeof c.count === 'number' ? ` (${c.count})` : '';
+    html += `<option value="${escapeHtml(String(c.id))}" ${selected}>${escapeHtml(c.name)}${countSuffix}</option>`;
   });
-  elements.imgbedProfileSelect.innerHTML = html;
+  html += `<option value="uncategorized" ${cur === 'uncategorized' ? 'selected' : ''}>未分类</option>`;
+  elements.imgbedCategorySelect.innerHTML = html;
+  updateImgbedChannelHint();
 }
 
 function renderImgbedLatestBar() {
@@ -2546,7 +2655,10 @@ function renderImgbedLatestBar() {
     elements.imgbedLatestBar.classList.add('hidden');
     return;
   }
-  const fullUrl = resolveImgbedFullUrl(state.latestImgbedItem.url);
+  const fullUrl = resolveImgbedFullUrl(
+    state.latestImgbedItem.failover_url ||
+      (state.latestImgbedItem.id ? `/api/imgbed/v/${state.latestImgbedItem.id}` : state.latestImgbedItem.url)
+  );
   elements.imgbedLatestUrl.textContent = fullUrl;
   elements.imgbedLatestUrl.title = fullUrl;
   elements.imgbedLatestBar.classList.remove('hidden');
@@ -2563,16 +2675,19 @@ function renderImgbedItems() {
 
   let html = '';
   state.imgbedItems.forEach((item) => {
-    const fullUrl = resolveImgbedFullUrl(item.url);
+    const candidates = getImgbedCandidateUrls(item);
+    const firstUrl = candidates[0] || resolveImgbedFullUrl(item.url);
+    const openUrl = resolveImgbedFullUrl(item.url) || firstUrl;
     const isVid = (item.mime_type || '').startsWith('video/');
-    const badge = IMGBED_PROVIDER_LABELS[item.provider] || item.provider || '图床';
+    const replicaCount = Array.isArray(item.replicas) && item.replicas.length > 0 ? item.replicas.length : 1;
+    const badge = replicaCount > 1 ? `${replicaCount}渠道` : (IMGBED_PROVIDER_LABELS[item.provider] || item.provider || '图床');
     const mediaHtml = isVid
-      ? `<video class="imgbed-thumb" src="${escapeHtml(fullUrl)}" muted preload="metadata"></video>`
-      : `<img class="imgbed-thumb" src="${escapeHtml(fullUrl)}" loading="lazy" alt="" />`;
+      ? `<video class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" muted preload="metadata"></video>`
+      : `<img class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" loading="lazy" alt="" />`;
 
     html += `
       <div class="imgbed-card" data-item-id="${escapeHtml(item.id)}">
-        <div class="imgbed-thumb-wrap" data-open-url="${escapeHtml(fullUrl)}" title="新标签打开">
+        <div class="imgbed-thumb-wrap" data-open-url="${escapeHtml(openUrl)}" title="新标签打开">
           ${mediaHtml}
           <span class="imgbed-provider-pill">${escapeHtml(badge)}</span>
         </div>
@@ -2591,6 +2706,21 @@ function renderImgbedItems() {
   });
 
   elements.imgbedList.innerHTML = html;
+
+  // 多渠道加载容灾：A 渠道加载失败自动回退至 B 渠道
+  elements.imgbedList.querySelectorAll('.imgbed-thumb').forEach((mediaEl) => {
+    mediaEl.addEventListener('error', () => {
+      const itemId = mediaEl.dataset.itemId;
+      const item = state.imgbedItems.find((x) => x.id === itemId);
+      if (!item) return;
+      const candidates = getImgbedCandidateUrls(item);
+      const nextIdx = Number(mediaEl.dataset.retryIdx || '0') + 1;
+      if (nextIdx < candidates.length) {
+        mediaEl.dataset.retryIdx = String(nextIdx);
+        mediaEl.src = candidates[nextIdx];
+      }
+    });
+  });
 
   elements.imgbedList.querySelectorAll('.imgbed-thumb-wrap').forEach((wrap) => {
     wrap.addEventListener('click', () => {
@@ -2616,7 +2746,7 @@ function renderImgbedItems() {
   elements.imgbedList.querySelectorAll('.btn-ib-del').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
-      if (!id || !confirm('确定删除该图床记录？（本机与 R2 将同步清理文件）')) return;
+      if (!id || !confirm('确定删除该图床记录？（所有已同步渠道的本机/R2 文件将一并清理）')) return;
       try {
         await request(`/api/imgbed/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
         state.imgbedItems = state.imgbedItems.filter((x) => x.id !== id);
@@ -2646,16 +2776,21 @@ async function uploadImgbedFiles(fileList) {
   state.isImgbedUploading = true;
   let successCount = 0;
   let lastItem = null;
+  const warnings = [];
 
   try {
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
       if (elements.imgbedDropzoneText) {
-        elements.imgbedDropzoneText.textContent = `正在上传 (${i + 1}/${files.length}): ${file.name}`;
+        elements.imgbedDropzoneText.textContent = `正在同步上传 (${i + 1}/${files.length}): ${file.name}`;
       }
       const formData = new FormData();
-      if (state.selectedImgbedProfileId) {
-        formData.append('profileId', state.selectedImgbedProfileId);
+      if (
+        state.selectedImgbedCategoryId &&
+        state.selectedImgbedCategoryId !== 'all' &&
+        state.selectedImgbedCategoryId !== 'uncategorized'
+      ) {
+        formData.append('categoryId', String(state.selectedImgbedCategoryId));
       }
       formData.append('file', file, file.name || 'paste.png');
 
@@ -2676,6 +2811,9 @@ async function uploadImgbedFiles(fileList) {
       }
       successCount++;
       lastItem = data.item;
+      if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+        warnings.push(...data.warnings);
+      }
       state.imgbedItems.unshift(data.item);
     }
 
@@ -2685,7 +2823,11 @@ async function uploadImgbedFiles(fileList) {
       Promise.resolve(chrome.storage.local.set({ cachedImgbedItems: state.imgbedItems.slice(0, 60) })).catch(() => {});
       renderImgbedItems();
       updateFooterStat();
-      showToast(successCount > 1 ? `已成功上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
+      if (warnings.length > 0) {
+        showToast(`上传成功（部分渠道失败：${warnings[0]}）`, 3200);
+      } else {
+        showToast(successCount > 1 ? `已成功同步上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
+      }
     }
   } catch (err) {
     showToast(err.message || '上传失败，请检查网络连接');
@@ -2736,8 +2878,9 @@ function renderImgbedConfigList() {
     return;
   }
   let html = '';
-  state.imgbedProfiles.forEach((p) => {
+  state.imgbedProfiles.forEach((p, idx) => {
     const label = IMGBED_PROVIDER_LABELS[p.provider] || p.provider;
+    const isEnabled = p.enabled !== false;
     let sub = '';
     if (p.provider === 'local') sub = (p.config && p.config.public_base_url) || '本机相对路径 /api/imgbed/raw/...';
     else if (p.provider === 'r2') sub = p.config && p.config.use_system_r2 ? '复用系统存储 R2 配置' : ((p.config && p.config.bucket_name) || 'R2 存储桶');
@@ -2745,18 +2888,20 @@ function renderImgbedConfigList() {
     else sub = (p.config && p.config.endpoint) || '';
 
     html += `
-      <div class="imgbed-profile-row">
+      <div class="imgbed-profile-row" style="${isEnabled ? '' : 'opacity:0.55;'}">
         <div class="imgbed-profile-info">
           <div class="imgbed-profile-title">
+            <span style="font-size:10px;opacity:0.7;">#${idx + 1}</span>
             <span>${escapeHtml(p.name)}</span>
             <span class="imgbed-profile-badge">${escapeHtml(label)}</span>
-            ${p.is_default ? '<span class="imgbed-profile-badge">默认</span>' : ''}
           </div>
           <div class="imgbed-profile-sub" title="${escapeHtml(sub)}">${escapeHtml(sub)}</div>
         </div>
         <div class="imgbed-profile-actions">
-          ${!p.is_default ? `<button type="button" class="btn btn-xs btn-secondary btn-ib-prof-default" data-id="${escapeHtml(p.id)}">设默认</button>` : ''}
-          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-edit" data-id="${escapeHtml(p.id)}">编辑</button>
+          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="上移优先级">↑</button>
+          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-down" data-idx="${idx}" ${idx === state.imgbedProfiles.length - 1 ? 'disabled' : ''} title="下移优先级">↓</button>
+          <button type="button" class="btn btn-xs ${isEnabled ? 'btn-primary' : 'btn-secondary'} btn-ib-prof-toggle" data-id="${escapeHtml(p.id)}">${isEnabled ? '开' : '关'}</button>
+          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-edit" data-id="${escapeHtml(p.id)}">编</button>
           ${p.id !== 'local' ? `<button type="button" class="btn btn-xs btn-danger btn-ib-prof-del" data-id="${escapeHtml(p.id)}">删</button>` : ''}
         </div>
       </div>
@@ -2764,15 +2909,45 @@ function renderImgbedConfigList() {
   });
   elements.imgbedProfilesList.innerHTML = html;
 
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-default').forEach((btn) => {
+  const moveProfile = async (fromIdx, delta) => {
+    const toIdx = fromIdx + delta;
+    if (toIdx < 0 || toIdx >= state.imgbedProfiles.length) return;
+    const ids = state.imgbedProfiles.map((x) => x.id);
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    try {
+      await request('/api/imgbed/profiles/reorder', {
+        method: 'PUT',
+        body: JSON.stringify({ ids }),
+      });
+      showToast('优先级排序已更新');
+      await loadImgbedData(true);
+    } catch (err) {
+      showToast(err.message || '排序更新失败');
+    }
+  };
+
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-up').forEach((btn) => {
+    btn.addEventListener('click', () => moveProfile(Number(btn.dataset.idx), -1));
+  });
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-down').forEach((btn) => {
+    btn.addEventListener('click', () => moveProfile(Number(btn.dataset.idx), 1));
+  });
+
+  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-toggle').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      const target = state.imgbedProfiles.find((x) => x.id === btn.dataset.id);
+      if (!target) return;
+      const nextEnabled = target.enabled === false;
       try {
-        await request(`/api/imgbed/profiles/${encodeURIComponent(btn.dataset.id)}/default`, { method: 'POST' });
-        state.selectedImgbedProfileId = btn.dataset.id;
-        showToast('已设为默认上传渠道');
+        await request(`/api/imgbed/profiles/${encodeURIComponent(target.id)}`, {
+          method: 'PUT',
+          body: JSON.stringify({ enabled: nextEnabled }),
+        });
+        showToast(nextEnabled ? `已启用「${target.name}」` : `已停用「${target.name}」`);
         await loadImgbedData(true);
       } catch (err) {
-        showToast(err.message || '设置失败');
+        showToast(err.message || '切换状态失败');
       }
     });
   });
@@ -2813,7 +2988,7 @@ function openImgbedProfileForm(profile = null) {
     elements.ibProvider.value = provider;
     elements.ibProvider.disabled = profile && profile.id === 'local';
   }
-  if (elements.ibIsDefault) elements.ibIsDefault.checked = !!(profile && profile.is_default);
+  if (elements.ibEnabled) elements.ibEnabled.checked = profile ? profile.enabled !== false : true;
 
   if (elements.ibLocalBase) elements.ibLocalBase.value = cfg.public_base_url || '';
   if (elements.ibR2UseSys) elements.ibR2UseSys.checked = profile ? !!cfg.use_system_r2 : true;
@@ -2844,7 +3019,7 @@ async function handleSaveImgbedProfile(e) {
   e.preventDefault();
   const name = elements.ibName ? elements.ibName.value.trim() : '';
   const provider = elements.ibProvider ? elements.ibProvider.value : 'custom';
-  const is_default = elements.ibIsDefault ? !!elements.ibIsDefault.checked : false;
+  const enabled = elements.ibEnabled ? !!elements.ibEnabled.checked : true;
   if (!name) {
     showImgbedFormAlert('请输入渠道名称');
     return;
@@ -2888,17 +3063,14 @@ async function handleSaveImgbedProfile(e) {
     if (state.editingImgbedProfileId) {
       await request(`/api/imgbed/profiles/${encodeURIComponent(state.editingImgbedProfileId)}`, {
         method: 'PUT',
-        body: JSON.stringify({ name, provider, is_default, config }),
+        body: JSON.stringify({ name, provider, enabled, config }),
       });
       showToast('图床渠道已更新');
     } else {
-      const res = await request('/api/imgbed/profiles', {
+      await request('/api/imgbed/profiles', {
         method: 'POST',
-        body: JSON.stringify({ name, provider, is_default, config }),
+        body: JSON.stringify({ name, provider, enabled, config }),
       });
-      if (res && res.profile && res.profile.id) {
-        state.selectedImgbedProfileId = res.profile.id;
-      }
       showToast('图床渠道已添加');
     }
     openImgbedConfigView();
@@ -2906,6 +3078,369 @@ async function handleSaveImgbedProfile(e) {
     showImgbedFormAlert(err.message || '保存渠道失败');
   } finally {
     setButtonLoading(elements.btnIbSave, false, '保存渠道');
+  }
+}
+
+// ==================== 我的待办与订阅提醒模块 ====================
+
+const REMINDER_CYCLE_LABELS = {
+  weekly: '每周',
+  monthly: '每月',
+  quarterly: '每季',
+  yearly: '每年',
+  once: '一次性',
+};
+
+function formatReminderDatetimeLocal(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function formatReminderShortDue(isoStr) {
+  if (!isoStr) return '未设置时间';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getReminderDueBadge(item) {
+  if (!item || !item.due_at || item.status === 'completed') return null;
+  const diffMs = new Date(item.due_at).getTime() - Date.now();
+  const diffDays = Math.ceil(diffMs / 86400000);
+  if (diffMs < 0) return { label: '已逾期', tone: 'danger' };
+  if (diffDays <= 1) return { label: '今天/明天', tone: 'danger' };
+  if (diffDays <= 7) return { label: `${diffDays}天内`, tone: 'warn' };
+  return { label: `${diffDays}天后`, tone: 'normal' };
+}
+
+function renderReminderFilterPills() {
+  if (!elements.remindersFilterPills) return;
+  const cur = state.selectedReminderFilter || 'all';
+  elements.remindersFilterPills.querySelectorAll('.pill').forEach((pill) => {
+    pill.classList.toggle('active', pill.dataset.filter === cur);
+  });
+}
+
+function updateReminderSpendPill() {
+  if (!elements.remindersSpendPill) return;
+  const spend = state.reminderStats && Number(state.reminderStats.monthlySpendCny || 0);
+  if (spend > 0) {
+    elements.remindersSpendPill.textContent = `月均 ¥${spend.toFixed(2)}`;
+    elements.remindersSpendPill.classList.remove('hidden');
+  } else {
+    elements.remindersSpendPill.classList.add('hidden');
+  }
+}
+
+async function loadRemindersData(silent = false) {
+  if (!state.serverUrl || !state.token) return;
+  try {
+    const params = new URLSearchParams();
+    if (state.selectedReminderFilter && state.selectedReminderFilter !== 'all') {
+      params.set('filter', state.selectedReminderFilter);
+    }
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    const data = await request(`/api/reminders${qs}`);
+    if (data && Array.isArray(data.reminders)) {
+      state.reminders = data.reminders;
+      state.reminderStats = data.stats || null;
+      Promise.resolve(chrome.storage.local.set({
+        cachedReminders: state.reminders.slice(0, 100),
+        cachedReminderStats: state.reminderStats,
+      })).catch(() => {});
+      renderReminderFilterPills();
+      updateReminderSpendPill();
+      renderReminders();
+      updateFooterStat();
+    }
+  } catch (err) {
+    if (!silent) showToast(err.message || '加载待办失败');
+  }
+}
+
+function renderReminders() {
+  if (!elements.remindersList) return;
+  renderReminderFilterPills();
+  updateReminderSpendPill();
+
+  const q = (state.remindersSearchQuery || '').trim().toLowerCase();
+  const list = state.reminders.filter((item) => {
+    if (!q) return true;
+    return (
+      (item.title || '').toLowerCase().includes(q) ||
+      (item.notes || '').toLowerCase().includes(q)
+    );
+  });
+
+  if (!list.length) {
+    elements.remindersList.innerHTML = '';
+    if (elements.remindersEmptyState) elements.remindersEmptyState.classList.remove('hidden');
+    return;
+  }
+  if (elements.remindersEmptyState) elements.remindersEmptyState.classList.add('hidden');
+
+  let html = '';
+  list.forEach((item) => {
+    const isCompleted = item.status === 'completed';
+    const isSub = item.type === 'subscription';
+    const dueBadge = getReminderDueBadge(item);
+    const cycleLabel = REMINDER_CYCLE_LABELS[item.billing_cycle] || item.billing_cycle;
+
+    html += `
+      <div class="reminder-card ${isCompleted ? 'completed' : ''}" data-rem-id="${escapeHtml(item.id)}">
+        <div class="reminder-left">
+          <button type="button" class="reminder-check-btn ${isCompleted ? 'checked' : ''}" data-id="${escapeHtml(item.id)}" title="${isCompleted ? '恢复待办' : '标记已完成'}">
+            ${isCompleted ? '✓' : ''}
+          </button>
+          <div class="reminder-main">
+            <div class="reminder-title-row">
+              <span class="reminder-title">${escapeHtml(item.title)}</span>
+              ${isSub ? `<span class="rem-badge">${escapeHtml(cycleLabel)}</span>` : ''}
+              ${isSub && item.price !== null && item.price !== undefined ? `<span class="rem-badge">${escapeHtml(item.currency || 'CNY')} ${escapeHtml(String(item.price))}</span>` : ''}
+              ${item.priority === 'high' && !isCompleted ? '<span class="rem-badge rem-badge-danger">重要</span>' : ''}
+              ${dueBadge ? `<span class="rem-badge ${dueBadge.tone === 'danger' ? 'rem-badge-danger' : dueBadge.tone === 'warn' ? 'rem-badge-warn' : ''}">${escapeHtml(dueBadge.label)}</span>` : ''}
+            </div>
+            <div class="reminder-meta">
+              <span>${escapeHtml(formatReminderShortDue(item.due_at))}</span>
+              ${item.advance_days > 0 ? `<span>提前${item.advance_days}天</span>` : ''}
+              ${item.notes ? `<span class="truncate" style="max-width:160px;">${escapeHtml(item.notes)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        <div class="reminder-actions">
+          ${isSub && item.billing_cycle !== 'once' ? `<button type="button" class="btn btn-xs btn-secondary btn-rem-renew" data-id="${escapeHtml(item.id)}" title="已完成本次续费并顺延">续费</button>` : ''}
+          <button type="button" class="btn-icon btn-rem-notify" data-id="${escapeHtml(item.id)}" title="立即推送 TG/Bark 通知">
+            <svg class="icon-xs" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+          </button>
+          <button type="button" class="btn-icon btn-rem-edit" data-id="${escapeHtml(item.id)}" title="编辑">
+            <svg class="icon-xs" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+          </button>
+          <button type="button" class="btn-icon btn-rem-del" data-id="${escapeHtml(item.id)}" title="删除">
+            <svg class="icon-xs" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+          </button>
+        </div>
+      </div>
+    `;
+  });
+
+  elements.remindersList.innerHTML = html;
+
+  elements.remindersList.querySelectorAll('.reminder-check-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.reminders.find((x) => x.id === btn.dataset.id);
+      if (item) toggleReminderComplete(item);
+    });
+  });
+
+  elements.remindersList.querySelectorAll('.btn-rem-renew').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.reminders.find((x) => x.id === btn.dataset.id);
+      if (item) renewReminderItem(item);
+    });
+  });
+
+  elements.remindersList.querySelectorAll('.btn-rem-notify').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.reminders.find((x) => x.id === btn.dataset.id);
+      if (item) notifyReminderNow(item);
+    });
+  });
+
+  elements.remindersList.querySelectorAll('.btn-rem-edit').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.reminders.find((x) => x.id === btn.dataset.id);
+      if (item) openReminderEditView(item);
+    });
+  });
+
+  elements.remindersList.querySelectorAll('.btn-rem-del').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = state.reminders.find((x) => x.id === btn.dataset.id);
+      if (item) deleteReminderItem(item);
+    });
+  });
+}
+
+function updateReminderEditHeaderAndFields() {
+  const isSub = elements.remType && elements.remType.value === 'subscription';
+  if (elements.remEditHeaderTitle) {
+    if (state.editingReminderId) {
+      elements.remEditHeaderTitle.textContent = isSub ? '编辑订阅提醒' : '编辑待办';
+    } else {
+      elements.remEditHeaderTitle.textContent = isSub ? '新建订阅提醒' : '新建待办';
+    }
+  }
+  if (elements.remDueLabel) {
+    elements.remDueLabel.textContent = isSub ? '下次到期时间' : '截止 / 提醒时间';
+  }
+  if (elements.remSubFields) {
+    elements.remSubFields.classList.toggle('hidden', !isSub);
+  }
+}
+
+function applyExtensionReminderDatePreset(kind) {
+  const d = new Date();
+  if (kind === 'today18') {
+    d.setHours(18, 0, 0, 0);
+  } else if (kind === 'tomorrow09') {
+    d.setDate(d.getDate() + 1);
+    d.setHours(9, 0, 0, 0);
+  } else {
+    d.setMonth(d.getMonth() + 1);
+    d.setHours(9, 0, 0, 0);
+  }
+  if (elements.remDue) {
+    elements.remDue.value = formatReminderDatetimeLocal(d.toISOString());
+  }
+}
+
+function openReminderEditView(item) {
+  state.editingReminderId = item ? item.id : null;
+  const defaultType = item ? item.type : (state.selectedReminderFilter === 'subscription' ? 'subscription' : 'todo');
+  if (elements.remType) elements.remType.value = defaultType;
+  if (elements.remPriority) elements.remPriority.value = (item && item.priority) || 'medium';
+  if (elements.remTitle) elements.remTitle.value = (item && item.title) || '';
+
+  if (elements.remDue) {
+    if (item) {
+      elements.remDue.value = formatReminderDatetimeLocal(item.due_at);
+    } else {
+      const def = new Date();
+      if (defaultType === 'subscription') def.setMonth(def.getMonth() + 1);
+      else def.setDate(def.getDate() + 1);
+      def.setHours(9, 0, 0, 0);
+      elements.remDue.value = formatReminderDatetimeLocal(def.toISOString());
+    }
+  }
+
+  if (elements.remAdvance) {
+    elements.remAdvance.value = String(item ? (item.advance_days || 0) : (defaultType === 'subscription' ? 3 : 0));
+  }
+  if (elements.remCycle) elements.remCycle.value = (item && item.billing_cycle) || 'monthly';
+  if (elements.remPrice) elements.remPrice.value = item && item.price !== null && item.price !== undefined ? String(item.price) : '';
+  if (elements.remCurrency) elements.remCurrency.value = (item && item.currency) || 'CNY';
+  if (elements.remAutoRenew) elements.remAutoRenew.checked = item ? item.auto_renew !== false : true;
+  if (elements.remNotes) elements.remNotes.value = (item && item.notes) || '';
+
+  const channels = item && Array.isArray(item.notify_channels) ? item.notify_channels : ['telegram', 'bark'];
+  if (elements.remNotifyTg) elements.remNotifyTg.checked = channels.includes('telegram');
+  if (elements.remNotifyBark) elements.remNotifyBark.checked = channels.includes('bark');
+  if (elements.remFormAlert) {
+    elements.remFormAlert.classList.add('hidden');
+    elements.remFormAlert.textContent = '';
+  }
+
+  updateReminderEditHeaderAndFields();
+  switchView('reminderEdit');
+}
+
+async function handleSaveReminder(e) {
+  e.preventDefault();
+  const title = elements.remTitle ? elements.remTitle.value.trim() : '';
+  if (!title) {
+    if (elements.remFormAlert) {
+      elements.remFormAlert.textContent = '请输入事项标题';
+      elements.remFormAlert.className = 'alert-box alert-error';
+    }
+    return;
+  }
+
+  const dueRaw = elements.remDue ? elements.remDue.value.trim() : '';
+  const dueIso = dueRaw ? new Date(dueRaw).toISOString() : null;
+  const priceRaw = elements.remPrice ? String(elements.remPrice.value ?? '').trim() : '';
+  const priceNum = priceRaw !== '' && Number.isFinite(Number(priceRaw)) ? Number(priceRaw) : null;
+  const channels = [];
+  if (elements.remNotifyTg && elements.remNotifyTg.checked) channels.push('telegram');
+  if (elements.remNotifyBark && elements.remNotifyBark.checked) channels.push('bark');
+
+  const payload = {
+    type: elements.remType ? elements.remType.value : 'todo',
+    title,
+    priority: elements.remPriority ? elements.remPriority.value : 'medium',
+    due_at: dueIso,
+    advance_days: Math.max(0, Number(elements.remAdvance ? elements.remAdvance.value : 0) || 0),
+    billing_cycle: elements.remCycle ? elements.remCycle.value : 'monthly',
+    price: priceNum,
+    currency: elements.remCurrency ? elements.remCurrency.value : 'CNY',
+    auto_renew: elements.remAutoRenew ? !!elements.remAutoRenew.checked : true,
+    notes: elements.remNotes ? elements.remNotes.value.trim() : '',
+    notify_channels: channels,
+  };
+
+  setButtonLoading(elements.btnSubmitRem, true, '保存中...');
+  try {
+    if (state.editingReminderId) {
+      await request(`/api/reminders/${encodeURIComponent(state.editingReminderId)}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      showToast('已更新');
+    } else {
+      await request('/api/reminders', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      showToast(payload.type === 'subscription' ? '已添加订阅提醒' : '已添加待办');
+    }
+    switchView('main');
+    switchModule('reminders');
+    await loadRemindersData(true);
+  } catch (err) {
+    if (elements.remFormAlert) {
+      elements.remFormAlert.textContent = err.message || '保存失败';
+      elements.remFormAlert.className = 'alert-box alert-error';
+    }
+  } finally {
+    setButtonLoading(elements.btnSubmitRem, false, '确认保存');
+  }
+}
+
+async function toggleReminderComplete(item) {
+  const nextStatus = item.status === 'completed' ? 'pending' : 'completed';
+  try {
+    await request(`/api/reminders/${encodeURIComponent(item.id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ status: nextStatus }),
+    });
+    showToast(nextStatus === 'completed' ? '已标记完成' : '已恢复待办');
+    await loadRemindersData(true);
+  } catch (err) {
+    showToast(err.message || '操作失败');
+  }
+}
+
+async function renewReminderItem(item) {
+  try {
+    await request(`/api/reminders/${encodeURIComponent(item.id)}/renew`, { method: 'POST' });
+    showToast(`「${item.title}」已顺延下个周期`);
+    await loadRemindersData(true);
+  } catch (err) {
+    showToast(err.message || '续费顺延失败');
+  }
+}
+
+async function notifyReminderNow(item) {
+  try {
+    const res = await request(`/api/reminders/${encodeURIComponent(item.id)}/notify`, { method: 'POST' });
+    const ch = (res.sent || []).map((c) => (c === 'telegram' ? 'TG' : 'Bark')).join(' / ');
+    showToast(`已通过 ${ch} 发送提醒`);
+  } catch (err) {
+    showToast(err.message || '推送失败');
+  }
+}
+
+async function deleteReminderItem(item) {
+  if (!confirm(`确定删除「${item.title}」吗？`)) return;
+  try {
+    await request(`/api/reminders/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+    showToast('已删除');
+    await loadRemindersData(true);
+  } catch (err) {
+    showToast(err.message || '删除失败');
   }
 }
 
@@ -2968,6 +3503,8 @@ function bindEvents() {
         startNewAiChat();
       } else if (state.activeModule === 'imgbed') {
         if (elements.imgbedFileInput) elements.imgbedFileInput.click();
+      } else if (state.activeModule === 'reminders') {
+        openReminderEditView(null);
       }
     });
   }
@@ -3244,6 +3781,9 @@ function bindEvents() {
       showToast(`已选择 ${selected.length} 个翻译引擎`);
     });
   });
+  if (elements.btnSettingsImgbed) {
+    elements.btnSettingsImgbed.addEventListener('click', openImgbedConfigView);
+  }
   if (elements.btnOpenWeb) {
     elements.btnOpenWeb.addEventListener('click', () => {
       if (isSafeHttpUrl(state.serverUrl)) chrome.tabs.create({ url: state.serverUrl });
@@ -3279,11 +3819,12 @@ function bindEvents() {
     }
   });
 
-  // 11. 图床模块事件（选图 / 拖拽 / Ctrl+V 粘贴 / 渠道配置）
-  if (elements.imgbedProfileSelect) {
-    elements.imgbedProfileSelect.addEventListener('change', (e) => {
-      state.selectedImgbedProfileId = e.target.value;
-      Promise.resolve(chrome.storage.local.set({ selectedImgbedProfileId: state.selectedImgbedProfileId })).catch(() => {});
+  // 11. 图床模块事件（选图 / 拖拽 / Ctrl+V 粘贴 / 分类筛选 / 渠道配置）
+  if (elements.imgbedCategorySelect) {
+    elements.imgbedCategorySelect.addEventListener('change', (e) => {
+      state.selectedImgbedCategoryId = e.target.value || 'all';
+      Promise.resolve(chrome.storage.local.set({ selectedImgbedCategoryId: state.selectedImgbedCategoryId })).catch(() => {});
+      loadImgbedData(true);
     });
   }
   if (elements.btnImgbedManage) {
@@ -3364,6 +3905,67 @@ function bindEvents() {
       }
     }
   });
+
+  // 11.5 待办与订阅提醒事件
+  if (elements.remindersFilterPills) {
+    elements.remindersFilterPills.querySelectorAll('.pill').forEach((pill) => {
+      pill.addEventListener('click', () => {
+        state.selectedReminderFilter = pill.dataset.filter || 'all';
+        Promise.resolve(chrome.storage.local.set({ selectedReminderFilter: state.selectedReminderFilter })).catch(() => {});
+        renderReminderFilterPills();
+        updateMainActionButton();
+        loadRemindersData(true);
+      });
+    });
+  }
+  if (elements.remindersSearchInput) {
+    let remSearchTimer = null;
+    elements.remindersSearchInput.addEventListener('input', (e) => {
+      state.remindersSearchQuery = e.target.value || '';
+      if (elements.btnClearRemindersSearch) {
+        elements.btnClearRemindersSearch.classList.toggle('hidden', !state.remindersSearchQuery.trim());
+      }
+      if (remSearchTimer) clearTimeout(remSearchTimer);
+      remSearchTimer = setTimeout(() => renderReminders(), 120);
+    });
+  }
+  if (elements.btnClearRemindersSearch) {
+    elements.btnClearRemindersSearch.addEventListener('click', () => {
+      state.remindersSearchQuery = '';
+      if (elements.remindersSearchInput) elements.remindersSearchInput.value = '';
+      elements.btnClearRemindersSearch.classList.add('hidden');
+      renderReminders();
+    });
+  }
+  if (elements.btnBackFromRem) {
+    elements.btnBackFromRem.addEventListener('click', () => {
+      switchView('main');
+      switchModule('reminders');
+    });
+  }
+  if (elements.btnCancelRem) {
+    elements.btnCancelRem.addEventListener('click', () => {
+      switchView('main');
+      switchModule('reminders');
+    });
+  }
+  if (elements.remType) {
+    elements.remType.addEventListener('change', () => {
+      const isSub = elements.remType.value === 'subscription';
+      if (!state.editingReminderId && elements.remAdvance) {
+        elements.remAdvance.value = isSub ? '3' : '0';
+      }
+      updateReminderEditHeaderAndFields();
+    });
+  }
+  document.querySelectorAll('.rem-preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applyExtensionReminderDatePreset(btn.dataset.preset);
+    });
+  });
+  if (elements.reminderEditForm) {
+    elements.reminderEditForm.addEventListener('submit', handleSaveReminder);
+  }
 
   // 12. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
   document.addEventListener('visibilitychange', () => {

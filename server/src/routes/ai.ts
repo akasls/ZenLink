@@ -3,6 +3,15 @@ import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
+import {
+  hasExplicitReminderIntent,
+  parseReminderFromNaturalText,
+  buildAiReminderSystemPrompt,
+  extractAndStripAiReminderTag,
+  createReminderRecord,
+  formatReminderTimeCn,
+  type ReminderItem,
+} from '../services/reminder-service.js';
 import { randomUUID } from 'crypto';
 
 function buildOpenAiEndpoint(rawBaseUrl: string, suffix: 'chat/completions' | 'models'): string {
@@ -706,7 +715,9 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       model = globalDefaultModel;
     }
 
-    const systemPrompt = custom_prompt || aiCfg.system_prompt || '你是一个知识渊博、高效简洁的智能全能助理。';
+    const baseSystemPrompt = custom_prompt || aiCfg.system_prompt || '你是一个知识渊博、高效简洁的智能全能助理。';
+    const hasReminderIntent = hasExplicitReminderIntent(message);
+    const systemPrompt = hasReminderIntent ? `${baseSystemPrompt}${buildAiReminderSystemPrompt()}` : baseSystemPrompt;
 
     let messages: any[] = [];
     if (is_private) {
@@ -740,6 +751,27 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         upstreamAbortController.abort();
       }
     });
+
+    const createReminderIfIntended = (rawAiOutput: string): { cleanText: string; createdReminder: ReminderItem | null; appendSummary: string } => {
+      const { cleanText, parsedInput } = extractAndStripAiReminderTag(rawAiOutput);
+      const inputToCreate = parsedInput || (hasReminderIntent ? parseReminderFromNaturalText(message) : null);
+      if (!inputToCreate) {
+        return { cleanText, createdReminder: null, appendSummary: '' };
+      }
+      try {
+        const created = createReminderRecord(inputToCreate);
+        const typeLabel = created.type === 'subscription' ? '订阅续费提醒' : '待办提醒';
+        const timeStr = created.due_at ? formatReminderTimeCn(created.due_at) : '未指定时间';
+        const priceStr =
+          created.type === 'subscription' && created.price !== null
+            ? ` · ${created.currency} ${created.price}`
+            : '';
+        const appendSummary = `\n\n> ✅ 已为你快速创建${typeLabel}：**${created.title}**（${timeStr}${priceStr}）`;
+        return { cleanText, createdReminder: created, appendSummary };
+      } catch {
+        return { cleanText, createdReminder: null, appendSummary: '' };
+      }
+    };
 
     // 如果用户配置了 API Key 且指定了有效模型，调用真实大模型接口
     if (apiKey && model) {
@@ -784,24 +816,52 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         const decoder = new TextDecoder('utf-8');
         let fullAiText = '';
         let sentDone = false;
+        let heldTail = '';
+
+        const emitVisibleDelta = (delta: string) => {
+          if (!delta) return;
+          fullAiText += delta;
+          if (!hasReminderIntent) {
+            safeSseWrite(reply, `data: ${JSON.stringify({ text: delta, conversation_id })}\n\n`);
+            return;
+          }
+          // 存在提醒意图时，截留可能开始于 "<!--" 的隐式结构化标签，避免前端闪烁输出原始注释
+          const combined = heldTail + delta;
+          const markerStart = combined.indexOf('<!--');
+          if (markerStart !== -1) {
+            const visiblePart = combined.slice(0, markerStart);
+            heldTail = combined.slice(markerStart);
+            if (visiblePart) {
+              safeSseWrite(reply, `data: ${JSON.stringify({ text: visiblePart, conversation_id })}\n\n`);
+            }
+          } else {
+            const partialIdx = combined.lastIndexOf('<');
+            if (partialIdx !== -1 && combined.length - partialIdx <= 10) {
+              const visiblePart = combined.slice(0, partialIdx);
+              heldTail = combined.slice(partialIdx);
+              if (visiblePart) {
+                safeSseWrite(reply, `data: ${JSON.stringify({ text: visiblePart, conversation_id })}\n\n`);
+              }
+            } else {
+              heldTail = '';
+              safeSseWrite(reply, `data: ${JSON.stringify({ text: combined, conversation_id })}\n\n`);
+            }
+          }
+        };
 
         const processSseLine = (line: string) => {
           const trimmed = line.trim();
           if (!trimmed.startsWith('data:')) return;
           const dataStr = trimmed.slice(5).trim();
           if (dataStr === '[DONE]') {
-            if (!sentDone) {
-              sentDone = true;
-              safeSseWrite(reply, 'data: [DONE]\n\n');
-            }
+            sentDone = true;
             return;
           }
           try {
             const parsed = JSON.parse(dataStr);
             const delta = parsed.choices?.[0]?.delta?.content || '';
             if (delta) {
-              fullAiText += delta;
-              safeSseWrite(reply, `data: ${JSON.stringify({ text: delta, conversation_id })}\n\n`);
+              emitVisibleDelta(delta);
             }
           } catch {}
         };
@@ -826,11 +886,33 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           }
         }
 
+        // 处理末尾缓存片段 + 解析/入库待办或订阅提醒
+        let savedText = fullAiText;
+        if (hasReminderIntent) {
+          const { cleanText, createdReminder, appendSummary } = createReminderIfIntended(fullAiText);
+          if (heldTail && !/<!--\s*ZENLINK_REMINDER/i.test(heldTail)) {
+            safeSseWrite(reply, `data: ${JSON.stringify({ text: heldTail, conversation_id })}\n\n`);
+          }
+          if (createdReminder) {
+            safeSseWrite(
+              reply,
+              `data: ${JSON.stringify({
+                text: appendSummary,
+                conversation_id,
+                created_reminder: createdReminder,
+              })}\n\n`
+            );
+            savedText = `${cleanText}${appendSummary}`;
+          } else {
+            savedText = cleanText;
+          }
+        }
+
         // 保存完整 AI 回复（私密模式不落库）
-        if (fullAiText && !is_private) {
+        if (savedText && !is_private) {
           dbHelper.run(
             'INSERT INTO ai_messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)',
-            [conversation_id, 'assistant', fullAiText, new Date().toISOString()]
+            [conversation_id, 'assistant', savedText, new Date().toISOString()]
           );
           dbHelper.run('UPDATE ai_conversations SET updated_at = ? WHERE id = ?', [
             new Date().toISOString(),
@@ -839,7 +921,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           saveDatabase();
         }
 
-        safeSseEnd(reply, !sentDone);
+        safeSseEnd(reply, true);
       } catch (err: any) {
         if (!clientClosed) {
           const reason = err?.name === 'AbortError' ? '响应超时' : '上游服务连接失败';
@@ -850,7 +932,54 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         clearTimeout(streamTimer);
       }
     } else {
-      // 若未配置 API Key 或模型，提供高质量即时交互演示与提示
+      // 未配置 API Key 或模型时：若命中待办/提醒意图，直接确定性解析并真实写入数据库
+      if (hasReminderIntent) {
+        const parsed = parseReminderFromNaturalText(message);
+        if (parsed) {
+          let createdReminder: ReminderItem | null = null;
+          let fullReply = '';
+          try {
+            createdReminder = createReminderRecord(parsed);
+            const typeLabel = createdReminder.type === 'subscription' ? '订阅续费提醒' : '待办提醒';
+            const timeStr = createdReminder.due_at ? formatReminderTimeCn(createdReminder.due_at) : '未指定时间';
+            const priceStr =
+              createdReminder.type === 'subscription' && createdReminder.price !== null
+                ? `\n- **费用周期**：${createdReminder.currency} ${createdReminder.price} / ${createdReminder.billing_cycle}`
+                : '';
+            fullReply = `✅ 已为你创建**${typeLabel}**「${createdReminder.title}」。\n\n- **提醒时间**：${timeStr}${priceStr}\n\n> 🔔 到期后将按系统设置自动通过 Telegram / Bark 推送通知，你也可以在左侧「待办提醒」随时管理或修改。`;
+          } catch (err: any) {
+            fullReply = `创建待办失败：${err?.message || '请提供更清晰的标题或时间'}`;
+          }
+
+          if (!clientClosed) {
+            safeSseWrite(
+              reply,
+              `data: ${JSON.stringify({
+                text: fullReply,
+                conversation_id,
+                created_reminder: createdReminder || undefined,
+              })}\n\n`
+            );
+          }
+
+          if (!is_private && fullReply) {
+            dbHelper.run(
+              'INSERT INTO ai_messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)',
+              [conversation_id, 'assistant', fullReply, new Date().toISOString()]
+            );
+            dbHelper.run('UPDATE ai_conversations SET updated_at = ? WHERE id = ?', [
+              new Date().toISOString(),
+              conversation_id,
+            ]);
+            saveDatabase();
+          }
+
+          safeSseEnd(reply, true);
+          return;
+        }
+      }
+
+      // 普通未配置模型时的引导回复
       const mockResponses = generateMockResponse(message);
       let fullMockText = '';
 
@@ -861,7 +990,6 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         await new Promise(r => setTimeout(r, 45));
       }
 
-      // 保存模拟回复（私密模式不落库）
       if (!is_private && fullMockText) {
         dbHelper.run(
           'INSERT INTO ai_messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)',

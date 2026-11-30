@@ -1,0 +1,422 @@
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import dbHelper, { saveDatabase } from '../db/index.js';
+import { requireAuth } from '../middleware/auth.js';
+import {
+  createReminderRecord,
+  serializeReminderRow,
+  normalizeIsoDate,
+  computeRemindAt,
+  advanceDateByCycle,
+  getMaskedNotifySettings,
+  saveNotifySettings,
+  sendTelegramPush,
+  sendBarkPush,
+  dispatchReminderPush,
+  verifyReminderActionCode,
+  completeOrRenewReminderById,
+  type BillingCycle,
+} from '../services/reminder-service.js';
+
+function escapeHtmlSafe(str: string): string {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderActionHtmlPage(ok: boolean, heading: string, detail: string): string {
+  const accent = ok ? '#10b981' : '#ef4444';
+  const badge = ok ? '✓' : '!';
+  return `<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+<title>${escapeHtmlSafe(heading)} - ZenLink</title>
+<style>
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:#09090b; color:#fafafa; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  .card { width:100%; max-width:380px; background:#18181b; border:1px solid #27272a; border-radius:16px; padding:28px 24px; text-align:center; box-shadow:0 12px 32px rgba(0,0,0,.4); }
+  .badge { width:48px; height:48px; margin:0 auto 14px; border-radius:999px; display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:700; color:#fff; background:${accent}; }
+  h1 { margin:0 0 8px; font-size:18px; font-weight:600; }
+  p { margin:0 0 20px; font-size:13px; color:#a1a1aa; line-height:1.5; word-break:break-word; }
+  a { display:inline-block; padding:9px 18px; border-radius:10px; background:#fafafa; color:#18181b; font-size:13px; font-weight:600; text-decoration:none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="badge">${badge}</div>
+    <h1>${escapeHtmlSafe(heading)}</h1>
+    <p>${escapeHtmlSafe(detail)}</p>
+    <a href="/reminders">打开 ZenLink 待办</a>
+  </div>
+</body>
+</html>`;
+}
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const createReminderSchema = z.object({
+  type: z.enum(['todo', 'subscription']).optional().default('todo'),
+  title: z.string().trim().min(1, '请输入标题').max(120, '标题最多 120 字'),
+  notes: z.string().max(1000).optional().default(''),
+  priority: z.enum(['low', 'medium', 'high']).optional().default('medium'),
+  due_at: z.string().max(64).nullable().optional(),
+  remind_at: z.string().max(64).nullable().optional(),
+  advance_days: z.number().int().min(0).max(365).optional(),
+  billing_cycle: z.enum(['weekly', 'monthly', 'quarterly', 'yearly', 'once']).optional().default('monthly'),
+  price: z.number().finite().min(0).max(10000000).nullable().optional(),
+  currency: z.string().trim().min(1).max(8).optional().default('CNY'),
+  auto_renew: z.boolean().optional().default(true),
+  notify_channels: z.array(z.enum(['telegram', 'bark'])).max(4).optional().default(['telegram', 'bark']),
+});
+
+const updateReminderSchema = createReminderSchema.partial().extend({
+  status: z.enum(['pending', 'completed']).optional(),
+});
+
+const notifySettingsSchema = z.object({
+  tg_enabled: z.boolean().optional(),
+  tg_bot_token: z.string().max(300).optional(),
+  tg_chat_id: z.string().max(120).optional(),
+  tg_api_base: z.string().max(500).optional(),
+  bark_enabled: z.boolean().optional(),
+  bark_url: z.string().max(500).optional(),
+  bark_group: z.string().max(60).optional(),
+  bark_sound: z.string().max(60).optional(),
+  public_base_url: z.string().max(500).optional(),
+});
+
+const testNotifySchema = z.object({
+  channel: z.enum(['telegram', 'bark']),
+});
+
+export default async function reminderRoutes(fastify: FastifyInstance) {
+  // 1. 获取待办与订阅列表及统计
+  fastify.get('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+    const q = (request.query || {}) as {
+      type?: string;
+      status?: string;
+      filter?: string;
+      search?: string;
+    };
+
+    const allRows = dbHelper.all(
+      `SELECT * FROM reminders ORDER BY
+         CASE WHEN status = 'completed' THEN 1 ELSE 0 END ASC,
+         CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
+         due_at ASC,
+         created_at DESC`
+    );
+    const allItems = allRows.map(serializeReminderRow);
+
+    const nowMs = Date.now();
+    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+
+    let pendingTodos = 0;
+    let completedCount = 0;
+    let activeSubscriptions = 0;
+    let upcomingCount = 0;
+    let monthlySpendCny = 0;
+
+    for (const item of allItems) {
+      if (item.status === 'completed') {
+        completedCount++;
+        continue;
+      }
+      if (item.type === 'subscription') {
+        activeSubscriptions++;
+        if (item.price !== null && item.currency === 'CNY') {
+          if (item.billing_cycle === 'monthly') monthlySpendCny += item.price;
+          else if (item.billing_cycle === 'yearly') monthlySpendCny += item.price / 12;
+          else if (item.billing_cycle === 'quarterly') monthlySpendCny += item.price / 3;
+          else if (item.billing_cycle === 'weekly') monthlySpendCny += (item.price * 52) / 12;
+        }
+      } else {
+        pendingTodos++;
+      }
+      if (item.due_at) {
+        const dueMs = new Date(item.due_at).getTime();
+        if (!Number.isNaN(dueMs) && dueMs <= nowMs + sevenDaysMs) {
+          upcomingCount++;
+        }
+      }
+    }
+
+    const search = (q.search || '').trim().toLowerCase();
+    const filtered = allItems.filter((item) => {
+      if (q.filter === 'upcoming') {
+        if (item.status !== 'pending' || !item.due_at) return false;
+        const dueMs = new Date(item.due_at).getTime();
+        if (Number.isNaN(dueMs) || dueMs > nowMs + sevenDaysMs) return false;
+      } else if (q.filter === 'completed') {
+        if (item.status !== 'completed') return false;
+      } else if (q.filter === 'todo') {
+        if (item.type !== 'todo' || item.status !== 'pending') return false;
+      } else if (q.filter === 'subscription') {
+        if (item.type !== 'subscription' || item.status !== 'pending') return false;
+      } else {
+        if (q.type && (q.type === 'todo' || q.type === 'subscription') && item.type !== q.type) return false;
+        if (q.status && (q.status === 'pending' || q.status === 'completed') && item.status !== q.status) return false;
+      }
+      if (search) {
+        const hit =
+          item.title.toLowerCase().includes(search) ||
+          item.notes.toLowerCase().includes(search);
+        if (!hit) return false;
+      }
+      return true;
+    });
+
+    return {
+      reminders: filtered,
+      stats: {
+        totalPending: pendingTodos + activeSubscriptions,
+        pendingTodos,
+        activeSubscriptions,
+        upcomingCount,
+        completedCount,
+        monthlySpendCny: Math.round(monthlySpendCny * 100) / 100,
+      },
+    };
+  });
+
+  // 2. 新建待办或订阅续费
+  fastify.post('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = createReminderSchema.parse(request.body || {});
+    try {
+      const reminder = createReminderRecord({
+        ...body,
+        source: 'manual',
+      });
+      return reply.status(201).send({ reminder });
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '创建提醒失败' });
+    }
+  });
+
+  // 3. 更新待办/订阅（含完成切换）
+  fastify.put('/api/reminders/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) {
+      return reply.status(400).send({ error: '无效的提醒 ID' });
+    }
+    const existingRow = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    if (!existingRow) {
+      return reply.status(404).send({ error: '提醒事项不存在' });
+    }
+    const existing = serializeReminderRow(existingRow);
+    const body = updateReminderSchema.parse(request.body || {});
+
+    const nextType = body.type ?? existing.type;
+    const nextTitle = body.title ?? existing.title;
+    const nextNotes = body.notes !== undefined ? body.notes : existing.notes;
+    const nextStatus = body.status ?? existing.status;
+    const nextPriority = body.priority ?? existing.priority;
+    const nextDue = body.due_at !== undefined ? normalizeIsoDate(body.due_at) : existing.due_at;
+    const nextAdvance = body.advance_days !== undefined ? body.advance_days : existing.advance_days;
+    const dueChanged = body.due_at !== undefined || body.advance_days !== undefined;
+    const nextRemind =
+      body.remind_at !== undefined
+        ? normalizeIsoDate(body.remind_at)
+        : dueChanged
+          ? computeRemindAt(nextDue, null, nextAdvance)
+          : existing.remind_at;
+    const nextCycle = (body.billing_cycle ?? existing.billing_cycle) as BillingCycle;
+    const nextPrice = body.price !== undefined ? body.price : existing.price;
+    const nextCurrency = body.currency ?? existing.currency;
+    const nextAutoRenew = body.auto_renew !== undefined ? (body.auto_renew ? 1 : 0) : (existing.auto_renew ? 1 : 0);
+    const nextChannels = body.notify_channels ?? existing.notify_channels;
+    const nextLastNotified = dueChanged ? null : existing.last_notified_at;
+
+    dbHelper.run(
+      `UPDATE reminders
+       SET type = ?, title = ?, notes = ?, status = ?, priority = ?, due_at = ?, remind_at = ?,
+           advance_days = ?, billing_cycle = ?, price = ?, currency = ?, auto_renew = ?,
+           notify_channels = ?, last_notified_at = ?, updated_at = datetime('now')
+       WHERE id = ?`,
+      [
+        nextType,
+        nextTitle,
+        nextNotes,
+        nextStatus,
+        nextPriority,
+        nextDue,
+        nextRemind,
+        nextAdvance,
+        nextCycle,
+        nextPrice,
+        nextCurrency,
+        nextAutoRenew,
+        JSON.stringify(nextChannels),
+        nextLastNotified,
+        id,
+      ]
+    );
+    saveDatabase();
+
+    const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    return { reminder: serializeReminderRow(updated) };
+  });
+
+  // 4. 订阅一键续费：顺延至下一周期
+  fastify.post('/api/reminders/:id/renew', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) {
+      return reply.status(400).send({ error: '无效的提醒 ID' });
+    }
+    const existingRow = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    if (!existingRow) {
+      return reply.status(404).send({ error: '订阅记录不存在' });
+    }
+    const existing = serializeReminderRow(existingRow);
+    const baseDue = existing.due_at || new Date().toISOString();
+    const cycle: BillingCycle = existing.billing_cycle === 'once' ? 'monthly' : existing.billing_cycle;
+    const nextDue = advanceDateByCycle(baseDue, cycle);
+    const nextRemind = computeRemindAt(nextDue, null, existing.advance_days);
+
+    dbHelper.run(
+      `UPDATE reminders
+       SET status = 'pending', due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
+       WHERE id = ?`,
+      [nextDue, nextRemind, id]
+    );
+    saveDatabase();
+
+    const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    return { reminder: serializeReminderRow(updated) };
+  });
+
+  // 5. 手动立即推送某条提醒（测试或即时提醒）
+  fastify.post('/api/reminders/:id/notify', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) {
+      return reply.status(400).send({ error: '无效的提醒 ID' });
+    }
+    const row = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    if (!row) {
+      return reply.status(404).send({ error: '提醒事项不存在' });
+    }
+    const item = serializeReminderRow(row);
+    const originHeader = typeof request.headers.origin === 'string' ? request.headers.origin : '';
+    const result = await dispatchReminderPush(item, originHeader || undefined);
+    if (result.sent.length === 0) {
+      return reply.status(400).send({
+        error: result.errors[0] || '未启用任何通知渠道，请先前往「系统设置 → 通知提醒」配置 TG 或 Bark',
+      });
+    }
+    return { success: true, sent: result.sent, warnings: result.errors };
+  });
+
+const QUICK_ACTION_WINDOW_MS = 60_000;
+const QUICK_ACTION_MAX_PER_MIN = 30;
+const quickActionRateMap = new Map<string, number[]>();
+
+function isQuickActionRateLimited(ip: string): boolean {
+  const now = Date.now();
+  if (quickActionRateMap.size > 500) {
+    for (const [k, tsList] of quickActionRateMap.entries()) {
+      if (!tsList.length || now - tsList[tsList.length - 1] > QUICK_ACTION_WINDOW_MS) {
+        quickActionRateMap.delete(k);
+      }
+    }
+  }
+  const list = (quickActionRateMap.get(ip) || []).filter((ts) => now - ts < QUICK_ACTION_WINDOW_MS);
+  if (list.length >= QUICK_ACTION_MAX_PER_MIN) {
+    quickActionRateMap.set(ip, list);
+    return true;
+  }
+  list.push(now);
+  quickActionRateMap.set(ip, list);
+  return false;
+}
+
+  // 5.5 通知快捷确认接口（供 Bark 推送点击直达：签名短链自动标记已完成待办 / 已完成续费）
+  fastify.get('/api/reminders/quick-action/:code', async (request: FastifyRequest, reply: FastifyReply) => {
+    const clientIp = request.ip || 'unknown';
+    if (isQuickActionRateLimited(clientIp)) {
+      return reply
+        .status(429)
+        .type('text/html; charset=utf-8')
+        .send(renderActionHtmlPage(false, '请求过于频繁', '请稍后再试或直接登录 ZenLink 操作。'));
+    }
+
+    const { code } = request.params as { code: string };
+    const ua = String(request.headers['user-agent'] || '');
+    if (/(?:TelegramBot|WhatsApp|Slackbot|Discordbot|Twitterbot|facebookexternalhit|LinkedInBot)/i.test(ua)) {
+      return reply
+        .status(200)
+        .type('text/html; charset=utf-8')
+        .send(renderActionHtmlPage(true, 'ZenLink 提醒快捷确认', '请点击打开浏览器以完成状态更新。'));
+    }
+
+    const verified = verifyReminderActionCode(code);
+    if (!verified) {
+      return reply
+        .status(400)
+        .type('text/html; charset=utf-8')
+        .send(renderActionHtmlPage(false, '确认链接无效或已过期', '请直接在 ZenLink 中操作该待办或订阅事项。'));
+    }
+
+    const result = completeOrRenewReminderById(verified.reminderId, verified.action, verified.expectedDueStamp);
+    if (!result) {
+      return reply
+        .status(404)
+        .type('text/html; charset=utf-8')
+        .send(renderActionHtmlPage(false, '提醒事项不存在', '该提醒可能已被删除。'));
+    }
+
+    return reply
+      .status(200)
+      .type('text/html; charset=utf-8')
+      .send(renderActionHtmlPage(true, `${result.reminder.title}`, result.statusLabel));
+  });
+
+  // 6. 删除待办/订阅
+  fastify.delete('/api/reminders/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) {
+      return reply.status(400).send({ error: '无效的提醒 ID' });
+    }
+    const existing = dbHelper.get('SELECT id FROM reminders WHERE id = ?', [id]);
+    if (!existing) {
+      return reply.status(404).send({ error: '提醒事项不存在' });
+    }
+    dbHelper.run('DELETE FROM reminders WHERE id = ?', [id]);
+    saveDatabase();
+    return { success: true };
+  });
+
+  // 7. 读取通知渠道设置（Telegram / Bark，敏感字段严格脱敏）
+  fastify.get('/api/reminders/notify-settings', { preHandler: requireAuth }, async () => {
+    return { settings: getMaskedNotifySettings() };
+  });
+
+  // 8. 保存通知渠道设置
+  fastify.post('/api/reminders/notify-settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const body = notifySettingsSchema.parse(request.body || {});
+    try {
+      saveNotifySettings(body);
+      return { settings: getMaskedNotifySettings() };
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '保存通知配置失败' });
+    }
+  });
+
+  // 9. 发送测试通知（验证 Telegram / Bark 是否连通）
+  fastify.post('/api/reminders/notify-settings/test', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { channel } = testNotifySchema.parse(request.body || {});
+    try {
+      if (channel === 'telegram') {
+        await sendTelegramPush('ZenLink 通知测试', '恭喜！Telegram 提醒渠道已连通，待办与订阅到期将自动通知你。');
+      } else {
+        await sendBarkPush('ZenLink 通知测试', '恭喜！Bark 提醒渠道已连通，待办与订阅到期将自动通知你。');
+      }
+      return { success: true };
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '测试推送失败' });
+    }
+  });
+}

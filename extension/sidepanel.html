@@ -215,10 +215,10 @@
         <!-- ===== Tab Pane 4: 极速图床 ===== -->
         <div id="pane-imgbed" class="tab-pane hidden">
           <div class="imgbed-toolbar">
-            <select id="imgbed-profile-select" class="imgbed-select" title="选择上传渠道">
-              <option value="">本机存储 (默认)</option>
+            <select id="imgbed-category-select" class="imgbed-select" title="图片分类筛选">
+              <option value="all">全部图片</option>
             </select>
-            <button type="button" id="btn-imgbed-manage" class="btn btn-xs btn-secondary" title="添加或管理上传渠道">渠道配置</button>
+            <button type="button" id="btn-imgbed-manage" class="btn btn-xs btn-secondary" title="在渠道设置中排序或启停渠道">渠道</button>
           </div>
 
           <div id="imgbed-dropzone" class="imgbed-dropzone" tabindex="0">
@@ -231,7 +231,7 @@
             />
             <svg class="imgbed-upload-icon" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
             <div id="imgbed-dropzone-text" class="imgbed-dropzone-text">点击选图、拖入文件，或 Ctrl+V 粘贴上传</div>
-            <div class="imgbed-dropzone-sub">支持本机 / CF R2 / Telegram / 自定义接口</div>
+            <div id="imgbed-dropzone-sub" class="imgbed-dropzone-sub">自动同步至所有已启用渠道，支持失效自动回退</div>
           </div>
 
           <div id="imgbed-latest-bar" class="imgbed-latest-bar hidden">
@@ -253,9 +253,38 @@
           </div>
         </div>
 
+        <!-- ===== Tab Pane 5: 我的待办 ===== -->
+        <div id="pane-reminders" class="tab-pane hidden">
+          <div class="search-bar">
+            <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="text" id="reminders-search-input" placeholder="搜索待办或订阅..." />
+            <button id="btn-clear-reminders-search" class="clear-btn hidden" title="清除搜索">&times;</button>
+          </div>
+
+          <div class="category-scroll-container reminders-filter-bar">
+            <div id="reminders-filter-pills" class="category-pills scrollbar-none">
+              <button class="pill active" data-filter="all">全部</button>
+              <button class="pill" data-filter="upcoming">7天内</button>
+              <button class="pill" data-filter="todo">待办</button>
+              <button class="pill" data-filter="subscription">订阅</button>
+              <button class="pill" data-filter="completed">已完成</button>
+            </div>
+            <span id="reminders-spend-pill" class="reminders-spend-pill hidden"></span>
+          </div>
+
+          <main id="reminders-list" class="reminders-list scrollbar-none">
+            <!-- 动态渲染待办/订阅卡片 -->
+          </main>
+
+          <div id="reminders-empty-state" class="empty-state hidden">
+            <svg class="empty-icon" viewBox="0 0 24 24"><path d="M19 3h-1V1h-2v2H8V1H6v2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 16H5V9h14v10zM7 11h5v5H7z"/></svg>
+            <p class="empty-text">暂无待办或订阅，点击右上角「新建」或去 AI 对话一句创建</p>
+          </div>
+        </div>
+
       </div>
 
-      <!-- 底栏：左下角模块切换 (导航 / 笔记 / AI / 图床) 与右下角状态 -->
+      <!-- 底栏：左下角模块切换 (导航 / AI / 笔记 / 图床 / 待办) 与右下角状态 -->
       <footer class="app-footer">
         <!-- 左下角核心切换器 -->
         <div class="footer-nav-tabs">
@@ -263,17 +292,21 @@
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
             <span>导航</span>
           </button>
-          <button class="footer-tab-btn" data-mod="notes" title="在线笔记">
-            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
-            <span>笔记</span>
-          </button>
-          <button class="footer-tab-btn" data-mod="ai" title="AI 助手">
+          <button class="footer-tab-btn" data-mod="ai" title="AI 对话">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
             <span>AI</span>
           </button>
-          <button class="footer-tab-btn" data-mod="imgbed" title="极速图床">
+          <button class="footer-tab-btn" data-mod="notes" title="我的笔记">
+            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+            <span>笔记</span>
+          </button>
+          <button class="footer-tab-btn" data-mod="imgbed" title="我的图床">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
             <span>图床</span>
+          </button>
+          <button class="footer-tab-btn" data-mod="reminders" title="待办提醒">
+            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+            <span>待办</span>
           </button>
         </div>
 
@@ -541,6 +574,14 @@
         </div>
 
         <div class="settings-menu">
+          <button id="btn-settings-imgbed" class="menu-item">
+            <div class="menu-left">
+              <svg class="menu-icon" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
+              <span>图床渠道配置与优先级排序</span>
+            </div>
+            <svg class="chevron-icon" viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
+          </button>
+
           <button id="btn-open-web" class="menu-item">
             <div class="menu-left">
               <svg class="menu-icon" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
@@ -572,21 +613,22 @@
           </button>
         </div>
 
-        <p class="settings-version" id="settings-version">ZenLink Chrome Extension v1.3.0</p>
+        <p class="settings-version" id="settings-version">ZenLink Chrome Extension v1.3.1</p>
       </div>
     </section>
 
     <!-- ==================== 6. 图床渠道配置视图 ==================== -->
     <section id="view-imgbed-config" class="view hidden">
       <header class="sub-header">
-        <button id="btn-back-from-imgbed-cfg" class="btn-icon" title="返回图床">
+        <button id="btn-back-from-imgbed-cfg" class="btn-icon" title="返回">
           <svg class="icon-sm" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
         </button>
-        <h2 class="sub-title">图床上传渠道配置</h2>
+        <h2 class="sub-title">图床渠道配置与排序</h2>
         <button type="button" id="btn-imgbed-new-profile" class="btn btn-xs btn-primary">+ 新增</button>
       </header>
 
       <div id="imgbed-profiles-list-wrap" class="settings-content">
+        <div class="info-subtext" style="margin-bottom: 8px;">上传时自动同步至所有已启用渠道；加载图片按优先级排序，A 失效自动回退 B。</div>
         <div id="imgbed-profiles-list" class="imgbed-profiles-list"></div>
       </div>
 
@@ -716,10 +758,11 @@
 
         <div class="form-group form-check-row">
           <div class="check-label">
-            <span class="check-title">设为默认上传渠道</span>
+            <span class="check-title">启用该渠道</span>
+            <span class="check-desc">开启后参与自动多渠道同步与失效回退</span>
           </div>
           <label class="switch">
-            <input type="checkbox" id="ib-is-default" />
+            <input type="checkbox" id="ib-enabled" checked />
             <span class="slider"></span>
           </label>
         </div>
@@ -730,6 +773,170 @@
           <button type="button" id="btn-ib-cancel" class="btn btn-secondary">返回列表</button>
           <button type="submit" id="btn-ib-save" class="btn btn-primary flex-1">
             <span class="btn-text">保存渠道</span>
+            <span class="btn-spinner hidden"></span>
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- ==================== 7. 新增 / 编辑待办与订阅视图 ==================== -->
+    <section id="view-reminder-edit" class="view hidden">
+      <header class="sub-header">
+        <button id="btn-back-from-rem" class="btn-icon" title="返回">
+          <svg class="icon-sm" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+        </button>
+        <h2 id="rem-edit-header-title" class="sub-title">新建待办</h2>
+        <div class="header-right-empty"></div>
+      </header>
+
+      <form id="reminder-edit-form" class="form-container">
+        <div class="rem-two-col">
+          <div class="form-group">
+            <label for="rem-type">类型</label>
+            <div class="select-wrapper">
+              <select id="rem-type">
+                <option value="todo">待办事项</option>
+                <option value="subscription">订阅续费</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="rem-priority">优先级</label>
+            <div class="select-wrapper">
+              <select id="rem-priority">
+                <option value="low">低</option>
+                <option value="medium" selected>普通</option>
+                <option value="high">重要 / 紧急</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="rem-title">事项标题 <span class="required">*</span></label>
+          <div class="input-wrapper">
+            <input type="text" id="rem-title" placeholder="输入待办或订阅名称..." required maxlength="120" />
+          </div>
+        </div>
+
+        <div class="rem-two-col">
+          <div class="form-group">
+            <label for="rem-due" id="rem-due-label">截止 / 提醒时间</label>
+            <div class="input-wrapper">
+              <input type="datetime-local" id="rem-due" />
+            </div>
+            <div class="rem-date-presets">
+              <button type="button" class="rem-preset-btn" data-preset="today18">今晚18点</button>
+              <button type="button" class="rem-preset-btn" data-preset="tomorrow09">明早9点</button>
+              <button type="button" class="rem-preset-btn" data-preset="nextmonth">下月今日</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="rem-advance">提前几天推送</label>
+            <div class="input-wrapper">
+              <input type="number" id="rem-advance" min="0" max="365" value="0" />
+            </div>
+          </div>
+        </div>
+
+        <div id="rem-sub-fields" class="hidden">
+          <div class="rem-three-col">
+            <div class="form-group">
+              <label for="rem-cycle">计费周期</label>
+              <div class="select-wrapper">
+                <select id="rem-cycle">
+                  <option value="weekly">每周</option>
+                  <option value="monthly" selected>每月</option>
+                  <option value="quarterly">每季</option>
+                  <option value="yearly">每年</option>
+                  <option value="once">一次性</option>
+                </select>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="rem-price">费用金额</label>
+              <div class="input-wrapper">
+                <input type="number" id="rem-price" step="0.01" min="0" placeholder="0.00" />
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="rem-currency">币种</label>
+              <div class="select-wrapper">
+                <select id="rem-currency">
+                  <option value="CNY">CNY 人民币</option>
+                  <option value="USD">USD 美元</option>
+                  <option value="HKD">HKD 港币</option>
+                  <option value="EUR">EUR 欧元</option>
+                  <option value="GBP">GBP 英镑</option>
+                  <option value="JPY">JPY 日元</option>
+                  <option value="TWD">TWD 新台币</option>
+                  <option value="SGD">SGD 新加坡元</option>
+                  <option value="KRW">KRW 韩元</option>
+                  <option value="CAD">CAD 加元</option>
+                  <option value="AUD">AUD 澳元</option>
+                  <option value="CHF">CHF 瑞士法郎</option>
+                  <option value="MOP">MOP 澳门元</option>
+                  <option value="MYR">MYR 林吉特</option>
+                  <option value="THB">THB 泰铢</option>
+                  <option value="VND">VND 越南盾</option>
+                  <option value="PHP">PHP 菲律宾比索</option>
+                  <option value="IDR">IDR 印尼盾</option>
+                  <option value="INR">INR 印度卢比</option>
+                  <option value="RUB">RUB 卢布</option>
+                  <option value="TRY">TRY 土耳其里拉</option>
+                  <option value="AED">AED 迪拉姆</option>
+                  <option value="SAR">SAR 沙特里亚尔</option>
+                  <option value="NZD">NZD 新西兰元</option>
+                  <option value="SEK">SEK 瑞典克朗</option>
+                  <option value="NOK">NOK 挪威克朗</option>
+                  <option value="DKK">DKK 丹麦克朗</option>
+                  <option value="PLN">PLN 兹罗提</option>
+                  <option value="BRL">BRL 雷亚尔</option>
+                  <option value="MXN">MXN 墨西哥比索</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group form-check-row">
+            <div class="check-label">
+              <span class="check-title">到期自动顺延周期</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="rem-auto-renew" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="form-group">
+          <label for="rem-notes">备注（可选）</label>
+          <textarea id="rem-notes" rows="2" placeholder="账号、续费入口或补充说明..." maxlength="1000"></textarea>
+        </div>
+
+        <div class="rem-two-col">
+          <div class="form-group form-check-row">
+            <span class="check-title">TG 通知</span>
+            <label class="switch">
+              <input type="checkbox" id="rem-notify-tg" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="form-group form-check-row">
+            <span class="check-title">Bark 通知</span>
+            <label class="switch">
+              <input type="checkbox" id="rem-notify-bark" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <div id="rem-form-alert" class="alert-box hidden"></div>
+
+        <div class="btn-group">
+          <button type="button" id="btn-cancel-rem" class="btn btn-secondary">取消</button>
+          <button type="submit" id="btn-submit-rem" class="btn btn-primary flex-1">
+            <span class="btn-text">确认保存</span>
             <span class="btn-spinner hidden"></span>
           </button>
         </div>

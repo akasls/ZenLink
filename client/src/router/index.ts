@@ -33,6 +33,12 @@ const router = createRouter({
       meta: { view: 'imgbed' },
     },
     {
+      path: '/reminders',
+      name: 'reminders',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'reminders' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),

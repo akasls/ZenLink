@@ -25,15 +25,11 @@ const delegatedProps = computed(() => {
     v-bind="delegatedProps"
     :class="
       cn(
-        'flex touch-none select-none transition-colors',
-        orientation === 'vertical' &&
-          'h-full w-2 border-l border-l-transparent p-[1px]',
-        orientation === 'horizontal' &&
-          'h-2 flex-col border-t border-t-transparent p-[1px]',
+        'hidden pointer-events-none select-none',
         props.class
       )
     "
   >
-    <ScrollAreaThumb class="relative flex-1 rounded-full bg-border/80 hover:bg-border" />
+    <ScrollAreaThumb class="hidden" />
   </ScrollAreaScrollbar>
 </template>

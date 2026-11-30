@@ -4,7 +4,7 @@
 
 # ZenLink
 
-**极简、高速、单容器自托管的个人工作台 — 网址导航 · Markdown 云笔记 · 多模型 AI 助手 · 浏览器扩展**
+**极简、高速、单容器自托管的个人工作台 — 网址导航 · 多模型 AI 对话 · Markdown 云笔记 · 多渠道图床 · 待办订阅提醒 · 浏览器扩展**
 
 [![Build Docker Image](https://img.shields.io/github/actions/workflow/status/akasls/ZenLink/docker-build.yml?style=flat-square&label=Docker%20Build&logo=githubactions&logoColor=white)](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml)
 [![Extension Release](https://img.shields.io/github/v/release/akasls/ZenLink?style=flat-square&label=Extension&logo=googlechrome&logoColor=white&color=18181b)](https://github.com/akasls/ZenLink/releases/latest)
@@ -24,12 +24,13 @@
 | 模块 | 亮点说明 |
 | :--- | :--- |
 | 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取与简介提炼、本地毫秒级即时搜索、Favicon 本地磁盘持久化缓存 |
+| 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持 SSE 流式输出、自定义角色、无痕模式与对话内一句话新建待办/提醒 |
 | 📝 **Markdown 云笔记** | 实时编辑与标签/分类归档、本地与 Cloudflare R2 附件存储、安全短链分享（公开访问 / 密码保护 / 阅后即焚） |
-| 🖼️ **多渠道极速图床** | 支持本机存储、Cloudflare R2、Telegram Bot 与自定义上传接口（支持 JSON 路径提取与固定前缀拼接），支持拖拽/粘贴上传、图片视频预览与 URL/Markdown/HTML/BBCode 一键复制 |
-| 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，对话主模型 / 写作助手 / 导航解析 / 浏览器扩展四轨独立配置，支持 SSE 流式输出、自定义角色与无痕模式 |
+| 🖼️ **多渠道极速图床** | 支持本机存储 / Cloudflare R2 / Telegram Bot / 自定义上传接口，多渠道同步写入与优先级排序，访问统一使用站点域名直链（`/api/imgbed/v/:id`）并在 A 渠道失效时自动回退 B 渠道；支持分类管理、多选批量分类/删除及拖拽/`Ctrl+V` 上传预览 |
+| ⏰ **待办与订阅提醒** | 定制日历时间选择器、30 种常用优先币种、月均支出统计、订阅一键续费顺延与定时巡检；支持 **Telegram Bot**（消息底部「已完成待办 / 已完成续费」内联按钮点击即完成）与 **Bark iOS**（HMAC 签名防重放一键完成跳转）推送通知 |
 | 🛡️ **生产级安全基线** | 全量 SQL 参数化、SSRF 私网与 DNS Rebinding 防护、严格 CSP/CORS、JWT 版本吊销、TOTP 2FA 与 Passkey (WebAuthn) 登录 |
-| ⚡ **轻量高性能架构** | Vue 3 + TypeScript + Tailwind CSS + Radix Vue + Fastify + sql.js (WASM SQLite)，支持 Brotli/Gzip、弱 ETag 协商缓存与 PWA 安装 |
-| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展，支持侧边栏与浮窗双模式、一键收藏书签、网页剪藏云笔记、多引擎划词翻译、AI 流式对话与输入草稿防丢失 |
+| ⚡ **轻量高性能架构** | Vue 3 + TypeScript + Tailwind CSS + Radix Vue + Fastify + sql.js (WASM SQLite)，支持 Brotli/Gzip、弱 ETag 304 协商缓存、无视觉滚动条自适应布局与 PWA 安装 |
+| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（v1.3.2），覆盖 **导航 · AI · 笔记 · 图床 · 待办** 五大模块，支持侧边栏/浮窗双模式、网页剪藏、右键图片直传、多引擎划词翻译与草稿防丢失 |
 
 ---
 
@@ -43,7 +44,7 @@ ZenLink 提供官方配套 **Manifest V3 浏览器扩展**（适用 Chrome、Edg
   2. 打开浏览器扩展管理页（Chrome 访问 `chrome://extensions/`，Edge 访问 `edge://extensions/`），开启 **开发者模式**；
   3. 点击 **加载已解压的扩展程序**，选择刚才解压出来的目录（内含 `manifest.json`）；
   4. 点击浏览器右上角扩展图标固定 **ZenLink 快捷助手**，填写你的 ZenLink 服务地址与管理员账号即可使用（快捷键 `Alt + Z` / `Option + Z`）。
-- **核心能力**：侧边栏/浮窗双模式（默认侧边栏常驻不失焦，浮窗模式自动保存草稿防丢失）、右键网页快速收藏、网页正文智能剪藏存为云笔记、多引擎划词翻译（Google / Microsoft / Baidu / 自建 AI）、内置多模型 AI 流式对话。更多细节见 [extension/README.md](extension/README.md)。
+- **核心能力**：侧边栏/浮窗双模式（底部五模块：**导航 · AI · 笔记 · 图床 · 待办**，浮窗模式自动保存草稿防丢失）、右键网页快速收藏与图片直传图床、网页正文智能剪藏存为云笔记、多引擎划词翻译（Google / Microsoft / Baidu / 自建 AI）、内置多模型 AI 流式对话与待办订阅提醒管理。更多细节见 [extension/README.md](extension/README.md)。
 
 ---
 
@@ -244,13 +245,27 @@ tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 npm install          # 安装全部 workspace 依赖
 npm run dev          # 同时启动前端 (5173) 与后端 (3000)
 npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
-npm test             # 运行全量功能测试 (74 项) 与黑盒安全攻防测试 (106 项)
+npm test             # 运行全量功能测试 (81 项) 与黑盒安全攻防测试 (111 项)
 npm run test:smoke   # 运行骨干链路冒烟测试
 ```
 
 ---
 
 ## 📋 更新日志
+
+### v1.3.2 (2026-11-30)
+
+- **全新「我的待办」与订阅续费提醒模块（Web + 扩展 v1.3.2）**：
+  - 支持待办事项与周期性订阅续费提醒（每周 / 每月 / 每季 / 每年 / 一次性），内建定制日历时间选择器（`DateTimePicker`）、30 种常用优先币种、月均 CNY 支出统计、一键「已续费」周期顺延与 60 秒后台定时巡检。
+  - **AI 对话快速创建**：在 AI 对话发送带提醒意图消息（如「提醒我明天上午10点提交周报」「设置 VPS 每月15号 25元续费提醒」）即可自动解析并写入待办/订阅（有外部 LLM Key 时走隐式结构化标签提取，未配置外部模型时走本地确定性自然语言兜底解析）。
+  - **Telegram Bot 与 Bark 推送 + 一键完成**：系统设置新增「通知提醒」配置页（Bot Token 与 Bark URL 全量掩码脱敏 + 防跨源窃取 + SSRF 拦截）；TG 推送附带消息底部「已完成待办 / 已完成续费」内联按钮（6 秒回调轮询自动完成并更新按钮状态）；Bark 支持配置「推送一键完成回调地址」后附带 HMAC 签名防重放快捷链接，点击通知即可幂等完成或顺延周期。
+- **图床多渠道容灾与交互全面升级**：
+  - 将图床渠道配置统一整合至「系统设置 → 图床渠道与分类」，支持按优先级拖拽排序与单图多渠道同步冗余备份；默认复制本域名智能容灾直链 `/api/imgbed/v/:id`，当首选渠道失效时自动顺延回退至下一可用渠道。
+  - 主侧边栏顺序调整为 **网址导航 → AI 对话 → 我的笔记 → 我的图床 → 待办提醒**（图床与待办侧栏标题更名为「我的图床」「我的待办」），支持文件多选批量改分类/删除、全站零外层滚动条与移动端防误触缩放锁定。
+- **浏览器扩展 v1.3.2 同步升级**：
+  - 底部导航同步拓展为 **导航 · AI · 笔记 · 图床 · 待办** 五大工作台，完整支持图床上传/分类/渠道配置/右键直传与待办/订阅全量管理、全币种表单及 AI 对话联动建待办。
+- **安全与测试基线升级**：
+  - 新增通知配置 SSRF/跨源凭证校验、`public_base_url` 协议校验、`/api/reminders/quick-action/:code` 每 IP 限流与周期签名防重放、链接预览爬虫防误触发防护；全量功能测试 **81 项**、全景黑盒安全攻防测试 **111 项**、冒烟测试 **17 项** 全部通过，`npm audit` **0 漏洞**。
 
 ### v1.3.0 (2026-11-30)
 

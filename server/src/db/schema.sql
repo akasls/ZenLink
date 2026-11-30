@@ -161,9 +161,19 @@ CREATE TABLE IF NOT EXISTS image_host_profiles (
   name TEXT NOT NULL,
   provider TEXT NOT NULL,
   is_default INTEGER NOT NULL DEFAULT 0,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  sort_order INTEGER NOT NULL DEFAULT 0,
   config TEXT NOT NULL DEFAULT '{}',
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- 图床图片分类表
+CREATE TABLE IF NOT EXISTS image_host_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- 图床已上传图片历史记录表
@@ -171,15 +181,50 @@ CREATE TABLE IF NOT EXISTS image_host_items (
   id TEXT PRIMARY KEY,
   profile_id TEXT,
   provider TEXT NOT NULL,
+  category_id INTEGER,
   filename TEXT NOT NULL,
   storage_key TEXT NOT NULL,
   url TEXT NOT NULL,
+  replicas TEXT NOT NULL DEFAULT '[]',
   mime_type TEXT NOT NULL,
   size INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (category_id) REFERENCES image_host_categories(id) ON DELETE SET NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_imgbed_items_created ON image_host_items(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_imgbed_items_provider ON image_host_items(provider, created_at DESC);
+
+-- 待办事项与订阅续费提醒表
+CREATE TABLE IF NOT EXISTS reminders (
+  id TEXT PRIMARY KEY,
+  type TEXT NOT NULL DEFAULT 'todo',
+  title TEXT NOT NULL,
+  notes TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'pending',
+  priority TEXT NOT NULL DEFAULT 'medium',
+  due_at TEXT,
+  remind_at TEXT,
+  advance_days INTEGER NOT NULL DEFAULT 0,
+  billing_cycle TEXT DEFAULT 'monthly',
+  price REAL,
+  currency TEXT DEFAULT 'CNY',
+  auto_renew INTEGER NOT NULL DEFAULT 1,
+  notify_channels TEXT NOT NULL DEFAULT '["telegram","bark"]',
+  last_notified_at TEXT,
+  source TEXT NOT NULL DEFAULT 'manual',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON reminders(status, due_at ASC);
+CREATE INDEX IF NOT EXISTS idx_reminders_type_status ON reminders(type, status);
+
+-- 待办与订阅通知渠道配置表 (Telegram / Bark)
+CREATE TABLE IF NOT EXISTS reminder_notify_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 

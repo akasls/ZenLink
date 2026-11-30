@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import net from 'net';
 import dns from 'dns/promises';
-import { Agent } from 'undici';
+import { Agent, ProxyAgent } from 'undici';
 
 export interface SiteMeta {
   title: string;
@@ -310,6 +310,34 @@ function stripSensitiveHeaders(headers: RequestInit['headers'] | undefined): Req
 }
 
 /**
+ * 读取运维通过环境变量显式配置的出站代理（遵循 NO_PROXY），仅在通过 SSRF 校验后使用
+ */
+function getConfiguredProxyUrl(target: URL): string | null {
+  const noProxyRaw = process.env.NO_PROXY || process.env.no_proxy || '';
+  if (noProxyRaw.trim()) {
+    const host = target.hostname.toLowerCase();
+    const rules = noProxyRaw.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    for (const rule of rules) {
+      if (rule === '*') return null;
+      const cleanRule = rule.startsWith('.') ? rule.slice(1) : rule;
+      if (host === cleanRule || host.endsWith(`.${cleanRule}`)) return null;
+    }
+  }
+  const raw =
+    target.protocol === 'https:'
+      ? process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy
+      : process.env.HTTP_PROXY || process.env.http_proxy;
+  if (!raw || !raw.trim()) return null;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol === 'http:' || u.protocol === 'https:') {
+      return u.toString();
+    }
+  } catch {}
+  return null;
+}
+
+/**
  * 安全的 HTTP 抓取客户端：严格锁定解析后的 IP（防止 TOCTOU DNS Rebinding）并限制逐跳校验
  */
 export async function safeFetch(url: string, options: RequestInit = {}, maxRedirects = 3): Promise<Response> {
@@ -353,24 +381,31 @@ export async function safeFetch(url: string, options: RequestInit = {}, maxRedir
       }
     }
 
-    // 锁定已验证通过的 IP，杜绝底层二次解析遭受 TOCTOU DNS Rebinding 逃逸
-    const resolvedIp = addresses[0].address;
-    const isIPv6 = net.isIP(resolvedIp) === 6;
-    const ipFamily = isIPv6 ? 6 : 4;
+    // 锁定已验证通过的公网 IP 列表（IPv4 优先，兼顾双栈环境稳定性），杜绝底层二次解析遭受 TOCTOU DNS Rebinding 逃逸
+    const validatedAddresses = [...addresses]
+      .map((a) => ({
+        address: a.address,
+        family: net.isIP(a.address) === 6 ? 6 : 4,
+      }))
+      .sort((a, b) => a.family - b.family);
+    const primaryAddr = validatedAddresses[0];
 
-    const dispatcher = new Agent({
-      keepAliveTimeout: 1000,
-      keepAliveMaxTimeout: 1000,
-      connect: {
-        lookup: (_h, opt: any, cb: any) => {
-          if (opt && opt.all) {
-            cb(null, [{ address: resolvedIp, family: ipFamily }]);
-          } else {
-            cb(null, resolvedIp, ipFamily);
-          }
-        },
-      },
-    });
+    const proxyUrl = getConfiguredProxyUrl(parsed);
+    const dispatcher = proxyUrl
+      ? new ProxyAgent(proxyUrl)
+      : new Agent({
+          keepAliveTimeout: 1000,
+          keepAliveMaxTimeout: 1000,
+          connect: {
+            lookup: (_h, opt: any, cb: any) => {
+              if (opt && opt.all) {
+                cb(null, validatedAddresses);
+              } else {
+                cb(null, primaryAddr.address, primaryAddr.family);
+              }
+            },
+          },
+        });
 
     let res: Response;
     try {

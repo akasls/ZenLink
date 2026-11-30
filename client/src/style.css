@@ -99,47 +99,30 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
 }
 
-/* Slim Scrollbars */
-::-webkit-scrollbar {
-  width: 5px;
-  height: 5px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
-}
-.dark ::-webkit-scrollbar-thumb {
-  background: #334155;
-}
-.dark ::-webkit-scrollbar-thumb:hover {
-  background: #475569;
-}
-
-/* Hide scrollbars inside sidebar completely */
-[data-sidebar],
-[data-sidebar] *,
-[data-sidebar="content"],
-[data-sidebar="sidebar"],
-[data-sidebar="content"] * {
+/* 全局隐藏所有页面、容器与弹窗的滚动条（保留流畅滚动功能） */
+html,
+body,
+* {
   scrollbar-width: none !important;
   -ms-overflow-style: none !important;
 }
-[data-sidebar]::-webkit-scrollbar,
-[data-sidebar] *::-webkit-scrollbar,
-[data-sidebar="content"]::-webkit-scrollbar,
-[data-sidebar="sidebar"]::-webkit-scrollbar {
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
   display: none !important;
   width: 0 !important;
   height: 0 !important;
+}
+
+/* 隐藏 Radix ScrollArea 自定义轨道滚动条 */
+[data-radix-scroll-area-scrollbar] {
+  display: none !important;
 }
 
 /* ===== Markdown Prose Styles (.ai-markdown-body) ===== */

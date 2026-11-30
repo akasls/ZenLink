@@ -1463,6 +1463,149 @@ async function runSecurityAudit() {
     assertEqual(travEncoded.statusCode, 400, '图床 raw 编码路径穿越应返回 400');
     const travRaw = await fastify.inject({ method: 'GET', url: '/api/imgbed/raw/../../package.json' });
     assert([400, 404].includes(travRaw.statusCode), `图床 raw 路径穿越应被阻断 (400/404)，实际: ${travRaw.statusCode}`);
+
+    // 7. 批量操作接口未鉴权拦截与非法 UUID/SQL 注入载荷阻断
+    const unauthBatch = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/items/batch',
+      payload: { action: 'delete', ids: ['00000000-0000-0000-0000-000000000000'] },
+    });
+    assertEqual(unauthBatch.statusCode, 401, '未鉴权调用图床批量操作必须返回 401');
+
+    const sqliBatch = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/items/batch',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { action: 'delete', ids: ["' OR '1'='1"] },
+    });
+    assertEqual(sqliBatch.statusCode, 400, '批量接口非法非 UUID 载荷必须被 Zod 拦截返回 400');
+  });
+
+  // ==========================================
+  // 9. [REMINDERS] 待办提醒与 TG/Bark 通知配置安全边界攻防
+  // ==========================================
+  category('9. [REMINDERS] 待办提醒与通知推送 SSRF / 凭证防窃取');
+
+  const getReminderSecToken = async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.211' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(res.statusCode, 200, '管理员登录成功');
+    return JSON.parse(res.body).token as string;
+  };
+
+  await runSecTest('未鉴权访问待办提醒列表、创建及推送配置全部返回 401', async () => {
+    const unauthGet = await fastify.inject({ method: 'GET', url: '/api/reminders' });
+    assertEqual(unauthGet.statusCode, 401, '未鉴权获取待办列表必须返回 401');
+
+    const unauthPost = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders',
+      payload: { type: 'todo', title: 'unauth todo' },
+    });
+    assertEqual(unauthPost.statusCode, 401, '未鉴权新建待办必须返回 401');
+
+    const unauthCfg = await fastify.inject({ method: 'GET', url: '/api/reminders/notify-settings' });
+    assertEqual(unauthCfg.statusCode, 401, '未鉴权读取 TG/Bark 推送配置必须返回 401');
+  });
+
+  await runSecTest('通知配置 SSRF 防护（拦截环回地址与云元数据地址）', async () => {
+    const tok = await getReminderSecToken();
+    const ssrfTg = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        tg_enabled: false,
+        tg_api_base: 'http://127.0.0.1:8080',
+      },
+    });
+    assertEqual(ssrfTg.statusCode, 400, 'Telegram API Base 指向环回地址必须被 SSRF 拦截');
+
+    const ssrfBark = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        bark_enabled: false,
+        bark_url: 'http://169.254.169.254/latest/meta-data/',
+      },
+    });
+    assertEqual(ssrfBark.statusCode, 400, 'Bark URL 指向云元数据内网地址必须被 SSRF 拦截');
+  });
+
+  await runSecTest('防跨源凭证劫持（保留掩码 Token 时禁止篡改 tg_api_base 域名）', async () => {
+    const tok = await getReminderSecToken();
+    const prevRows = dbHelper.all('SELECT key, value FROM reminder_notify_settings') as Array<{ key: string; value: string }>;
+    try {
+      const initRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/notify-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          tg_enabled: false,
+          tg_bot_token: '999999:SUPER_SECRET_BOT_TOKEN',
+          tg_api_base: 'https://api.telegram.org',
+        },
+      });
+      assertEqual(initRes.statusCode, 200, '初始化真实 TG Token 应成功');
+
+      const exfilRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/notify-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          tg_bot_token: '••••••••••••••••',
+          tg_api_base: 'https://attacker.example.com',
+        },
+      });
+      assertEqual(exfilRes.statusCode, 400, '保留脱敏 Token 同时更换 tg_api_base 域名必须返回 400 拦截');
+    } finally {
+      dbHelper.run('DELETE FROM reminder_notify_settings');
+      for (const r of prevRows) {
+        dbHelper.run('INSERT INTO reminder_notify_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
+      }
+      saveDatabase();
+    }
+  });
+
+  await runSecTest('非法 UUID 与注入载荷拦截', async () => {
+    const tok = await getReminderSecToken();
+    const badPut = await fastify.inject({
+      method: 'PUT',
+      url: '/api/reminders/not-a-valid-uuid',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { status: 'completed' },
+    });
+    assertEqual(badPut.statusCode, 400, '更新非 UUID 提醒 ID 必须返回 400');
+
+    const badDel = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/reminders/12345',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(badDel.statusCode, 400, '删除非 UUID 提醒 ID 必须返回 400');
+  });
+
+  await runSecTest('通知回调地址 XSS 协议拦截与伪造 quick-action 签名拒绝', async () => {
+    const tok = await getReminderSecToken();
+    const badPublicUrl = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { public_base_url: 'javascript:alert(1)' },
+    });
+    assertEqual(badPublicUrl.statusCode, 400, '非法协议 public_base_url 必须返回 400 拦截');
+
+    const forgedCodeRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/reminders/quick-action/00000000-0000-4000-8000-000000000001.done.9999999999.0.deadbeefdeadbeefdeadbeefdeadbeef',
+    });
+    assertEqual(forgedCodeRes.statusCode, 400, '伪造或被篡改的 HMAC 快捷确认链接必须返回 400 拒绝');
   });
 
   // ==========================================

@@ -65,10 +65,20 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_perf_list ON notes(is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_cat_perf ON notes(category_id, is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_categories_sort ON note_categories(sort_order ASC, id ASC);"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS image_host_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS image_host_items (id TEXT PRIMARY KEY, profile_id TEXT, provider TEXT NOT NULL, filename TEXT NOT NULL, storage_key TEXT NOT NULL, url TEXT NOT NULL, mime_type TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS image_host_profiles (id TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, is_default INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("ALTER TABLE image_host_profiles ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1;"); } catch {}
+  try { db.run("ALTER TABLE image_host_profiles ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS image_host_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS image_host_items (id TEXT PRIMARY KEY, profile_id TEXT, provider TEXT NOT NULL, category_id INTEGER, filename TEXT NOT NULL, storage_key TEXT NOT NULL, url TEXT NOT NULL, replicas TEXT NOT NULL DEFAULT '[]', mime_type TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (category_id) REFERENCES image_host_categories(id) ON DELETE SET NULL);"); } catch {}
+  try { db.run("ALTER TABLE image_host_items ADD COLUMN category_id INTEGER;"); } catch {}
+  try { db.run("ALTER TABLE image_host_items ADD COLUMN replicas TEXT NOT NULL DEFAULT '[]';"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_created ON image_host_items(created_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_provider ON image_host_items(provider, created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_category ON image_host_items(category_id, created_at DESC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS reminders (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'todo', title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', priority TEXT NOT NULL DEFAULT 'medium', due_at TEXT, remind_at TEXT, advance_days INTEGER NOT NULL DEFAULT 0, billing_cycle TEXT DEFAULT 'monthly', price REAL, currency TEXT DEFAULT 'CNY', auto_renew INTEGER NOT NULL DEFAULT 1, notify_channels TEXT NOT NULL DEFAULT '[\"telegram\",\"bark\"]', last_notified_at TEXT, source TEXT NOT NULL DEFAULT 'manual', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON reminders(status, due_at ASC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_type_status ON reminders(type, status);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS reminder_notify_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
 
   // 所有迁移与索引完成后再一次性落盘
   saveDatabase(true);

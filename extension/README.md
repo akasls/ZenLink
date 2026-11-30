@@ -1,6 +1,6 @@
 # ZenLink 浏览器快捷扩展助手 (MV3)
 
-专为 **ZenLink 个人网址导航与知识工作台** 打造的官方配套浏览器扩展（基于 Chrome Manifest V3 规范），支持快速连接任意自建 ZenLink 服务端，集 **一键收藏书签 · 在线云笔记剪藏 · 多引擎划词翻译 · 多模型 AI 对话** 于一体。
+专为 **ZenLink 个人网址导航与知识工作台** 打造的官方配套浏览器扩展（基于 Chrome Manifest V3 规范），支持快速连接任意自建 ZenLink 服务端，集 **网址导航 · AI 对话 · Markdown 云笔记 · 多渠道图床 · 待办订阅提醒 · 多引擎划词翻译** 于一体。
 
 - **📦 一键下载最新扩展包**：[**zenlink-extension-latest.zip**](https://github.com/akasls/ZenLink/releases/latest/download/zenlink-extension-latest.zip)
 - **📋 查看历史版本**：[GitHub Releases](https://github.com/akasls/ZenLink/releases)
@@ -13,9 +13,11 @@
 - 📌 **侧边栏 / 浮窗双模式 + 草稿防丢失**：默认在浏览器侧边栏常驻打开（点击网页其他区域不关闭）；浮窗模式下自动保存登录、书签、笔记、AI 与搜索草稿（密码/2FA 仅存内存级 `chrome.storage.session` 不落盘），重新点开自动恢复。
 - 🔐 **安全认证与 2FA 支持**：支持管理员账号密码登录与 TOTP 两步验证码，Token 安全保存在浏览器本地。
 - ⚡ **一键收藏与 AI 元数据提炼**：自动读取当前标签页 URL、标题与图标，支持右键菜单快捷收藏及服务端 AI 自动提炼标题与简介。
+- 🤖 **内置多模型 AI 工作台**：支持流式输出、模型切换、历史会话管理，并在对话中一句话快速创建待办/订阅提醒。
 - 📝 **网页智能剪藏与 Markdown 云笔记**：一键提取当前网页正文并转为 Markdown，支持快捷排版工具条与 AI 生成标题/标签。
+- 🖼️ **多渠道极速图床与右键直传**：支持点选、拖拽与 `Ctrl+V` 粘贴上传至多渠道，一键复制同源容灾直链 / Markdown / HTML，支持网页图片右键菜单直传并自动复制链接。
+- ⏰ **我的待办与订阅续费**：支持待办/订阅创建与编辑（30 种常用优先币种、快捷日期预设）、一键完成/续费顺延、月均支出统计与 TG/Bark 立即推送。
 - 🌐 **多引擎网页划词翻译**：网页选中文字即刻弹出悬浮翻译，支持 Google / Microsoft / Baidu / ZenLink 自建 AI 多引擎对比。
-- 🤖 **内置多模型 AI 工作台**：支持流式输出、模型切换与历史会话管理。
 - 🌓 **原生暗黑/明亮主题自适应**：与 ZenLink 主站保持一致的极简 Zinc 炭黑视觉体系。
 
 ---
@@ -73,9 +75,12 @@
 extension/
 ├── manifest.json       # Manifest V3 配置文件
 ├── popup.html          # 扩展弹窗界面布局
-├── popup.css           # 界面样式与暗黑主题规范
-├── popup.js            # 核心业务逻辑与 API 交互
-├── background.js       # 后台服务 Worker (右键菜单与通知)
+├── sidepanel.html      # 扩展侧边栏界面布局
+├── popup.css           # 界面样式与深浅双色主题规范
+├── init-mode.js        # 弹窗/窗口模式初始化脚本 (合规 CSP)
+├── popup.js            # 核心业务逻辑与 API 交互 (导航/AI/笔记/图床/待办)
+├── background.js       # 后台服务 Worker (右键收藏/传图、翻译代理与通知)
+├── content.js          # 页面正文剪藏与划词翻译悬浮球注入脚本
 ├── icons/              # 扩展图标 (16/32/48/128 像素)
 └── README.md           # 使用说明文档
 ```
