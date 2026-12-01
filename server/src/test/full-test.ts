@@ -1941,6 +1941,156 @@ async function runTests() {
   });
 
   // ==========================================
+  // 14. 书签导出/导入严格保序 & 完整项目备份还原
+  // ==========================================
+  suite('14. 书签导出导入排序一致性 & 全站完整备份还原');
+
+  await test('导出并重新导入书签应严格保持原有展示顺序（不得前后颠倒）', async () => {
+    const catRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'OrderCheckCat', icon: 'pi pi-folder', isPrivate: false },
+    });
+    assertEqual(catRes.statusCode, 201, '创建排序测试分类成功');
+    const catId = JSON.parse(catRes.body).category.id;
+
+    // 刻意插入三条同 sort_order 但不同 created_at 的记录，模拟历史书签排序冲突场景
+    dbHelper.run(
+      `INSERT INTO bookmarks (title, url, category_id, sort_order, created_at) VALUES (?, ?, ?, 0, '2026-01-01 00:00:01')`,
+      ['First-Oldest', 'https://order-old.example.test', catId]
+    );
+    dbHelper.run(
+      `INSERT INTO bookmarks (title, url, category_id, sort_order, created_at) VALUES (?, ?, ?, 0, '2026-01-01 00:00:03')`,
+      ['Second-Newest', 'https://order-new.example.test', catId]
+    );
+    dbHelper.run(
+      `INSERT INTO bookmarks (title, url, category_id, sort_order, created_at) VALUES (?, ?, ?, 5, '2026-01-01 00:00:02')`,
+      ['Third-ExplicitSort5', 'https://order-s5.example.test', catId]
+    );
+    saveDatabase();
+
+    const pageBefore = await fastify.inject({
+      method: 'GET',
+      url: `/api/bookmarks?categoryId=${catId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const beforeTitles = JSON.parse(pageBefore.body).bookmarks.map((b: any) => b.title);
+    assertEqual(
+      JSON.stringify(beforeTitles),
+      JSON.stringify(['Second-Newest', 'First-Oldest', 'Third-ExplicitSort5']),
+      '导出前页面展示顺序应为 Second-Newest -> First-Oldest -> Third-ExplicitSort5'
+    );
+
+    const exportRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/bookmarks/export',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(exportRes.statusCode, 200, '导出书签接口应返回 200');
+    const exported = JSON.parse(exportRes.body);
+    const exportedCatBms = exported.bookmarks.filter((b: any) => b.categoryId === catId);
+    assertEqual(
+      JSON.stringify(exportedCatBms.map((b: any) => b.title)),
+      JSON.stringify(beforeTitles),
+      '导出列表顺序必须与页面展示顺序完全一致'
+    );
+
+    // 清空该分类书签后再通过 import 导回，校验最终页面展示顺序 100% 一致
+    dbHelper.run('DELETE FROM bookmarks WHERE category_id = ?', [catId]);
+    saveDatabase();
+
+    const importRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/import',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        categories: exported.categories.filter((c: any) => c.id === catId),
+        bookmarks: exportedCatBms,
+        dedupe: true,
+      },
+    });
+    assertEqual(importRes.statusCode, 200, '重新导入应返回 200');
+
+    const pageAfter = await fastify.inject({
+      method: 'GET',
+      url: `/api/bookmarks?categoryId=${catId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const afterTitles = JSON.parse(pageAfter.body).bookmarks.map((b: any) => b.title);
+    assertEqual(
+      JSON.stringify(afterTitles),
+      JSON.stringify(beforeTitles),
+      '导入后页面书签顺序必须与导入前完全一致，绝不反转'
+    );
+
+    // 清理测试分类及书签
+    dbHelper.run('DELETE FROM bookmarks WHERE category_id = ?', [catId]);
+    await fastify.inject({
+      method: 'DELETE',
+      url: `/api/categories/${catId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+  });
+
+  await test('全站完整备份导出与还原闭环 (/api/backup/export & /api/backup/import)', async () => {
+    // 1. 先导出当前完整备份
+    const origExportRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(origExportRes.statusCode, 200, '导出完整项目备份应返回 200');
+    const origBackup = JSON.parse(origExportRes.body);
+    assertEqual(origBackup.format, 'zenlink-full-backup', '备份格式标识应为 zenlink-full-backup');
+    assert(origBackup.data && Array.isArray(origBackup.data.bookmarks), '完整备份应包含 bookmarks');
+    assert(Array.isArray(origBackup.data.reminders), '完整备份应包含 reminders');
+    assert(Array.isArray(origBackup.data.image_host_profiles), '完整备份应包含 image_host_profiles');
+    assert(!('users' in origBackup.data), '完整备份绝不应包含 users 表数据');
+
+    // 2. 向自定义还原测试备份注入一条独立笔记、提醒与站点名称，验证完整还原能力后再恢复原备份
+    const testBackup = JSON.parse(JSON.stringify(origBackup));
+    const uniqueTodoId = '11111111-2222-4333-8444-555555555555';
+    testBackup.data.reminders.push({
+      id: uniqueTodoId,
+      type: 'todo',
+      title: '完整备份还原验证待办',
+      notes: 'backup-restore-check',
+      status: 'pending',
+      priority: 'high',
+      due_at: null,
+      remind_at: null,
+      advance_days: 0,
+      billing_cycle: 'monthly',
+      price: null,
+      currency: 'CNY',
+      auto_renew: 1,
+      notify_channels: ['telegram'],
+      last_notified_at: null,
+      source: 'manual',
+    });
+
+    try {
+      const restoreRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/import',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: testBackup,
+      });
+      assertEqual(restoreRes.statusCode, 200, '完整项目备份还原应返回 200');
+      const restoredReminder = dbHelper.get('SELECT title FROM reminders WHERE id = ?', [uniqueTodoId]);
+      assertEqual(restoredReminder?.title, '完整备份还原验证待办', '完整备份应成功还原待办记录');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/import',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: origBackup,
+      });
+    }
+  });
+
+  // ==========================================
   // 打印全量测试报告
   // ==========================================
   console.log('\n' + '='.repeat(50));

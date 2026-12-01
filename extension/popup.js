@@ -27,6 +27,7 @@ const state = {
   // 笔记模块
   notes: [],
   noteCategories: [],
+  selectedNoteCatId: 'all',
   notesSearchQuery: '',
   editingNoteId: null,
 
@@ -40,11 +41,9 @@ const state = {
   isAiStreaming: false,
 
   // 图床模块
-  imgbedProfiles: [],
   imgbedCategories: [],
   imgbedItems: [],
   selectedImgbedCategoryId: 'all',
-  editingImgbedProfileId: null,
   latestImgbedItem: null,
   isImgbedUploading: false,
 
@@ -262,7 +261,6 @@ const elements = {
     add: document.getElementById('view-add'),
     noteEdit: document.getElementById('view-note-edit'),
     settings: document.getElementById('view-settings'),
-    imgbedConfig: document.getElementById('view-imgbed-config'),
     reminderEdit: document.getElementById('view-reminder-edit'),
   },
   panes: {
@@ -314,6 +312,7 @@ const elements = {
   btnQuickClipNote: document.getElementById('btn-quick-clip-note'),
   notesSearchInput: document.getElementById('notes-search-input'),
   btnClearNotesSearch: document.getElementById('btn-clear-notes-search'),
+  noteCategoryPills: document.getElementById('note-category-pills'),
   notesList: document.getElementById('notes-list'),
   notesEmptyState: document.getElementById('notes-empty-state'),
 
@@ -371,7 +370,6 @@ const elements = {
   stOpenSidepanel: document.getElementById('st-open-sidepanel'),
   stTranslateEnabled: document.getElementById('st-translate-enabled'),
   stTranslateProvider: document.getElementById('st-translate-provider'),
-  btnSettingsImgbed: document.getElementById('btn-settings-imgbed'),
   btnOpenWeb: document.getElementById('btn-open-web'),
   btnSyncAll: document.getElementById('btn-sync-all'),
   btnReloadExt: document.getElementById('btn-reload-ext'),
@@ -379,7 +377,6 @@ const elements = {
 
   // 图床面板
   imgbedCategorySelect: document.getElementById('imgbed-category-select'),
-  btnImgbedManage: document.getElementById('btn-imgbed-manage'),
   imgbedDropzone: document.getElementById('imgbed-dropzone'),
   imgbedFileInput: document.getElementById('imgbed-file-input'),
   imgbedDropzoneText: document.getElementById('imgbed-dropzone-text'),
@@ -391,43 +388,6 @@ const elements = {
   btnImgbedCopyHtml: document.getElementById('btn-imgbed-copy-html'),
   imgbedList: document.getElementById('imgbed-list'),
   imgbedEmptyState: document.getElementById('imgbed-empty-state'),
-
-  // 图床渠道配置视图
-  btnBackFromImgbedCfg: document.getElementById('btn-back-from-imgbed-cfg'),
-  btnImgbedNewProfile: document.getElementById('btn-imgbed-new-profile'),
-  imgbedProfilesListWrap: document.getElementById('imgbed-profiles-list-wrap'),
-  imgbedProfilesList: document.getElementById('imgbed-profiles-list'),
-  imgbedProfileForm: document.getElementById('imgbed-profile-form'),
-  ibName: document.getElementById('ib-name'),
-  ibProvider: document.getElementById('ib-provider'),
-  ibFieldsLocal: document.getElementById('ib-fields-local'),
-  ibFieldsR2: document.getElementById('ib-fields-r2'),
-  ibFieldsTelegram: document.getElementById('ib-fields-telegram'),
-  ibFieldsCustom: document.getElementById('ib-fields-custom'),
-  ibLocalBase: document.getElementById('ib-local-base'),
-  ibR2UseSys: document.getElementById('ib-r2-use-sys'),
-  ibR2CustomCreds: document.getElementById('ib-r2-custom-creds'),
-  ibR2Account: document.getElementById('ib-r2-account'),
-  ibR2Bucket: document.getElementById('ib-r2-bucket'),
-  ibR2Ak: document.getElementById('ib-r2-ak'),
-  ibR2Sk: document.getElementById('ib-r2-sk'),
-  ibR2Domain: document.getElementById('ib-r2-domain'),
-  ibR2Prefix: document.getElementById('ib-r2-prefix'),
-  ibTgToken: document.getElementById('ib-tg-token'),
-  ibTgChat: document.getElementById('ib-tg-chat'),
-  ibTgApi: document.getElementById('ib-tg-api'),
-  ibTgProxy: document.getElementById('ib-tg-proxy'),
-  ibCustomEndpoint: document.getElementById('ib-custom-endpoint'),
-  ibCustomMethod: document.getElementById('ib-custom-method'),
-  ibCustomField: document.getElementById('ib-custom-field'),
-  ibCustomPath: document.getElementById('ib-custom-path'),
-  ibCustomPrefix: document.getElementById('ib-custom-prefix'),
-  ibCustomHeaders: document.getElementById('ib-custom-headers'),
-  ibCustomExtra: document.getElementById('ib-custom-extra'),
-  ibEnabled: document.getElementById('ib-enabled'),
-  ibFormAlert: document.getElementById('ib-form-alert'),
-  btnIbCancel: document.getElementById('btn-ib-cancel'),
-  btnIbSave: document.getElementById('btn-ib-save'),
 
   // 待办面板与编辑表单
   remindersSearchInput: document.getElementById('reminders-search-input'),
@@ -663,9 +623,9 @@ async function init() {
     'cachedNoteCategories',
     'selectedTopCatId',
     'selectedSubCatId',
+    'selectedNoteCatId',
     'activeModule',
     'selectedAiModel',
-    'cachedImgbedProfiles',
     'cachedImgbedItems',
     'cachedImgbedCategories',
     'selectedImgbedCategoryId',
@@ -684,9 +644,9 @@ async function init() {
   state.noteCategories = Array.isArray(stored.cachedNoteCategories) ? stored.cachedNoteCategories : [];
   state.selectedTopCatId = stored.selectedTopCatId || 'all';
   state.selectedSubCatId = stored.selectedSubCatId || 'all';
+  state.selectedNoteCatId = stored.selectedNoteCatId || 'all';
   state.activeModule = stored.activeModule || 'nav';
   state.selectedAiModel = stored.selectedAiModel || '';
-  state.imgbedProfiles = Array.isArray(stored.cachedImgbedProfiles) ? stored.cachedImgbedProfiles : [];
   state.imgbedCategories = Array.isArray(stored.cachedImgbedCategories) ? stored.cachedImgbedCategories : [];
   state.imgbedItems = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
   state.selectedImgbedCategoryId = stored.selectedImgbedCategoryId || 'all';
@@ -697,6 +657,7 @@ async function init() {
   // 绑定拖拽
   enableSmoothDragAndWheel(elements.categoryPills);
   enableSmoothDragAndWheel(elements.subcategoryPills);
+  enableSmoothDragAndWheel(elements.noteCategoryPills);
   bindEvents();
 
   // 2. 读取已保存草稿（防止弹窗失焦关闭后输入内容丢失）
@@ -721,6 +682,7 @@ async function init() {
     renderCategoryPills();
     renderSubCategoryPills();
     renderBookmarks();
+    renderNoteCategoryPills();
     renderNotes();
     renderImgbedCategorySelect();
     renderImgbedItems();
@@ -997,6 +959,7 @@ async function silentSyncData() {
       renderCategoryPills();
       renderSubCategoryPills();
       renderBookmarks();
+      renderNoteCategoryPills();
       renderNotes();
       updateFooterStat();
 
@@ -1048,6 +1011,7 @@ async function loadData(showSuccessToast = false) {
     renderCategoryPills();
     renderSubCategoryPills();
     renderBookmarks();
+    renderNoteCategoryPills();
     renderNotes();
     renderImgbedCategorySelect();
     renderImgbedItems();
@@ -1439,17 +1403,68 @@ function renderBookmarks() {
 
 // ==================== 在线笔记模块 ====================
 
+function renderNoteCategoryPills() {
+  if (!elements.noteCategoryPills) return;
+  const totalCount = state.notes.length;
+  const uncatCount = state.notes.filter((n) => !n.category_id).length;
+
+  let cur = String(state.selectedNoteCatId || 'all');
+  if (
+    cur !== 'all' &&
+    cur !== 'uncategorized' &&
+    !state.noteCategories.some((c) => String(c.id) === cur)
+  ) {
+    cur = 'all';
+    state.selectedNoteCatId = 'all';
+  }
+
+  let html = `<button class="pill ${cur === 'all' ? 'active' : ''}" data-id="all">全部 (${totalCount})</button>`;
+  state.noteCategories.forEach((cat) => {
+    const count = state.notes.filter((n) => Number(n.category_id) === Number(cat.id)).length;
+    const isActive = cur === String(cat.id);
+    html += `<button class="pill ${isActive ? 'active' : ''}" data-id="${escapeHtml(String(cat.id))}">
+      ${cat.icon && isEmoji(cat.icon) ? `<span class="pill-emoji">${escapeHtml(cat.icon)}</span>` : ''}
+      <span>${escapeHtml(cat.name)} (${count})</span>
+    </button>`;
+  });
+  if (uncatCount > 0) {
+    html += `<button class="pill ${cur === 'uncategorized' ? 'active' : ''}" data-id="uncategorized">未分类 (${uncatCount})</button>`;
+  }
+
+  elements.noteCategoryPills.innerHTML = html;
+
+  elements.noteCategoryPills.querySelectorAll('.pill').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.dataset.id || 'all';
+      state.selectedNoteCatId = cid === 'all' || cid === 'uncategorized' ? cid : Number(cid);
+      Promise.resolve(chrome.storage.local.set({ selectedNoteCatId: state.selectedNoteCatId })).catch(() => {});
+      renderNoteCategoryPills();
+      renderNotes();
+    });
+  });
+}
+
 function renderNotes() {
   if (!elements.notesList) return;
 
   const query = state.notesSearchQuery.trim().toLowerCase();
+  const catFilter = String(state.selectedNoteCatId || 'all');
+  const noteCatMap = new Map(state.noteCategories.map((c) => [Number(c.id), c.name]));
 
   const filtered = state.notes.filter((note) => {
+    if (catFilter === 'uncategorized') {
+      if (note.category_id) return false;
+    } else if (catFilter !== 'all') {
+      if (Number(note.category_id) !== Number(catFilter)) return false;
+    }
     if (!query) return true;
     const matchTitle = (note.title || '').toLowerCase().includes(query);
     const matchContent = (note.content || '').toLowerCase().includes(query);
+    const matchCat = note.category_id && noteCatMap.get(Number(note.category_id))
+      ? String(noteCatMap.get(Number(note.category_id))).toLowerCase().includes(query)
+      : false;
     const matchTags = Array.isArray(note.tags) ? note.tags.some(t => String(t).toLowerCase().includes(query)) : false;
-    return matchTitle || matchContent || matchTags;
+    return matchTitle || matchContent || matchCat || matchTags;
   });
 
   if (state.activeModule === 'notes' && elements.statCount) {
@@ -1469,6 +1484,7 @@ function renderNotes() {
     const tags = Array.isArray(note.tags) ? note.tags : [];
     const dateStr = note.updated_at ? new Date(note.updated_at).toLocaleDateString() : '';
     const cleanSnippet = (note.content || '').replace(/[#*`~>[\]]/g, '').trim().slice(0, 90);
+    const catName = note.category_id ? noteCatMap.get(Number(note.category_id)) : '';
 
     html += `
       <div class="note-card" data-note-id="${note.id}">
@@ -1482,6 +1498,7 @@ function renderNotes() {
         <p class="note-snippet">${escapeHtml(cleanSnippet || '暂无详细内容...')}</p>
         <div class="note-footer-row">
           <div class="note-tags-list">
+            ${catName ? `<span class="note-cat-badge">${escapeHtml(catName)}</span>` : ''}
             ${tags.map(t => `<span class="note-tag">#${escapeHtml(t)}</span>`).join('')}
           </div>
           <div class="note-actions">
@@ -2529,14 +2546,7 @@ function showAddAlert(msg, type = 'error') {
   elements.addAlert.className = `alert-box alert-${type}`;
 }
 
-// ==================== 极速图床模块 (本机 / R2 / Telegram / 自定义接口) ====================
-
-const IMGBED_PROVIDER_LABELS = {
-  local: '本机',
-  r2: 'R2',
-  telegram: 'TG',
-  custom: '自定义',
-};
+// ==================== 我的图床模块 ====================
 
 function resolveImgbedFullUrl(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return '';
@@ -2585,18 +2595,6 @@ function getImgbedCandidateUrls(item) {
   return list;
 }
 
-function updateImgbedChannelHint() {
-  const enabledCount = state.imgbedProfiles.filter((p) => p.enabled !== false).length;
-  if (elements.btnImgbedManage) {
-    elements.btnImgbedManage.textContent = enabledCount > 0 ? `渠道 (${enabledCount})` : '渠道';
-  }
-  if (elements.imgbedDropzoneSub) {
-    elements.imgbedDropzoneSub.textContent = enabledCount > 1
-      ? `自动同步至 ${enabledCount} 个已启用渠道，A 失效自动回退 B`
-      : '点击管理渠道可配置多渠道自动同步与优先级容灾';
-  }
-}
-
 async function loadImgbedData(silent = false) {
   if (!state.serverUrl || !state.token) return;
   try {
@@ -2604,19 +2602,10 @@ async function loadImgbedData(silent = false) {
     if (state.selectedImgbedCategoryId && state.selectedImgbedCategoryId !== 'all') {
       itemParams.set('categoryId', String(state.selectedImgbedCategoryId));
     }
-    const [profRes, catRes, itemsRes] = await Promise.all([
-      request('/api/imgbed/profiles').catch(() => null),
+    const [catRes, itemsRes] = await Promise.all([
       request('/api/imgbed/categories').catch(() => null),
       request(`/api/imgbed/items?${itemParams.toString()}`).catch(() => null),
     ]);
-    if (profRes && Array.isArray(profRes.profiles)) {
-      state.imgbedProfiles = profRes.profiles;
-      Promise.resolve(chrome.storage.local.set({
-        cachedImgbedProfiles: state.imgbedProfiles,
-      })).catch(() => {});
-      updateImgbedChannelHint();
-      if (state.currentView === 'imgbedConfig') renderImgbedConfigList();
-    }
     if (catRes && Array.isArray(catRes.categories)) {
       state.imgbedCategories = catRes.categories;
       Promise.resolve(chrome.storage.local.set({
@@ -2646,7 +2635,6 @@ function renderImgbedCategorySelect() {
   });
   html += `<option value="uncategorized" ${cur === 'uncategorized' ? 'selected' : ''}>未分类</option>`;
   elements.imgbedCategorySelect.innerHTML = html;
-  updateImgbedChannelHint();
 }
 
 function renderImgbedLatestBar() {
@@ -2677,10 +2665,8 @@ function renderImgbedItems() {
   state.imgbedItems.forEach((item) => {
     const candidates = getImgbedCandidateUrls(item);
     const firstUrl = candidates[0] || resolveImgbedFullUrl(item.url);
-    const openUrl = resolveImgbedFullUrl(item.url) || firstUrl;
+    const openUrl = resolveImgbedFullUrl(item.failover_url || (item.id ? `/api/imgbed/v/${item.id}` : item.url)) || firstUrl;
     const isVid = (item.mime_type || '').startsWith('video/');
-    const replicaCount = Array.isArray(item.replicas) && item.replicas.length > 0 ? item.replicas.length : 1;
-    const badge = replicaCount > 1 ? `${replicaCount}渠道` : (IMGBED_PROVIDER_LABELS[item.provider] || item.provider || '图床');
     const mediaHtml = isVid
       ? `<video class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" muted preload="metadata"></video>`
       : `<img class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" loading="lazy" alt="" />`;
@@ -2689,7 +2675,6 @@ function renderImgbedItems() {
       <div class="imgbed-card" data-item-id="${escapeHtml(item.id)}">
         <div class="imgbed-thumb-wrap" data-open-url="${escapeHtml(openUrl)}" title="新标签打开">
           ${mediaHtml}
-          <span class="imgbed-provider-pill">${escapeHtml(badge)}</span>
         </div>
         <div class="imgbed-card-body">
           <div class="imgbed-card-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
@@ -2824,9 +2809,9 @@ async function uploadImgbedFiles(fileList) {
       renderImgbedItems();
       updateFooterStat();
       if (warnings.length > 0) {
-        showToast(`上传成功（部分渠道失败：${warnings[0]}）`, 3200);
+        showToast('上传成功（部分同步异常）', 3200);
       } else {
-        showToast(successCount > 1 ? `已成功同步上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
+        showToast(successCount > 1 ? `已成功上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
       }
     }
   } catch (err) {
@@ -2837,247 +2822,6 @@ async function uploadImgbedFiles(fileList) {
       elements.imgbedDropzoneText.textContent = '点击选图、拖入文件，或 Ctrl+V 粘贴上传';
     }
     if (elements.imgbedFileInput) elements.imgbedFileInput.value = '';
-  }
-}
-
-function showImgbedFormAlert(msg) {
-  if (!elements.ibFormAlert) return;
-  if (!msg) {
-    elements.ibFormAlert.classList.add('hidden');
-    elements.ibFormAlert.textContent = '';
-    return;
-  }
-  elements.ibFormAlert.textContent = msg;
-  elements.ibFormAlert.className = 'alert-box alert-error';
-}
-
-function toggleImgbedProviderFields() {
-  const provider = elements.ibProvider ? elements.ibProvider.value : 'custom';
-  if (elements.ibFieldsLocal) elements.ibFieldsLocal.classList.toggle('hidden', provider !== 'local');
-  if (elements.ibFieldsR2) elements.ibFieldsR2.classList.toggle('hidden', provider !== 'r2');
-  if (elements.ibFieldsTelegram) elements.ibFieldsTelegram.classList.toggle('hidden', provider !== 'telegram');
-  if (elements.ibFieldsCustom) elements.ibFieldsCustom.classList.toggle('hidden', provider !== 'custom');
-  if (elements.ibR2CustomCreds && elements.ibR2UseSys) {
-    elements.ibR2CustomCreds.classList.toggle('hidden', !!elements.ibR2UseSys.checked);
-  }
-}
-
-function openImgbedConfigView() {
-  switchView('imgbedConfig');
-  if (elements.imgbedProfilesListWrap) elements.imgbedProfilesListWrap.classList.remove('hidden');
-  if (elements.imgbedProfileForm) elements.imgbedProfileForm.classList.add('hidden');
-  if (elements.btnImgbedNewProfile) elements.btnImgbedNewProfile.classList.remove('hidden');
-  renderImgbedConfigList();
-  loadImgbedData(true);
-}
-
-function renderImgbedConfigList() {
-  if (!elements.imgbedProfilesList) return;
-  if (!state.imgbedProfiles.length) {
-    elements.imgbedProfilesList.innerHTML = '<div class="empty-text text-center py-6">暂无渠道配置</div>';
-    return;
-  }
-  let html = '';
-  state.imgbedProfiles.forEach((p, idx) => {
-    const label = IMGBED_PROVIDER_LABELS[p.provider] || p.provider;
-    const isEnabled = p.enabled !== false;
-    let sub = '';
-    if (p.provider === 'local') sub = (p.config && p.config.public_base_url) || '本机相对路径 /api/imgbed/raw/...';
-    else if (p.provider === 'r2') sub = p.config && p.config.use_system_r2 ? '复用系统存储 R2 配置' : ((p.config && p.config.bucket_name) || 'R2 存储桶');
-    else if (p.provider === 'telegram') sub = `Chat ID: ${(p.config && p.config.chat_id) || '--'}`;
-    else sub = (p.config && p.config.endpoint) || '';
-
-    html += `
-      <div class="imgbed-profile-row" style="${isEnabled ? '' : 'opacity:0.55;'}">
-        <div class="imgbed-profile-info">
-          <div class="imgbed-profile-title">
-            <span style="font-size:10px;opacity:0.7;">#${idx + 1}</span>
-            <span>${escapeHtml(p.name)}</span>
-            <span class="imgbed-profile-badge">${escapeHtml(label)}</span>
-          </div>
-          <div class="imgbed-profile-sub" title="${escapeHtml(sub)}">${escapeHtml(sub)}</div>
-        </div>
-        <div class="imgbed-profile-actions">
-          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-up" data-idx="${idx}" ${idx === 0 ? 'disabled' : ''} title="上移优先级">↑</button>
-          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-down" data-idx="${idx}" ${idx === state.imgbedProfiles.length - 1 ? 'disabled' : ''} title="下移优先级">↓</button>
-          <button type="button" class="btn btn-xs ${isEnabled ? 'btn-primary' : 'btn-secondary'} btn-ib-prof-toggle" data-id="${escapeHtml(p.id)}">${isEnabled ? '开' : '关'}</button>
-          <button type="button" class="btn btn-xs btn-secondary btn-ib-prof-edit" data-id="${escapeHtml(p.id)}">编</button>
-          ${p.id !== 'local' ? `<button type="button" class="btn btn-xs btn-danger btn-ib-prof-del" data-id="${escapeHtml(p.id)}">删</button>` : ''}
-        </div>
-      </div>
-    `;
-  });
-  elements.imgbedProfilesList.innerHTML = html;
-
-  const moveProfile = async (fromIdx, delta) => {
-    const toIdx = fromIdx + delta;
-    if (toIdx < 0 || toIdx >= state.imgbedProfiles.length) return;
-    const ids = state.imgbedProfiles.map((x) => x.id);
-    const [moved] = ids.splice(fromIdx, 1);
-    ids.splice(toIdx, 0, moved);
-    try {
-      await request('/api/imgbed/profiles/reorder', {
-        method: 'PUT',
-        body: JSON.stringify({ ids }),
-      });
-      showToast('优先级排序已更新');
-      await loadImgbedData(true);
-    } catch (err) {
-      showToast(err.message || '排序更新失败');
-    }
-  };
-
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-up').forEach((btn) => {
-    btn.addEventListener('click', () => moveProfile(Number(btn.dataset.idx), -1));
-  });
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-down').forEach((btn) => {
-    btn.addEventListener('click', () => moveProfile(Number(btn.dataset.idx), 1));
-  });
-
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-toggle').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      const target = state.imgbedProfiles.find((x) => x.id === btn.dataset.id);
-      if (!target) return;
-      const nextEnabled = target.enabled === false;
-      try {
-        await request(`/api/imgbed/profiles/${encodeURIComponent(target.id)}`, {
-          method: 'PUT',
-          body: JSON.stringify({ enabled: nextEnabled }),
-        });
-        showToast(nextEnabled ? `已启用「${target.name}」` : `已停用「${target.name}」`);
-        await loadImgbedData(true);
-      } catch (err) {
-        showToast(err.message || '切换状态失败');
-      }
-    });
-  });
-
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-edit').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const target = state.imgbedProfiles.find((x) => x.id === btn.dataset.id);
-      if (target) openImgbedProfileForm(target);
-    });
-  });
-
-  elements.imgbedProfilesList.querySelectorAll('.btn-ib-prof-del').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      if (!confirm('确定删除该上传渠道？')) return;
-      try {
-        await request(`/api/imgbed/profiles/${encodeURIComponent(btn.dataset.id)}`, { method: 'DELETE' });
-        showToast('渠道已删除');
-        await loadImgbedData(true);
-      } catch (err) {
-        showToast(err.message || '删除失败');
-      }
-    });
-  });
-}
-
-function openImgbedProfileForm(profile = null) {
-  state.editingImgbedProfileId = profile ? profile.id : null;
-  showImgbedFormAlert('');
-  if (elements.imgbedProfilesListWrap) elements.imgbedProfilesListWrap.classList.add('hidden');
-  if (elements.imgbedProfileForm) elements.imgbedProfileForm.classList.remove('hidden');
-  if (elements.btnImgbedNewProfile) elements.btnImgbedNewProfile.classList.add('hidden');
-
-  const cfg = (profile && profile.config) || {};
-  const provider = profile ? profile.provider : 'custom';
-
-  if (elements.ibName) elements.ibName.value = profile ? (profile.name || '') : '';
-  if (elements.ibProvider) {
-    elements.ibProvider.value = provider;
-    elements.ibProvider.disabled = profile && profile.id === 'local';
-  }
-  if (elements.ibEnabled) elements.ibEnabled.checked = profile ? profile.enabled !== false : true;
-
-  if (elements.ibLocalBase) elements.ibLocalBase.value = cfg.public_base_url || '';
-  if (elements.ibR2UseSys) elements.ibR2UseSys.checked = profile ? !!cfg.use_system_r2 : true;
-  if (elements.ibR2Account) elements.ibR2Account.value = cfg.account_id || '';
-  if (elements.ibR2Bucket) elements.ibR2Bucket.value = cfg.bucket_name || '';
-  if (elements.ibR2Ak) elements.ibR2Ak.value = cfg.access_key_id || '';
-  if (elements.ibR2Sk) elements.ibR2Sk.value = cfg.secret_access_key || '';
-  if (elements.ibR2Domain) elements.ibR2Domain.value = cfg.public_domain || '';
-  if (elements.ibR2Prefix) elements.ibR2Prefix.value = cfg.path_prefix || 'imgbed';
-
-  if (elements.ibTgToken) elements.ibTgToken.value = cfg.bot_token || '';
-  if (elements.ibTgChat) elements.ibTgChat.value = cfg.chat_id || '';
-  if (elements.ibTgApi) elements.ibTgApi.value = cfg.api_base || 'https://api.telegram.org';
-  if (elements.ibTgProxy) elements.ibTgProxy.value = cfg.public_proxy_url || '';
-
-  if (elements.ibCustomEndpoint) elements.ibCustomEndpoint.value = cfg.endpoint || '';
-  if (elements.ibCustomMethod) elements.ibCustomMethod.value = cfg.method === 'PUT' ? 'PUT' : 'POST';
-  if (elements.ibCustomField) elements.ibCustomField.value = cfg.file_field || 'file';
-  if (elements.ibCustomPath) elements.ibCustomPath.value = cfg.response_url_path || '';
-  if (elements.ibCustomPrefix) elements.ibCustomPrefix.value = cfg.url_prefix || '';
-  if (elements.ibCustomHeaders) elements.ibCustomHeaders.value = cfg.headers_json || '';
-  if (elements.ibCustomExtra) elements.ibCustomExtra.value = cfg.extra_fields_json || '';
-
-  toggleImgbedProviderFields();
-}
-
-async function handleSaveImgbedProfile(e) {
-  e.preventDefault();
-  const name = elements.ibName ? elements.ibName.value.trim() : '';
-  const provider = elements.ibProvider ? elements.ibProvider.value : 'custom';
-  const enabled = elements.ibEnabled ? !!elements.ibEnabled.checked : true;
-  if (!name) {
-    showImgbedFormAlert('请输入渠道名称');
-    return;
-  }
-
-  let config = {};
-  if (provider === 'local') {
-    config = { public_base_url: elements.ibLocalBase ? elements.ibLocalBase.value.trim() : '' };
-  } else if (provider === 'r2') {
-    config = {
-      use_system_r2: elements.ibR2UseSys ? !!elements.ibR2UseSys.checked : true,
-      account_id: elements.ibR2Account ? elements.ibR2Account.value.trim() : '',
-      bucket_name: elements.ibR2Bucket ? elements.ibR2Bucket.value.trim() : '',
-      access_key_id: elements.ibR2Ak ? elements.ibR2Ak.value.trim() : '',
-      secret_access_key: elements.ibR2Sk ? elements.ibR2Sk.value.trim() : '',
-      public_domain: elements.ibR2Domain ? elements.ibR2Domain.value.trim() : '',
-      path_prefix: elements.ibR2Prefix ? elements.ibR2Prefix.value.trim() : 'imgbed',
-    };
-  } else if (provider === 'telegram') {
-    config = {
-      bot_token: elements.ibTgToken ? elements.ibTgToken.value.trim() : '',
-      chat_id: elements.ibTgChat ? elements.ibTgChat.value.trim() : '',
-      api_base: (elements.ibTgApi && elements.ibTgApi.value.trim()) || 'https://api.telegram.org',
-      public_proxy_url: elements.ibTgProxy ? elements.ibTgProxy.value.trim() : '',
-    };
-  } else {
-    config = {
-      endpoint: elements.ibCustomEndpoint ? elements.ibCustomEndpoint.value.trim() : '',
-      method: elements.ibCustomMethod ? elements.ibCustomMethod.value : 'POST',
-      file_field: (elements.ibCustomField && elements.ibCustomField.value.trim()) || 'file',
-      response_url_path: elements.ibCustomPath ? elements.ibCustomPath.value.trim() : '',
-      url_prefix: elements.ibCustomPrefix ? elements.ibCustomPrefix.value.trim() : '',
-      headers_json: elements.ibCustomHeaders ? elements.ibCustomHeaders.value.trim() : '',
-      extra_fields_json: elements.ibCustomExtra ? elements.ibCustomExtra.value.trim() : '',
-    };
-  }
-
-  setButtonLoading(elements.btnIbSave, true, '保存中...');
-  showImgbedFormAlert('');
-  try {
-    if (state.editingImgbedProfileId) {
-      await request(`/api/imgbed/profiles/${encodeURIComponent(state.editingImgbedProfileId)}`, {
-        method: 'PUT',
-        body: JSON.stringify({ name, provider, enabled, config }),
-      });
-      showToast('图床渠道已更新');
-    } else {
-      await request('/api/imgbed/profiles', {
-        method: 'POST',
-        body: JSON.stringify({ name, provider, enabled, config }),
-      });
-      showToast('图床渠道已添加');
-    }
-    openImgbedConfigView();
-  } catch (err) {
-    showImgbedFormAlert(err.message || '保存渠道失败');
-  } finally {
-    setButtonLoading(elements.btnIbSave, false, '保存渠道');
   }
 }
 
@@ -3781,9 +3525,6 @@ function bindEvents() {
       showToast(`已选择 ${selected.length} 个翻译引擎`);
     });
   });
-  if (elements.btnSettingsImgbed) {
-    elements.btnSettingsImgbed.addEventListener('click', openImgbedConfigView);
-  }
   if (elements.btnOpenWeb) {
     elements.btnOpenWeb.addEventListener('click', () => {
       if (isSafeHttpUrl(state.serverUrl)) chrome.tabs.create({ url: state.serverUrl });
@@ -3819,16 +3560,13 @@ function bindEvents() {
     }
   });
 
-  // 11. 图床模块事件（选图 / 拖拽 / Ctrl+V 粘贴 / 分类筛选 / 渠道配置）
+  // 11. 图床模块事件（选图 / 拖拽 / Ctrl+V 粘贴 / 分类筛选）
   if (elements.imgbedCategorySelect) {
     elements.imgbedCategorySelect.addEventListener('change', (e) => {
       state.selectedImgbedCategoryId = e.target.value || 'all';
       Promise.resolve(chrome.storage.local.set({ selectedImgbedCategoryId: state.selectedImgbedCategoryId })).catch(() => {});
       loadImgbedData(true);
     });
-  }
-  if (elements.btnImgbedManage) {
-    elements.btnImgbedManage.addEventListener('click', openImgbedConfigView);
   }
   if (elements.imgbedDropzone) {
     elements.imgbedDropzone.addEventListener('click', () => {
@@ -3871,28 +3609,6 @@ function bindEvents() {
     elements.btnImgbedCopyHtml.addEventListener('click', () => {
       if (state.latestImgbedItem) copyImgbedItem(state.latestImgbedItem, 'html');
     });
-  }
-  if (elements.btnBackFromImgbedCfg) {
-    elements.btnBackFromImgbedCfg.addEventListener('click', () => {
-      switchView('main');
-      switchModule('imgbed');
-      scheduleDraftSave(true);
-    });
-  }
-  if (elements.btnImgbedNewProfile) {
-    elements.btnImgbedNewProfile.addEventListener('click', () => openImgbedProfileForm(null));
-  }
-  if (elements.ibProvider) {
-    elements.ibProvider.addEventListener('change', toggleImgbedProviderFields);
-  }
-  if (elements.ibR2UseSys) {
-    elements.ibR2UseSys.addEventListener('change', toggleImgbedProviderFields);
-  }
-  if (elements.btnIbCancel) {
-    elements.btnIbCancel.addEventListener('click', openImgbedConfigView);
-  }
-  if (elements.imgbedProfileForm) {
-    elements.imgbedProfileForm.addEventListener('submit', handleSaveImgbedProfile);
   }
   window.addEventListener('paste', (e) => {
     if (state.currentView !== 'main' || state.activeModule !== 'imgbed') return;

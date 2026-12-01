@@ -555,3 +555,26 @@ export const remindersApi = {
     return api.post<{ success: boolean }>('/reminders/notify-settings/test', { channel });
   },
 };
+
+export const backupApi = {
+  exportFull() {
+    return api.get('/backup/export');
+  },
+  importFull(data: any) {
+    return api.post<{
+      success: boolean;
+      summary: {
+        categories: number;
+        bookmarks: number;
+        noteCategories: number;
+        notes: number;
+        aiConversations: number;
+        aiMessages: number;
+        imgbedItems: number;
+        reminders: number;
+        filesRestored: number;
+      };
+      warnings: string[];
+    }>('/backup/import', data, { timeout: 120000 });
+  },
+};

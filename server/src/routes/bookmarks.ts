@@ -825,7 +825,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       'SELECT id, name, icon, sort_order, is_private, parent_id FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
     );
     const bookmarks = dbHelper.all(
-      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks ORDER BY sort_order ASC, id ASC'
+      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks ORDER BY sort_order ASC, created_at DESC, id DESC'
     );
 
     return {
@@ -1036,7 +1036,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       const maxBmSortRow = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM bookmarks');
       let nextBmSort = Number(maxBmSortRow?.max_sort || 0);
 
-      for (const item of inputBookmarks) {
+      // 优先遵循显式 sortOrder/sort_order 并对同值保留原数组先后顺序，彻底防止导入前后顺序反转
+      const orderedBookmarkInputs = inputBookmarks
+        .map((item, idx) => ({ item, idx }))
+        .sort((a, b) => {
+          const sa = a.item.sortOrder ?? a.item.sort_order;
+          const sb = b.item.sortOrder ?? b.item.sort_order;
+          if (typeof sa === 'number' && typeof sb === 'number' && sa !== sb) {
+            return sa - sb;
+          }
+          return a.idx - b.idx;
+        });
+
+      for (const { item } of orderedBookmarkInputs) {
         const cleanUrl = item.url.trim();
         if (!safeHttpUrlSchema.safeParse(cleanUrl).success) {
           bookmarksSkipped++;

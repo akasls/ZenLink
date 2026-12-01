@@ -1,0 +1,869 @@
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync } from 'fs';
+import { resolve, sep } from 'path';
+import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
+import { requireAuth } from '../middleware/auth.js';
+import { bumpCacheVersion } from '../utils/cache.js';
+import { isSafeUrl } from '../services/meta-scraper.js';
+import { validateR2Settings } from '../utils/s3.js';
+
+const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
+const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
+const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,180}$/;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const FORBIDDEN_RESTORE_EXTS = new Set(['html', 'htm', 'xhtml', 'mhtml', 'js', 'mjs', 'cjs']);
+const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+const ALLOWED_SYSTEM_KEYS = new Set([
+  'site_name',
+  'site_desc',
+  'site_logo',
+  'default_engine',
+  'search_bg_mode',
+  'search_bg_image',
+  'theme_primary_color',
+  'enable_ai',
+  'enable_notes',
+]);
+const ALLOWED_STORAGE_KEYS = new Set([
+  'storage_type',
+  'r2_account_id',
+  'r2_access_key_id',
+  'r2_secret_access_key',
+  'r2_bucket_name',
+  'r2_public_domain',
+]);
+const ALLOWED_AI_KEYS = new Set([
+  'api_key',
+  'base_url',
+  'model',
+  'writing_model',
+  'bookmark_model',
+  'extension_model',
+  'system_prompt',
+  'available_models',
+  'all_models',
+  'temperature',
+  'top_p',
+  'max_tokens',
+  'reasoning_mode',
+]);
+const ALLOWED_NOTIFY_KEYS = new Set([
+  'tg_enabled',
+  'tg_bot_token',
+  'tg_chat_id',
+  'tg_api_base',
+  'bark_enabled',
+  'bark_url',
+  'bark_group',
+  'bark_sound',
+  'public_base_url',
+]);
+const ALLOWED_IMGBED_MIMES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/gif',
+  'image/webp',
+  'image/avif',
+  'image/bmp',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+  'video/ogg',
+  'application/octet-stream',
+]);
+
+const MAX_SINGLE_FILE_BYTES = 15 * 1024 * 1024;
+const MAX_TOTAL_FILES_BYTES = 42 * 1024 * 1024;
+
+function isSafeRestoreFilename(name: string, disallowSvg = false): boolean {
+  if (!name || name === '.gitkeep' || name.includes('..')) return false;
+  if (!SAFE_FILENAME_REGEX.test(name) || WINDOWS_RESERVED.test(name)) return false;
+  const ext = name.includes('.') ? name.split('.').pop()?.toLowerCase() || '' : '';
+  if (FORBIDDEN_RESTORE_EXTS.has(ext)) return false;
+  if (disallowSvg && (ext === 'svg' || ext === 'svgz')) return false;
+  return true;
+}
+
+function isMaskedPlaceholder(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  return val.includes('••••');
+}
+
+function isSafeHttpUrl(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  if (!s || /[\r\n"')]/.test(s)) return false;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function isSafeFaviconUrl(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const v = val.trim();
+  if (!v) return true;
+  if (/[\r\n"')]/.test(v)) return false;
+  if (v.startsWith('/') && !v.startsWith('//') && !v.includes('..')) return true;
+  if (/^https?:\/\//i.test(v)) return true;
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) {
+    return true;
+  }
+  return false;
+}
+
+function isSafeImgbedUrl(val: unknown): boolean {
+  if (typeof val !== 'string') return false;
+  const v = val.trim();
+  if (!v || /[\r\n"'<>]/.test(v)) return false;
+  if (v.startsWith('/api/imgbed/') && !v.includes('..')) return true;
+  return isSafeUrl(v);
+}
+
+function sanitizeImgbedProfileConfig(rawConfig: unknown, profileName: string): string {
+  let obj: Record<string, any> = {};
+  if (typeof rawConfig === 'string') {
+    const parsed = JSON.parse(rawConfig || '{}');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) obj = parsed;
+  } else if (rawConfig && typeof rawConfig === 'object' && !Array.isArray(rawConfig)) {
+    obj = rawConfig as Record<string, any>;
+  }
+
+  const clean: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (FORBIDDEN_JSON_KEYS.has(k)) continue;
+    clean[k] = v;
+  }
+
+  const urlFields = ['local_public_base', 'r2_public_domain', 'tg_api_base', 'tg_proxy_url', 'custom_endpoint', 'custom_public_prefix'];
+  for (const uf of urlFields) {
+    if (typeof clean[uf] === 'string' && clean[uf].trim() !== '') {
+      if (!isSafeUrl(clean[uf].trim())) {
+        throw new Error(`图床渠道「${profileName}」的 ${uf} 指向了非法或受保护的内网地址`);
+      }
+    }
+  }
+  if (clean.r2_account_id || clean.r2_bucket_name || clean.r2_public_domain) {
+    const r2Check = validateR2Settings({
+      r2_account_id: typeof clean.r2_account_id === 'string' ? clean.r2_account_id : undefined,
+      r2_bucket_name: typeof clean.r2_bucket_name === 'string' ? clean.r2_bucket_name : undefined,
+      r2_public_domain: typeof clean.r2_public_domain === 'string' ? clean.r2_public_domain : undefined,
+    });
+    if (!r2Check.valid) {
+      throw new Error(`图床渠道「${profileName}」R2 配置不合法: ${r2Check.error}`);
+    }
+  }
+  return JSON.stringify(clean);
+}
+
+function collectDirectoryFiles(
+  dir: string,
+  remainingBudget: { bytes: number },
+  warnings: string[],
+  label: string
+): Array<{ filename: string; base64: string }> {
+  const result: Array<{ filename: string; base64: string }> = [];
+  if (!existsSync(dir)) return result;
+
+  for (const name of readdirSync(dir)) {
+    if (!isSafeRestoreFilename(name)) continue;
+    const full = resolve(dir, name);
+    if (!full.startsWith(dir + sep)) continue;
+    try {
+      const st = statSync(full);
+      if (!st.isFile()) continue;
+      if (st.size > MAX_SINGLE_FILE_BYTES) {
+        warnings.push(`${label}/${name} 超过 15MB 已跳过嵌入备份`);
+        continue;
+      }
+      if (st.size > remainingBudget.bytes) {
+        warnings.push(`${label}/${name} 超出单次备份文件总量上限已跳过`);
+        continue;
+      }
+      const buf = readFileSync(full);
+      remainingBudget.bytes -= buf.length;
+      result.push({ filename: name, base64: buf.toString('base64') });
+    } catch {}
+  }
+  return result;
+}
+
+function restoreDirectoryFiles(
+  dir: string,
+  entries: Array<{ filename: string; base64: string }>,
+  warnings: string[],
+  label: string,
+  disallowSvg = false
+): number {
+  if (!entries.length) return 0;
+  if (!existsSync(dir)) {
+    mkdirSync(dir, { recursive: true });
+  }
+  let count = 0;
+  for (const entry of entries) {
+    if (!isSafeRestoreFilename(entry.filename, disallowSvg)) {
+      warnings.push(`已拒绝非法文件名: ${label}/${entry.filename}`);
+      continue;
+    }
+    const target = resolve(dir, entry.filename);
+    if (!target.startsWith(dir + sep)) {
+      warnings.push(`已拒绝越界路径: ${label}/${entry.filename}`);
+      continue;
+    }
+    try {
+      const buf = Buffer.from(entry.base64, 'base64');
+      if (buf.length > 20 * 1024 * 1024) {
+        warnings.push(`文件过大已跳过: ${label}/${entry.filename}`);
+        continue;
+      }
+      writeFileSync(target, buf, { mode: 0o644 });
+      count++;
+    } catch {
+      warnings.push(`写入文件失败: ${label}/${entry.filename}`);
+    }
+  }
+  return count;
+}
+
+const kvRowSchema = z.object({
+  key: z.string().min(1).max(200),
+  value: z.string().max(200000),
+  updated_at: z.string().max(64).optional(),
+});
+
+const fileEntrySchema = z.object({
+  filename: z.string().min(1).max(180),
+  base64: z.string().max(30 * 1024 * 1024),
+});
+
+const fullBackupImportSchema = z.object({
+  format: z.literal('zenlink-full-backup'),
+  version: z.number().int().min(1).max(10).optional().default(1),
+  data: z.object({
+    system_settings: z.array(kvRowSchema).max(200).optional().default([]),
+    storage_settings: z.array(kvRowSchema).max(100).optional().default([]),
+    categories: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
+    bookmarks: z.array(z.record(z.string(), z.any())).max(20000).optional().default([]),
+    note_categories: z.array(z.record(z.string(), z.any())).max(1000).optional().default([]),
+    notes: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
+    note_shares: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
+    ai_projects: z.array(z.record(z.string(), z.any())).max(1000).optional().default([]),
+    ai_conversations: z.array(z.record(z.string(), z.any())).max(5000).optional().default([]),
+    ai_messages: z.array(z.record(z.string(), z.any())).max(100000).optional().default([]),
+    ai_settings: z.array(kvRowSchema).max(200).optional().default([]),
+    image_host_profiles: z.array(z.record(z.string(), z.any())).max(200).optional().default([]),
+    image_host_categories: z.array(z.record(z.string(), z.any())).max(500).optional().default([]),
+    image_host_items: z.array(z.record(z.string(), z.any())).max(20000).optional().default([]),
+    reminders: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
+    reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
+  }),
+  files: z
+    .object({
+      uploads: z.array(fileEntrySchema).max(2000).optional().default([]),
+      imgbed: z.array(fileEntrySchema).max(2000).optional().default([]),
+    })
+    .optional()
+    .default({ uploads: [], imgbed: [] }),
+});
+
+export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
+  // 1. 导出当前项目完整备份（全库业务数据 + 配置 + 本地上传/图床文件，排除登录认证凭据与内部密钥）
+  fastify.get('/api/backup/export', { preHandler: [requireAuth] }, async () => {
+    const warnings: string[] = [];
+    const budget = { bytes: MAX_TOTAL_FILES_BYTES };
+
+    const notifyRows = (
+      dbHelper.all('SELECT key, value, updated_at FROM reminder_notify_settings') as Array<{
+        key: string;
+        value: string;
+        updated_at?: string;
+      }>
+    ).filter((r) => !String(r.key || '').startsWith('internal_'));
+
+    const payload = {
+      format: 'zenlink-full-backup',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        system_settings: dbHelper.all('SELECT key, value FROM system_settings'),
+        storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
+        categories: dbHelper.all(
+          'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+        ),
+        bookmarks: dbHelper.all(
+          'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, created_at, updated_at FROM bookmarks ORDER BY sort_order ASC, created_at DESC, id DESC'
+        ),
+        note_categories: dbHelper.all(
+          'SELECT id, name, icon, sort_order, created_at FROM note_categories ORDER BY sort_order ASC, id ASC'
+        ),
+        notes: dbHelper.all(
+          'SELECT id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at FROM notes ORDER BY is_pinned DESC, sort_order ASC, id ASC'
+        ),
+        note_shares: dbHelper.all(
+          'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares'
+        ),
+        ai_projects: dbHelper.all(
+          'SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY created_at ASC'
+        ),
+        ai_conversations: dbHelper.all(
+          'SELECT id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at FROM ai_conversations ORDER BY updated_at DESC'
+        ),
+        ai_messages: dbHelper.all(
+          'SELECT id, conversation_id, role, content, created_at FROM ai_messages ORDER BY id ASC'
+        ),
+        ai_settings: dbHelper.all('SELECT key, value FROM ai_settings'),
+        image_host_profiles: dbHelper.all(
+          'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
+        ),
+        image_host_categories: dbHelper.all(
+          'SELECT id, name, sort_order, created_at FROM image_host_categories ORDER BY sort_order ASC, id ASC'
+        ),
+        image_host_items: dbHelper.all(
+          'SELECT id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at FROM image_host_items ORDER BY created_at DESC'
+        ),
+        reminders: dbHelper.all(
+          'SELECT id, type, title, notes, status, priority, due_at, remind_at, advance_days, billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at FROM reminders ORDER BY created_at ASC'
+        ),
+        reminder_notify_settings: notifyRows,
+      },
+      files: {
+        uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
+        imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
+      },
+      warnings,
+    };
+
+    return payload;
+  });
+
+  // 2. 还原完整项目备份（事务内原子覆盖业务数据与系统配置，当前管理员登录账号与认证凭据保持不变）
+  fastify.post(
+    '/api/backup/import',
+    { preHandler: [requireAuth], bodyLimit: 72 * 1024 * 1024 },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const parsed = fullBackupImportSchema.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.status(400).send({
+          error: parsed.error.issues[0]?.message || '完整备份文件格式无效',
+          details: parsed.error.issues,
+        });
+      }
+
+      const { data, files } = parsed.data;
+      const warnings: string[] = [];
+
+      // 安全预校验（在清空/覆盖数据库之前执行，防止 SSRF/XSS/配置污染或半途失败破坏现有数据）
+      const cleanSystemSettings: Array<{ key: string; value: string }> = [];
+      for (const r of data.system_settings) {
+        if (!ALLOWED_SYSTEM_KEYS.has(r.key)) continue;
+        const val = String(r.value ?? '');
+        if ((r.key === 'site_logo' || r.key === 'search_bg_image') && !isSafeFaviconUrl(val)) {
+          return reply.status(400).send({ error: `系统设置 ${r.key} 包含不合法或危险 URL` });
+        }
+        if (r.key === 'theme_primary_color' && val.trim() !== '' && !/^#[0-9a-fA-F]{3,8}$/.test(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 theme_primary_color 格式不合法' });
+        }
+        if (r.key === 'default_engine' && val.trim() !== '' && !['google', 'bing', 'duckduckgo'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 default_engine 不在允许范围内' });
+        }
+        if (r.key === 'search_bg_mode' && val.trim() !== '' && !['dynamic', 'custom_image'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 search_bg_mode 不在允许范围内' });
+        }
+        cleanSystemSettings.push({ key: r.key, value: val });
+      }
+
+      const cleanStorageMap: Record<string, string> = {};
+      for (const r of data.storage_settings) {
+        if (!ALLOWED_STORAGE_KEYS.has(r.key)) continue;
+        const val = String(r.value ?? '');
+        if (r.key === 'r2_secret_access_key' && isMaskedPlaceholder(val)) continue;
+        cleanStorageMap[r.key] = val;
+      }
+      if (cleanStorageMap.storage_type && !['local', 'r2'].includes(cleanStorageMap.storage_type)) {
+        return reply.status(400).send({ error: '不支持的存储驱动类型' });
+      }
+      const r2Validation = validateR2Settings({
+        r2_account_id: cleanStorageMap.r2_account_id,
+        r2_bucket_name: cleanStorageMap.r2_bucket_name,
+        r2_public_domain: cleanStorageMap.r2_public_domain,
+      });
+      if (!r2Validation.valid) {
+        return reply.status(400).send({ error: r2Validation.error || '存储设置 R2 参数不合法' });
+      }
+
+      const cleanAiSettings: Array<{ key: string; value: string }> = [];
+      for (const r of data.ai_settings) {
+        if (!ALLOWED_AI_KEYS.has(r.key)) continue;
+        const val = String(r.value ?? '');
+        if (r.key === 'api_key' && isMaskedPlaceholder(val)) continue;
+        if (r.key === 'base_url' && val.trim() !== '' && !isSafeUrl(val.trim())) {
+          return reply.status(400).send({ error: 'AI 接口 base_url 指向了非法或受保护的内网/环回地址' });
+        }
+        cleanAiSettings.push({ key: r.key, value: val });
+      }
+
+      const cleanNotifySettings: Array<{ key: string; value: string; updated_at: string | null }> = [];
+      for (const r of data.reminder_notify_settings) {
+        if (!ALLOWED_NOTIFY_KEYS.has(r.key)) continue;
+        const val = String(r.value ?? '');
+        if ((r.key === 'tg_bot_token' || r.key === 'bark_url') && isMaskedPlaceholder(val)) continue;
+        if (r.key === 'tg_api_base' && val.trim() !== '' && !isSafeUrl(val.trim())) {
+          return reply.status(400).send({ error: 'Telegram API 地址不合法或指向内网/环回地址' });
+        }
+        if (r.key === 'bark_url' && val.trim() !== '' && !isSafeUrl(val.trim())) {
+          return reply.status(400).send({ error: 'Bark 推送地址不合法或指向内网/环回地址' });
+        }
+        if (r.key === 'public_base_url' && val.trim() !== '') {
+          const rawPub = val.trim();
+          let pubUrl: URL | null = null;
+          try {
+            pubUrl = new URL(rawPub);
+          } catch {}
+          if (!pubUrl || (pubUrl.protocol !== 'http:' && pubUrl.protocol !== 'https:') || /[<>"'\s]/.test(rawPub)) {
+            return reply.status(400).send({ error: '通知回调地址仅支持安全的 http:// 或 https:// 协议' });
+          }
+        }
+        cleanNotifySettings.push({ key: r.key, value: val, updated_at: r.updated_at || null });
+      }
+
+      const validatedProfiles: Array<{
+        id: string;
+        name: string;
+        provider: 'local' | 'r2' | 'telegram' | 'custom';
+        is_default: number;
+        enabled: number;
+        sort_order: number;
+        config: string;
+        created_at: string | null;
+        updated_at: string | null;
+      }> = [];
+      for (const p of data.image_host_profiles) {
+        if (!p.id || !p.name || !p.provider) continue;
+        const prov = String(p.provider);
+        if (prov !== 'local' && prov !== 'r2' && prov !== 'telegram' && prov !== 'custom') {
+          return reply.status(400).send({ error: `图床渠道「${String(p.name)}」类型不合法` });
+        }
+        let cfgStr = '{}';
+        try {
+          cfgStr = sanitizeImgbedProfileConfig(p.config, String(p.name));
+        } catch (err: any) {
+          return reply.status(400).send({ error: err?.message || '图床渠道配置存在安全风险' });
+        }
+        validatedProfiles.push({
+          id: String(p.id).slice(0, 64),
+          name: String(p.name).slice(0, 80),
+          provider: prov,
+          is_default: p.is_default ? 1 : 0,
+          enabled: p.enabled === 0 || p.enabled === false ? 0 : 1,
+          sort_order: Number(p.sort_order) || 0,
+          config: cfgStr,
+          created_at: p.created_at || null,
+          updated_at: p.updated_at || null,
+        });
+      }
+
+      const summary = {
+        categories: 0,
+        bookmarks: 0,
+        noteCategories: 0,
+        notes: 0,
+        aiConversations: 0,
+        aiMessages: 0,
+        imgbedItems: 0,
+        reminders: 0,
+        filesRestored: 0,
+      };
+
+      dbHelper.transaction(() => {
+        // 按外键依赖从子表到父表安全清空现有业务数据
+        dbHelper.run('DELETE FROM ai_messages');
+        dbHelper.run('DELETE FROM ai_conversations');
+        dbHelper.run('DELETE FROM ai_projects');
+        dbHelper.run('DELETE FROM note_shares');
+        dbHelper.run('DELETE FROM notes');
+        dbHelper.run('DELETE FROM note_categories');
+        dbHelper.run('DELETE FROM bookmarks');
+        dbHelper.run('DELETE FROM categories');
+        dbHelper.run('DELETE FROM image_host_items');
+        dbHelper.run('DELETE FROM image_host_categories');
+        dbHelper.run('DELETE FROM image_host_profiles');
+        dbHelper.run('DELETE FROM reminders');
+        dbHelper.run('DELETE FROM system_settings');
+        dbHelper.run('DELETE FROM storage_settings');
+        dbHelper.run('DELETE FROM ai_settings');
+        dbHelper.run("DELETE FROM reminder_notify_settings WHERE key NOT LIKE 'internal_%'");
+
+        for (const r of cleanSystemSettings) {
+          dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
+        }
+        for (const [k, v] of Object.entries(cleanStorageMap)) {
+          dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, v]);
+        }
+        for (const r of cleanAiSettings) {
+          dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
+        }
+        for (const r of cleanNotifySettings) {
+          dbHelper.run(
+            `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, COALESCE(?, datetime('now')))`,
+            [r.key, r.value, r.updated_at]
+          );
+        }
+
+        // 书签分类（先一级后二级）
+        const validCategoryIds = new Set<number>();
+        const orderedCats = [...data.categories].sort((a, b) => {
+          const ap = a.parent_id == null ? 0 : 1;
+          const bp = b.parent_id == null ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+        });
+        for (const c of orderedCats) {
+          const cid = Number(c.id);
+          if (!Number.isInteger(cid) || cid <= 0 || !c.name) continue;
+          const parentId =
+            c.parent_id != null && validCategoryIds.has(Number(c.parent_id)) ? Number(c.parent_id) : null;
+          dbHelper.run(
+            `INSERT INTO categories (id, name, icon, sort_order, is_private, parent_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              cid,
+              String(c.name).trim().slice(0, 50),
+              String(c.icon || 'pi pi-folder').slice(0, 100),
+              Number.isFinite(Number(c.sort_order)) ? Number(c.sort_order) : 0,
+              c.is_private ? 1 : 0,
+              parentId,
+              c.created_at || null,
+              c.updated_at || null,
+            ]
+          );
+          validCategoryIds.add(cid);
+          summary.categories++;
+        }
+
+        // 书签（严格保留导出顺序与 sort_order）
+        const orderedBms = data.bookmarks.map((b, idx) => ({ b, idx }));
+        orderedBms.forEach(({ b, idx }) => {
+          if (!isSafeHttpUrl(b.url) || !b.title) {
+            warnings.push(`跳过无效书签: ${String(b.title || b.url || '未知').slice(0, 40)}`);
+            return;
+          }
+          const catId = b.category_id != null && validCategoryIds.has(Number(b.category_id)) ? Number(b.category_id) : null;
+          const cleanBackup = b.backup_url && isSafeHttpUrl(b.backup_url) ? String(b.backup_url).trim() : null;
+          const cleanFavicon = isSafeFaviconUrl(b.favicon) ? String(b.favicon || '').trim() : '';
+          const sortOrder = idx + 1;
+
+          const safeStatus = b.status === 'online' || b.status === 'offline' ? b.status : 'unknown';
+
+          const idVal = Number(b.id);
+          if (Number.isInteger(idVal) && idVal > 0) {
+            dbHelper.run(
+              `INSERT INTO bookmarks (id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+              [
+                idVal,
+                String(b.title).trim().slice(0, 200),
+                String(b.description || '').slice(0, 500),
+                String(b.url).trim().slice(0, 2048),
+                cleanBackup,
+                cleanFavicon,
+                catId,
+                b.is_private ? 1 : 0,
+                sortOrder,
+                safeStatus,
+                b.last_check_at || null,
+                b.created_at || null,
+                b.updated_at || null,
+              ]
+            );
+          } else {
+            dbHelper.run(
+              `INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                String(b.title).trim().slice(0, 200),
+                String(b.description || '').slice(0, 500),
+                String(b.url).trim().slice(0, 2048),
+                cleanBackup,
+                cleanFavicon,
+                catId,
+                b.is_private ? 1 : 0,
+                sortOrder,
+              ]
+            );
+          }
+          summary.bookmarks++;
+        });
+
+        // 笔记分类与笔记、分享
+        const validNoteCatIds = new Set<number>();
+        for (const nc of data.note_categories) {
+          const idVal = Number(nc.id);
+          if (!Number.isInteger(idVal) || idVal <= 0 || !nc.name) continue;
+          dbHelper.run(
+            `INSERT INTO note_categories (id, name, icon, sort_order, created_at)
+             VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+            [
+              idVal,
+              String(nc.name).trim().slice(0, 60),
+              String(nc.icon || 'pi pi-folder').slice(0, 100),
+              Number(nc.sort_order) || 0,
+              nc.created_at || null,
+            ]
+          );
+          validNoteCatIds.add(idVal);
+          summary.noteCategories++;
+        }
+
+        const validNoteIds = new Set<number>();
+        for (const n of data.notes) {
+          const idVal = Number(n.id);
+          if (!Number.isInteger(idVal) || idVal <= 0) continue;
+          const catId = n.category_id != null && validNoteCatIds.has(Number(n.category_id)) ? Number(n.category_id) : null;
+          const tagsStr = typeof n.tags === 'string' ? n.tags : JSON.stringify(Array.isArray(n.tags) ? n.tags : []);
+          dbHelper.run(
+            `INSERT INTO notes (id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              idVal,
+              String(n.title || '未命名笔记').slice(0, 200),
+              String(n.content || ''),
+              catId,
+              n.is_pinned ? 1 : 0,
+              Number(n.sort_order) || 0,
+              tagsStr,
+              n.created_at || null,
+              n.updated_at || null,
+            ]
+          );
+          validNoteIds.add(idVal);
+          summary.notes++;
+        }
+
+        for (const sh of data.note_shares) {
+          const noteId = Number(sh.note_id);
+          if (!sh.id || !validNoteIds.has(noteId)) continue;
+          dbHelper.run(
+            `INSERT INTO note_shares (id, note_id, password, expires_at, burn_after_reading, views_count, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+            [
+              String(sh.id).slice(0, 64),
+              noteId,
+              sh.password ?? null,
+              sh.expires_at ?? null,
+              sh.burn_after_reading ? 1 : 0,
+              Number(sh.views_count) || 0,
+              sh.created_at || null,
+            ]
+          );
+        }
+
+        // AI 项目、会话与消息
+        const validProjectIds = new Set<string>();
+        for (const p of data.ai_projects) {
+          if (!p.id || !p.name) continue;
+          const pid = String(p.id);
+          dbHelper.run(
+            `INSERT INTO ai_projects (id, name, icon, description, created_at, updated_at)
+             VALUES (?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              pid,
+              String(p.name).slice(0, 100),
+              String(p.icon || 'pi pi-folder').slice(0, 100),
+              String(p.description || ''),
+              p.created_at || null,
+              p.updated_at || null,
+            ]
+          );
+          validProjectIds.add(pid);
+        }
+
+        const validConvIds = new Set<string>();
+        for (const conv of data.ai_conversations) {
+          if (!conv.id) continue;
+          const cid = String(conv.id);
+          const projId = conv.project_id && validProjectIds.has(String(conv.project_id)) ? String(conv.project_id) : null;
+          dbHelper.run(
+            `INSERT INTO ai_conversations (id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              cid,
+              String(conv.title || '新对话').slice(0, 200),
+              String(conv.model || ''),
+              String(conv.role_id || 'default'),
+              String(conv.icon || ''),
+              projId,
+              conv.is_pinned ? 1 : 0,
+              conv.is_archived ? 1 : 0,
+              conv.created_at || null,
+              conv.updated_at || null,
+            ]
+          );
+          validConvIds.add(cid);
+          summary.aiConversations++;
+        }
+
+        for (const msg of data.ai_messages) {
+          const cid = String(msg.conversation_id || '');
+          if (!cid || !validConvIds.has(cid)) continue;
+          const role = msg.role === 'user' || msg.role === 'assistant' || msg.role === 'system' ? msg.role : 'user';
+          dbHelper.run(
+            `INSERT INTO ai_messages (conversation_id, role, content, created_at)
+             VALUES (?, ?, ?, COALESCE(?, datetime('now')))`,
+            [cid, role, String(msg.content || ''), msg.created_at || null]
+          );
+          summary.aiMessages++;
+        }
+
+        // 图床渠道、分类与图片条目
+        for (const p of validatedProfiles) {
+          dbHelper.run(
+            `INSERT INTO image_host_profiles (id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              p.id,
+              p.name,
+              p.provider,
+              p.is_default,
+              p.enabled,
+              p.sort_order,
+              p.config,
+              p.created_at,
+              p.updated_at,
+            ]
+          );
+        }
+
+        const validImgCatIds = new Set<number>();
+        for (const ic of data.image_host_categories) {
+          const cid = Number(ic.id);
+          if (!Number.isInteger(cid) || cid <= 0 || !ic.name) continue;
+          dbHelper.run(
+            `INSERT INTO image_host_categories (id, name, sort_order, created_at)
+             VALUES (?, ?, ?, COALESCE(?, datetime('now')))`,
+            [cid, String(ic.name).slice(0, 60), Number(ic.sort_order) || 0, ic.created_at || null]
+          );
+          validImgCatIds.add(cid);
+        }
+
+        const VALID_PROVIDERS = new Set(['local', 'r2', 'telegram', 'custom']);
+        for (const item of data.image_host_items) {
+          if (!item.id || !item.filename || !item.url || !isSafeImgbedUrl(item.url)) {
+            warnings.push(`跳过无效图床记录: ${String(item.filename || item.id || '未知').slice(0, 40)}`);
+            continue;
+          }
+          const catId = item.category_id != null && validImgCatIds.has(Number(item.category_id)) ? Number(item.category_id) : null;
+          const itemProvider = VALID_PROVIDERS.has(String(item.provider)) ? String(item.provider) : 'local';
+          const rawMime = String(item.mime_type || 'application/octet-stream').split(';')[0].trim().toLowerCase().replace(/[\r\n]/g, '');
+          const safeMime = ALLOWED_IMGBED_MIMES.has(rawMime) ? rawMime : 'application/octet-stream';
+          const safeStorageKey = String(item.storage_key || '').replace(/\.\.|[\\\r\n]/g, '');
+
+          let rawReplicas: any[] = [];
+          try {
+            rawReplicas = typeof item.replicas === 'string' ? JSON.parse(item.replicas) : (Array.isArray(item.replicas) ? item.replicas : []);
+          } catch {}
+          const safeReplicas = Array.isArray(rawReplicas)
+            ? rawReplicas
+                .filter(
+                  (rep) =>
+                    rep &&
+                    typeof rep === 'object' &&
+                    VALID_PROVIDERS.has(String(rep.provider)) &&
+                    isSafeImgbedUrl(rep.url)
+                )
+                .map((rep) => ({
+                  profile_id: String(rep.profile_id || rep.provider || 'local').slice(0, 64),
+                  provider: String(rep.provider),
+                  profile_name: String(rep.profile_name || rep.provider || '').slice(0, 80),
+                  storage_key: String(rep.storage_key || '').replace(/\.\.|[\\\r\n]/g, ''),
+                  url: String(rep.url).trim(),
+                }))
+            : [];
+
+          dbHelper.run(
+            `INSERT INTO image_host_items (id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+            [
+              String(item.id).slice(0, 64),
+              item.profile_id ? String(item.profile_id).slice(0, 64) : null,
+              itemProvider,
+              catId,
+              String(item.filename).slice(0, 180),
+              safeStorageKey,
+              String(item.url).trim(),
+              JSON.stringify(safeReplicas),
+              safeMime,
+              Math.max(0, Number(item.size) || 0),
+              item.created_at || null,
+            ]
+          );
+          summary.imgbedItems++;
+        }
+
+        // 待办与订阅提醒
+        const VALID_CYCLES = new Set(['weekly', 'monthly', 'quarterly', 'yearly', 'once']);
+        for (const rem of data.reminders) {
+          if (!rem.id || !rem.title) continue;
+          let rawChannels: unknown[] = ['telegram', 'bark'];
+          try {
+            rawChannels =
+              typeof rem.notify_channels === 'string'
+                ? JSON.parse(rem.notify_channels)
+                : Array.isArray(rem.notify_channels)
+                ? rem.notify_channels
+                : ['telegram', 'bark'];
+          } catch {}
+          const cleanChannels = Array.isArray(rawChannels)
+            ? rawChannels.filter((c) => c === 'telegram' || c === 'bark')
+            : ['telegram', 'bark'];
+          const safeCycle = VALID_CYCLES.has(String(rem.billing_cycle)) ? String(rem.billing_cycle) : 'monthly';
+
+          dbHelper.run(
+            `INSERT INTO reminders (
+               id, type, title, notes, status, priority, due_at, remind_at, advance_days,
+               billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              String(rem.id).slice(0, 64),
+              rem.type === 'subscription' ? 'subscription' : 'todo',
+              String(rem.title).slice(0, 120),
+              String(rem.notes || '').slice(0, 1000),
+              rem.status === 'completed' ? 'completed' : 'pending',
+              rem.priority === 'high' || rem.priority === 'low' ? rem.priority : 'medium',
+              rem.due_at ?? null,
+              rem.remind_at ?? null,
+              Math.max(0, Number(rem.advance_days) || 0),
+              safeCycle,
+              rem.price !== null && rem.price !== undefined && Number.isFinite(Number(rem.price)) ? Number(rem.price) : null,
+              String(rem.currency || 'CNY').slice(0, 8),
+              rem.auto_renew === 0 || rem.auto_renew === false ? 0 : 1,
+              JSON.stringify(cleanChannels),
+              rem.last_notified_at ?? null,
+              rem.source === 'ai' ? 'ai' : 'manual',
+              rem.created_at || null,
+              rem.updated_at || null,
+            ]
+          );
+          summary.reminders++;
+        }
+      });
+
+      // 恢复本机附件与图床文件（图床目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
+      summary.filesRestored += restoreDirectoryFiles(UPLOADS_DIR, files.uploads || [], warnings, 'uploads', false);
+      summary.filesRestored += restoreDirectoryFiles(IMGBED_DIR, files.imgbed || [], warnings, 'imgbed', true);
+
+      bumpCacheVersion('settings');
+      bumpCacheVersion('categories');
+      bumpCacheVersion('bookmarks');
+      saveDatabase(true);
+
+      return { success: true, summary, warnings };
+    }
+  );
+}

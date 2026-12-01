@@ -157,6 +157,13 @@
             <button id="btn-clear-notes-search" class="clear-btn hidden" title="清除搜索">&times;</button>
           </div>
 
+          <!-- 笔记分类胶囊栏 -->
+          <div class="category-scroll-container">
+            <div id="note-category-pills" class="category-pills scrollbar-none">
+              <button class="pill active" data-id="all">全部</button>
+            </div>
+          </div>
+
           <!-- 笔记列表区 -->
           <main id="notes-list" class="notes-list">
             <!-- 动态渲染笔记卡片 -->
@@ -212,13 +219,12 @@
           </div>
         </div>
 
-        <!-- ===== Tab Pane 4: 极速图床 ===== -->
+        <!-- ===== Tab Pane 4: 我的图床 ===== -->
         <div id="pane-imgbed" class="tab-pane hidden">
           <div class="imgbed-toolbar">
             <select id="imgbed-category-select" class="imgbed-select" title="图片分类筛选">
               <option value="all">全部图片</option>
             </select>
-            <button type="button" id="btn-imgbed-manage" class="btn btn-xs btn-secondary" title="在渠道设置中排序或启停渠道">渠道</button>
           </div>
 
           <div id="imgbed-dropzone" class="imgbed-dropzone" tabindex="0">
@@ -227,11 +233,11 @@
               id="imgbed-file-input"
               class="hidden"
               multiple
-              accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/mp4,video/webm,video/quicktime"
+              accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/png,video/mp4,video/webm,video/quicktime"
             />
             <svg class="imgbed-upload-icon" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
             <div id="imgbed-dropzone-text" class="imgbed-dropzone-text">点击选图、拖入文件，或 Ctrl+V 粘贴上传</div>
-            <div id="imgbed-dropzone-sub" class="imgbed-dropzone-sub">自动同步至所有已启用渠道，支持失效自动回退</div>
+            <div id="imgbed-dropzone-sub" class="imgbed-dropzone-sub">支持拖拽或剪贴板直接上传图片与视频</div>
           </div>
 
           <div id="imgbed-latest-bar" class="imgbed-latest-bar hidden">
@@ -574,14 +580,6 @@
         </div>
 
         <div class="settings-menu">
-          <button id="btn-settings-imgbed" class="menu-item">
-            <div class="menu-left">
-              <svg class="menu-icon" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
-              <span>图床渠道配置与优先级排序</span>
-            </div>
-            <svg class="chevron-icon" viewBox="0 0 24 24"><path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6-1.41-1.41z"/></svg>
-          </button>
-
           <button id="btn-open-web" class="menu-item">
             <div class="menu-left">
               <svg class="menu-icon" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
@@ -617,169 +615,7 @@
       </div>
     </section>
 
-    <!-- ==================== 6. 图床渠道配置视图 ==================== -->
-    <section id="view-imgbed-config" class="view hidden">
-      <header class="sub-header">
-        <button id="btn-back-from-imgbed-cfg" class="btn-icon" title="返回">
-          <svg class="icon-sm" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
-        </button>
-        <h2 class="sub-title">图床渠道配置与排序</h2>
-        <button type="button" id="btn-imgbed-new-profile" class="btn btn-xs btn-primary">+ 新增</button>
-      </header>
-
-      <div id="imgbed-profiles-list-wrap" class="settings-content">
-        <div class="info-subtext" style="margin-bottom: 8px;">上传时自动同步至所有已启用渠道；加载图片按优先级排序，A 失效自动回退 B。</div>
-        <div id="imgbed-profiles-list" class="imgbed-profiles-list"></div>
-      </div>
-
-      <form id="imgbed-profile-form" class="form-container hidden">
-        <div class="form-group">
-          <label for="ib-name">渠道名称 <span class="required">*</span></label>
-          <div class="input-wrapper">
-            <input type="text" id="ib-name" placeholder="如：CF R2 / 私人 TG / 自定义图床" required maxlength="60" />
-          </div>
-        </div>
-
-        <div class="form-group">
-          <label for="ib-provider">驱动类型 <span class="required">*</span></label>
-          <div class="select-wrapper">
-            <select id="ib-provider">
-              <option value="local">本机存储 (Local)</option>
-              <option value="r2">Cloudflare R2</option>
-              <option value="telegram">Telegram Bot</option>
-              <option value="custom">自定义上传接口 (Custom API)</option>
-            </select>
-          </div>
-        </div>
-
-        <!-- Local fields -->
-        <div id="ib-fields-local" class="ib-provider-fields hidden">
-          <div class="form-group">
-            <label for="ib-local-base">公开访问前缀（可选）</label>
-            <div class="input-wrapper">
-              <input type="url" id="ib-local-base" placeholder="留空使用当前服务端域名" />
-            </div>
-          </div>
-        </div>
-
-        <!-- R2 fields -->
-        <div id="ib-fields-r2" class="ib-provider-fields hidden">
-          <div class="form-group form-check-row">
-            <div class="check-label">
-              <span class="check-title">复用系统存储 R2 凭据</span>
-              <span class="check-desc">直接使用服务端已保存的 Cloudflare R2 配置</span>
-            </div>
-            <label class="switch">
-              <input type="checkbox" id="ib-r2-use-sys" checked />
-              <span class="slider"></span>
-            </label>
-          </div>
-          <div id="ib-r2-custom-creds" class="hidden">
-            <div class="form-group">
-              <label for="ib-r2-account">Account ID (32位十六进制) *</label>
-              <div class="input-wrapper"><input type="text" id="ib-r2-account" placeholder="32位 Account ID" /></div>
-            </div>
-            <div class="form-group">
-              <label for="ib-r2-bucket">Bucket 名称 *</label>
-              <div class="input-wrapper"><input type="text" id="ib-r2-bucket" placeholder="存储桶名称" /></div>
-            </div>
-            <div class="form-group">
-              <label for="ib-r2-ak">Access Key ID *</label>
-              <div class="input-wrapper"><input type="text" id="ib-r2-ak" placeholder="Access Key ID" /></div>
-            </div>
-            <div class="form-group">
-              <label for="ib-r2-sk">Secret Access Key *</label>
-              <div class="input-wrapper"><input type="password" id="ib-r2-sk" placeholder="Secret Access Key" /></div>
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="ib-r2-domain">公开访问域名（可选）</label>
-            <div class="input-wrapper"><input type="url" id="ib-r2-domain" placeholder="https://img.example.com" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-r2-prefix">对象路径前缀（可选）</label>
-            <div class="input-wrapper"><input type="text" id="ib-r2-prefix" placeholder="imgbed" /></div>
-          </div>
-        </div>
-
-        <!-- Telegram fields -->
-        <div id="ib-fields-telegram" class="ib-provider-fields hidden">
-          <div class="form-group">
-            <label for="ib-tg-token">Bot Token *</label>
-            <div class="input-wrapper"><input type="password" id="ib-tg-token" placeholder="123456789:AAH..." /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-tg-chat">Chat ID *</label>
-            <div class="input-wrapper"><input type="text" id="ib-tg-chat" placeholder="-1001234567890 或 @channel" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-tg-api">Telegram API 地址（可选反代）</label>
-            <div class="input-wrapper"><input type="url" id="ib-tg-api" placeholder="https://api.telegram.org" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-tg-proxy">对外访问域名（可选）</label>
-            <div class="input-wrapper"><input type="url" id="ib-tg-proxy" placeholder="留空走服务端 /api/imgbed/tg/:id 代理" /></div>
-          </div>
-        </div>
-
-        <!-- Custom API fields -->
-        <div id="ib-fields-custom" class="ib-provider-fields hidden">
-          <div class="form-group">
-            <label for="ib-custom-endpoint">上传接口地址 (Endpoint) *</label>
-            <div class="input-wrapper"><input type="url" id="ib-custom-endpoint" placeholder="https://api.example.com/upload" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-custom-field">文件字段名 &amp; 方法</label>
-            <div class="ib-inline-row">
-              <select id="ib-custom-method" class="ib-mini-select">
-                <option value="POST">POST</option>
-                <option value="PUT">PUT</option>
-              </select>
-              <input type="text" id="ib-custom-field" placeholder="file" class="ib-mini-input" />
-            </div>
-          </div>
-          <div class="form-group">
-            <label for="ib-custom-path">响应 JSON 路径（留空自动识别）</label>
-            <div class="input-wrapper"><input type="text" id="ib-custom-path" placeholder="如 attachment.url 或 data.links.url" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-custom-prefix">固定拼接前缀（返回相对路径时必填）</label>
-            <div class="input-wrapper"><input type="url" id="ib-custom-prefix" placeholder="如 https://cdn.example.com/uploadfile" /></div>
-          </div>
-          <div class="form-group">
-            <label for="ib-custom-headers">自定义请求头 JSON（可选）</label>
-            <textarea id="ib-custom-headers" rows="2" placeholder='{"Authorization": "Bearer xxx"}'></textarea>
-          </div>
-          <div class="form-group">
-            <label for="ib-custom-extra">附加表单字段 JSON（可选）</label>
-            <textarea id="ib-custom-extra" rows="2" placeholder='{"strategy_id": "1"}'></textarea>
-          </div>
-        </div>
-
-        <div class="form-group form-check-row">
-          <div class="check-label">
-            <span class="check-title">启用该渠道</span>
-            <span class="check-desc">开启后参与自动多渠道同步与失效回退</span>
-          </div>
-          <label class="switch">
-            <input type="checkbox" id="ib-enabled" checked />
-            <span class="slider"></span>
-          </label>
-        </div>
-
-        <div id="ib-form-alert" class="alert-box hidden"></div>
-
-        <div class="btn-group">
-          <button type="button" id="btn-ib-cancel" class="btn btn-secondary">返回列表</button>
-          <button type="submit" id="btn-ib-save" class="btn btn-primary flex-1">
-            <span class="btn-text">保存渠道</span>
-            <span class="btn-spinner hidden"></span>
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <!-- ==================== 7. 新增 / 编辑待办与订阅视图 ==================== -->
+    <!-- ==================== 6. 新增 / 编辑待办与订阅视图 ==================== -->
     <section id="view-reminder-edit" class="view hidden">
       <header class="sub-header">
         <button id="btn-back-from-rem" class="btn-icon" title="返回">

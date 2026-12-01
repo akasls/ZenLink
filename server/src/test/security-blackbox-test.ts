@@ -1609,6 +1609,123 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 10. [BACKUP] 全站完整备份导出与还原安全边界
+  // ==========================================
+  category('10. [BACKUP] 全站完整备份权限隔离、凭据脱敏与路径穿越防御');
+
+  await runSecTest('未鉴权访问完整备份导出与导入接口必须返回 401', async () => {
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/backup/export' })).statusCode, 401, '未鉴权导出完整备份必须返回 401');
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/backup/import', payload: {} })).statusCode,
+      401,
+      '未鉴权还原完整备份必须返回 401'
+    );
+  });
+
+  await runSecTest('完整备份不得泄露认证表与内部密钥，且拦截非法格式与路径穿越文件名', async () => {
+    const tok = await getReminderSecToken();
+    const expRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(expRes.statusCode, 200, '已授权导出完整备份应成功');
+    const expJson = JSON.parse(expRes.body);
+    const bodyText = expRes.body;
+    assert(!('users' in expJson.data) && !('webauthn_credentials' in expJson.data), '导出不得包含认证凭证表');
+    assert(!bodyText.includes('internal_action_secret'), '导出不得包含服务端内部动作签名密钥');
+
+    // 非法格式必须返回 400
+    const badFormat = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { format: 'evil-backup', data: {} },
+    });
+    assertEqual(badFormat.statusCode, 400, '非法格式备份包必须被 Zod 拒绝返回 400');
+
+    // 包含路径穿越/保留文件名的还原请求不得写盘越界，随后恢复原始数据
+    const traversalPayload = JSON.parse(JSON.stringify(expJson));
+    traversalPayload.files = {
+      uploads: [
+        { filename: '../../pwn.txt', base64: Buffer.from('evil').toString('base64') },
+        { filename: 'evil.html', base64: Buffer.from('<script>alert(1)</script>').toString('base64') },
+      ],
+      imgbed: [
+        { filename: 'con.png', base64: Buffer.from('evil').toString('base64') },
+        { filename: 'xss.svg', base64: Buffer.from('<svg onload=alert(1)></svg>').toString('base64') },
+      ],
+    };
+    const travRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: traversalPayload,
+    });
+    assertEqual(travRes.statusCode, 200, '还原接口应对合法业务数据正常运行并跳过非法文件名');
+    const travJson = JSON.parse(travRes.body);
+    assertEqual(travJson.summary.filesRestored, 0, '路径穿越、保留文件名及脚本文件必须全部被拒绝写盘');
+  });
+
+  await runSecTest('完整备份还原必须阻断配置中的 SSRF 内网探测、XSS 危险协议与恶意图床配置', async () => {
+    const tok = await getReminderSecToken();
+    const expRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(expRes.statusCode, 200, '导出基准备份应成功');
+    const baseBackup = JSON.parse(expRes.body);
+
+    const ssrfAi = JSON.parse(JSON.stringify(baseBackup));
+    ssrfAi.data.ai_settings = [{ key: 'base_url', value: 'http://169.254.169.254/latest/meta-data' }];
+    const r1 = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: ssrfAi,
+    });
+    assertEqual(r1.statusCode, 400, '备份还原包含 AI 内网 SSRF 地址必须被拒绝 (400)');
+
+    const ssrfNotify = JSON.parse(JSON.stringify(baseBackup));
+    ssrfNotify.data.reminder_notify_settings = [{ key: 'tg_api_base', value: 'http://127.0.0.1:8080' }];
+    const r2 = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: ssrfNotify,
+    });
+    assertEqual(r2.statusCode, 400, '备份还原包含通知渠道内网 SSRF 地址必须被拒绝 (400)');
+
+    const xssLogo = JSON.parse(JSON.stringify(baseBackup));
+    xssLogo.data.system_settings = [{ key: 'site_logo', value: 'javascript:alert(document.cookie)' }];
+    const r3 = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: xssLogo,
+    });
+    assertEqual(r3.statusCode, 400, '备份还原包含 site_logo XSS 危险协议必须被拒绝 (400)');
+
+    const ssrfImgbed = JSON.parse(JSON.stringify(baseBackup));
+    ssrfImgbed.data.image_host_profiles = [
+      {
+        id: 'evil-prof',
+        name: 'EvilCustom',
+        provider: 'custom',
+        config: { custom_endpoint: 'http://10.0.0.1/upload' },
+      },
+    ];
+    const r4 = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: ssrfImgbed,
+    });
+    assertEqual(r4.statusCode, 400, '备份还原包含图床内网 SSRF 端点必须被拒绝 (400)');
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

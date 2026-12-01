@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 import { useSiteStore } from '@/stores/site';
-import { authApi, bookmarkApi, categoryApi, aiApi, storageApi, noteApi, noteCategoryApi } from '@/api';
+import { authApi, bookmarkApi, categoryApi, aiApi, storageApi, noteApi, noteCategoryApi, backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -1183,17 +1183,45 @@ async function saveSiteSettings() {
   }
 }
 
+const exportingFullBackup = ref(false);
+const importingBackup = ref(false);
+
+function triggerJsonDownload(payload: any, filename: string) {
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function exportFullBackup() {
+  if (exportingFullBackup.value) return;
+  exportingFullBackup.value = true;
+  try {
+    const { data } = await backupApi.exportFull();
+    triggerJsonDownload(data, `zenlink-full-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    const d = data?.data || {};
+    const fCount = (data?.files?.uploads?.length || 0) + (data?.files?.imgbed?.length || 0);
+    toast.success(
+      `完整备份导出成功（书签 ${d.bookmarks?.length || 0}、笔记 ${d.notes?.length || 0}、会话 ${d.ai_conversations?.length || 0}、图床 ${d.image_host_items?.length || 0}、待办 ${d.reminders?.length || 0}、文件 ${fCount}）`
+    );
+    if (Array.isArray(data?.warnings) && data.warnings.length > 0) {
+      toast.warning(data.warnings[0]);
+    }
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '导出完整备份失败');
+  } finally {
+    exportingFullBackup.value = false;
+  }
+}
+
 async function exportBookmarks() {
   try {
     const { data } = await bookmarkApi.exportData();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `zenlink-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    toast.success(`导出成功（${data.categories?.length || 0} 个分类、${data.bookmarks?.length || 0} 个书签）`);
+    triggerJsonDownload(data, `zenlink-bookmarks-${new Date().toISOString().slice(0, 10)}.json`);
+    toast.success(`书签导出成功（${data.categories?.length || 0} 个分类、${data.bookmarks?.length || 0} 个书签）`);
   } catch { toast.error('导出失败'); }
 }
 
@@ -1286,13 +1314,43 @@ function parseNetscapeBookmarksHtml(htmlText: string): { categories: any[]; book
 async function handleImportBookmarks(e: Event) {
   const target = e.target as HTMLInputElement;
   const file = target.files?.[0];
-  if (!file) return;
+  if (!file || importingBackup.value) return;
+  importingBackup.value = true;
   try {
     const text = await file.text();
     let payload: { categories: any[]; bookmarks: any[]; dedupe: boolean };
 
     if (file.name.toLowerCase().endsWith('.json')) {
       const parsed = JSON.parse(text);
+      if (parsed && parsed.format === 'zenlink-full-backup' && parsed.data) {
+        try {
+          await confirmBox(
+            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
+            '确认还原完整项目备份',
+            { confirmText: '确认还原' }
+          );
+        } catch {
+          return;
+        }
+        const { data: restoreRes } = await backupApi.importFull(parsed);
+        const s = restoreRes.summary;
+        toast.success(
+          `项目完整还原成功：书签 ${s.bookmarks}、笔记 ${s.notes}、会话 ${s.aiConversations}、图床 ${s.imgbedItems}、待办 ${s.reminders}、文件 ${s.filesRestored}`
+        );
+        if (Array.isArray(restoreRes.warnings) && restoreRes.warnings.length > 0) {
+          toast.warning(restoreRes.warnings[0]);
+        }
+        await Promise.all([
+          siteStore.fetchSettings().catch(() => {}),
+          loadBookmarks(),
+          loadNoteCategories(),
+          loadStorageSettings(),
+          loadAiSettings(),
+        ]);
+        emit('refresh');
+        return;
+      }
+
       if (Array.isArray(parsed)) {
         // 兼容旧版平铺书签 JSON 数组
         payload = { categories: [], bookmarks: parsed, dedupe: true };
@@ -1304,7 +1362,7 @@ async function handleImportBookmarks(e: Event) {
           dedupe: true,
         };
       } else {
-        toast.error('JSON 格式不支持：需要包含 bookmarks 数组或为书签数组');
+        toast.error('JSON 格式不支持：需要为完整项目备份 JSON 或包含 bookmarks 数组');
         return;
       }
     } else {
@@ -1329,6 +1387,7 @@ async function handleImportBookmarks(e: Event) {
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '导入解析失败，请检查文件格式');
   } finally {
+    importingBackup.value = false;
     target.value = '';
   }
 }
@@ -2476,27 +2535,37 @@ onMounted(() => {
 
             <div class="flex gap-2.5 flex-wrap pt-1">
               <Button
+                size="sm"
+                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
+                :disabled="exportingFullBackup"
+                @click="exportFullBackup"
+              >
+                <Download class="h-3.5 w-3.5" />
+                <span>{{ exportingFullBackup ? '正在打包备份...' : '导出完整备份' }}</span>
+              </Button>
+              <Button
                 variant="outline"
                 size="sm"
                 class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
                 @click="exportBookmarks"
               >
                 <Download class="h-3.5 w-3.5" />
-                <span>导出 JSON</span>
+                <span>仅导出书签</span>
               </Button>
               <Button
                 variant="outline"
                 size="sm"
                 class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
+                :disabled="importingBackup"
                 @click="importInputRef?.click()"
               >
                 <Upload class="h-3.5 w-3.5" />
-                <span>导入 (HTML / JSON)</span>
+                <span>{{ importingBackup ? '正在导入还原...' : '导入数据 (备份 / HTML / JSON)' }}</span>
               </Button>
               <input ref="importInputRef" type="file" accept=".json,.html,.htm" hidden @change="handleImportBookmarks" />
             </div>
             <p class="text-[11px] text-muted-foreground m-0">
-              支持 ZenLink 结构化备份 JSON（保留一二级分类、图标、私有状态与备用链接）、旧版平铺 JSON 以及浏览器书签 HTML 文件，导入时自动按 URL 去重。
+              「导出完整备份」包含全站书签与分类、笔记及分享、AI 会话与模型配置、图床渠道与本地图片、待办与推送配置以及系统常规设置（不含登录密码凭据）；导入会自动识别完整项目备份、书签 JSON 或浏览器 HTML 文件并严格保持原有排序。
             </p>
           </div>
         </TabsContent>
@@ -2506,7 +2575,7 @@ onMounted(() => {
           <AdminImgbedTab @changed="emit('refresh')" />
         </TabsContent>
 
-        <!-- Tab 8：待办与订阅通知渠道配置 (Telegram / Bark) -->
+        <!-- Tab 8：消息通知推送配置 (Telegram / Bark) -->
         <TabsContent value="notify" class="space-y-4 mt-0">
           <AdminNotifyTab />
         </TabsContent>

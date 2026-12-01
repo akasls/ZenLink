@@ -87,7 +87,7 @@ onMounted(loadSettings);
           <div class="min-w-0">
             <h3 class="text-sm font-semibold text-foreground m-0">Telegram 通知</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">
-              待办到期或订阅即将续费时，通过 Telegram Bot 自动推送提醒
+              配置 Telegram Bot，用于向指定会话推送消息与各类通知提醒
             </p>
           </div>
         </div>
@@ -193,9 +193,9 @@ onMounted(loadSettings);
           <Globe class="h-4 w-4" />
         </div>
         <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-foreground m-0">推送一键完成回调地址</h3>
+          <h3 class="text-sm font-semibold text-foreground m-0">推送快捷操作回调地址</h3>
           <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">
-            TG 通知内附带「已完成待办/已完成续费」按钮可直接点击完成；配置此处地址后，Bark 点击通知也可直达自动完成
+            Telegram 通知支持内置交互按钮直接回调；配置此处外部地址后，Bark 通知也可点击直达处理
           </p>
         </div>
       </div>

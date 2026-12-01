@@ -2108,3 +2108,16 @@ input:checked + .slider:before {
   color: var(--text-main);
   border-color: var(--border-hover);
 }
+
+.note-cat-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border-color);
+  flex-shrink: 0;
+}
