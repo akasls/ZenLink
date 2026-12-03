@@ -44,6 +44,8 @@ import {
   Loader2,
   Send,
   CalendarClock,
+  CalendarPlus,
+  Copy,
 } from 'lucide-vue-next';
 
 const props = withDefaults(
@@ -79,6 +81,56 @@ const pushingId = ref<string | null>(null);
 const showDialog = ref(false);
 const editingId = ref<string | null>(null);
 const saving = ref(false);
+
+const showIcsDialog = ref(false);
+const icsLoading = ref(false);
+const icsResetting = ref(false);
+const icsUrl = ref('');
+
+async function openIcsDialog() {
+  showIcsDialog.value = true;
+  icsLoading.value = true;
+  try {
+    const { data } = await remindersApi.getIcsToken();
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    icsUrl.value = `${origin}${data.path}`;
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '获取日历订阅链接失败');
+  } finally {
+    icsLoading.value = false;
+  }
+}
+
+async function copyIcsUrl() {
+  if (!icsUrl.value) return;
+  try {
+    await navigator.clipboard.writeText(icsUrl.value);
+    toast.success('已复制 iCalendar (.ics) 订阅地址');
+  } catch {
+    toast.error('复制失败，请手动选中复制');
+  }
+}
+
+async function handleResetIcsToken() {
+  const ok = await confirmDialog({
+    title: '重置日历订阅链接',
+    message: '重置后旧的日历订阅链接将立即失效，需在日历客户端重新添加。确定重置吗？',
+    confirmText: '确认重置',
+    destructive: true,
+  });
+  if (!ok) return;
+  icsResetting.value = true;
+  try {
+    const { data } = await remindersApi.resetIcsToken();
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    icsUrl.value = `${origin}${data.path}`;
+    toast.success('已生成新的私密订阅链接');
+  } catch {
+    toast.error('重置订阅链接失败');
+  } finally {
+    icsResetting.value = false;
+  }
+}
 
 const form = reactive<{
   type: ReminderType;
@@ -447,6 +499,16 @@ onMounted(loadReminders);
             月均订阅 ¥{{ stats.monthlySpendCny.toFixed(2) }}
           </Badge>
         </div>
+
+        <Button
+          size="sm"
+          variant="outline"
+          class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer shrink-0"
+          @click="openIcsDialog"
+        >
+          <CalendarPlus class="h-3.5 w-3.5" />
+          <span>日历订阅 (.ics)</span>
+        </Button>
       </div>
 
       <!-- 列表 -->
@@ -706,6 +768,55 @@ onMounted(loadReminders);
           <Button variant="outline" size="sm" class="cursor-pointer" @click="showDialog = false">取消</Button>
           <Button size="sm" class="cursor-pointer" :disabled="saving" @click="handleSave">
             {{ editingId ? '保存修改' : '确认创建' }}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- iCalendar (.ics) 日历订阅弹窗 -->
+    <Dialog :open="showIcsDialog" @update:open="showIcsDialog = $event">
+      <DialogContent class="w-[calc(100%-2rem)] max-w-[440px]">
+        <DialogHeader>
+          <DialogTitle>iCalendar (.ics) 日历订阅</DialogTitle>
+          <DialogDescription class="text-xs text-muted-foreground">
+            将此私密只读链接添加到 Apple 日历、Google Calendar 或 Outlook，待办与订阅到期日将自动同步至系统日历。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3 py-1">
+          <div v-if="icsLoading" class="py-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            <span>正在生成私密订阅地址...</span>
+          </div>
+          <template v-else>
+            <div class="flex items-center gap-2">
+              <Input :model-value="icsUrl" readonly class="h-8 text-xs font-mono flex-1" />
+              <Button size="sm" class="h-8 px-3 text-xs gap-1 cursor-pointer shrink-0" @click="copyIcsUrl">
+                <Copy class="h-3.5 w-3.5" />
+                <span>复制</span>
+              </Button>
+            </div>
+            <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+              • iPhone / Mac：打开「日历 → 添加订阅日历」粘贴上述 URL 即可。<br />
+              • 该链接包含私密访问令牌，请勿公开分享；如怀疑泄漏可随时重置。
+            </p>
+          </template>
+        </div>
+
+        <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-8 text-xs gap-1 text-destructive hover:text-destructive cursor-pointer"
+            :disabled="icsResetting || icsLoading"
+            @click="handleResetIcsToken"
+          >
+            <Loader2 v-if="icsResetting" class="h-3.5 w-3.5 animate-spin" />
+            <RefreshCw v-else class="h-3.5 w-3.5" />
+            <span>重置链接</span>
+          </Button>
+          <Button size="sm" variant="secondary" class="h-8 text-xs cursor-pointer" @click="showIcsDialog = false">
+            关闭
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { getRawNotifySettings } from './reminder-service.js';
+import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from './reminder-service.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
+import { recordAuditLog } from './audit-service.js';
 
 export const DEFAULT_TEMP_SESSION_MINUTES = 120;
 export const MIN_TEMP_SESSION_MINUTES = 5;
@@ -15,8 +16,11 @@ const IP_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 
 export interface AuthSecuritySettings {
   tg_login_enabled: boolean;
+  tg_bot_commands_enabled: boolean;
+  login_alert_enabled: boolean;
   temp_session_minutes: number;
   tg_bot_configured: boolean;
+  notify_any_configured: boolean;
 }
 
 export interface TgLoginRequestRecord {
@@ -92,38 +96,65 @@ export function isTelegramBotConfigured(): boolean {
   return Boolean(cfg.tg_enabled && cfg.tg_bot_token.trim() && cfg.tg_chat_id.trim());
 }
 
+export function isAnyNotifyChannelConfigured(): boolean {
+  const cfg = getRawNotifySettings();
+  const tgOk = Boolean(cfg.tg_enabled && cfg.tg_bot_token.trim() && cfg.tg_chat_id.trim());
+  const barkOk = Boolean(cfg.bark_enabled && cfg.bark_url.trim());
+  return tgOk || barkOk;
+}
+
 export function getAuthSecuritySettings(): AuthSecuritySettings {
   const rows = dbHelper.all(
-    `SELECT key, value FROM system_settings WHERE key IN ('tg_login_enabled', 'temp_session_minutes')`
+    `SELECT key, value FROM system_settings WHERE key IN ('tg_login_enabled', 'tg_bot_commands_enabled', 'login_alert_enabled', 'temp_session_minutes')`
   ) as Array<{ key: string; value: string }>;
   const map: Record<string, string> = {};
   for (const r of rows) map[r.key] = r.value;
 
   return {
     tg_login_enabled: map.tg_login_enabled === 'true',
+    tg_bot_commands_enabled: map.tg_bot_commands_enabled === 'true',
+    login_alert_enabled: map.login_alert_enabled === 'true',
     temp_session_minutes: clampTempSessionMinutes(map.temp_session_minutes ?? DEFAULT_TEMP_SESSION_MINUTES),
     tg_bot_configured: isTelegramBotConfigured(),
+    notify_any_configured: isAnyNotifyChannelConfigured(),
   };
 }
 
 export function saveAuthSecuritySettings(input: {
   tg_login_enabled?: boolean;
+  tg_bot_commands_enabled?: boolean;
+  login_alert_enabled?: boolean;
   temp_session_minutes?: number;
 }): AuthSecuritySettings {
   const current = getAuthSecuritySettings();
   const nextTgEnabled = input.tg_login_enabled !== undefined ? Boolean(input.tg_login_enabled) : current.tg_login_enabled;
+  const nextTgBotCmds =
+    input.tg_bot_commands_enabled !== undefined ? Boolean(input.tg_bot_commands_enabled) : current.tg_bot_commands_enabled;
+  const nextLoginAlert =
+    input.login_alert_enabled !== undefined ? Boolean(input.login_alert_enabled) : current.login_alert_enabled;
   const nextTempMinutes =
     input.temp_session_minutes !== undefined
       ? clampTempSessionMinutes(input.temp_session_minutes)
       : current.temp_session_minutes;
 
-  if (nextTgEnabled && !isTelegramBotConfigured()) {
+  if ((nextTgEnabled || nextTgBotCmds) && !isTelegramBotConfigured()) {
     throw new Error('请先在「通知提醒」中启用并配置 Telegram Bot Token 与 Chat ID');
+  }
+  if (nextLoginAlert && !isAnyNotifyChannelConfigured()) {
+    throw new Error('请先在「通知提醒」中启用并配置 Telegram 或 Bark 推送渠道');
   }
 
   dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
     'tg_login_enabled',
     nextTgEnabled ? 'true' : 'false',
+  ]);
+  dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+    'tg_bot_commands_enabled',
+    nextTgBotCmds ? 'true' : 'false',
+  ]);
+  dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+    'login_alert_enabled',
+    nextLoginAlert ? 'true' : 'false',
   ]);
   dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
     'temp_session_minutes',
@@ -132,6 +163,41 @@ export function saveAuthSecuritySettings(input: {
   saveDatabase();
 
   return getAuthSecuritySettings();
+}
+
+export async function dispatchNewDeviceLoginAlert(params: {
+  username: string;
+  deviceName: string;
+  ipAddress: string;
+  loginMethod: 'password' | 'passkey' | 'telegram';
+  isTemporary: boolean;
+  tempMinutes: number;
+}): Promise<void> {
+  if (process.env.NODE_ENV === 'test') return;
+  const sec = getAuthSecuritySettings();
+  if (!sec.login_alert_enabled) return;
+
+  const cfg = getRawNotifySettings();
+  const methodLabel =
+    params.loginMethod === 'telegram' ? 'Telegram 数字审批' : params.loginMethod === 'passkey' ? 'Passkey 硬件密钥' : '账号密码';
+  const modeLabel = params.isTemporary ? `临时会话 (${params.tempMinutes} 分钟)` : '标准会话 (7 天)';
+  const title = '🛡️ ZenLink 新设备登录提醒';
+  const body = [
+    `账号：${params.username}`,
+    `设备：${params.deviceName}`,
+    `来源 IP：${params.ipAddress}`,
+    `登录方式：${methodLabel}`,
+    `会话类型：${modeLabel}`,
+    `登录时间：${formatNowLocal()}`,
+    '如非本人操作，请立即前往「系统设置 → 安全中心」强制踢下线并修改密码。',
+  ].join('\n');
+
+  if (cfg.tg_enabled && cfg.tg_bot_token.trim() && cfg.tg_chat_id.trim()) {
+    sendTelegramPush(title, body, cfg).catch(() => {});
+  }
+  if (cfg.bark_enabled && cfg.bark_url.trim()) {
+    sendBarkPush(title, body, cfg).catch(() => {});
+  }
 }
 
 function generateNumberMatchingOptions(): { correctCode: string; options: string[] } {
@@ -344,17 +410,41 @@ export function handleTelegramLoginCallback(callbackData: string): {
   if (action === 'deny') {
     rec.status = 'rejected';
     userRejectCooldown.set(rec.userId, now + USER_REJECT_COOLDOWN_MS);
+    recordAuditLog({
+      action: 'tg_auth_rejected',
+      status: 'blocked',
+      actor: rec.username,
+      ip: rec.ip,
+      deviceName: rec.deviceName,
+      detail: '用户在 Telegram 中手动拒绝登录审批',
+    });
     return { handled: true, ok: true, statusText: '已拒绝本次登录请求', buttonLabel: '❌ 已拒绝登录' };
   }
 
   if (action === rec.correctCode) {
     rec.status = 'approved';
+    recordAuditLog({
+      action: 'tg_auth_approved',
+      status: 'success',
+      actor: rec.username,
+      ip: rec.ip,
+      deviceName: rec.deviceName,
+      detail: rec.temporary ? 'Telegram 数字匹配通过（临时会话）' : 'Telegram 数字匹配通过（标准会话）',
+    });
     return { handled: true, ok: true, statusText: '✅ 验证通过，新设备正在登录', buttonLabel: '✅ 已授权登录' };
   }
 
   // 点错数字：立即作废并触发 60 秒冷却，严防误触与暴力猜数
   rec.status = 'rejected';
   userRejectCooldown.set(rec.userId, now + USER_REJECT_COOLDOWN_MS);
+  recordAuditLog({
+    action: 'tg_auth_rejected',
+    status: 'blocked',
+    actor: rec.username,
+    ip: rec.ip,
+    deviceName: rec.deviceName,
+    detail: 'Telegram 审批点击错误数字，已自动拦截',
+  });
   return { handled: true, ok: true, statusText: '❌ 数字不匹配，本次登录已作废', buttonLabel: '❌ 数字错误，已拦截' };
 }
 

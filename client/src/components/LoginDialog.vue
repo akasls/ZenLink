@@ -3,7 +3,6 @@ import { ref, reactive, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { authApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
-import { startAuthentication } from '@simplewebauthn/browser';
 import {
   Dialog,
   DialogContent,
@@ -129,7 +128,10 @@ async function handlePasskeyLogin() {
   generalError.value = '';
   passkeyLoading.value = true;
   try {
-    const { data: options } = await authApi.getWebAuthnLoginOptions();
+    const [{ data: options }, { startAuthentication }] = await Promise.all([
+      authApi.getWebAuthnLoginOptions(),
+      import('@simplewebauthn/browser'),
+    ]);
     const credential = await startAuthentication(options);
     await authStore.loginWithPasskey(credential);
     toast.success('通过 Passkey 验证登录成功');

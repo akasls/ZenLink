@@ -95,8 +95,11 @@ export default defineConfig({
             if (/node_modules[\\/](marked|dompurify)[\\/]/.test(id)) {
               return 'vendor-markdown';
             }
-            if (/node_modules[\\/](sortablejs|axios)[\\/]/.test(id)) {
-              return 'vendor-tools';
+            if (/node_modules[\\/]axios[\\/]/.test(id)) {
+              return 'vendor-axios';
+            }
+            if (/node_modules[\\/]sortablejs[\\/]/.test(id)) {
+              return 'vendor-sortable';
             }
             if (id.includes('@simplewebauthn')) {
               return 'vendor-webauthn';

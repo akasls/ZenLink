@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 import { useSiteStore } from '@/stores/site';
@@ -70,14 +70,24 @@ import {
   Unlock,
   AlertTriangle,
 } from 'lucide-vue-next';
-import { startRegistration } from '@simplewebauthn/browser';
-import Sortable from 'sortablejs';
-import IconPicker from '@/components/IconPicker.vue';
-import AdminImgbedTab from '@/components/AdminImgbedTab.vue';
-import AdminNotifyTab from '@/components/AdminNotifyTab.vue';
-import AdminSecuritySessions from '@/components/AdminSecuritySessions.vue';
+import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
+
+// 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
+const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
+const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
+const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
+const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
+const AdminStorageCleanup = defineAsyncComponent(() => import('@/components/AdminStorageCleanup.vue'));
+
+let sortableLibPromise: Promise<typeof Sortable> | null = null;
+function loadSortable(): Promise<typeof Sortable> {
+  if (!sortableLibPromise) {
+    sortableLibPromise = import('sortablejs').then((m) => m.default);
+  }
+  return sortableLibPromise;
+}
 
 const authStore = useAuthStore();
 const themeStore = useThemeStore();
@@ -155,11 +165,129 @@ let bookmarkSortable: Sortable | null = null;
 // 分页状态 (默认 30 条)
 const currentPage = ref(1);
 const pageSize = ref(30);
+const bookmarkStatusFilter = ref<'all' | 'offline' | 'online' | 'unknown'>('all');
+const checkingAllLinks = ref(false);
+const deadLinkSettings = ref<{ enabled: boolean; intervalDays: number; lastRunAt: string | null; offlineCount: number }>({
+  enabled: false,
+  intervalDays: 7,
+  lastRunAt: null,
+  offlineCount: 0,
+});
+const savingDeadLinkSettings = ref(false);
+const showBookmarkTrashDialog = ref(false);
+const bookmarkTrashItems = ref<any[]>([]);
+const loadingBookmarkTrash = ref(false);
+
+async function openBookmarkTrash() {
+  showBookmarkTrashDialog.value = true;
+  loadingBookmarkTrash.value = true;
+  try {
+    const { data } = await bookmarkApi.getTrash();
+    bookmarkTrashItems.value = data?.bookmarks || [];
+  } catch {
+    toast.error('加载书签回收站失败');
+  } finally {
+    loadingBookmarkTrash.value = false;
+  }
+}
+
+async function handleRestoreBookmark(id: number) {
+  try {
+    await bookmarkApi.restore(id);
+    bookmarkTrashItems.value = bookmarkTrashItems.value.filter((b) => b.id !== id);
+    await loadBookmarks();
+    emit('refresh');
+    toast.success('已从回收站恢复书签');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '恢复失败');
+  }
+}
+
+async function handlePermanentDeleteBookmark(id: number) {
+  try {
+    await bookmarkApi.permanentDelete(id);
+    bookmarkTrashItems.value = bookmarkTrashItems.value.filter((b) => b.id !== id);
+    toast.success('已彻底删除该书签');
+  } catch {
+    toast.error('彻底删除失败');
+  }
+}
+
+async function handleEmptyBookmarkTrash() {
+  if (!bookmarkTrashItems.value.length) return;
+  try {
+    await confirmBox(`确定彻底清空回收站中的 ${bookmarkTrashItems.value.length} 个书签吗？此操作不可恢复。`, '清空书签回收站', {
+      confirmText: '彻底清空',
+      danger: true,
+    });
+  } catch {
+    return;
+  }
+  try {
+    await bookmarkApi.emptyTrash();
+    bookmarkTrashItems.value = [];
+    toast.success('已清空书签回收站');
+  } catch {
+    toast.error('清空回收站失败');
+  }
+}
+
+const offlineBookmarkCount = computed(() => bookmarks.value.filter((b) => b.status === 'offline').length);
+
+async function loadDeadLinkSettings() {
+  try {
+    const { data } = await bookmarkApi.getCheckSettings();
+    if (data?.settings) {
+      deadLinkSettings.value = data.settings;
+    }
+    checkingAllLinks.value = Boolean(data?.checking);
+  } catch {}
+}
+
+async function saveDeadLinkSettings(next: { enabled?: boolean; intervalDays?: number }) {
+  savingDeadLinkSettings.value = true;
+  try {
+    const { data } = await bookmarkApi.saveCheckSettings(next);
+    if (data?.settings) {
+      deadLinkSettings.value = data.settings;
+    }
+    toast.success(deadLinkSettings.value.enabled ? `已开启自动死链巡检（每 ${deadLinkSettings.value.intervalDays} 天）` : '已关闭自动死链巡检');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存死链巡检配置失败');
+  } finally {
+    savingDeadLinkSettings.value = false;
+  }
+}
+
+async function handleCheckAllBookmarks() {
+  if (checkingAllLinks.value) return;
+  checkingAllLinks.value = true;
+  toast.info('正在并发检测全部书签连通性，请稍候...');
+  try {
+    const { data } = await bookmarkApi.checkAll();
+    await loadBookmarks();
+    await loadDeadLinkSettings();
+    const off = data?.offlineCount ?? offlineBookmarkCount.value;
+    if (off > 0) {
+      toast.warning(`检测完成（共 ${data?.total || 0} 条），发现 ${off} 条失效书签`);
+      bookmarkStatusFilter.value = 'offline';
+    } else {
+      toast.success(`检测完成（共 ${data?.total || 0} 条），全部书签均可正常访问`);
+    }
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '全量连通性检测失败');
+  } finally {
+    checkingAllLinks.value = false;
+  }
+}
 
 const filteredBookmarks = computed(() => {
   let list = bookmarks.value;
   if (bookmarkCategoryFilter.value && bookmarkCategoryFilter.value !== 0) {
     list = list.filter(b => b.category_id === bookmarkCategoryFilter.value);
+  }
+  if (bookmarkStatusFilter.value !== 'all') {
+    list = list.filter(b => (b.status || 'unknown') === bookmarkStatusFilter.value);
   }
   if (bookmarkFilter.value) {
     const q = bookmarkFilter.value.toLowerCase();
@@ -196,7 +324,7 @@ const visiblePages = computed(() => {
   return pages;
 });
 
-watch([bookmarkFilter, bookmarkCategoryFilter], () => {
+watch([bookmarkFilter, bookmarkCategoryFilter, bookmarkStatusFilter], () => {
   currentPage.value = 1;
 });
 
@@ -309,11 +437,12 @@ async function loadBookmarks() {
 }
 
 function initBookmarkSortable() {
-  nextTick(() => {
+  nextTick(async () => {
     const el = (bookmarkListRef.value as any)?.$el || bookmarkListRef.value;
     if (!el) return;
+    const SortableLib = await loadSortable();
     if (bookmarkSortable) bookmarkSortable.destroy();
-    bookmarkSortable = Sortable.create(el, {
+    bookmarkSortable = SortableLib.create(el, {
       animation: 150,
       handle: '.bm-drag',
       onEnd: async (evt) => {
@@ -591,10 +720,11 @@ async function confirmDeleteCategory(cat: any) {
 }
 
 function initCategorySortable() {
-  nextTick(() => {
+  nextTick(async () => {
     if (!categoryListRef.value) return;
+    const SortableLib = await loadSortable();
     if (categorySortable) categorySortable.destroy();
-    categorySortable = Sortable.create(categoryListRef.value, {
+    categorySortable = SortableLib.create(categoryListRef.value, {
       animation: 150,
       handle: '.cat-drag',
       onEnd: async (evt) => {
@@ -615,14 +745,17 @@ function initCategorySortable() {
   });
 }
 
-function initSubCategorySortables() {
+async function initSubCategorySortables() {
   while (subSortables.length > 0) {
     const s = subSortables.pop();
     s?.destroy();
   }
-  document.querySelectorAll('.cat-sub-sortable-container').forEach((containerEl) => {
+  const containers = document.querySelectorAll('.cat-sub-sortable-container');
+  if (!containers.length) return;
+  const SortableLib = await loadSortable();
+  containers.forEach((containerEl) => {
     const parentId = Number(containerEl.getAttribute('data-parent-id'));
-    const sort = Sortable.create(containerEl as HTMLElement, {
+    const sort = SortableLib.create(containerEl as HTMLElement, {
       animation: 150,
       handle: '.sub-drag',
       onEnd: async (evt) => {
@@ -711,10 +844,11 @@ async function confirmDeleteNoteCategory(cat: any) {
 }
 
 function initNoteCategorySortable() {
-  nextTick(() => {
+  nextTick(async () => {
     if (!noteCategoryListRef.value) return;
+    const SortableLib = await loadSortable();
     if (noteCategorySortable) noteCategorySortable.destroy();
-    noteCategorySortable = Sortable.create(noteCategoryListRef.value, {
+    noteCategorySortable = SortableLib.create(noteCategoryListRef.value, {
       animation: 150,
       handle: '.note-cat-drag',
       onEnd: async (evt) => {
@@ -1111,7 +1245,10 @@ async function confirmTotp() {
 async function registerPasskey() {
   registeringPasskey.value = true;
   try {
-    const { data: options } = await authApi.getWebAuthnRegisterOptions();
+    const [{ data: options }, { startRegistration }] = await Promise.all([
+      authApi.getWebAuthnRegisterOptions(),
+      import('@simplewebauthn/browser'),
+    ]);
     const regResult = await startRegistration(options);
     await authApi.verifyWebAuthnRegister(regResult);
     toast.success('Passkey 绑定成功');
@@ -1133,17 +1270,36 @@ const siteForm = ref({
   siteName: siteStore.siteName,
   siteDesc: siteStore.siteDesc,
   siteLogo: siteStore.siteLogo || '',
-  enableAi: (siteStore as any).enableAi ?? true,
-  enableNotes: (siteStore as any).enableNotes ?? true,
+  enableAi: siteStore.enableAi,
+  enableNotes: siteStore.enableNotes,
+  enableImgbed: siteStore.enableImgbed,
+  enableReminders: siteStore.enableReminders,
+  enableClipboard: siteStore.enableClipboard,
 });
 
-watch(() => [siteStore.siteName, siteStore.siteDesc, siteStore.siteLogo, (siteStore as any).enableAi, (siteStore as any).enableNotes], () => {
-  siteForm.value.siteName = siteStore.siteName;
-  siteForm.value.siteDesc = siteStore.siteDesc;
-  siteForm.value.siteLogo = siteStore.siteLogo || '';
-  siteForm.value.enableAi = (siteStore as any).enableAi ?? true;
-  siteForm.value.enableNotes = (siteStore as any).enableNotes ?? true;
-}, { immediate: true });
+watch(
+  () => [
+    siteStore.siteName,
+    siteStore.siteDesc,
+    siteStore.siteLogo,
+    siteStore.enableAi,
+    siteStore.enableNotes,
+    siteStore.enableImgbed,
+    siteStore.enableReminders,
+    siteStore.enableClipboard,
+  ],
+  () => {
+    siteForm.value.siteName = siteStore.siteName;
+    siteForm.value.siteDesc = siteStore.siteDesc;
+    siteForm.value.siteLogo = siteStore.siteLogo || '';
+    siteForm.value.enableAi = siteStore.enableAi;
+    siteForm.value.enableNotes = siteStore.enableNotes;
+    siteForm.value.enableImgbed = siteStore.enableImgbed;
+    siteForm.value.enableReminders = siteStore.enableReminders;
+    siteForm.value.enableClipboard = siteStore.enableClipboard;
+  },
+  { immediate: true }
+);
 
 async function handleLogoUpload(e: Event) {
   const target = e.target as HTMLInputElement;
@@ -1177,6 +1333,11 @@ async function saveSiteSettings() {
       site_name: siteForm.value.siteName,
       site_desc: siteForm.value.siteDesc,
       site_logo: siteForm.value.siteLogo,
+      enable_ai: siteForm.value.enableAi,
+      enable_notes: siteForm.value.enableNotes,
+      enable_imgbed: siteForm.value.enableImgbed,
+      enable_reminders: siteForm.value.enableReminders,
+      enable_clipboard: siteForm.value.enableClipboard,
     });
     toast.success('站点设置已保存并即时生效');
   } catch {
@@ -1434,6 +1595,7 @@ function handleLogout() {
 
 onMounted(() => {
   loadTabData(activeTab.value);
+  loadDeadLinkSettings();
   props.categories.filter(c => !c.parent_id).forEach(c => expandedCategories.value.push(c.id));
 });
 </script>
@@ -1527,6 +1689,86 @@ onMounted(() => {
               <span class="hidden sm:inline">添加书签</span>
               <span class="sm:hidden">添加</span>
             </Button>
+          </div>
+
+          <!-- 死链巡检与状态筛选栏 -->
+          <div class="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5 text-xs">
+            <div class="flex items-center gap-1 flex-wrap">
+              <Button
+                size="sm"
+                :variant="bookmarkStatusFilter === 'all' ? 'default' : 'ghost'"
+                class="h-6 px-2 text-[11px] cursor-pointer"
+                @click="bookmarkStatusFilter = 'all'"
+              >
+                全部 ({{ bookmarks.length }})
+              </Button>
+              <Button
+                size="sm"
+                :variant="bookmarkStatusFilter === 'offline' ? 'destructive' : 'ghost'"
+                class="h-6 px-2 text-[11px] cursor-pointer"
+                @click="bookmarkStatusFilter = 'offline'"
+              >
+                仅看失效 ({{ offlineBookmarkCount }})
+              </Button>
+              <Button
+                size="sm"
+                :variant="bookmarkStatusFilter === 'online' ? 'default' : 'ghost'"
+                class="h-6 px-2 text-[11px] cursor-pointer"
+                @click="bookmarkStatusFilter = 'online'"
+              >
+                正常
+              </Button>
+              <Button
+                size="sm"
+                :variant="bookmarkStatusFilter === 'unknown' ? 'default' : 'ghost'"
+                class="h-6 px-2 text-[11px] cursor-pointer"
+                @click="bookmarkStatusFilter = 'unknown'"
+              >
+                未检测
+              </Button>
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground select-none">
+                <Switch
+                  :checked="deadLinkSettings.enabled"
+                  :disabled="savingDeadLinkSettings"
+                  @update:checked="saveDeadLinkSettings({ enabled: $event })"
+                />
+                <span>定期巡检</span>
+              </label>
+              <select
+                v-if="deadLinkSettings.enabled"
+                :value="deadLinkSettings.intervalDays"
+                class="h-6 rounded border border-border bg-background px-1.5 text-[11px] text-foreground outline-none cursor-pointer"
+                @change="saveDeadLinkSettings({ intervalDays: Number(($event.target as HTMLSelectElement).value) })"
+              >
+                <option :value="1">每天</option>
+                <option :value="7">每周</option>
+                <option :value="14">每两周</option>
+                <option :value="30">每月</option>
+              </select>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                :disabled="checkingAllLinks"
+                @click="handleCheckAllBookmarks"
+              >
+                <Loader2 v-if="checkingAllLinks" class="h-3 w-3 animate-spin" />
+                <RotateCw v-else class="h-3 w-3" />
+                <span>{{ checkingAllLinks ? '检测中...' : '立即检测' }}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                @click="openBookmarkTrash"
+              >
+                <Trash2 class="h-3 w-3" />
+                <span>回收站</span>
+              </Button>
+            </div>
           </div>
 
           <!-- 批量操作工具栏 (选中项 >= 1 时直接呈现，移动端自适应) -->
@@ -2409,6 +2651,33 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- 功能模块显隐开关 -->
+            <div class="space-y-2 pt-1">
+              <label class="block text-xs font-medium text-foreground">侧边栏功能模块显示开关</label>
+              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
+                  <span>AI 对话</span>
+                  <Switch :checked="siteForm.enableAi" @update:checked="siteForm.enableAi = $event" />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
+                  <span>我的笔记</span>
+                  <Switch :checked="siteForm.enableNotes" @update:checked="siteForm.enableNotes = $event" />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
+                  <span>我的图床</span>
+                  <Switch :checked="siteForm.enableImgbed" @update:checked="siteForm.enableImgbed = $event" />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
+                  <span>待办提醒</span>
+                  <Switch :checked="siteForm.enableReminders" @update:checked="siteForm.enableReminders = $event" />
+                </label>
+                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
+                  <span>云剪贴板</span>
+                  <Switch :checked="siteForm.enableClipboard" @update:checked="siteForm.enableClipboard = $event" />
+                </label>
+              </div>
+            </div>
+
             <div class="flex justify-end pt-2">
               <Button
                 size="sm"
@@ -2574,6 +2843,11 @@ onMounted(() => {
               「导出完整备份」包含全站书签与分类、笔记及分享、AI 会话与模型配置、图床渠道与本地图片、待办与推送配置以及系统常规设置（不含登录密码凭据）；导入会自动识别完整项目备份、书签 JSON 或浏览器 HTML 文件并严格保持原有排序。
             </p>
           </div>
+
+          <Separator class="my-5" />
+
+          <!-- 4. 磁盘空间统计与孤儿文件瘦身 -->
+          <AdminStorageCleanup />
         </TabsContent>
 
         <!-- Tab 7：图床渠道配置与优先级排序 -->
@@ -2860,6 +3134,66 @@ onMounted(() => {
         <DialogFooter class="gap-2">
           <Button variant="outline" size="sm" @click="showNoteCategoryDialog = false">取消</Button>
           <Button size="sm" :disabled="!editingNoteCategory.name?.trim()" @click="saveNoteCategory">保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <!-- 书签 30 天回收站弹窗 -->
+    <Dialog :open="showBookmarkTrashDialog" @update:open="showBookmarkTrashDialog = $event">
+      <DialogContent class="w-[calc(100%-2rem)] max-w-[540px]">
+        <DialogHeader>
+          <DialogTitle>书签回收站（保留 30 天）</DialogTitle>
+          <DialogDescription class="text-xs text-muted-foreground">
+            已删除的书签会在回收站暂存 30 天，支持随时恢复或彻底删除。
+          </DialogDescription>
+        </DialogHeader>
+
+        <div class="max-h-[55vh] overflow-y-auto space-y-2 py-1 scrollbar-none">
+          <div v-if="loadingBookmarkTrash" class="py-10 text-center text-xs text-muted-foreground">
+            正在加载回收站...
+          </div>
+          <div v-else-if="bookmarkTrashItems.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+            回收站为空
+          </div>
+          <div
+            v-else
+            v-for="item in bookmarkTrashItems"
+            :key="item.id"
+            class="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-border/70 bg-card"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-medium text-foreground truncate">{{ item.title }}</div>
+              <div class="text-[11px] text-muted-foreground truncate">{{ item.url }}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer" @click="handleRestoreBookmark(item.id)">
+                恢复
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer"
+                @click="handlePermanentDeleteBookmark(item.id)"
+              >
+                彻底删除
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
+          <Button
+            v-if="bookmarkTrashItems.length > 0"
+            size="sm"
+            variant="outline"
+            class="h-8 text-xs text-destructive hover:text-destructive cursor-pointer"
+            @click="handleEmptyBookmarkTrash"
+          >
+            清空回收站
+          </Button>
+          <div v-else />
+          <Button size="sm" variant="secondary" class="h-8 text-xs cursor-pointer" @click="showBookmarkTrashDialog = false">
+            关闭
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

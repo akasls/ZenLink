@@ -98,7 +98,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       return reply.status(410).send({ error: '该分享链接已过期失效' });
     }
 
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [noteShare.note_id]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [noteShare.note_id]);
     if (!note) {
       return reply.status(404).send({ error: '原笔记已被删除' });
     }
@@ -222,7 +222,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     shareVerifyAttempts.delete(rateLimitKey);
     shareCodeAttempts.delete(code);
 
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [noteShare.note_id]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [noteShare.note_id]);
     if (!note) {
       return reply.status(404).send({ error: '原笔记已被删除' });
     }

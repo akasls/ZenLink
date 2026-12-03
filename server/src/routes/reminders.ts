@@ -15,6 +15,10 @@ import {
   dispatchReminderPush,
   verifyReminderActionCode,
   completeOrRenewReminderById,
+  getOrCreateIcsToken,
+  resetIcsToken,
+  verifyIcsToken,
+  generateRemindersIcs,
   type BillingCycle,
 } from '../services/reminder-service.js';
 
@@ -418,5 +422,43 @@ function isQuickActionRateLimited(ip: string): boolean {
     } catch (err: any) {
       return reply.status(400).send({ error: err?.message || '测试推送失败' });
     }
+  });
+
+  // 10. 获取 / 重置 iCalendar (.ics) 私密日历订阅链接
+  fastify.get('/api/reminders/ics-token', { preHandler: requireAuth }, async () => {
+    const token = getOrCreateIcsToken();
+    return { token, path: `/api/reminders/calendar/${token}.ics` };
+  });
+
+  fastify.post('/api/reminders/ics-token/reset', { preHandler: requireAuth }, async () => {
+    const token = resetIcsToken();
+    return { token, path: `/api/reminders/calendar/${token}.ics` };
+  });
+
+  // 11. 公开只读 iCalendar (.ics) 订阅源（通过高熵私密 Token 鉴权 + 频率限制，适配 Apple 日历 / Google Calendar）
+  const icsRateMap = new Map<string, number[]>();
+  fastify.get('/api/reminders/calendar/:token', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = request.ip || 'unknown';
+    const now = Date.now();
+    const list = (icsRateMap.get(ip) || []).filter((ts) => now - ts < 60_000);
+    if (list.length >= 30) {
+      return reply.status(429).send({ error: '日历订阅请求过于频繁，请稍后再试' });
+    }
+    list.push(now);
+    icsRateMap.set(ip, list);
+
+    const { token } = request.params as { token: string };
+    if (!verifyIcsToken(token)) {
+      return reply.status(404).send({ error: '无效的日历订阅链接' });
+    }
+
+    const icsText = generateRemindersIcs();
+    return reply
+      .status(200)
+      .header('Content-Type', 'text/calendar; charset=utf-8')
+      .header('Content-Disposition', 'inline; filename="zenlink-reminders.ics"')
+      .header('Cache-Control', 'private, no-cache')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(icsText);
   });
 }

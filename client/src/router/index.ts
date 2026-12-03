@@ -39,6 +39,12 @@ const router = createRouter({
       meta: { view: 'reminders' },
     },
     {
+      path: '/clipboard',
+      name: 'clipboard',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'clipboard' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),

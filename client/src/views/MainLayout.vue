@@ -28,22 +28,26 @@ const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vu
 const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
 const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
+const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
+const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
 
 const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const showLoginDialog = ref(false);
+const showCommandPalette = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders'>(
+const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean }>({
+const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean }>({
   notes: currentView.value === 'notes',
   ai: currentView.value === 'ai',
   imgbed: currentView.value === 'imgbed',
   reminders: currentView.value === 'reminders',
+  clipboard: currentView.value === 'clipboard',
 });
 let skipNextScrollRestore = false;
 
@@ -65,6 +69,7 @@ const viewScrollPositions: Record<string, number> = {
   ai: 0,
   imgbed: 0,
   reminders: 0,
+  clipboard: 0,
   admin: 0,
 };
 
@@ -80,6 +85,7 @@ function onChangeAppView(v: string) {
   if (v === 'ai') visitedViews.ai = true;
   if (v === 'imgbed') visitedViews.imgbed = true;
   if (v === 'reminders') visitedViews.reminders = true;
+  if (v === 'clipboard') visitedViews.clipboard = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
@@ -89,6 +95,7 @@ function onChangeAppView(v: string) {
     ai: '/ai',
     imgbed: '/imgbed',
     reminders: '/reminders',
+    clipboard: '/clipboard',
   };
   if (route.path !== (routes[v] || '/')) {
     router.push(routes[v] || '/');
@@ -101,6 +108,7 @@ watch(currentView, (newView, oldView) => {
   if (newView === 'ai') visitedViews.ai = true;
   if (newView === 'imgbed') visitedViews.imgbed = true;
   if (newView === 'reminders') visitedViews.reminders = true;
+  if (newView === 'clipboard') visitedViews.clipboard = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
   }
@@ -117,10 +125,13 @@ watch(currentView, (newView, oldView) => {
   });
 });
 
-// 监听快捷键 ⌘1/Ctrl+1 (导航), ⌘2/Ctrl+2 (AI对话), ⌘3/Ctrl+3 (我的笔记), ⌘4/Ctrl+4 (我的图床), ⌘5/Ctrl+5 (待办提醒), ⌘,/Ctrl+, (设置)
+// 监听快捷键 ⌘K/Ctrl+K (全局搜索), ⌘1-6 (各模块), ⌘,/Ctrl+, (设置)
 function handleGlobalShortcuts(e: KeyboardEvent) {
   if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
-    if (e.key === '1') {
+    if (e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      showCommandPalette.value = !showCommandPalette.value;
+    } else if (e.key === '1') {
       e.preventDefault();
       onChangeAppView('home');
     } else if (e.key === '2' && siteStore.enableAi) {
@@ -129,12 +140,15 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
     } else if (e.key === '3' && siteStore.enableNotes) {
       e.preventDefault();
       onChangeAppView('notes');
-    } else if (e.key === '4') {
+    } else if (e.key === '4' && siteStore.enableImgbed) {
       e.preventDefault();
       onChangeAppView('imgbed');
-    } else if (e.key === '5') {
+    } else if (e.key === '5' && siteStore.enableReminders) {
       e.preventDefault();
       onChangeAppView('reminders');
+    } else if (e.key === '6' && siteStore.enableClipboard) {
+      e.preventDefault();
+      onChangeAppView('clipboard');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -172,6 +186,20 @@ const notesPanelRef = ref<any>(null);
 const aiChatPanelRef = ref<any>(null);
 const imageHostPanelRef = ref<any>(null);
 const remindersPanelRef = ref<any>(null);
+const clipboardPanelRef = ref<any>(null);
+const clipboardData = ref<{
+  total: number;
+  textCount: number;
+  imageCount: number;
+  fileCount: number;
+  activeType: 'all' | 'text' | 'image' | 'file';
+}>({
+  total: 0,
+  textCount: 0,
+  imageCount: 0,
+  fileCount: 0,
+  activeType: 'all',
+});
 const reminderData = ref({
   stats: {
     totalPending: 0,
@@ -503,10 +531,12 @@ onUnmounted(() => {
       :selected-imgbed-category-id="imgbedData.selectedCategoryId"
       :reminder-stats="reminderData.stats"
       :selected-reminder-filter="reminderData.activeFilter"
+      :clipboard-stats="clipboardData"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
       @login="onOpenLogin"
+      @open-command-palette="showCommandPalette = true"
       @create-note="notesPanelRef?.createNote()"
       @select-note="(n) => notesPanelRef?.selectNote(n)"
       @filter-note-tag="(t) => notesPanelRef?.filterByTag(t)"
@@ -530,6 +560,9 @@ onUnmounted(() => {
       @select-reminder-filter="(f) => remindersPanelRef?.selectFilter(f)"
       @create-reminder="remindersPanelRef?.openCreate()"
       @search-reminder="(q) => remindersPanelRef?.setSearchQuery(q)"
+      @select-clipboard-type="(t) => clipboardPanelRef?.selectType(t)"
+      @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
+      @upload-clipboard="clipboardPanelRef?.triggerUpload()"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -704,6 +737,13 @@ onUnmounted(() => {
             :active="currentView === 'reminders'"
             @state-change="(s) => reminderData = s"
           />
+          <ClipboardPanel
+            v-if="visitedViews.clipboard"
+            ref="clipboardPanelRef"
+            v-show="currentView === 'clipboard'"
+            :active="currentView === 'clipboard'"
+            @state-change="(s) => clipboardData = s"
+          />
         </div>
       </SidebarInset>
 
@@ -711,5 +751,12 @@ onUnmounted(() => {
       <AddBookmarkDialog v-if="showAddDialog" v-model:visible="showAddDialog" :categories="categories" @saved="onSaved" />
       <EditBookmarkDialog v-if="showEditDialog" v-model:visible="showEditDialog" :bookmark="editingBookmark" :categories="categories" @saved="onSaved" />
       <LoginDialog v-if="showLoginDialog" v-model:visible="showLoginDialog" :target-view="pendingTargetView" @success="onLoginSuccess" />
+      <CommandPalette
+        v-model:open="showCommandPalette"
+        :bookmarks="bookmarks"
+        @navigate="(v) => onChangeAppView(v)"
+        @open-note="(n) => notesPanelRef?.selectNote(n)"
+        @open-add-bookmark="showAddDialog = true"
+      />
   </SidebarProvider>
 </template>

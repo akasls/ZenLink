@@ -27,6 +27,9 @@ const settingsUpdateSchema = z.object({
   theme_primary_color: z.string().max(32).regex(/^#[0-9a-fA-F]{3,8}$/, '主题色格式不合法').optional(),
   enable_ai: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_notes: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_imgbed: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_reminders: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_clipboard: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
 });
 
 const storageSettingsSchema = z.object({
@@ -57,6 +60,9 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'theme_primary_color',
     'enable_ai',
     'enable_notes',
+    'enable_imgbed',
+    'enable_reminders',
+    'enable_clipboard',
   ]);
 
   // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存）
@@ -79,6 +85,9 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       theme_primary_color: '#18181b',
       enable_ai: 'true',
       enable_notes: 'true',
+      enable_imgbed: 'true',
+      enable_reminders: 'true',
+      enable_clipboard: 'true',
     };
     for (const row of rows) {
       if (PUBLIC_SETTING_KEYS.has(row.key)) {
@@ -91,7 +100,20 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   // 2. 保存站点设置（需要管理员登录）
   fastify.post('/api/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = settingsUpdateSchema.parse(request.body || {});
-    const { site_name, site_logo, site_desc, default_engine, search_bg_mode, search_bg_image, theme_primary_color, enable_ai, enable_notes } = body;
+    const {
+      site_name,
+      site_logo,
+      site_desc,
+      default_engine,
+      search_bg_mode,
+      search_bg_image,
+      theme_primary_color,
+      enable_ai,
+      enable_notes,
+      enable_imgbed,
+      enable_reminders,
+      enable_clipboard,
+    } = body;
 
     if (site_name !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_name', String(site_name)]);
@@ -119,6 +141,15 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     if (enable_notes !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_notes', String(enable_notes)]);
+    }
+    if (enable_imgbed !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_imgbed', String(enable_imgbed)]);
+    }
+    if (enable_reminders !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_reminders', String(enable_reminders)]);
+    }
+    if (enable_clipboard !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_clipboard', String(enable_clipboard)]);
     }
 
     bumpCacheVersion('settings');

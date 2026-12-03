@@ -234,167 +234,145 @@
         }
       }
 
-      /* 悬浮翻译面板卡片 */
+      /* 悬浮翻译面板卡片（极简自适应宽高，短词紧凑小巧，长文平滑扩展滚动） */
       #zenlink-card {
         position: fixed !important;
         display: none;
         flex-direction: column;
         z-index: 2147483647 !important;
-        width: 360px;
-        max-width: calc(100vw - 24px);
-        max-height: min(520px, calc(100vh - 24px)) !important;
+        width: fit-content;
+        min-width: 148px;
+        max-width: min(360px, calc(100vw - 24px));
+        max-height: min(380px, calc(100vh - 24px)) !important;
         background: #ffffff;
-        border-radius: 12px;
+        border-radius: 10px;
         border: 1px solid #e4e4e7;
-        box-shadow: 0 16px 36px -4px rgba(0, 0, 0, 0.18), 0 6px 14px rgba(0, 0, 0, 0.08);
+        box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.16), 0 4px 10px rgba(0, 0, 0, 0.06);
         overflow: hidden;
-        animation: zenlinkFadeIn 0.16s ease-out;
+        animation: zenlinkFadeIn 0.14s ease-out;
         box-sizing: border-box !important;
       }
       @media (prefers-color-scheme: dark) {
         #zenlink-card {
-          background: #09090b;
+          background: #111113;
           border-color: #27272a;
-          box-shadow: 0 16px 40px -4px rgba(0, 0, 0, 0.65), 0 6px 16px rgba(0, 0, 0, 0.4);
+          box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.65), 0 4px 12px rgba(0, 0, 0, 0.4);
           color: #fafafa;
         }
       }
 
       @keyframes zenlinkFadeIn {
-        from { opacity: 0; transform: translateY(6px) scale(0.98); }
+        from { opacity: 0; transform: translateY(4px) scale(0.98); }
         to { opacity: 1; transform: translateY(0) scale(1); }
       }
 
-      /* 顶栏 */
+      /* 极简顶栏（仅保留小巧译向标记与复制/关闭图标） */
       .zenlink-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 8px 12px;
-        background: #fafafa;
-        border-bottom: 1px solid #e4e4e7;
+        gap: 10px;
+        padding: 5px 8px 4px 10px;
+        border-bottom: 1px solid rgba(228, 228, 231, 0.65);
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-header {
-          background: #18181b;
-          border-color: #27272a;
+          border-color: rgba(39, 39, 42, 0.85);
         }
       }
       .zenlink-brand {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 6px;
-        font-size: 11px;
-        font-weight: 600;
-        color: #18181b;
+        gap: 5px;
+        font-size: 10.5px;
+        font-weight: 500;
+        color: #71717a;
+        white-space: nowrap;
       }
       @media (prefers-color-scheme: dark) {
         .zenlink-brand {
-          color: #fafafa;
+          color: #a1a1aa;
         }
       }
-      .zenlink-brand svg {
-        width: 14px;
-        height: 14px;
-        fill: currentColor;
+      .zenlink-header-actions {
+        display: inline-flex;
+        align-items: center;
+        gap: 2px;
+        flex-shrink: 0;
       }
-
+      .zenlink-icon-btn,
       .zenlink-close-btn {
-        width: 22px;
-        height: 22px;
-        border-radius: 6px;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
         border: none;
         background: transparent;
         color: #71717a;
         cursor: pointer;
-        display: flex;
+        display: inline-flex;
         align-items: center;
         justify-content: center;
-        font-size: 16px;
+        font-size: 14px;
         line-height: 1;
-        transition: all 0.15s;
+        padding: 0;
+        transition: color 0.14s, background 0.14s;
       }
+      .zenlink-icon-btn svg {
+        width: 12px;
+        height: 12px;
+        fill: currentColor;
+      }
+      .zenlink-icon-btn:hover,
       .zenlink-close-btn:hover {
         color: #09090b;
         background: #f4f4f5;
       }
       @media (prefers-color-scheme: dark) {
+        .zenlink-icon-btn:hover,
         .zenlink-close-btn:hover {
           color: #fafafa;
           background: #27272a;
         }
       }
 
-      /* 正文区 (支持多个引擎结果对比滚动展示) */
+      /* 正文区：紧凑自适应，长文本平滑滚动 */
       .zenlink-body {
-        padding: 10px 12px;
+        padding: 8px 11px 9px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
-        gap: 8px;
-        max-height: calc(min(520px, 100vh - 24px) - 95px) !important;
+        gap: 6px;
+        max-height: calc(min(380px, 100vh - 24px) - 34px) !important;
         box-sizing: border-box !important;
       }
-      .zenlink-source-box {
-        padding: 6px 8px;
-        border-radius: 6px;
-        background: #f4f4f5;
-        font-size: 11px;
-        color: #71717a;
-        line-height: 1.4;
-        word-break: break-word;
-        max-height: 60px;
-        overflow-y: auto;
-      }
-      @media (prefers-color-scheme: dark) {
-        .zenlink-source-box {
-          background: #18181b;
-          color: #a1a1aa;
-        }
-      }
 
-      /* 单个翻译引擎结果卡片 */
-      .zenlink-engine-card {
-        border-radius: 8px;
-        background: #fafafa;
-        border: 1px solid #e4e4e7;
-        padding: 8px 10px;
+      /* 引擎结果条目（单引擎无冗余壳子，多引擎细分割线分隔） */
+      .zenlink-engine-item {
         display: flex;
         flex-direction: column;
-        gap: 4px;
+        gap: 3px;
+      }
+      .zenlink-engine-item + .zenlink-engine-item {
+        padding-top: 6px;
+        border-top: 1px solid rgba(228, 228, 231, 0.75);
       }
       @media (prefers-color-scheme: dark) {
-        .zenlink-engine-card {
-          background: #18181b;
-          border-color: #27272a;
+        .zenlink-engine-item + .zenlink-engine-item {
+          border-color: rgba(39, 39, 42, 0.85);
         }
       }
       .zenlink-engine-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 11px;
+        gap: 8px;
+        font-size: 10px;
         font-weight: 600;
-        margin-bottom: 2px;
-      }
-      .zenlink-engine-tag {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        color: #18181b;
-      }
-      .zenlink-engine-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #18181b;
+        color: #71717a;
       }
       @media (prefers-color-scheme: dark) {
-        .zenlink-engine-tag {
-          color: #fafafa;
-        }
-        .zenlink-engine-dot {
-          background: #fafafa;
+        .zenlink-engine-header {
+          color: #a1a1aa;
         }
       }
       .zenlink-subcopy-btn {
@@ -403,12 +381,12 @@
         cursor: pointer;
         font-size: 10px;
         color: #71717a;
-        padding: 2px 5px;
+        padding: 1px 4px;
         border-radius: 4px;
         display: inline-flex;
         align-items: center;
-        gap: 3px;
-        transition: all 0.15s;
+        gap: 2px;
+        transition: color 0.14s, background 0.14s;
       }
       .zenlink-subcopy-btn:hover {
         color: #09090b;
@@ -420,15 +398,10 @@
           background: #27272a;
         }
       }
-      .zenlink-subcopy-btn svg {
-        width: 10px;
-        height: 10px;
-        fill: currentColor;
-      }
 
       .zenlink-engine-content {
         font-size: 13px;
-        line-height: 1.55;
+        line-height: 1.5;
         color: #09090b;
         word-break: break-word;
         user-select: text;
@@ -441,17 +414,17 @@
       }
 
       .zenlink-loading {
-        display: flex;
+        display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 6px;
         color: #71717a;
         font-size: 12px;
-        padding: 6px 0;
+        white-space: nowrap;
       }
       .zenlink-spinner {
-        width: 13px;
-        height: 13px;
-        border: 2px solid #e4e4e7;
+        width: 12px;
+        height: 12px;
+        border: 1.8px solid #e4e4e7;
         border-top-color: #18181b;
         border-radius: 50%;
         animation: zenlinkSpin 0.7s linear infinite;
@@ -470,82 +443,17 @@
         color: #dc2626;
         font-size: 12px;
         line-height: 1.4;
-        padding: 8px 0;
       }
       .zenlink-retry-btn {
         margin-top: 4px;
         display: inline-block;
-        padding: 3px 8px;
+        padding: 2px 7px;
         font-size: 11px;
         border-radius: 4px;
         border: 1px solid #dc2626;
         background: transparent;
         color: #dc2626;
         cursor: pointer;
-      }
-
-      /* 底栏 */
-      .zenlink-footer {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 8px 12px;
-        background: #fafafa;
-        border-top: 1px solid #e4e4e7;
-      }
-      @media (prefers-color-scheme: dark) {
-        .zenlink-footer {
-          background: #18181b;
-          border-color: #27272a;
-        }
-      }
-      .zenlink-target-badge {
-        font-size: 10px;
-        font-weight: 500;
-        padding: 2px 6px;
-        border-radius: 4px;
-        background: #f4f4f5;
-        color: #52525b;
-      }
-      @media (prefers-color-scheme: dark) {
-        .zenlink-target-badge {
-          background: #27272a;
-          color: #d4d4d8;
-        }
-      }
-      .zenlink-action-btn {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        padding: 4px 10px;
-        border-radius: 6px;
-        border: 1px solid #e4e4e7;
-        background: #ffffff;
-        color: #18181b;
-        font-size: 11px;
-        font-weight: 500;
-        cursor: pointer;
-        transition: all 0.15s;
-      }
-      .zenlink-action-btn:hover {
-        border-color: #a1a1aa;
-        background: #f4f4f5;
-      }
-      .zenlink-action-btn svg {
-        width: 12px;
-        height: 12px;
-        fill: currentColor;
-      }
-      @media (prefers-color-scheme: dark) {
-        .zenlink-action-btn {
-          background: #18181b;
-          border-color: #27272a;
-          color: #fafafa;
-        }
-        .zenlink-action-btn:hover {
-          border-color: #52525b;
-          background: #27272a;
-        }
       }
 
       /* 页面内悬浮添加书签模态框 */
@@ -819,28 +727,22 @@
       </svg>
     `;
 
-    // 悬浮翻译卡片
+    // 悬浮翻译卡片（极简版：去重原文与冗长底栏，短文本紧凑小巧，长文自动扩展）
     const card = document.createElement('div');
     card.id = 'zenlink-card';
     card.className = 'zenlink-font';
     card.innerHTML = `
       <div class="zenlink-header">
-        <div class="zenlink-brand">
-          <svg viewBox="0 0 24 24"><path d="M12.87 15.07l-2.54-2.51.03-.08c1.74-1.94 2.98-4.17 3.71-6.49H17V4h-7V2H8v2H1v1.99h11.17C11.5 7.92 10.44 9.75 9 11.35 8.07 10.32 7.3 9.19 6.69 8h-2c.73 1.63 1.73 3.17 2.98 4.56l-5.09 5.02L4 19l5-5 3.11 3.11.76-2.04zM18.5 10h-2L12 22h2l1.12-3h4.75L21 22h2l-4.5-12zm-2.62 7l1.62-4.33L19.12 17h-3.24z"/></svg>
-          <span>ZenLink 划词翻译</span>
+        <span id="zenlink-lang-badge" class="zenlink-brand">译文</span>
+        <div class="zenlink-header-actions">
+          <button id="zenlink-copy-all-btn" class="zenlink-icon-btn" title="复制译文">
+            <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+          </button>
+          <button id="zenlink-close-btn" class="zenlink-close-btn" title="关闭 (Esc)">&times;</button>
         </div>
-        <button id="zenlink-close-btn" class="zenlink-close-btn" title="关闭 (Esc)">&times;</button>
       </div>
       <div class="zenlink-body">
-        <div id="zenlink-source-preview" class="zenlink-source-box"></div>
-        <div id="zenlink-results-list" style="display: flex; flex-direction: column; gap: 8px;"></div>
-      </div>
-      <div class="zenlink-footer">
-        <span id="zenlink-lang-badge" class="zenlink-target-badge">目标语言</span>
-        <button id="zenlink-copy-all-btn" class="zenlink-action-btn" title="复制全部翻译结果">
-          <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-          <span id="zenlink-copy-all-text">复制全部</span>
-        </button>
+        <div id="zenlink-results-list" style="display: flex; flex-direction: column; gap: 6px;"></div>
       </div>
     `;
 
@@ -901,11 +803,9 @@
 
     // 内部 DOM 引用 (划词翻译)
     const closeBtn = shadow.getElementById('zenlink-close-btn');
-    const sourcePreview = shadow.getElementById('zenlink-source-preview');
     const resultsList = shadow.getElementById('zenlink-results-list');
     const langBadge = shadow.getElementById('zenlink-lang-badge');
     const copyAllBtn = shadow.getElementById('zenlink-copy-all-btn');
-    const copyAllText = shadow.getElementById('zenlink-copy-all-text');
 
     // 内部 DOM 引用 (添加书签悬浮卡片)
     const modalCloseBtn = shadow.getElementById('zenlink-modal-close-btn');
@@ -1060,6 +960,33 @@
       e.stopPropagation();
     });
 
+    // 按实际自适应渲染尺寸重新定位卡片，确保不超出屏幕四边
+    function repositionCard() {
+      if (!lastSelectionRect || card.style.display === 'none') return;
+      const winW = window.innerWidth;
+      const winH = window.innerHeight;
+      const rect = card.getBoundingClientRect();
+      const cardW = rect.width || 180;
+      const cardH = Math.min(rect.height || 80, winH - 24);
+
+      let cardX = lastSelectionRect.left;
+      if (cardX + cardW > winW - 12) cardX = winW - cardW - 12;
+      if (cardX < 12) cardX = 12;
+
+      const spaceBelow = winH - lastSelectionRect.bottom - 12;
+      const spaceAbove = lastSelectionRect.top - 12;
+      let cardY = lastSelectionRect.bottom + 8;
+
+      if (spaceBelow < cardH && spaceAbove > spaceBelow) {
+        cardY = Math.max(12, lastSelectionRect.top - cardH - 8);
+      } else if (cardY + cardH > winH - 12) {
+        cardY = Math.max(12, winH - cardH - 12);
+      }
+
+      card.style.left = `${Math.round(cardX)}px`;
+      card.style.top = `${Math.round(cardY)}px`;
+    }
+
     // 点击浮动小图标触发翻译卡片
     floatBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1067,69 +994,36 @@
 
       if (!currentSelectedText || !lastSelectionRect) return;
 
-      const cardWidth = 360;
-      const winW = window.innerWidth;
-      const winH = window.innerHeight;
-
-      let cardX = lastSelectionRect.left;
-      if (cardX + cardWidth > winW - 12) cardX = winW - cardWidth - 12;
-      if (cardX < 12) cardX = 12;
-
-      // 预先显示以测量卡片真实渲染高度
       card.style.display = 'flex';
       card.style.visibility = 'hidden';
 
-      const cardHeight = Math.min(card.offsetHeight || 360, winH - 24);
-      const spaceBelow = winH - lastSelectionRect.bottom - 12;
-      const spaceAbove = lastSelectionRect.top - 12;
-
-      let cardY = lastSelectionRect.bottom + 8;
-
-      // 智能判断翻转至选区上方或贴紧屏幕下边缘
-      if (spaceBelow < cardHeight && spaceAbove > spaceBelow) {
-        // 上方空间更充足，翻转到选区上方
-        cardY = Math.max(12, lastSelectionRect.top - cardHeight - 8);
-      } else {
-        // 处于下方，若卡片超出视口下界，自动上移留出 12px 安全底距
-        if (cardY + cardHeight > winH - 12) {
-          cardY = Math.max(12, winH - cardHeight - 12);
-        }
-      }
-
-      card.style.left = `${Math.round(cardX)}px`;
-      card.style.top = `${Math.round(cardY)}px`;
-      card.style.visibility = 'visible';
-
-      // 填充原文预览
-      sourcePreview.textContent = currentSelectedText;
-
       executeTranslation(currentSelectedText, activeProviders);
+
+      repositionCard();
+      card.style.visibility = 'visible';
     });
 
     // 执行多引擎翻译请求
     function executeTranslation(text, providers) {
       const currentProviders = Array.isArray(providers) && providers.length > 0 ? providers : ['google'];
+      const isMulti = currentProviders.length > 1;
 
-      // 初始化各引擎加载状态骨架卡片
+      // 初始化紧凑加载状态（单引擎隐藏引擎头，界面极简）
       let listHtml = '';
       currentProviders.forEach((p) => {
         const safeP = escapeText(p);
         listHtml += `
-          <div class="zenlink-engine-card" id="zenlink-card-${safeP}">
-            <div class="zenlink-engine-header">
-              <div class="zenlink-engine-tag">
-                <span class="zenlink-engine-dot"></span>
+          <div class="zenlink-engine-item" id="zenlink-card-${safeP}">
+            ${isMulti ? `
+              <div class="zenlink-engine-header">
                 <span>${escapeText(getProviderName(p))}</span>
+                <button class="zenlink-subcopy-btn" data-provider="${safeP}" title="复制此结果">复制</button>
               </div>
-              <button class="zenlink-subcopy-btn" data-provider="${safeP}" title="复制此结果">
-                <svg viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
-                <span>复制</span>
-              </button>
-            </div>
+            ` : ''}
             <div class="zenlink-engine-content" id="zenlink-content-${safeP}">
               <div class="zenlink-loading">
                 <div class="zenlink-spinner"></div>
-                <span>正在请求翻译...</span>
+                <span>翻译中...</span>
               </div>
             </div>
           </div>
@@ -1139,7 +1033,9 @@
 
       const hasChinese = /[\u4e00-\u9fa5]/.test(text);
       const targetLang = hasChinese ? 'en' : 'zh-CN';
-      langBadge.textContent = targetLang === 'zh-CN' ? '译为 中文' : '译为 英文';
+      langBadge.textContent = isMulti
+        ? (targetLang === 'zh-CN' ? '译为中文' : '译为英文')
+        : `${getProviderShortName(currentProviders[0])} · ${targetLang === 'zh-CN' ? '中文' : '英文'}`;
 
       chrome.runtime.sendMessage(
         {
@@ -1161,6 +1057,7 @@
             if (retryBtn) {
               retryBtn.addEventListener('click', () => executeTranslation(text, currentProviders));
             }
+            requestAnimationFrame(repositionCard);
             return;
           }
 
@@ -1178,45 +1075,46 @@
             }
           });
 
-          // 绑定每个卡片的独立复制按钮
+          // 多引擎独立复制按钮绑定
           shadow.querySelectorAll('.zenlink-subcopy-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
               const p = btn.dataset.provider;
               const targetRes = lastResults.find((x) => x.provider === p && x.success);
               if (targetRes && targetRes.translation) {
                 navigator.clipboard.writeText(targetRes.translation).then(() => {
-                  const label = btn.querySelector('span');
-                  if (label) {
-                    const old = label.textContent;
-                    label.textContent = '已复制 ✓';
-                    btn.style.color = '#10b981';
-                    setTimeout(() => {
-                      label.textContent = old;
-                      btn.style.color = '';
-                    }, 1500);
-                  }
+                  const old = btn.textContent;
+                  btn.textContent = '已复制';
+                  btn.style.color = '#10b981';
+                  setTimeout(() => {
+                    btn.textContent = old;
+                    btn.style.color = '';
+                  }, 1400);
                 });
               }
             });
           });
 
-          // 动态防遮挡：当多引擎结果渲染导致卡片变高时，若触及底部则平滑上移
-          setTimeout(() => {
-            const currentRect = card.getBoundingClientRect();
-            if (currentRect.bottom > window.innerHeight - 12) {
-              const newTop = Math.max(12, window.innerHeight - currentRect.height - 12);
-              card.style.top = `${Math.round(newTop)}px`;
-            }
-          }, 30);
+          // 译文渲染后根据最新自适应宽高重新防遮挡定位
+          requestAnimationFrame(repositionCard);
         }
       );
+    }
+
+    function getProviderShortName(provider) {
+      switch (provider) {
+        case 'microsoft': return '微软';
+        case 'baidu': return '百度';
+        case 'ai': return 'AI';
+        case 'google':
+        default: return '谷歌';
+      }
     }
 
     function getProviderName(provider) {
       switch (provider) {
         case 'microsoft': return '微软 (Microsoft)';
         case 'baidu': return '百度 (Baidu)';
-        case 'ai': return 'ZenLink AI 智能';
+        case 'ai': return 'ZenLink AI';
         case 'google':
         default: return '谷歌 (Google)';
       }
@@ -1232,24 +1130,22 @@
       }[m]));
     }
 
-    // 复制全部翻译结果
+    // 顶栏一键复制（单引擎直复纯译文，多引擎合并复制）
     copyAllBtn.addEventListener('click', () => {
       const validResults = lastResults.filter((r) => r.success && r.translation);
       if (validResults.length === 0) return;
 
-      const combinedText = validResults
-        .map((r) => `【${getProviderName(r.provider)}】\n${r.translation}`)
-        .join('\n\n');
+      const combinedText = validResults.length === 1
+        ? validResults[0].translation
+        : validResults.map((r) => `【${getProviderName(r.provider)}】\n${r.translation}`).join('\n\n');
 
       navigator.clipboard.writeText(combinedText).then(() => {
-        copyAllText.textContent = '已复制全部 ✓';
         copyAllBtn.style.color = '#10b981';
-        copyAllBtn.style.borderColor = '#10b981';
+        copyAllBtn.title = '已复制 ✓';
         setTimeout(() => {
-          copyAllText.textContent = '复制全部';
           copyAllBtn.style.color = '';
-          copyAllBtn.style.borderColor = '';
-        }, 1800);
+          copyAllBtn.title = '复制译文';
+        }, 1500);
       });
     });
 

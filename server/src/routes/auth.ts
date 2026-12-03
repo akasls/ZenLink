@@ -27,13 +27,17 @@ import {
   pollTelegramLoginRequest,
   cancelTelegramLoginRequest,
   handleTelegramLoginCallback,
+  dispatchNewDeviceLoginAlert,
   MIN_TEMP_SESSION_MINUTES,
   MAX_TEMP_SESSION_MINUTES,
 } from '../services/tg-auth-service.js';
 import {
   pollTelegramCallbacksOnce,
   registerTelegramLoginCallbackHandler,
+  registerTelegramInboundMessageHandler,
 } from '../services/reminder-service.js';
+import { handleTelegramInboundMessage } from '../services/tg-bot-commands.js';
+import { recordAuditLog, listAuditLogs, clearAuditLogs } from '../services/audit-service.js';
 
 // WebAuthn 配置
 const RP_NAME = 'ZenLink';
@@ -146,8 +150,9 @@ const authCleanupTimer = setInterval(() => {
 authCleanupTimer.unref();
 
 export default async function authRoutes(fastify: FastifyInstance): Promise<void> {
-  // 注册 Telegram 登录审批回调处理器
+  // 注册 Telegram 登录审批回调与双向随手记消息处理器
   registerTelegramLoginCallbackHandler(handleTelegramLoginCallback);
+  registerTelegramInboundMessageHandler(handleTelegramInboundMessage);
 
   function issueAuthSession(
     request: FastifyRequest,
@@ -198,6 +203,27 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       sameSite: 'lax',
       secure: request.protocol === 'https',
       maxAge: ttlSeconds,
+    });
+
+    // 异步发送新设备登录告警（不阻塞登录响应，支持 TG / Bark）
+    if (secSettings.login_alert_enabled) {
+      dispatchNewDeviceLoginAlert({
+        username: user.username,
+        deviceName,
+        ipAddress,
+        loginMethod,
+        isTemporary: Boolean(temporary),
+        tempMinutes: secSettings.temp_session_minutes,
+      }).catch(() => {});
+    }
+
+    recordAuditLog({
+      action: `login_${loginMethod}`,
+      status: 'success',
+      actor: user.username,
+      ip: ipAddress,
+      deviceName,
+      detail: temporary ? `临时会话 (${secSettings.temp_session_minutes} 分钟)` : '标准会话 (7 天)',
     });
 
     return {
@@ -253,6 +279,14 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       bcrypt.compareSync(body.password, DUMMY_BCRYPT_HASH);
       recordAttemptFailure(loginAttempts, clientIp);
       recordUsernameFailure(userAttemptKey);
+      recordAuditLog({
+        action: 'login_failed',
+        status: 'failed',
+        actor: body.username,
+        ip: clientIp,
+        deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+        detail: '用户名或密码错误',
+      });
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
@@ -260,6 +294,14 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     if (!validPassword) {
       recordAttemptFailure(loginAttempts, clientIp);
       const failCount = recordUsernameFailure(userAttemptKey);
+      recordAuditLog({
+        action: 'login_failed',
+        status: 'failed',
+        actor: user.username,
+        ip: clientIp,
+        deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+        detail: '密码校验失败',
+      });
       // 分布式爆破时仅对失败请求施加温和退避延迟（非测试环境），不锁死正常 IP 管理员登录
       if (process.env.NODE_ENV !== 'test' && failCount >= 20) {
         await new Promise((r) => setTimeout(r, Math.min(2000, (failCount - 19) * 200)));
@@ -703,6 +745,14 @@ function getWebAuthnContext(request: any) {
     );
     removeInitialPasswordFile();
     saveDatabase();
+    recordAuditLog({
+      action: 'password_changed',
+      status: 'success',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip || 'unknown',
+      deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+      detail: '修改管理员密码并注销全部旧设备会话',
+    });
 
     return { success: true, message: '密码已修改，所有既有设备会话已安全注销' };
   });
@@ -861,6 +911,8 @@ function getWebAuthnContext(request: any) {
 
   const securitySettingsSchema = z.object({
     tg_login_enabled: z.boolean().optional(),
+    tg_bot_commands_enabled: z.boolean().optional(),
+    login_alert_enabled: z.boolean().optional(),
     temp_session_minutes: z
       .number()
       .int('临时会话时长必须为整数分钟')
@@ -953,6 +1005,14 @@ function getWebAuthnContext(request: any) {
       [id, userId]
     );
     saveDatabase();
+    recordAuditLog({
+      action: 'session_revoked',
+      status: 'success',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip || 'unknown',
+      deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+      detail: `强制下线设备会话 ${id.slice(0, 8)}`,
+    });
 
     const isSelf = Boolean(currentSid && id === currentSid);
     if (isSelf) {
@@ -982,6 +1042,36 @@ function getWebAuthnContext(request: any) {
       );
     }
     saveDatabase();
+    recordAuditLog({
+      action: 'sessions_revoked_others',
+      status: 'success',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip || 'unknown',
+      deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+      detail: `强制下线其他全部设备（共 ${res?.changes || 0} 台）`,
+    });
     return { success: true, revokedCount: res?.changes || 0 };
+  });
+
+  // ==================== 安全审计日志（保留最近 200 条） ====================
+
+  fastify.get('/api/auth/audit-logs', { preHandler: [requireAuth] }, async (request) => {
+    const q = (request.query || {}) as { limit?: string };
+    const lim = q.limit ? Number(q.limit) : 80;
+    const logs = listAuditLogs(Number.isFinite(lim) ? lim : 80);
+    return { logs };
+  });
+
+  fastify.delete('/api/auth/audit-logs', { preHandler: [requireAuth] }, async (request) => {
+    clearAuditLogs();
+    recordAuditLog({
+      action: 'audit_logs_cleared',
+      status: 'success',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip || 'unknown',
+      deviceName: parseDeviceName(String(request.headers['user-agent'] || '')),
+      detail: '手动清空历史安全审计日志',
+    });
+    return { success: true };
   });
 }

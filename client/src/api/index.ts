@@ -35,8 +35,22 @@ export default api;
 
 export interface AuthSecuritySettings {
   tg_login_enabled: boolean;
+  tg_bot_commands_enabled: boolean;
+  login_alert_enabled: boolean;
   temp_session_minutes: number;
   tg_bot_configured: boolean;
+  notify_any_configured: boolean;
+}
+
+export interface AuditLogItem {
+  id: number;
+  action: string;
+  status: 'success' | 'failed' | 'blocked';
+  actor: string;
+  ip_address: string;
+  device_name: string;
+  detail: string;
+  created_at: string;
 }
 
 export interface UserDeviceSession {
@@ -110,8 +124,14 @@ export const authApi = {
   getSecuritySettings() {
     return api.get<{ settings: AuthSecuritySettings }>('/auth/security-settings');
   },
-  saveSecuritySettings(data: { tg_login_enabled?: boolean; temp_session_minutes?: number }) {
+  saveSecuritySettings(data: { tg_login_enabled?: boolean; tg_bot_commands_enabled?: boolean; login_alert_enabled?: boolean; temp_session_minutes?: number }) {
     return api.post<{ success: boolean; settings: AuthSecuritySettings }>('/auth/security-settings', data);
+  },
+  getAuditLogs(limit = 80) {
+    return api.get<{ logs: AuditLogItem[] }>('/auth/audit-logs', { params: { limit } });
+  },
+  clearAuditLogs() {
+    return api.delete<{ success: boolean }>('/auth/audit-logs');
   },
   getSessions() {
     return api.get<{ sessions: UserDeviceSession[]; currentSessionId: string | null }>('/auth/sessions');
@@ -142,6 +162,18 @@ export const bookmarkApi = {
   delete(id: number) {
     return api.delete(`/bookmarks/${id}`);
   },
+  getTrash() {
+    return api.get<{ bookmarks: any[] }>('/bookmarks/trash');
+  },
+  restore(id: number) {
+    return api.post(`/bookmarks/${id}/restore`);
+  },
+  permanentDelete(id: number) {
+    return api.delete(`/bookmarks/${id}/permanent`);
+  },
+  emptyTrash() {
+    return api.delete('/bookmarks/trash');
+  },
   fetchMeta(url: string) {
     return api.post('/bookmarks/fetch-meta', { url });
   },
@@ -149,7 +181,19 @@ export const bookmarkApi = {
     return api.post(`/bookmarks/${id}/check`);
   },
   checkAll() {
-    return api.post('/bookmarks/check-all');
+    return api.post('/bookmarks/check-all', {}, { timeout: 120000 });
+  },
+  getCheckSettings() {
+    return api.get<{
+      settings: { enabled: boolean; intervalDays: number; lastRunAt: string | null; offlineCount: number };
+      checking: boolean;
+    }>('/bookmarks/check-settings');
+  },
+  saveCheckSettings(data: { enabled?: boolean; intervalDays?: number }) {
+    return api.post<{
+      success: boolean;
+      settings: { enabled: boolean; intervalDays: number; lastRunAt: string | null; offlineCount: number };
+    }>('/bookmarks/check-settings', data);
   },
   reorder(ids: number[]) {
     return api.put('/bookmarks/reorder', { ids });
@@ -223,6 +267,24 @@ export const noteApi = {
   },
   delete(id: number) {
     return api.delete(`/notes/${id}`);
+  },
+  getTrash() {
+    return api.get<{ notes: any[] }>('/notes/trash');
+  },
+  restore(id: number) {
+    return api.post(`/notes/${id}/restore`);
+  },
+  permanentDelete(id: number) {
+    return api.delete(`/notes/${id}/permanent`);
+  },
+  emptyTrash() {
+    return api.delete('/notes/trash');
+  },
+  getRevisions(id: number) {
+    return api.get<{ revisions: Array<{ id: number; note_id: number; title: string; content: string; created_at: string }> }>(`/notes/${id}/revisions`);
+  },
+  restoreRevision(id: number, revId: number) {
+    return api.post(`/notes/${id}/revisions/${revId}/restore`);
   },
   reorder(ids: number[]) {
     return api.put('/notes/reorder', { ids });
@@ -609,7 +671,77 @@ export const remindersApi = {
   testNotify(channel: NotifyChannel) {
     return api.post<{ success: boolean }>('/reminders/notify-settings/test', { channel });
   },
+  getIcsToken() {
+    return api.get<{ token: string; path: string }>('/reminders/ics-token');
+  },
+  resetIcsToken() {
+    return api.post<{ token: string; path: string }>('/reminders/ics-token/reset');
+  },
 };
+
+export interface ClipboardItem {
+  id: string;
+  type: 'text' | 'image' | 'file';
+  title: string;
+  content: string;
+  filename: string;
+  mimeType: string;
+  size: number;
+  isPinned: boolean;
+  expiresAt: string | null;
+  createdAt: string;
+  fileUrl: string | null;
+}
+
+export const clipboardApi = {
+  getAll(params?: { type?: 'all' | 'text' | 'image' | 'file'; search?: string }) {
+    return api.get<{ items: ClipboardItem[] }>('/clipboard', { params });
+  },
+  createText(data: { content: string; title?: string; ttlMinutes?: number; isPinned?: boolean }) {
+    return api.post<{ item: ClipboardItem }>('/clipboard', data);
+  },
+  uploadFile(file: File, ttlMinutes = 1440, title = '') {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post<{ item: ClipboardItem }>('/clipboard/upload', formData, {
+      params: { ttlMinutes, title: title || undefined },
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  },
+  update(id: string, data: { title?: string; isPinned?: boolean; ttlMinutes?: number | null }) {
+    return api.put<{ item: ClipboardItem }>(`/clipboard/${encodeURIComponent(id)}`, data);
+  },
+  remove(id: string) {
+    return api.delete<{ success: boolean }>(`/clipboard/${encodeURIComponent(id)}`);
+  },
+  clearUnpinned() {
+    return api.delete<{ success: boolean; cleared: number }>('/clipboard');
+  },
+};
+
+export interface StorageStats {
+  dbBytes: number;
+  totalBytes: number;
+  staleTmpCount: number;
+  staleTmpBytes: number;
+  faviconsCount: number;
+  faviconsBytes: number;
+  uploadsCount: number;
+  uploadsBytes: number;
+  uploadsOrphanCount: number;
+  uploadsOrphanBytes: number;
+  imgbedCount: number;
+  imgbedBytes: number;
+  imgbedOrphanCount: number;
+  imgbedOrphanBytes: number;
+  clipboardCount: number;
+  clipboardBytes: number;
+  clipboardOrphanCount: number;
+  clipboardOrphanBytes: number;
+  reclaimableOrphanCount: number;
+  reclaimableOrphanBytes: number;
+}
 
 export const backupApi = {
   exportFull() {
@@ -631,5 +763,22 @@ export const backupApi = {
       };
       warnings: string[];
     }>('/backup/import', data, { timeout: 120000 });
+  },
+  getStorageStats() {
+    return api.get<{ stats: StorageStats }>('/backup/storage-stats');
+  },
+  cleanup(payload: { cleanTmp?: boolean; cleanOrphans?: boolean; cleanFavicons?: boolean }) {
+    return api.post<{
+      success: boolean;
+      removedCount: number;
+      freedBytes: number;
+      detail: {
+        tmpRemoved: number;
+        uploadsOrphansRemoved: number;
+        imgbedOrphansRemoved: number;
+        clipboardOrphansRemoved: number;
+        faviconsRemoved: number;
+      };
+    }>('/backup/cleanup', payload);
   },
 };

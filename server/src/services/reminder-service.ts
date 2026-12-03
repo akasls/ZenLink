@@ -671,10 +671,15 @@ type TgLoginCallbackResult = {
   buttonLabel: string;
 };
 type TgLoginCallbackHandler = (callbackData: string) => TgLoginCallbackResult;
+type TgInboundMessageHandler = (msg: any) => Promise<string | null>;
 
 let tgLoginCallbackHandler: TgLoginCallbackHandler | null = null;
+let tgInboundMessageHandler: TgInboundMessageHandler | null = null;
 export function registerTelegramLoginCallbackHandler(handler: TgLoginCallbackHandler): void {
   tgLoginCallbackHandler = handler;
+}
+export function registerTelegramInboundMessageHandler(handler: TgInboundMessageHandler): void {
+  tgInboundMessageHandler = handler;
 }
 
 let tgPollTimer: NodeJS.Timeout | null = null;
@@ -701,7 +706,7 @@ export async function pollTelegramCallbacksOnce(forceMinIntervalMs = 0): Promise
     const params = new URLSearchParams({
       timeout: '0',
       limit: '20',
-      allowed_updates: JSON.stringify(['callback_query']),
+      allowed_updates: JSON.stringify(['callback_query', 'message']),
     });
     if (offset > 0) params.set('offset', String(offset));
 
@@ -725,6 +730,34 @@ export async function pollTelegramCallbacksOnce(forceMinIntervalMs = 0): Promise
       if (typeof upd.update_id === 'number' && upd.update_id > maxUpdateId) {
         maxUpdateId = upd.update_id;
       }
+
+      // 处理来自已绑定私密 Chat ID 的双向随手记/存书签/传剪贴板消息
+      if (upd.message && tgInboundMessageHandler) {
+        const msgChatId = String(upd.message.chat?.id ?? '');
+        const configuredChatId = cfg.tg_chat_id.trim();
+        if (configuredChatId && msgChatId === configuredChatId) {
+          const replyText = await tgInboundMessageHandler(upd.message).catch(() => null);
+          if (replyText) {
+            await safeFetch(
+              `${apiBase}/bot${cfg.tg_bot_token}/sendMessage`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  chat_id: configuredChatId,
+                  text: replyText,
+                  reply_to_message_id: upd.message.message_id,
+                  disable_web_page_preview: true,
+                }),
+                signal: AbortSignal.timeout(8000),
+              },
+              0
+            ).catch(() => {});
+          }
+        }
+        continue;
+      }
+
       const cq = upd.callback_query;
       if (!cq || typeof cq.data !== 'string') continue;
 
@@ -1149,4 +1182,139 @@ export function extractAndStripAiReminderTag(fullText: string): {
     }
   } catch {}
   return { cleanText, parsedInput: null };
+}
+
+// ==================== iCalendar (.ics) 日历订阅导出 ====================
+
+export function getOrCreateIcsToken(): string {
+  const row = dbHelper.get(
+    `SELECT value FROM reminder_notify_settings WHERE key = 'internal_ics_token'`
+  ) as { value?: string } | undefined;
+  const existing = (row?.value || '').trim();
+  if (/^[0-9a-f]{48,64}$/i.test(existing)) {
+    return existing;
+  }
+  const fresh = crypto.randomBytes(28).toString('hex');
+  dbHelper.run(
+    `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES ('internal_ics_token', ?, datetime('now'))`,
+    [fresh]
+  );
+  saveDatabase();
+  return fresh;
+}
+
+export function resetIcsToken(): string {
+  const fresh = crypto.randomBytes(28).toString('hex');
+  dbHelper.run(
+    `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES ('internal_ics_token', ?, datetime('now'))`,
+    [fresh]
+  );
+  saveDatabase();
+  return fresh;
+}
+
+export function verifyIcsToken(rawToken: string): boolean {
+  const clean = String(rawToken || '')
+    .trim()
+    .replace(/\.ics$/i, '');
+  if (!/^[0-9a-f]{48,64}$/i.test(clean)) return false;
+  const row = dbHelper.get(
+    `SELECT value FROM reminder_notify_settings WHERE key = 'internal_ics_token'`
+  ) as { value?: string } | undefined;
+  const expected = (row?.value || '').trim();
+  if (!expected || clean.length !== expected.length) return false;
+  try {
+    return crypto.timingSafeEqual(Buffer.from(clean, 'utf8'), Buffer.from(expected, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function escapeIcsText(raw: string): string {
+  return String(raw || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/\r\n|\r|\n/g, '\\n')
+    .replace(/;/g, '\\;')
+    .replace(/,/g, '\\,');
+}
+
+function formatIcsUtc(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (
+    `${date.getUTCFullYear()}` +
+    `${pad(date.getUTCMonth() + 1)}` +
+    `${pad(date.getUTCDate())}T` +
+    `${pad(date.getUTCHours())}` +
+    `${pad(date.getUTCMinutes())}` +
+    `${pad(date.getUTCSeconds())}Z`
+  );
+}
+
+export function generateRemindersIcs(): string {
+  const rows = dbHelper.all(
+    `SELECT * FROM reminders WHERE status = 'pending' AND due_at IS NOT NULL ORDER BY due_at ASC`
+  );
+  const items = rows.map(serializeReminderRow);
+  const nowStamp = formatIcsUtc(new Date());
+
+  const lines: string[] = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//ZenLink//Reminders & Subscriptions//ZH',
+    'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH',
+    'X-WR-CALNAME:ZenLink 待办与订阅',
+    'X-WR-TIMEZONE:Asia/Shanghai',
+  ];
+
+  for (const item of items) {
+    if (!item.due_at) continue;
+    const start = new Date(item.due_at);
+    if (Number.isNaN(start.getTime())) continue;
+    const end = new Date(start.getTime() + 30 * 60 * 1000);
+
+    const prefix = item.type === 'subscription' ? '[订阅续费] ' : '[待办] ';
+    const priceInfo =
+      item.type === 'subscription' && item.price !== null ? ` (${item.currency} ${item.price})` : '';
+    const summary = escapeIcsText(`${prefix}${item.title}${priceInfo}`);
+    const descParts: string[] = [];
+    if (item.notes) descParts.push(item.notes);
+    if (item.type === 'subscription') {
+      const cycleMap: Record<string, string> = {
+        weekly: '每周',
+        monthly: '每月',
+        quarterly: '每季',
+        yearly: '每年',
+        once: '一次性',
+      };
+      descParts.push(`周期：${cycleMap[item.billing_cycle] || item.billing_cycle}`);
+      if (item.price !== null) descParts.push(`费用：${item.currency} ${item.price}`);
+    }
+    const description = escapeIcsText(descParts.join('\n') || 'ZenLink 提醒事项');
+
+    lines.push('BEGIN:VEVENT');
+    lines.push(`UID:${item.id}@zenlink`);
+    lines.push(`DTSTAMP:${nowStamp}`);
+    lines.push(`DTSTART:${formatIcsUtc(start)}`);
+    lines.push(`DTEND:${formatIcsUtc(end)}`);
+    lines.push(`SUMMARY:${summary}`);
+    lines.push(`DESCRIPTION:${description}`);
+
+    if (item.type === 'subscription' && item.auto_renew) {
+      if (item.billing_cycle === 'weekly') lines.push('RRULE:FREQ=WEEKLY');
+      else if (item.billing_cycle === 'monthly') lines.push('RRULE:FREQ=MONTHLY');
+      else if (item.billing_cycle === 'quarterly') lines.push('RRULE:FREQ=MONTHLY;INTERVAL=3');
+      else if (item.billing_cycle === 'yearly') lines.push('RRULE:FREQ=YEARLY');
+    }
+
+    lines.push('BEGIN:VALARM');
+    lines.push('ACTION:DISPLAY');
+    lines.push(`DESCRIPTION:${summary}`);
+    lines.push(item.advance_days > 0 ? `TRIGGER:-P${item.advance_days}D` : 'TRIGGER:-PT30M');
+    lines.push('END:VALARM');
+    lines.push('END:VEVENT');
+  }
+
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n') + '\r\n';
 }

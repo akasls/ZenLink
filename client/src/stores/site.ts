@@ -28,8 +28,11 @@ export const useSiteStore = defineStore('site', () => {
   const defaultEngine = ref(localStorage.getItem('zl_default_engine') || 'google');
   const searchBgMode = ref<'dynamic' | 'custom_image'>((localStorage.getItem('zl_search_bg_mode') as any) || 'dynamic');
   const searchBgImage = ref(localStorage.getItem('zl_search_bg_image') || '');
-  const enableAi = ref(true);
-  const enableNotes = ref(true);
+  const enableAi = ref(localStorage.getItem('zl_enable_ai') !== 'false');
+  const enableNotes = ref(localStorage.getItem('zl_enable_notes') !== 'false');
+  const enableImgbed = ref(localStorage.getItem('zl_enable_imgbed') !== 'false');
+  const enableReminders = ref(localStorage.getItem('zl_enable_reminders') !== 'false');
+  const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
 
   function updateDocumentTitle() {
     if (typeof document === 'undefined') return;
@@ -131,6 +134,26 @@ export const useSiteStore = defineStore('site', () => {
           searchBgImage.value = data.settings.search_bg_image;
           localStorage.setItem('zl_search_bg_image', data.settings.search_bg_image);
         }
+        if (data.settings.enable_ai !== undefined) {
+          enableAi.value = String(data.settings.enable_ai) !== 'false';
+          localStorage.setItem('zl_enable_ai', String(enableAi.value));
+        }
+        if (data.settings.enable_notes !== undefined) {
+          enableNotes.value = String(data.settings.enable_notes) !== 'false';
+          localStorage.setItem('zl_enable_notes', String(enableNotes.value));
+        }
+        if (data.settings.enable_imgbed !== undefined) {
+          enableImgbed.value = String(data.settings.enable_imgbed) !== 'false';
+          localStorage.setItem('zl_enable_imgbed', String(enableImgbed.value));
+        }
+        if (data.settings.enable_reminders !== undefined) {
+          enableReminders.value = String(data.settings.enable_reminders) !== 'false';
+          localStorage.setItem('zl_enable_reminders', String(enableReminders.value));
+        }
+        if (data.settings.enable_clipboard !== undefined) {
+          enableClipboard.value = String(data.settings.enable_clipboard) !== 'false';
+          localStorage.setItem('zl_enable_clipboard', String(enableClipboard.value));
+        }
         updateDocumentTitle();
       }
     } catch {}
@@ -143,6 +166,11 @@ export const useSiteStore = defineStore('site', () => {
     default_engine?: string;
     search_bg_mode?: string;
     search_bg_image?: string;
+    enable_ai?: boolean;
+    enable_notes?: boolean;
+    enable_imgbed?: boolean;
+    enable_reminders?: boolean;
+    enable_clipboard?: boolean;
   }) {
     const engine = data.default_engine || defaultEngine.value || 'google';
     await settingsApi.save({ ...data, default_engine: engine });
@@ -164,6 +192,26 @@ export const useSiteStore = defineStore('site', () => {
       searchBgImage.value = data.search_bg_image;
       localStorage.setItem('zl_search_bg_image', data.search_bg_image);
     }
+    if (data.enable_ai !== undefined) {
+      enableAi.value = data.enable_ai;
+      localStorage.setItem('zl_enable_ai', String(data.enable_ai));
+    }
+    if (data.enable_notes !== undefined) {
+      enableNotes.value = data.enable_notes;
+      localStorage.setItem('zl_enable_notes', String(data.enable_notes));
+    }
+    if (data.enable_imgbed !== undefined) {
+      enableImgbed.value = data.enable_imgbed;
+      localStorage.setItem('zl_enable_imgbed', String(data.enable_imgbed));
+    }
+    if (data.enable_reminders !== undefined) {
+      enableReminders.value = data.enable_reminders;
+      localStorage.setItem('zl_enable_reminders', String(data.enable_reminders));
+    }
+    if (data.enable_clipboard !== undefined) {
+      enableClipboard.value = data.enable_clipboard;
+      localStorage.setItem('zl_enable_clipboard', String(data.enable_clipboard));
+    }
 
     updateDocumentTitle();
   }
@@ -171,6 +219,9 @@ export const useSiteStore = defineStore('site', () => {
   return {
     enableAi,
     enableNotes,
+    enableImgbed,
+    enableReminders,
+    enableClipboard,
     siteName,
     siteDesc,
     siteLogo,

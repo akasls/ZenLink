@@ -1849,6 +1849,184 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 12. [CLIPBOARD, ICS & DEADLINK] 云剪贴板隔离、XSS 沙箱、ICS 令牌与巡检边界安全
+  // ==========================================
+  category('12. [CLIPBOARD, ICS & DEADLINK] 云剪贴板、日历订阅与死链巡检安全边界');
+
+  await runSecTest('云剪贴板严格鉴权隔离，且上传 HTML/SVG 脚本载荷强制沙箱附件下载防 XSS', async () => {
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/clipboard' })).statusCode, 401, '未鉴权读取云剪贴板必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/clipboard', payload: { content: 'x' } })).statusCode, 401, '未鉴权写入云剪贴板必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/clipboard/file/00000000-0000-4000-8000-000000000001' })).statusCode, 401, '未鉴权访问云剪贴板文件必须 401');
+
+    const tok = await getReminderSecToken();
+    const rawTrav = await fastify.inject({
+      method: 'GET',
+      url: '/api/clipboard/file/../../package.json',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assert(rawTrav.statusCode === 400 || rawTrav.statusCode === 404, '云剪贴板原始路径穿越必须被拦截 (400/404)');
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/clipboard/file/..%2F..%2Fpackage.json', headers: { authorization: `Bearer ${tok}` } })).statusCode,
+      400,
+      '云剪贴板编码路径穿越必须被拦截 (400)'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/clipboard/file/not-a-valid-uuid', headers: { authorization: `Bearer ${tok}` } })).statusCode,
+      400,
+      '云剪贴板非 UUID 参数必须返回 400'
+    );
+
+    const boundary = '----ZenLinkSecClipBoundary';
+    const htmlPayload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evil.html"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from('<!DOCTYPE html><script>alert(document.cookie)</script>'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/upload?ttlMinutes=30',
+      headers: {
+        authorization: `Bearer ${tok}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: htmlPayload,
+    });
+    assertEqual(upRes.statusCode, 201, '上传文件应被安全接收并降级');
+    const item = JSON.parse(upRes.body).item;
+    assertEqual(item.type, 'file', 'HTML 伪装 image/png 必须被魔数识别并降级为普通附件，不得当作图片内联');
+
+    try {
+      const dlRes = await fastify.inject({
+        method: 'GET',
+        url: item.fileUrl,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(dlRes.statusCode, 200, '鉴权获取附件应返回 200');
+      assertEqual(dlRes.headers['content-type'], 'application/octet-stream', '危险 HTML 载荷 Content-Type 必须强制为 application/octet-stream');
+      assert(String(dlRes.headers['content-disposition'] || '').startsWith('attachment;'), '必须强制 attachment 下载禁止浏览器内联渲染');
+      assert(String(dlRes.headers['content-security-policy'] || '').includes('sandbox'), '必须附加 sandbox CSP');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/clipboard/${item.id}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+    }
+  });
+
+  await runSecTest('iCalendar (.ics) 令牌防猜解、死链巡检参数越界拦截与敏感内部配置零泄露', async () => {
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/reminders/ics-token' })).statusCode, 401, '未鉴权获取 ICS 令牌必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/reminders/ics-token/reset' })).statusCode, 401, '未鉴权重置 ICS 令牌必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/reminders/calendar/invalid_fake_token.ics' })).statusCode, 404, '伪造 ICS 令牌必须返回 404');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/bookmarks/check-settings' })).statusCode, 401, '未鉴权读取死链巡检配置必须 401');
+
+    const tok = await getReminderSecToken();
+    const badInterval = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/check-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { enabled: true, intervalDays: 999 },
+    });
+    assertEqual(badInterval.statusCode, 400, '死链巡检越界周期必须拒绝 (400)');
+
+    const pubSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+    assert(!('login_alert_enabled' in pubSettings) && !('deadlink_check_enabled' in pubSettings), '/api/settings 严禁暴露登录告警或死链巡检内部键');
+
+    const expRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assert(!expRes.body.includes('internal_ics_token'), '完整备份导出严禁包含 internal_ics_token 私密日历令牌');
+  });
+
+  // ==========================================
+  // Suite 13: 审计日志、回收站隔离、快照鉴权与 TG 双向指令安全防线
+  // ==========================================
+  await runSecTest('审计日志 / 回收站 / 历史快照鉴权隔离与防泄露、TG 双向指令 SSRF 拦截', async () => {
+    // 1. 未鉴权访问必须全部 401
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/auth/audit-logs' })).statusCode, 401, '未鉴权读取审计日志必须 401');
+    assertEqual((await fastify.inject({ method: 'DELETE', url: '/api/auth/audit-logs' })).statusCode, 401, '未鉴权清空审计日志必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/bookmarks/trash' })).statusCode, 401, '未鉴权读取书签回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'DELETE', url: '/api/bookmarks/trash' })).statusCode, 401, '未鉴权清空书签回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/notes/trash' })).statusCode, 401, '未鉴权读取笔记回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/notes/1/revisions' })).statusCode, 401, '未鉴权读取笔记历史版本必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/backup/storage-stats' })).statusCode, 401, '未鉴权读取磁盘空间统计必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/backup/cleanup', payload: { cleanTmp: true } })).statusCode, 401, '未鉴权触发磁盘清理必须 401');
+
+    const tok = await getReminderSecToken();
+
+    // 2. 软删除的笔记其公开分享链接必须立即失效 (404)
+    const nRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { title: '机密分享销毁测试', content: 'SECRET_CONTENT' },
+    });
+    const noteId = JSON.parse(nRes.body).note.id;
+    try {
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {},
+      });
+      assertEqual(shareRes.statusCode, 200, '创建分享成功');
+      const code = JSON.parse(shareRes.body).share.share_code;
+
+      // 软删除笔记
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${tok}` } });
+
+      // 分享链接必须立刻失效 404
+      const shareGet = await fastify.inject({ method: 'GET', url: `/api/shares/${code}` });
+      assertEqual(shareGet.statusCode, 404, '软删除笔记后原分享链接必须立即失效 (404)');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+    }
+
+    // 3. TG 双向指令：关闭时直接静默忽略；开启时拒绝内网 SSRF 地址
+    const { handleTelegramInboundMessage } = await import('../services/tg-bot-commands.js');
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { tg_bot_commands_enabled: false },
+    });
+    const ignored = await handleTelegramInboundMessage({ text: '/note should-not-run' });
+    assertEqual(ignored, null, '开关关闭时 TG 双向指令必须静默忽略返回 null');
+
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { tg_bot_commands_enabled: true },
+    });
+    try {
+      const ssrfReply = await handleTelegramInboundMessage({ text: 'http://127.0.0.1:3000/api/auth/me' });
+      assert(typeof ssrfReply === 'string' && ssrfReply.includes('拒绝收藏'), 'TG 随手存内网环回 URL 必须被 SSRF 防线拦截');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { tg_bot_commands_enabled: false },
+      });
+    }
+
+    // 4. 公开 /api/settings 不得泄露 tg_bot_commands_enabled；完整备份不导出 audit_logs
+    const pubSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+    assert(!('tg_bot_commands_enabled' in pubSettings), '/api/settings 严禁暴露 tg_bot_commands_enabled 内部安全开关');
+
+    const expRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    const exported = JSON.parse(expRes.body);
+    assert(!('audit_logs' in (exported.data || {})), '完整备份不应导出 audit_logs 审计表');
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

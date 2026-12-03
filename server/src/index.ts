@@ -29,6 +29,7 @@ import shareRoutes from './routes/shares.js';
 import imgbedRoutes from './routes/imgbed.js';
 import reminderRoutes from './routes/reminders.js';
 import backupRoutes from './routes/backup.js';
+import clipboardRoutes from './routes/clipboard.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -234,6 +235,7 @@ await fastify.register(shareRoutes);
 await fastify.register(imgbedRoutes);
 await fastify.register(reminderRoutes);
 await fastify.register(backupRoutes);
+await fastify.register(clipboardRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')

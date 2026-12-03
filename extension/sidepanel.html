@@ -39,11 +39,11 @@
           </div>
         </div>
 
-        <div class="form-group">
+        <div id="login-password-group" class="form-group">
           <label for="login-password">密码</label>
           <div class="input-wrapper">
             <svg class="input-icon" viewBox="0 0 24 24"><path d="M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z"/></svg>
-            <input type="password" id="login-password" placeholder="请输入密码" required autocomplete="current-password" />
+            <input type="password" id="login-password" placeholder="请输入密码" autocomplete="current-password" />
           </div>
         </div>
 
@@ -56,11 +56,28 @@
           <span class="field-hint text-amber">该账户已开启 2FA，请输入身份验证器动态码</span>
         </div>
 
+        <label class="login-temp-check">
+          <input type="checkbox" id="login-temporary" />
+          <span>临时会话登录（短期自动失效，适合陌生/公用电脑）</span>
+        </label>
+
+        <!-- Telegram 数字匹配等待审批卡片 -->
+        <div id="tg-login-pending-box" class="tg-pending-box hidden">
+          <div class="tg-pending-title">请在 Telegram 中点击对应数字</div>
+          <div id="tg-verify-code" class="tg-verify-code">--</div>
+          <div id="tg-countdown-text" class="tg-countdown-text">等待审批中 · 剩余 120 秒</div>
+          <button type="button" id="btn-tg-cancel" class="btn btn-xs btn-secondary">取消审批</button>
+        </div>
+
         <div id="login-alert" class="alert-box hidden"></div>
 
         <button type="submit" id="btn-login" class="btn btn-primary btn-block">
           <span class="btn-text">连接并登录</span>
           <span class="btn-spinner hidden"></span>
+        </button>
+
+        <button type="button" id="btn-tg-login-mode" class="btn btn-secondary btn-block login-alt-btn">
+          <span>改用 Telegram 数字审批登录</span>
         </button>
       </form>
     </section>
@@ -288,9 +305,39 @@
           </div>
         </div>
 
+        <!-- ===== Tab Pane 6: 云剪贴板 / 临时闪传 ===== -->
+        <div id="pane-clipboard" class="tab-pane hidden">
+          <div class="clipboard-composer">
+            <textarea id="clipboard-input" rows="2" placeholder="输入/粘贴文本或直接 Ctrl+V 粘贴截图跨设备闪传..."></textarea>
+            <div class="clipboard-composer-bar">
+              <select id="clipboard-ttl-select" class="clipboard-ttl-select">
+                <option value="60">1 小时</option>
+                <option value="360">6 小时</option>
+                <option value="1440" selected>24 小时</option>
+                <option value="10080">7 天</option>
+                <option value="0">永久</option>
+              </select>
+              <div class="clipboard-composer-actions">
+                <button type="button" id="btn-clipboard-file" class="btn btn-xs btn-secondary">传文件</button>
+                <input type="file" id="clipboard-file-input" class="hidden" />
+                <button type="button" id="btn-clipboard-send" class="btn btn-xs btn-primary">发送闪传</button>
+              </div>
+            </div>
+          </div>
+
+          <main id="clipboard-list" class="clipboard-list scrollbar-none">
+            <!-- 动态渲染云剪贴板条目 -->
+          </main>
+
+          <div id="clipboard-empty-state" class="empty-state hidden">
+            <svg class="empty-icon" viewBox="0 0 24 24"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+            <p class="empty-text">暂无云剪贴板内容，输入文本或上传文件即可与手机实时同步</p>
+          </div>
+        </div>
+
       </div>
 
-      <!-- 底栏：左下角模块切换 (导航 / AI / 笔记 / 图床 / 待办) 与右下角状态 -->
+      <!-- 底栏：左下角模块切换 (导航 / AI / 笔记 / 图床 / 待办 / 闪传) 与右下角状态 -->
       <footer class="app-footer">
         <!-- 左下角核心切换器 -->
         <div class="footer-nav-tabs">
@@ -313,6 +360,10 @@
           <button class="footer-tab-btn" data-mod="reminders" title="待办提醒">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
             <span>待办</span>
+          </button>
+          <button class="footer-tab-btn" data-mod="clipboard" title="云剪贴板 / 闪传">
+            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3h-4.18C14.4 1.84 13.3 1 12 1c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm2 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
+            <span>闪传</span>
           </button>
         </div>
 

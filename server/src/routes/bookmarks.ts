@@ -8,6 +8,7 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
@@ -129,7 +130,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
        FROM bookmarks b
        LEFT JOIN categories c ON b.category_id = c.id
        LEFT JOIN categories p ON c.parent_id = p.id
-       WHERE b.is_private = 0
+       WHERE b.deleted_at IS NULL
+         AND b.is_private = 0
          AND COALESCE(c.is_private, 0) = 0
          AND COALESCE(p.is_private, 0) = 0`
     );
@@ -539,7 +541,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     let fromClause = 'FROM bookmarks b';
-    const whereClauses: string[] = [];
+    const whereClauses: string[] = ['b.deleted_at IS NULL'];
     const params: any[] = [];
 
     // 未登录用户只能看到公开书签，且强制继承所属分类及上级分类的私有属性
@@ -719,7 +721,70 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return { bookmark };
   });
 
-  // ==================== 删除书签 ====================
+  // ==================== 书签 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
+
+  function purgeExpiredBookmarkTrash(): number {
+    const res = dbHelper.run(
+      `DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')`
+    );
+    if (res.changes > 0) saveDatabase();
+    return res.changes;
+  }
+
+  fastify.get('/api/bookmarks/trash', { preHandler: [requireAuth] }, async () => {
+    purgeExpiredBookmarkTrash();
+    const items = dbHelper.all(
+      `SELECT * FROM bookmarks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+    );
+    return { bookmarks: items };
+  });
+
+  fastify.post('/api/bookmarks/:id/restore', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的书签 ID' });
+    }
+    const existing = dbHelper.get('SELECT * FROM bookmarks WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '回收站中未找到该书签' });
+    }
+    let catId = existing.category_id;
+    if (catId != null) {
+      const catOk = dbHelper.get('SELECT id FROM categories WHERE id = ?', [catId]);
+      if (!catOk) catId = null;
+    }
+    dbHelper.run(
+      `UPDATE bookmarks SET deleted_at = NULL, category_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      [catId, numId]
+    );
+    bumpCacheVersion('bookmarks');
+    saveDatabase();
+    const bookmark = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [numId]);
+    return { success: true, bookmark };
+  });
+
+  fastify.delete('/api/bookmarks/:id/permanent', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的书签 ID' });
+    }
+    const result = dbHelper.run('DELETE FROM bookmarks WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (result.changes === 0) {
+      return reply.status(404).send({ error: '回收站中未找到该书签' });
+    }
+    saveDatabase();
+    return { success: true };
+  });
+
+  fastify.delete('/api/bookmarks/trash', { preHandler: [requireAuth] }, async () => {
+    const result = dbHelper.run('DELETE FROM bookmarks WHERE deleted_at IS NOT NULL');
+    saveDatabase();
+    return { success: true, deleted: result.changes };
+  });
+
+  // ==================== 删除书签（软删除移入 30 天回收站） ====================
 
   fastify.delete('/api/bookmarks/:id', { preHandler: [requireAuth] }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -728,7 +793,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       return reply.status(400).send({ error: '无效的书签 ID' });
     }
 
-    const result = dbHelper.run('DELETE FROM bookmarks WHERE id = ?', [numId]);
+    const result = dbHelper.run(
+      `UPDATE bookmarks SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`,
+      [numId]
+    );
     if (result.changes === 0) {
       return reply.status(404).send({ error: '书签不存在' });
     }
@@ -809,7 +877,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     if (action === 'delete') {
-      const result = dbHelper.run(`DELETE FROM bookmarks WHERE id IN (${placeholders})`, ids);
+      const result = dbHelper.run(
+        `UPDATE bookmarks SET deleted_at = datetime('now') WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
+        ids
+      );
       bumpCacheVersion('bookmarks');
       saveDatabase();
       return { success: true, count: result.changes };
@@ -825,7 +896,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       'SELECT id, name, icon, sort_order, is_private, parent_id FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
     );
     const bookmarks = dbHelper.all(
-      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks ORDER BY sort_order ASC, created_at DESC, id DESC'
+      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC, id DESC'
     );
 
     return {
@@ -1027,7 +1098,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       // 2. 加载现有书签 URL 用于去重
       const existingUrls = new Set<string>();
       if (dedupe) {
-        const existingBms = dbHelper.all('SELECT url FROM bookmarks');
+        const existingBms = dbHelper.all('SELECT url FROM bookmarks WHERE deleted_at IS NULL');
         for (const row of existingBms) {
           if (row.url) existingUrls.add(normalizeUrlForDedupe(String(row.url)));
         }
@@ -1452,38 +1523,136 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   let isCheckingAll = false;
 
-  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAuth] }, async (_request, reply) => {
-    if (isCheckingAll) {
-      return reply.status(409).send({ error: '正在执行全量连通性检测，请稍后再试' });
-    }
+  function getDeadLinkCheckSettings() {
+    const rows = dbHelper.all(
+      `SELECT key, value FROM system_settings WHERE key IN ('deadlink_check_enabled', 'deadlink_check_interval_days', 'deadlink_last_run_at')`
+    ) as Array<{ key: string; value: string }>;
+    const map: Record<string, string> = {};
+    for (const r of rows) map[r.key] = r.value;
+    const rawDays = Math.round(Number(map.deadlink_check_interval_days || 7));
+    const intervalDays = Number.isFinite(rawDays) ? Math.min(30, Math.max(1, rawDays)) : 7;
+    const offlineRow = dbHelper.get(`SELECT COUNT(*) as cnt FROM bookmarks WHERE deleted_at IS NULL AND status = 'offline'`) as { cnt?: number } | undefined;
+    return {
+      enabled: map.deadlink_check_enabled === 'true',
+      intervalDays,
+      lastRunAt: map.deadlink_last_run_at || null,
+      offlineCount: Number(offlineRow?.cnt || 0),
+    };
+  }
+
+  async function executeAllBookmarksCheck(notifyOnOffline = false): Promise<{
+    results: { id: number; status: string; title: string }[];
+    total: number;
+    offlineCount: number;
+  }> {
     isCheckingAll = true;
     try {
-      const bookmarks = dbHelper.all('SELECT id, url FROM bookmarks');
-
-      const results: { id: number; status: string }[] = [];
+      const bookmarks = dbHelper.all('SELECT id, title, url FROM bookmarks WHERE deleted_at IS NULL') as Array<{
+        id: number;
+        title: string;
+        url: string;
+      }>;
+      const results: { id: number; status: string; title: string }[] = [];
 
       // 并发控制：每次最多 5 个并发请求
       const batchSize = 5;
       for (let i = 0; i < bookmarks.length; i += batchSize) {
         const batch = bookmarks.slice(i, i + batchSize);
         const batchResults = await Promise.all(
-          batch.map(async (bm: any) => {
+          batch.map(async (bm) => {
             const status = await checkUrlStatus(bm.url);
             dbHelper.run(
               "UPDATE bookmarks SET status = ?, last_check_at = datetime('now') WHERE id = ?",
               [status, bm.id]
             );
-            return { id: bm.id, status };
+            return { id: bm.id, status, title: bm.title };
           })
         );
         results.push(...batchResults);
       }
 
+      const nowIso = new Date().toISOString();
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+        'deadlink_last_run_at',
+        nowIso,
+      ]);
       bumpCacheVersion('bookmarks');
       saveDatabase();
-      return { results, total: results.length };
+
+      const offlineItems = results.filter((r) => r.status === 'offline');
+      if (notifyOnOffline && offlineItems.length > 0 && process.env.NODE_ENV !== 'test') {
+        const cfg = getRawNotifySettings();
+        const preview = offlineItems
+          .slice(0, 8)
+          .map((item) => `• ${item.title}`)
+          .join('\n');
+        const more = offlineItems.length > 8 ? `\n…等共 ${offlineItems.length} 条失效书签` : '';
+        const title = `🔗 ZenLink 书签死链巡检报告 (${offlineItems.length} 条异常)`;
+        const body = `本次共检测 ${results.length} 条书签，发现 ${offlineItems.length} 条无法访问：\n${preview}${more}\n\n可前往「系统设置 → 书签管理 → 仅看失效」一键清理或切换备用链接。`;
+        if (cfg.tg_enabled && cfg.tg_bot_token.trim() && cfg.tg_chat_id.trim()) {
+          sendTelegramPush(title, body, cfg).catch(() => {});
+        }
+        if (cfg.bark_enabled && cfg.bark_url.trim()) {
+          sendBarkPush(title, body, cfg).catch(() => {});
+        }
+      }
+
+      return { results, total: results.length, offlineCount: offlineItems.length };
     } finally {
       isCheckingAll = false;
     }
+  }
+
+  // 每小时检查一次是否到达定期死链巡检周期
+  if (process.env.NODE_ENV !== 'test') {
+    const deadLinkTimer = setInterval(() => {
+      if (isCheckingAll) return;
+      try {
+        const cfg = getDeadLinkCheckSettings();
+        if (!cfg.enabled) return;
+        const lastMs = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0;
+        const intervalMs = cfg.intervalDays * 24 * 3600 * 1000;
+        if (!lastMs || Date.now() - lastMs >= intervalMs) {
+          executeAllBookmarksCheck(true).catch(() => {});
+        }
+      } catch {}
+    }, 3600_000);
+    if (deadLinkTimer.unref) deadLinkTimer.unref();
+  }
+
+  const deadLinkSettingsSchema = z.object({
+    enabled: z.boolean().optional(),
+    intervalDays: z.number().int().min(1, '巡检间隔最少 1 天').max(30, '巡检间隔最多 30 天').optional(),
+  });
+
+  fastify.get('/api/bookmarks/check-settings', { preHandler: [requireAuth] }, async () => {
+    return { settings: getDeadLinkCheckSettings(), checking: isCheckingAll };
+  });
+
+  fastify.post('/api/bookmarks/check-settings', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = deadLinkSettingsSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '巡检配置无效' });
+    }
+    const cur = getDeadLinkCheckSettings();
+    const nextEnabled = parsed.data.enabled !== undefined ? parsed.data.enabled : cur.enabled;
+    const nextDays = parsed.data.intervalDays !== undefined ? parsed.data.intervalDays : cur.intervalDays;
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'deadlink_check_enabled',
+      nextEnabled ? 'true' : 'false',
+    ]);
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'deadlink_check_interval_days',
+      String(nextDays),
+    ]);
+    saveDatabase();
+    return { success: true, settings: getDeadLinkCheckSettings() };
+  });
+
+  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAuth] }, async (_request, reply) => {
+    if (isCheckingAll) {
+      return reply.status(409).send({ error: '正在执行全量连通性检测，请稍后再试' });
+    }
+    return executeAllBookmarksCheck(false);
   });
 }

@@ -1,0 +1,65 @@
+import dbHelper, { saveDatabase } from '../db/index.js';
+
+const MAX_AUDIT_LOGS = 200;
+
+export type AuditStatus = 'success' | 'failed' | 'blocked';
+
+export interface AuditLogInput {
+  action: string;
+  status?: AuditStatus;
+  actor?: string;
+  ip?: string;
+  deviceName?: string;
+  detail?: string;
+}
+
+export interface AuditLogRow {
+  id: number;
+  action: string;
+  status: AuditStatus;
+  actor: string;
+  ip_address: string;
+  device_name: string;
+  detail: string;
+  created_at: string;
+}
+
+export function recordAuditLog(input: AuditLogInput): void {
+  try {
+    dbHelper.run(
+      `INSERT INTO audit_logs (action, status, actor, ip_address, device_name, detail)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        String(input.action || 'unknown').slice(0, 64),
+        input.status === 'failed' || input.status === 'blocked' ? input.status : 'success',
+        String(input.actor || '').slice(0, 64),
+        String(input.ip || '').slice(0, 64),
+        String(input.deviceName || '').slice(0, 80),
+        String(input.detail || '').slice(0, 300),
+      ]
+    );
+
+    // 仅保留最近 200 条安全审计日志，防止数据库膨胀
+    dbHelper.run(
+      `DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT ?)`,
+      [MAX_AUDIT_LOGS]
+    );
+    saveDatabase();
+  } catch {}
+}
+
+export function listAuditLogs(limit = 100): AuditLogRow[] {
+  const safeLimit = Math.min(MAX_AUDIT_LOGS, Math.max(1, Math.round(limit)));
+  return dbHelper.all(
+    `SELECT id, action, status, actor, ip_address, device_name, detail, created_at
+     FROM audit_logs
+     ORDER BY id DESC
+     LIMIT ?`,
+    [safeLimit]
+  ) as AuditLogRow[];
+}
+
+export function clearAuditLogs(): void {
+  dbHelper.run('DELETE FROM audit_logs');
+  saveDatabase();
+}

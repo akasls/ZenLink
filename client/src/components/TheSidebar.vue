@@ -66,6 +66,9 @@ import {
   Repeat,
   CheckCircle2,
   ListTodo,
+  Clipboard,
+  FileText,
+  File as FileIcon,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -125,7 +128,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders';
+    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -152,6 +155,13 @@ const props = withDefaults(
       monthlySpendCny: number;
     };
     selectedReminderFilter?: string;
+    clipboardStats?: {
+      total: number;
+      textCount: number;
+      imageCount: number;
+      fileCount: number;
+      activeType: 'all' | 'text' | 'image' | 'file';
+    };
   }>(),
   {
     bookmarks: () => [],
@@ -179,14 +189,22 @@ const props = withDefaults(
       monthlySpendCny: 0,
     }),
     selectedReminderFilter: 'all',
+    clipboardStats: () => ({
+      total: 0,
+      textCount: 0,
+      imageCount: 0,
+      fileCount: 0,
+      activeType: 'all',
+    }),
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders'];
+  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
   login: [targetView?: string];
+  openCommandPalette: [];
   createNote: [];
   selectNote: [note: NoteItem];
   filterNoteTag: [tag: string | null];
@@ -214,10 +232,13 @@ const emit = defineEmits<{
   selectReminderFilter: [filter: string];
   createReminder: [];
   searchReminder: [query: string];
+  selectClipboardType: [type: 'all' | 'text' | 'image' | 'file'];
+  searchClipboard: [query: string];
+  uploadClipboard: [];
 }>();
 
 // ===================== 模式切换逻辑 =====================
-function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'admin') {
+function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
   if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
     emit('login', mode);
     return;
@@ -327,6 +348,22 @@ function closeReminderSearch() {
   emit('searchReminder', '');
 }
 
+const isClipboardSearchOpen = ref(false);
+const clipboardSearchInputRef = ref<HTMLInputElement | null>(null);
+function openClipboardSearch() {
+  isClipboardSearchOpen.value = true;
+  nextTick(() => clipboardSearchInputRef.value?.focus());
+}
+function closeClipboardSearch() {
+  isClipboardSearchOpen.value = false;
+  searchInputQuery.value = '';
+  emit('searchClipboard', '');
+}
+function handleSelectClipboardType(t: 'all' | 'text' | 'image' | 'file') {
+  emit('selectClipboardType', t);
+  if (isMobile.value) setOpen(false);
+}
+
 let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchInputQuery, (q) => {
   if (props.currentView === 'notes') {
@@ -343,6 +380,11 @@ watch(searchInputQuery, (q) => {
     if (noteSearchTimer) clearTimeout(noteSearchTimer);
     noteSearchTimer = setTimeout(() => {
       emit('searchReminder', q);
+    }, 180);
+  } else if (props.currentView === 'clipboard') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchClipboard', q);
     }, 180);
   }
 });
@@ -647,7 +689,7 @@ function handleUploadImgbed() {
           </Tooltip>
 
           <!-- 我的图床 -->
-          <Tooltip :delay-duration="0">
+          <Tooltip v-if="siteStore.enableImgbed" :delay-duration="0">
             <TooltipTrigger as-child>
               <button
                 type="button"
@@ -666,7 +708,7 @@ function handleUploadImgbed() {
           </Tooltip>
 
           <!-- 待办提醒 -->
-          <Tooltip :delay-duration="0">
+          <Tooltip v-if="siteStore.enableReminders" :delay-duration="0">
             <TooltipTrigger as-child>
               <button
                 type="button"
@@ -683,11 +725,43 @@ function handleUploadImgbed() {
             </TooltipTrigger>
             <TooltipContent side="right">待办提醒</TooltipContent>
           </Tooltip>
+
+          <!-- 云剪贴板 / 临时闪传 -->
+          <Tooltip v-if="siteStore.enableClipboard" :delay-duration="0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                :class="
+                  currentView === 'clipboard'
+                    ? 'text-primary font-semibold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                "
+                @click="handleSwitchMode('clipboard')"
+              >
+                <Clipboard :size="19" :stroke-width="1.8" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">云剪贴板</TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
-      <!-- 下半部: 主题切换 & 系统设置 (统一为 size-9 rounded-xl，移除用户图标) -->
+      <!-- 下半部: 全局瞬搜 (⌘K)、主题切换 & 系统设置 -->
       <div class="flex flex-col items-center gap-2 w-full px-1.5 pt-2 border-t border-sidebar-border/50">
+        <!-- 全局命令面板触发按钮 -->
+        <Tooltip :delay-duration="0">
+          <TooltipTrigger as-child>
+            <button
+              type="button"
+              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              @click="emit('openCommandPalette')"
+            >
+              <Search :size="18" :stroke-width="1.8" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">全局搜索 (⌘K / Ctrl+K)</TooltipContent>
+        </Tooltip>
         <!-- 主题切换按钮 -->
         <Tooltip :delay-duration="0">
           <TooltipTrigger as-child>
@@ -1000,6 +1074,58 @@ function handleUploadImgbed() {
                 @click="handleCreateReminder"
               >
                 <Plus class="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4.6 云剪贴板模式：标题 + 搜索与上传 -->
+        <div v-else-if="currentView === 'clipboard'" class="w-full">
+          <div v-if="isClipboardSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+            <div class="relative flex-1 flex items-center">
+              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
+              <input
+                ref="clipboardSearchInputRef"
+                v-model="searchInputQuery"
+                type="text"
+                placeholder="搜索剪贴板内容..."
+                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                @keydown.esc="closeClipboardSearch"
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              title="关闭搜索"
+              @click="closeClipboardSearch"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div v-else class="flex w-full items-center justify-between">
+            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              云剪贴板
+            </div>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="搜索云剪贴板"
+                @click="openClipboardSearch"
+              >
+                <Search class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="上传闪传文件"
+                @click="emit('uploadClipboard')"
+              >
+                <Upload class="h-3.5 w-3.5" />
               </Button>
             </div>
           </div>
@@ -1372,6 +1498,85 @@ function handleUploadImgbed() {
             </div>
             <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.completedCount }}
+            </span>
+          </button>
+        </SidebarGroup>
+
+        <!-- 4.6 云剪贴板模式：按类型筛选 -->
+        <SidebarGroup v-else-if="currentView === 'clipboard'" class="p-1.5 space-y-1">
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              clipboardStats.activeType === 'all'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectClipboardType('all')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Clipboard class="size-4 shrink-0 text-primary" />
+              <span class="truncate font-medium">全部同步</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ clipboardStats.total }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              clipboardStats.activeType === 'text'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectClipboardType('text')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <FileText class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">文本片段</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ clipboardStats.textCount }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              clipboardStats.activeType === 'image'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectClipboardType('image')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <ImageIcon class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">截图图片</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ clipboardStats.imageCount }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              clipboardStats.activeType === 'file'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="handleSelectClipboardType('file')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <FileIcon class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate">临时文件</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ clipboardStats.fileCount }}
             </span>
           </button>
         </SidebarGroup>

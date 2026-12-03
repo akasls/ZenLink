@@ -5,7 +5,6 @@ import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { authApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
-import { startAuthentication } from '@simplewebauthn/browser';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -98,7 +97,10 @@ async function handleLogin(e?: Event) {
 async function handlePasskeyLogin() {
   passkeyLoading.value = true;
   try {
-    const { data: options } = await authApi.getWebAuthnLoginOptions();
+    const [{ data: options }, { startAuthentication }] = await Promise.all([
+      authApi.getWebAuthnLoginOptions(),
+      import('@simplewebauthn/browser'),
+    ]);
     const credential = await startAuthentication(options);
     await authStore.loginWithPasskey(credential);
     toast.success('通过 Passkey 验证登录成功');

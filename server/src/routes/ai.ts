@@ -140,6 +140,7 @@ const aiChatRequestSchema = z.object({
     .optional()
     .default([]),
   scene: z.string().max(50).optional(),
+  note_ids: z.array(z.number().int().positive()).max(5).optional().default([]),
 });
 
 const aiWritingRequestSchema = z.object({
@@ -653,6 +654,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       is_private,
       history: clientHistory,
       scene,
+      note_ids,
     } = body;
 
     if (!message.trim()) {
@@ -717,7 +719,31 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
     const baseSystemPrompt = custom_prompt || aiCfg.system_prompt || '你是一个知识渊博、高效简洁的智能全能助理。';
     const hasReminderIntent = hasExplicitReminderIntent(message);
-    const systemPrompt = hasReminderIntent ? `${baseSystemPrompt}${buildAiReminderSystemPrompt()}` : baseSystemPrompt;
+    let systemPrompt = hasReminderIntent ? `${baseSystemPrompt}${buildAiReminderSystemPrompt()}` : baseSystemPrompt;
+
+    // 挂载用户 @ 引用的个人笔记上下文（最多 5 篇，单篇上限 6000 字，总上下文上限 18000 字）
+    if (Array.isArray(note_ids) && note_ids.length > 0) {
+      const uniqueIds = Array.from(new Set(note_ids)).slice(0, 5);
+      const placeholders = uniqueIds.map(() => '?').join(',');
+      const noteRows = dbHelper.all(
+        `SELECT id, title, content, tags, updated_at FROM notes WHERE id IN (${placeholders})`,
+        uniqueIds
+      ) as Array<{ id: number; title: string; content: string; tags: string; updated_at: string }>;
+
+      if (noteRows.length > 0) {
+        let remaining = 18000;
+        const blocks: string[] = [];
+        for (const nr of noteRows) {
+          if (remaining <= 0) break;
+          const bodySnippet = String(nr.content || '').slice(0, Math.min(6000, remaining));
+          remaining -= bodySnippet.length;
+          blocks.push(`### 笔记 #${nr.id}《${nr.title || '未命名笔记'}》\n${bodySnippet}`);
+        }
+        if (blocks.length > 0) {
+          systemPrompt += `\n\n[用户引用的个人笔记上下文（请优先基于以下笔记内容回答、总结或续写，若未提及请如实说明）]\n${blocks.join('\n\n---\n\n')}`;
+        }
+      }
+    }
 
     let messages: any[] = [];
     if (is_private) {

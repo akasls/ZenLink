@@ -136,7 +136,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   // 获取所有使用中的笔记标签及其文章数量
   fastify.get('/api/notes/tags', { preHandler: [authenticate] }, async () => {
-    const rows = dbHelper.all('SELECT tags FROM notes WHERE tags IS NOT NULL AND tags != "" AND tags != "[]"');
+    const rows = dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND tags IS NOT NULL AND tags != "" AND tags != "[]"');
     const tagCountMap = new Map<string, number>();
     for (const row of rows) {
       let list: string[] = [];
@@ -174,7 +174,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       : '*';
     let sql = `SELECT ${selectCols} FROM notes`;
     const params: any[] = [];
-    const conditions: string[] = [];
+    const conditions: string[] = ['deleted_at IS NULL'];
 
     if (categoryId) {
       const catNum = Number(categoryId);
@@ -233,6 +233,139 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
+  // ==================== 笔记 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
+
+  function purgeExpiredNoteTrash(): number {
+    const res = dbHelper.run(
+      `DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')`
+    );
+    if (res.changes > 0) saveDatabase();
+    return res.changes;
+  }
+
+  fastify.get('/api/notes/trash', { preHandler: [authenticate] }, async () => {
+    purgeExpiredNoteTrash();
+    const raw = dbHelper.all(
+      `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
+       FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+    );
+    const notes = raw.map((n: any) => {
+      let parsedTags: string[] = [];
+      try {
+        parsedTags = typeof n.tags === 'string' ? JSON.parse(n.tags) : (n.tags || []);
+      } catch {}
+      return { ...n, tags: parsedTags };
+    });
+    return { notes };
+  });
+
+  fastify.post('/api/notes/:id/restore', { preHandler: [authenticate] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (!existing) return reply.status(404).send({ error: '回收站中未找到该笔记' });
+
+    let catId = existing.category_id;
+    if (catId != null) {
+      const catOk = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [catId]);
+      if (!catOk) catId = null;
+    }
+    dbHelper.run(
+      `UPDATE notes SET deleted_at = NULL, category_id = ?, updated_at = datetime('now') WHERE id = ?`,
+      [catId, numId]
+    );
+    saveDatabase();
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    let parsedTags: string[] = [];
+    try {
+      parsedTags = JSON.parse(note.tags || '[]');
+    } catch {}
+    return { success: true, note: { ...note, tags: parsedTags } };
+  });
+
+  fastify.delete('/api/notes/:id/permanent', { preHandler: [authenticate] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+    dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
+    const res = dbHelper.run('DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (res.changes === 0) return reply.status(404).send({ error: '回收站中未找到该笔记' });
+    saveDatabase();
+    return { success: true };
+  });
+
+  fastify.delete('/api/notes/trash', { preHandler: [authenticate] }, async () => {
+    dbHelper.run('DELETE FROM note_revisions WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
+    const res = dbHelper.run('DELETE FROM notes WHERE deleted_at IS NOT NULL');
+    saveDatabase();
+    return { success: true, deleted: res.changes };
+  });
+
+  // ==================== 笔记历史版本快照（最近 10 个版本） ====================
+
+  function saveNoteRevisionSnapshot(noteId: number, oldTitle: string, oldContent: string) {
+    try {
+      dbHelper.run(
+        `INSERT INTO note_revisions (note_id, title, content) VALUES (?, ?, ?)`,
+        [noteId, String(oldTitle || ''), String(oldContent || '')]
+      );
+      dbHelper.run(
+        `DELETE FROM note_revisions WHERE note_id = ? AND id NOT IN (SELECT id FROM note_revisions WHERE note_id = ? ORDER BY id DESC LIMIT 10)`,
+        [noteId, noteId]
+      );
+    } catch {}
+  }
+
+  fastify.get('/api/notes/:id/revisions', { preHandler: [authenticate] }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const existing = dbHelper.get('SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+    const revisions = dbHelper.all(
+      `SELECT id, note_id, title, content, created_at FROM note_revisions WHERE note_id = ? ORDER BY id DESC LIMIT 10`,
+      [numId]
+    );
+    return { revisions };
+  });
+
+  fastify.post('/api/notes/:id/revisions/:revId/restore', { preHandler: [authenticate] }, async (request, reply) => {
+    const { id, revId } = request.params as { id: string; revId: string };
+    const numId = Number(id);
+    const numRevId = Number(revId);
+    if (!Number.isInteger(numId) || numId <= 0 || !Number.isInteger(numRevId) || numRevId <= 0) {
+      return reply.status(400).send({ error: '无效的 ID 参数' });
+    }
+    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+    const rev = dbHelper.get('SELECT * FROM note_revisions WHERE id = ? AND note_id = ?', [numRevId, numId]);
+    if (!rev) return reply.status(404).send({ error: '历史快照不存在' });
+
+    // 恢复前将当前内容也存一份快照防止回滚误操作
+    if (existing.title !== rev.title || existing.content !== rev.content) {
+      saveNoteRevisionSnapshot(numId, existing.title, existing.content);
+    }
+    dbHelper.run(
+      `UPDATE notes SET title = ?, content = ?, updated_at = datetime('now') WHERE id = ?`,
+      [rev.title, rev.content, numId]
+    );
+    saveDatabase();
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    let parsedTags: string[] = [];
+    try {
+      parsedTags = JSON.parse(note.tags || '[]');
+    } catch {}
+    return { success: true, note: { ...note, tags: parsedTags } };
+  });
+
   // 获取单个笔记
   fastify.get('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
@@ -240,7 +373,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!note) return reply.status(404).send({ error: '笔记不存在' });
     let parsedTags: string[] = [];
     try {
@@ -309,7 +442,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const { title, content, categoryId, isPinned, tags } = updateNoteSchema.parse(request.body || {});
 
-    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
+    const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
 
     if (categoryId !== undefined && categoryId !== null) {
@@ -329,12 +462,22 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const pinnedVal = isPinned !== undefined ? (isPinned ? 1 : 0) : existing.is_pinned;
+    const nextTitle = title ?? existing.title;
+    const nextContent = content ?? existing.content;
+
+    // 标题或正文发生实质修改时自动留存历史快照（每篇保留最近 10 个版本）
+    if (
+      (nextTitle !== existing.title || nextContent !== existing.content) &&
+      (String(existing.title || '').trim() !== '' || String(existing.content || '').trim() !== '')
+    ) {
+      saveNoteRevisionSnapshot(numId, existing.title, existing.content);
+    }
 
     dbHelper.run(
       `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, updated_at = datetime('now') WHERE id = ?`,
       [
-        title ?? existing.title,
-        content ?? existing.content,
+        nextTitle,
+        nextContent,
         categoryId !== undefined ? categoryId : existing.category_id,
         pinnedVal,
         finalTagsStr,
@@ -343,7 +486,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     );
     saveDatabase();
 
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     let parsedTags: string[] = [];
     try {
       parsedTags = JSON.parse(note.tags || '[]');
@@ -353,7 +496,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { note: { ...note, tags: parsedTags } };
   });
 
-  // 删除笔记
+  // 删除笔记（撤销公开分享并软删除移入 30 天回收站）
   fastify.delete('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const numId = Number(id);
@@ -361,7 +504,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
     dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
-    dbHelper.run('DELETE FROM notes WHERE id = ?', [numId]);
+    dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);
     saveDatabase();
     return { success: true };
   });
@@ -399,7 +542,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ?', [numId]);
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
 
     if (!note) {
       return reply.status(404).send({ error: '笔记不存在' });

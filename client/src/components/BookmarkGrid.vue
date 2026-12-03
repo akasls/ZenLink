@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
-import Sortable from 'sortablejs';
+import type Sortable from 'sortablejs';
 import BookmarkCard, { type Bookmark } from './BookmarkCard.vue';
 import {
   ContextMenu,
@@ -22,6 +22,7 @@ const emit = defineEmits<{
 const gridRef = ref<HTMLElement | null>(null);
 let sortable: Sortable | null = null;
 let isDragging = false;
+let sortInitSeq = 0;
 
 function isSafeProtocol(url: string): boolean {
   return /^https?:\/\//i.test((url || '').trim());
@@ -39,13 +40,16 @@ function openInCurrent(bm: Bookmark) {
   window.location.href = bm.url;
 }
 
-function initSort() {
+async function initSort() {
+  const seq = ++sortInitSeq;
   if (sortable) {
     sortable.destroy();
     sortable = null;
   }
   if (!gridRef.value || !props.isLoggedIn) return;
-  sortable = Sortable.create(gridRef.value, {
+  const { default: SortableLib } = await import('sortablejs');
+  if (seq !== sortInitSeq || !gridRef.value || !props.isLoggedIn) return;
+  sortable = SortableLib.create(gridRef.value, {
     animation: 200,
     ghostClass: 'sortable-ghost',
     dragClass: 'sortable-drag',
@@ -72,6 +76,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  sortInitSeq++;
   sortable?.destroy();
   sortable = null;
 });

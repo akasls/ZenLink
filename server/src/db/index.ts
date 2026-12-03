@@ -1,5 +1,16 @@
 import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, chmodSync, promises as fsPromises } from 'fs';
+import {
+  readFileSync,
+  writeFileSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  chmodSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  promises as fsPromises,
+} from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -12,6 +23,36 @@ if (!existsSync(DATA_DIR)) {
 }
 
 export const DB_PATH = join(DATA_DIR, 'zenlink.db');
+
+/**
+ * 清理异常退出或并发写盘遗留的 zenlink.db.*.tmp 临时文件
+ * @param minAgeMs 仅清理超过该毫秒数的临时文件（启动时传 0 全部清理，运行时传 5000 避开正在落盘的文件）
+ */
+export function cleanupStaleDbTmpFiles(minAgeMs = 5000): { removedCount: number; freedBytes: number } {
+  let removedCount = 0;
+  let freedBytes = 0;
+  if (!existsSync(DATA_DIR)) return { removedCount, freedBytes };
+  const now = Date.now();
+  try {
+    for (const entry of readdirSync(DATA_DIR)) {
+      if (!entry.startsWith('zenlink.db.') || !entry.endsWith('.tmp')) continue;
+      const fullPath = join(DATA_DIR, entry);
+      try {
+        const st = statSync(fullPath);
+        if (!st.isFile()) continue;
+        if (minAgeMs > 0 && now - st.mtimeMs < minAgeMs) continue;
+        unlinkSync(fullPath);
+        removedCount++;
+        freedBytes += st.size;
+      } catch {
+        // 忽略并发占用的单文件
+      }
+    }
+  } catch {
+    // 忽略目录扫描异常
+  }
+  return { removedCount, freedBytes };
+}
 
 let db: SqlJsDatabase;
 
@@ -81,6 +122,24 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE TABLE IF NOT EXISTS reminder_notify_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS user_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, login_method TEXT NOT NULL DEFAULT 'password', is_temporary INTEGER NOT NULL DEFAULT 0, device_name TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', ip_address TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), last_active_at TEXT NOT NULL DEFAULT (datetime('now')), expires_at TEXT NOT NULL, revoked_at TEXT, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at, expires_at);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS clipboard_items (id TEXT PRIMARY KEY, type TEXT NOT NULL DEFAULT 'text', title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', filename TEXT NOT NULL DEFAULT '', storage_key TEXT NOT NULL DEFAULT '', mime_type TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL DEFAULT 0, is_pinned INTEGER NOT NULL DEFAULT 0, expires_at TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_items(is_pinned DESC, created_at DESC);"); } catch {}
+  try { db.run("ALTER TABLE bookmarks ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE notes ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted ON bookmarks(deleted_at);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_deleted ON notes(deleted_at);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS audit_logs (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'success', actor TEXT NOT NULL DEFAULT '', ip_address TEXT NOT NULL DEFAULT '', device_name TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(id DESC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS note_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);"); } catch {}
+
+  // 启动时自动清理历史异常遗留的数据库临时文件
+  const cleanedTmp = cleanupStaleDbTmpFiles(0);
+  if (cleanedTmp.removedCount > 0) {
+    console.log(
+      `🧹 启动清理了 ${cleanedTmp.removedCount} 个遗留数据库临时文件（释放 ${(cleanedTmp.freedBytes / 1024).toFixed(1)} KB）`
+    );
+  }
 
   // 所有迁移与索引完成后再一次性落盘
   saveDatabase(true);
@@ -146,6 +205,7 @@ export function saveDatabase(immediate = false): void {
       renameSync(tempPath, DB_PATH);
       try { chmodSync(DB_PATH, 0o600); } catch {}
     } catch (e) {
+      try { unlinkSync(tempPath); } catch {}
       console.error('❌ 同步写入数据库失败:', e);
     }
     return;

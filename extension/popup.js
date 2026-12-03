@@ -47,6 +47,11 @@ const state = {
   latestImgbedItem: null,
   isImgbedUploading: false,
 
+  // 云剪贴板模块
+  clipboardItems: [],
+  loginMode: 'password',
+  tgLoginPending: null,
+
   // 待办与订阅提醒模块
   reminders: [],
   reminderStats: null,
@@ -269,6 +274,7 @@ const elements = {
     ai: document.getElementById('pane-ai'),
     imgbed: document.getElementById('pane-imgbed'),
     reminders: document.getElementById('pane-reminders'),
+    clipboard: document.getElementById('pane-clipboard'),
   },
   toast: document.getElementById('toast'),
 
@@ -276,11 +282,27 @@ const elements = {
   loginForm: document.getElementById('login-form'),
   serverUrlInput: document.getElementById('server-url'),
   loginUsernameInput: document.getElementById('login-username'),
+  loginPasswordGroup: document.getElementById('login-password-group'),
   loginPasswordInput: document.getElementById('login-password'),
   totpGroup: document.getElementById('totp-group'),
   loginTotpInput: document.getElementById('login-totp'),
+  loginTemporary: document.getElementById('login-temporary'),
+  tgLoginPendingBox: document.getElementById('tg-login-pending-box'),
+  tgVerifyCode: document.getElementById('tg-verify-code'),
+  tgCountdownText: document.getElementById('tg-countdown-text'),
+  btnTgCancel: document.getElementById('btn-tg-cancel'),
+  btnTgLoginMode: document.getElementById('btn-tg-login-mode'),
   loginAlert: document.getElementById('login-alert'),
   btnLogin: document.getElementById('btn-login'),
+
+  // 云剪贴板面板
+  clipboardInput: document.getElementById('clipboard-input'),
+  clipboardTtlSelect: document.getElementById('clipboard-ttl-select'),
+  btnClipboardFile: document.getElementById('btn-clipboard-file'),
+  clipboardFileInput: document.getElementById('clipboard-file-input'),
+  btnClipboardSend: document.getElementById('btn-clipboard-send'),
+  clipboardList: document.getElementById('clipboard-list'),
+  clipboardEmptyState: document.getElementById('clipboard-empty-state'),
 
   siteTitle: document.getElementById('display-site-name'),
   btnMainAction: document.getElementById('btn-main-action'),
@@ -789,7 +811,7 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 // ==================== 模块切换 (左下角 Dock) ====================
 
 function switchModule(modName) {
-  if (!['nav', 'ai', 'notes', 'imgbed', 'reminders'].includes(modName)) modName = 'nav';
+  if (!['nav', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'].includes(modName)) modName = 'nav';
   state.activeModule = modName;
   Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
@@ -819,7 +841,7 @@ function switchModule(modName) {
 
   // 更新顶栏主操作按钮
   updateMainActionButton();
-  // 更新顶栏左上角标题 (我的书签 / AI对话 / 我的笔记 / 我的图床 / 我的待办)
+  // 更新顶栏左上角标题
   updateHeaderTitle();
   // 更新底栏状态文字
   updateFooterStat();
@@ -828,10 +850,12 @@ function switchModule(modName) {
     loadImgbedData(true);
   } else if (modName === 'reminders' && state.serverUrl && state.token) {
     loadRemindersData(true);
+  } else if (modName === 'clipboard' && state.serverUrl && state.token) {
+    loadClipboardData(true);
   }
 }
 
-// 左上角标题：我的书签 / AI对话 / 我的笔记 / 我的图床 / 我的待办
+// 左上角标题
 function updateHeaderTitle() {
   if (!elements.siteTitle) return;
   if (state.activeModule === 'nav') {
@@ -849,6 +873,9 @@ function updateHeaderTitle() {
   } else if (state.activeModule === 'reminders') {
     elements.siteTitle.textContent = '我的待办';
     elements.siteTitle.title = '我的待办';
+  } else if (state.activeModule === 'clipboard') {
+    elements.siteTitle.textContent = '云剪贴板';
+    elements.siteTitle.title = '云剪贴板';
   }
 }
 
@@ -890,6 +917,11 @@ function updateMainActionButton() {
     elements.btnMainAction.title = state.selectedReminderFilter === 'subscription' ? '新建订阅提醒' : '新建待办';
     elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
     elements.btnMainAction.classList.remove('hidden');
+  } else if (state.activeModule === 'clipboard') {
+    elements.txtMainAction.textContent = '刷新闪传';
+    elements.btnMainAction.title = '刷新云剪贴板列表';
+    elements.iconMainAction.innerHTML = '<path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>';
+    elements.btnMainAction.classList.remove('hidden');
   }
 }
 
@@ -908,6 +940,8 @@ function updateFooterStat() {
       ? state.reminderStats.totalPending
       : state.reminders.filter((r) => r.status !== 'completed').length;
     elements.statCount.textContent = `待办 ${pendingCount} 项`;
+  } else if (state.activeModule === 'clipboard') {
+    elements.statCount.textContent = `闪传 ${state.clipboardItems.length} 条`;
   }
 }
 
@@ -1028,28 +1062,170 @@ async function loadData(showSuccessToast = false) {
 
 // ==================== 登录与登出 ====================
 
+let extTgPollTimer = null;
+let extTgCountdownTimer = null;
+
+function stopExtTgLoginTimers() {
+  if (extTgPollTimer) {
+    clearInterval(extTgPollTimer);
+    extTgPollTimer = null;
+  }
+  if (extTgCountdownTimer) {
+    clearInterval(extTgCountdownTimer);
+    extTgCountdownTimer = null;
+  }
+}
+
+async function cancelExtTgLogin(silent = false) {
+  const cur = state.tgLoginPending;
+  stopExtTgLoginTimers();
+  state.tgLoginPending = null;
+  if (elements.tgLoginPendingBox) elements.tgLoginPendingBox.classList.add('hidden');
+  if (elements.btnLogin) elements.btnLogin.classList.remove('hidden');
+  if (cur && state.serverUrl) {
+    await request('/api/auth/telegram/cancel', {
+      method: 'POST',
+      body: JSON.stringify({ requestId: cur.requestId, pollSecret: cur.pollSecret }),
+    }).catch(() => {});
+    if (!silent) showToast('已取消本次 Telegram 登录审批');
+  }
+}
+
+function setExtLoginMode(mode) {
+  cancelExtTgLogin(true);
+  state.loginMode = mode === 'telegram' ? 'telegram' : 'password';
+  const isTg = state.loginMode === 'telegram';
+  if (elements.loginPasswordGroup) elements.loginPasswordGroup.classList.toggle('hidden', isTg);
+  if (elements.totpGroup && isTg) elements.totpGroup.classList.add('hidden');
+  if (elements.btnLogin) {
+    const txt = elements.btnLogin.querySelector('.btn-text');
+    if (txt) txt.textContent = isTg ? '发送 Telegram 审批请求' : '连接并登录';
+  }
+  if (elements.btnTgLoginMode) {
+    elements.btnTgLoginMode.textContent = isTg ? '返回账号密码登录' : '改用 Telegram 数字审批登录';
+  }
+  showLoginAlert('', '');
+}
+
+async function finishExtLogin(tokenStr, userObj) {
+  state.token = tokenStr;
+  state.user = userObj;
+  await chrome.storage.local.set({
+    serverUrl: state.serverUrl,
+    authToken: state.token,
+    authUser: state.user,
+  });
+  showToast('登录成功，正在进入');
+  switchView('main');
+  switchModule('nav');
+  await clearLoginDraft();
+  await loadData();
+  initAiSettings();
+}
+
 async function handleLogin(e) {
   e.preventDefault();
   const serverUrl = normalizeUrl(elements.serverUrlInput.value);
   const username = elements.loginUsernameInput.value.trim();
   const password = elements.loginPasswordInput.value;
   const totpCode = elements.loginTotpInput ? elements.loginTotpInput.value.trim() : '';
+  const temporary = Boolean(elements.loginTemporary && elements.loginTemporary.checked);
 
   if (!serverUrl) {
     showLoginAlert('请输入有效的服务端地址', 'error');
     return;
   }
-  if (!username || !password) {
-    showLoginAlert('请输入用户名和密码', 'error');
+  if (!username) {
+    showLoginAlert('请输入用户名', 'error');
     return;
   }
 
   state.serverUrl = serverUrl;
-  setButtonLoading(elements.btnLogin, true, '正在登录...');
   showLoginAlert('', '');
 
+  // Telegram 数字匹配审批登录模式
+  if (state.loginMode === 'telegram') {
+    setButtonLoading(elements.btnLogin, true, '正在发送审批...');
+    try {
+      const res = await request('/api/auth/telegram/request', {
+        method: 'POST',
+        body: JSON.stringify({ username, temporary }),
+      });
+      state.tgLoginPending = {
+        requestId: res.requestId,
+        pollSecret: res.pollSecret,
+        verifyCode: res.verifyCode,
+        remainingSeconds: res.expiresIn || 120,
+      };
+      if (elements.tgVerifyCode) elements.tgVerifyCode.textContent = res.verifyCode || '--';
+      if (elements.tgCountdownText) {
+        elements.tgCountdownText.textContent = `等待审批中 · 剩余 ${state.tgLoginPending.remainingSeconds} 秒`;
+      }
+      if (elements.tgLoginPendingBox) elements.tgLoginPendingBox.classList.remove('hidden');
+      if (elements.btnLogin) elements.btnLogin.classList.add('hidden');
+
+      stopExtTgLoginTimers();
+      extTgCountdownTimer = setInterval(() => {
+        if (!state.tgLoginPending) {
+          stopExtTgLoginTimers();
+          return;
+        }
+        if (state.tgLoginPending.remainingSeconds > 0) {
+          state.tgLoginPending.remainingSeconds -= 1;
+        }
+        if (elements.tgCountdownText) {
+          elements.tgCountdownText.textContent = `等待审批中 · 剩余 ${state.tgLoginPending.remainingSeconds} 秒`;
+        }
+      }, 1000);
+
+      let pollingBusy = false;
+      extTgPollTimer = setInterval(async () => {
+        if (!state.tgLoginPending || pollingBusy) return;
+        pollingBusy = true;
+        const cur = state.tgLoginPending;
+        try {
+          const poll = await request('/api/auth/telegram/poll', {
+            method: 'POST',
+            body: JSON.stringify({ requestId: cur.requestId, pollSecret: cur.pollSecret }),
+          });
+          if (!state.tgLoginPending || state.tgLoginPending.requestId !== cur.requestId) return;
+          if (poll && poll.status === 'approved' && poll.token) {
+            stopExtTgLoginTimers();
+            state.tgLoginPending = null;
+            if (elements.tgLoginPendingBox) elements.tgLoginPendingBox.classList.add('hidden');
+            if (elements.btnLogin) elements.btnLogin.classList.remove('hidden');
+            await finishExtLogin(poll.token, poll.user || { username });
+          } else if (poll && (poll.status === 'rejected' || poll.status === 'expired')) {
+            await cancelExtTgLogin(true);
+            showLoginAlert(
+              poll.status === 'rejected' ? '登录请求已被拒绝或数字不匹配' : '审批已超时，请重新发起',
+              'error'
+            );
+          }
+        } catch {
+          await cancelExtTgLogin(true);
+          showLoginAlert('审批已失效，请重新发起', 'error');
+        } finally {
+          pollingBusy = false;
+        }
+      }, 2000);
+    } catch (err) {
+      showLoginAlert(err.message || '发起 Telegram 审批失败', 'error');
+    } finally {
+      setButtonLoading(elements.btnLogin, false, '发送 Telegram 审批请求');
+    }
+    return;
+  }
+
+  if (!password) {
+    showLoginAlert('请输入密码', 'error');
+    return;
+  }
+
+  setButtonLoading(elements.btnLogin, true, '正在登录...');
+
   try {
-    const payload = { username, password };
+    const payload = { username, password, temporary };
     if (totpCode) payload.totpCode = totpCode;
 
     const res = await request('/api/auth/login', {
@@ -1069,21 +1245,7 @@ async function handleLogin(e) {
     }
 
     if (res && res.token) {
-      state.token = res.token;
-      state.user = res.user || { username };
-
-      await chrome.storage.local.set({
-        serverUrl: state.serverUrl,
-        authToken: state.token,
-        authUser: state.user,
-      });
-
-      showToast('登录成功，正在进入');
-      switchView('main');
-      switchModule('nav');
-      await clearLoginDraft();
-      await loadData();
-      initAiSettings();
+      await finishExtLogin(res.token, res.user || { username });
     } else {
       throw new Error('未能获取到有效的登录令牌');
     }
@@ -3249,6 +3411,8 @@ function bindEvents() {
         if (elements.imgbedFileInput) elements.imgbedFileInput.click();
       } else if (state.activeModule === 'reminders') {
         openReminderEditView(null);
+      } else if (state.activeModule === 'clipboard') {
+        loadClipboardData(false);
       }
     });
   }
@@ -3683,6 +3847,52 @@ function bindEvents() {
     elements.reminderEditForm.addEventListener('submit', handleSaveReminder);
   }
 
+  // 11.6 Telegram 审批登录切换与取消按钮
+  if (elements.btnTgLoginMode) {
+    elements.btnTgLoginMode.addEventListener('click', () => {
+      setExtLoginMode(state.loginMode === 'telegram' ? 'password' : 'telegram');
+    });
+  }
+  if (elements.btnTgCancel) {
+    elements.btnTgCancel.addEventListener('click', () => cancelExtTgLogin(false));
+  }
+
+  // 11.7 云剪贴板 / 临时闪传事件
+  if (elements.btnClipboardSend) {
+    elements.btnClipboardSend.addEventListener('click', handleSendClipboardText);
+  }
+  if (elements.clipboardInput) {
+    elements.clipboardInput.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault();
+        handleSendClipboardText();
+      }
+    });
+  }
+  if (elements.btnClipboardFile && elements.clipboardFileInput) {
+    elements.btnClipboardFile.addEventListener('click', () => elements.clipboardFileInput.click());
+    elements.clipboardFileInput.addEventListener('change', (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) handleUploadClipboardFile(f);
+      e.target.value = '';
+    });
+  }
+  document.addEventListener('paste', (e) => {
+    if (state.currentView !== 'main' || state.activeModule !== 'clipboard') return;
+    const cd = e.clipboardData;
+    if (!cd) return;
+    for (const item of Array.from(cd.items || [])) {
+      if (item.kind === 'file') {
+        const f = item.getAsFile();
+        if (f) {
+          e.preventDefault();
+          handleUploadClipboardFile(f);
+          return;
+        }
+      }
+    }
+  });
+
   // 12. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
@@ -3691,6 +3901,161 @@ function bindEvents() {
   });
   window.addEventListener('pagehide', flushDraftSave);
   window.addEventListener('blur', flushDraftSave);
+}
+
+// ==================== 云剪贴板 / 临时闪传模块 ====================
+
+async function loadClipboardData(silent = false) {
+  if (!state.serverUrl || !state.token) return;
+  try {
+    const res = await request('/api/clipboard');
+    state.clipboardItems = (res && Array.isArray(res.items)) ? res.items : [];
+    renderClipboardItems();
+    updateFooterStat();
+    if (!silent) showToast('已刷新云剪贴板');
+  } catch (err) {
+    if (!silent) showToast(err.message || '加载云剪贴板失败');
+  }
+}
+
+function formatClipboardExpiry(expiresAt) {
+  if (!expiresAt) return '永久';
+  const diffMin = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 60000);
+  if (diffMin <= 0) return '即将过期';
+  if (diffMin < 60) return `${diffMin}分后销毁`;
+  if (diffMin < 1440) return `${Math.ceil(diffMin / 60)}时后销毁`;
+  return `${Math.ceil(diffMin / 1440)}天后销毁`;
+}
+
+function renderClipboardItems() {
+  if (!elements.clipboardList) return;
+  const list = state.clipboardItems || [];
+  if (list.length === 0) {
+    elements.clipboardList.innerHTML = '';
+    if (elements.clipboardEmptyState) elements.clipboardEmptyState.classList.remove('hidden');
+    return;
+  }
+  if (elements.clipboardEmptyState) elements.clipboardEmptyState.classList.add('hidden');
+
+  let html = '';
+  list.forEach((item) => {
+    const title = item.title || (item.type === 'text' ? '文本片段' : item.filename || '闪传文件');
+    const expLabel = formatClipboardExpiry(item.expiresAt);
+    const fullFileUrl = item.fileUrl ? `${state.serverUrl}${item.fileUrl}` : '';
+    let bodyHtml = '';
+    if (item.type === 'text') {
+      bodyHtml = `<pre class="clipboard-card-body">${escapeHtml(item.content || '')}</pre>`;
+    } else if (item.type === 'image' && fullFileUrl) {
+      bodyHtml = `<div class="clipboard-card-body">🖼 ${escapeHtml(item.filename || '图片')}（点击「打开」查看原图）</div>`;
+    } else {
+      bodyHtml = `<div class="clipboard-card-body">📎 ${escapeHtml(item.filename || '文件')}</div>`;
+    }
+
+    html += `
+      <div class="clipboard-card" data-clip-id="${escapeHtml(item.id)}">
+        <div class="clipboard-card-head">
+          <div class="clipboard-card-meta">
+            <span class="clipboard-card-title">${escapeHtml(title)}</span>
+            <span>· ${escapeHtml(expLabel)}</span>
+          </div>
+          <div class="clipboard-card-actions">
+            <button type="button" class="btn btn-xs btn-secondary btn-clip-copy" data-id="${escapeHtml(item.id)}">${item.type === 'text' ? '复制' : '打开'}</button>
+            <button type="button" class="btn btn-xs btn-ghost text-danger btn-clip-del" data-id="${escapeHtml(item.id)}">删除</button>
+          </div>
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
+  });
+
+  elements.clipboardList.innerHTML = html;
+
+  elements.clipboardList.querySelectorAll('.btn-clip-copy').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      const target = state.clipboardItems.find((i) => i.id === id);
+      if (!target) return;
+      if (target.type === 'text') {
+        try {
+          await navigator.clipboard.writeText(target.content || '');
+          showToast('已复制到剪贴板');
+        } catch {
+          showToast('复制失败');
+        }
+      } else if (target.fileUrl) {
+        chrome.tabs.create({ url: `${state.serverUrl}/clipboard` });
+      }
+    });
+  });
+
+  elements.clipboardList.querySelectorAll('.btn-clip-del').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.id;
+      try {
+        await request(`/api/clipboard/${encodeURIComponent(id)}`, { method: 'DELETE' });
+        state.clipboardItems = state.clipboardItems.filter((i) => i.id !== id);
+        renderClipboardItems();
+        updateFooterStat();
+        showToast('已删除');
+      } catch (err) {
+        showToast(err.message || '删除失败');
+      }
+    });
+  });
+}
+
+async function handleSendClipboardText() {
+  if (!elements.clipboardInput) return;
+  const content = elements.clipboardInput.value.trim();
+  if (!content) {
+    showToast('请输入或粘贴要同步的文本');
+    return;
+  }
+  const ttlMinutes = elements.clipboardTtlSelect ? Number(elements.clipboardTtlSelect.value) : 1440;
+  try {
+    const res = await request('/api/clipboard', {
+      method: 'POST',
+      body: JSON.stringify({ content, ttlMinutes }),
+    });
+    if (res && res.item) {
+      elements.clipboardInput.value = '';
+      state.clipboardItems.unshift(res.item);
+      renderClipboardItems();
+      updateFooterStat();
+      showToast('已发送到云剪贴板');
+    }
+  } catch (err) {
+    showToast(err.message || '发送失败');
+  }
+}
+
+async function handleUploadClipboardFile(file) {
+  if (!state.serverUrl || !state.token || !file) return;
+  if (file.size > 20 * 1024 * 1024) {
+    showToast('单个文件不能超过 20MB');
+    return;
+  }
+  const ttlMinutes = elements.clipboardTtlSelect ? Number(elements.clipboardTtlSelect.value) : 1440;
+  const formData = new FormData();
+  formData.append('file', file);
+  showToast('正在上传至云剪贴板...');
+  try {
+    const resp = await fetch(`${state.serverUrl}/api/clipboard/upload?ttlMinutes=${encodeURIComponent(ttlMinutes)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${state.token}` },
+      body: formData,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || '上传失败');
+    if (data.item) {
+      state.clipboardItems.unshift(data.item);
+      renderClipboardItems();
+      updateFooterStat();
+      showToast('文件已上传至云剪贴板');
+    }
+  } catch (err) {
+    showToast(err.message || '上传失败');
+  }
 }
 
 // 页面 DOM 加载完毕后启动

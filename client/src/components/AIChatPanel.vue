@@ -39,6 +39,7 @@ import {
   ArrowUp,
   X,
   VenetianMask,
+  FileText,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -59,6 +60,61 @@ const authStore = useAuthStore();
 
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
 function handleResize() { isMobile.value = window.innerWidth < 768; }
+
+// ==================== @ 引用我的笔记上下文 ====================
+const notePickerOpen = ref(false);
+const notePickerQuery = ref('');
+const availableRefNotes = ref<Array<{ id: number; title: string; content: string }>>([]);
+const loadingRefNotes = ref(false);
+const selectedRefNotes = ref<Array<{ id: number; title: string }>>([]);
+
+const filteredRefNotes = computed(() => {
+  const q = notePickerQuery.value.trim().toLowerCase();
+  if (!q) return availableRefNotes.value.slice(0, 30);
+  return availableRefNotes.value
+    .filter((n) => (n.title || '').toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q))
+    .slice(0, 30);
+});
+
+async function loadAvailableRefNotes() {
+  if (loadingRefNotes.value) return;
+  loadingRefNotes.value = true;
+  try {
+    const { data } = await noteApi.getAll();
+    availableRefNotes.value = (data?.notes || []).map((n: any) => ({
+      id: Number(n.id),
+      title: String(n.title || '未命名笔记'),
+      content: String(n.content || '').slice(0, 120),
+    }));
+  } catch {
+  } finally {
+    loadingRefNotes.value = false;
+  }
+}
+
+function toggleRefNote(note: { id: number; title: string }) {
+  const idx = selectedRefNotes.value.findIndex((n) => n.id === note.id);
+  if (idx !== -1) {
+    selectedRefNotes.value.splice(idx, 1);
+    return;
+  }
+  if (selectedRefNotes.value.length >= 5) {
+    toast.warning('单次对话最多同时引用 5 篇笔记');
+    return;
+  }
+  selectedRefNotes.value.push({ id: note.id, title: note.title });
+}
+
+function removeRefNote(id: number) {
+  selectedRefNotes.value = selectedRefNotes.value.filter((n) => n.id !== id);
+}
+
+watch(notePickerOpen, (open) => {
+  if (open) {
+    notePickerQuery.value = '';
+    loadAvailableRefNotes();
+  }
+});
 
 interface Message {
   id?: number;
@@ -740,6 +796,7 @@ async function sendMessage(customText?: string) {
         top_p: aiSettings.value.top_p,
         max_tokens: aiSettings.value.max_tokens,
         is_private: isPrivateMode.value,
+        note_ids: selectedRefNotes.value.map(n => n.id),
         history: isPrivateMode.value
           ? messages.value.slice(0, -2).map(m => ({ role: m.role, content: m.content }))
           : undefined,
@@ -1273,19 +1330,38 @@ defineExpose({
               </Button>
             </div>
 
+            <!-- 已挂载的引用笔记胶囊 -->
+            <div v-if="selectedRefNotes.length > 0" class="flex items-center gap-1.5 flex-wrap px-1 pt-0.5">
+              <span
+                v-for="rn in selectedRefNotes"
+                :key="rn.id"
+                class="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-primary/10 text-primary border border-primary/20 text-[11px] max-w-[200px]"
+              >
+                <FileText class="h-3 w-3 shrink-0" />
+                <span class="truncate">{{ rn.title }}</span>
+                <button
+                  type="button"
+                  class="hover:text-destructive cursor-pointer ml-0.5"
+                  @click="removeRefNote(rn.id)"
+                >
+                  <X class="h-3 w-3" />
+                </button>
+              </span>
+            </div>
+
             <!-- 输入文本框 (Grok 占位符 "畅所欲言") -->
             <textarea
               ref="textareaRef"
               v-model="inputPrompt"
               class="w-full px-1.5 py-1 text-xs sm:text-[13px] bg-transparent text-foreground outline-none resize-none min-h-[44px] max-h-48 leading-relaxed placeholder:text-muted-foreground/60 scrollbar-none"
-              placeholder="畅所欲言"
+              placeholder="畅所欲言，或点击左下角 @ 引用我的笔记上下文"
               rows="2"
               :disabled="isStreaming"
               @keydown="handleKeyDown"
               @paste="handlePaste"
             />
 
-            <!-- 底部操作行 (左侧：+ 附件；右侧：模型切换与 Grok 圆形发送钮) -->
+            <!-- 底部操作行 (左侧：+ 附件、@ 引用笔记；右侧：模型切换与 Grok 圆形发送钮) -->
             <div class="flex items-center justify-between pt-0.5">
               <!-- 左侧操作区 -->
               <div class="flex items-center gap-1.5">
@@ -1303,6 +1379,72 @@ defineExpose({
                   <TooltipContent side="top">上传附件 / 图片</TooltipContent>
                 </Tooltip>
                 <input ref="fileInputRef" type="file" hidden @change="onFileSelect" />
+
+                <!-- @ 引用我的笔记上下文 -->
+                <Popover v-model:open="notePickerOpen">
+                  <PopoverTrigger as-child>
+                    <button
+                      type="button"
+                      class="h-7 sm:h-8 px-2 rounded-full flex items-center gap-1 text-xs transition-colors cursor-pointer"
+                      :class="
+                        selectedRefNotes.length > 0
+                          ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-accent/80'
+                      "
+                      title="引用我的笔记作为 AI 对话上下文"
+                    >
+                      <FileText class="size-3.5" />
+                      <span class="text-[11px] font-medium">
+                        {{ selectedRefNotes.length > 0 ? `已引用 ${selectedRefNotes.length} 篇笔记` : '引用笔记' }}
+                      </span>
+                    </button>
+                  </PopoverTrigger>
+                  <PopoverContent side="top" align="start" class="w-72 p-2 shadow-lg">
+                    <div class="space-y-1.5">
+                      <Input
+                        v-model="notePickerQuery"
+                        placeholder="搜索我的笔记标题或正文..."
+                        class="h-7 text-xs w-full"
+                      />
+                      <ScrollArea class="h-44">
+                        <div v-if="loadingRefNotes" class="py-10 text-center text-xs text-muted-foreground">
+                          正在加载笔记...
+                        </div>
+                        <div v-else-if="filteredRefNotes.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+                          未找到匹配笔记
+                        </div>
+                        <div v-else class="space-y-0.5 pr-2">
+                          <button
+                            v-for="note in filteredRefNotes"
+                            :key="note.id"
+                            type="button"
+                            class="w-full text-left flex items-center justify-between gap-2 px-2 py-1.5 rounded-md text-xs cursor-pointer transition-colors"
+                            :class="
+                              selectedRefNotes.some((x) => x.id === note.id)
+                                ? 'bg-primary/10 text-primary font-medium'
+                                : 'text-foreground/80 hover:bg-accent/60'
+                            "
+                            @click="toggleRefNote(note)"
+                          >
+                            <span class="truncate">{{ note.title }}</span>
+                            <Check v-if="selectedRefNotes.some((x) => x.id === note.id)" class="h-3.5 w-3.5 shrink-0" />
+                          </button>
+                        </div>
+                      </ScrollArea>
+                      <div class="pt-1 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>最多同时引用 5 篇</span>
+                        <button
+                          v-if="selectedRefNotes.length > 0"
+                          type="button"
+                          class="text-destructive hover:underline cursor-pointer"
+                          @click="selectedRefNotes = []"
+                        >
+                          清空引用
+                        </button>
+                      </div>
+                    </div>
+                  </PopoverContent>
+                </Popover>
               </div>
 
               <!-- 右侧操作区：模型选择 + 圆形 Grok 发送钮 -->

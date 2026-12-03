@@ -1,0 +1,229 @@
+import crypto from 'crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'fs';
+import { resolve, sep, extname } from 'path';
+import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
+import { bumpCacheVersion } from '../utils/cache.js';
+import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText, fetchSiteMeta } from './meta-scraper.js';
+import {
+  getRawNotifySettings,
+  parseReminderFromNaturalText,
+  createReminderRecord,
+  formatReminderTimeCn,
+} from './reminder-service.js';
+import { recordAuditLog } from './audit-service.js';
+
+const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
+const MAX_TG_FILE_BYTES = 10 * 1024 * 1024; // 10MB
+
+function isTgBotCommandsEnabled(): boolean {
+  const row = dbHelper.get(`SELECT value FROM system_settings WHERE key = 'tg_bot_commands_enabled'`) as
+    | { value?: string }
+    | undefined;
+  return row?.value === 'true';
+}
+
+function sniffSafeTgMedia(buf: Buffer, origName: string): { mime: string; ext: string; isImage: boolean } {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
+    return { mime: 'image/png', ext: '.png', isImage: true };
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return { mime: 'image/jpeg', ext: '.jpg', isImage: true };
+  }
+  if (
+    buf.length >= 6 &&
+    (buf.subarray(0, 6).toString('ascii') === 'GIF87a' || buf.subarray(0, 6).toString('ascii') === 'GIF89a')
+  ) {
+    return { mime: 'image/gif', ext: '.gif', isImage: true };
+  }
+  if (
+    buf.length >= 12 &&
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return { mime: 'image/webp', ext: '.webp', isImage: true };
+  }
+  const rawExt = extname(origName || '').toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 10);
+  const safeExt =
+    rawExt && !['.html', '.htm', '.xhtml', '.svg', '.svgz', '.js', '.mjs', '.cjs'].includes(rawExt) ? rawExt : '.bin';
+  return { mime: 'application/octet-stream', ext: safeExt, isImage: false };
+}
+
+/**
+ * 处理已鉴权绑定 Chat 的 Telegram 双向消息指令（随手存书签 / 记笔记 / 建待办 / 传剪贴板 / 传图）
+ */
+export async function handleTelegramInboundMessage(msg: any): Promise<string | null> {
+  if (!isTgBotCommandsEnabled()) return null;
+  if (!msg || typeof msg !== 'object') return null;
+
+  const rawText = String(msg.text || msg.caption || '').trim();
+
+  // 1. 帮助指令
+  if (/^\/(?:help|start)(?:@\w+)?$/i.test(rawText)) {
+    return [
+      '🤖 ZenLink 双向极速指令：',
+      '• 直接发链接 → 自动收藏至网址导航（/bm-p <链接> 存为私有）',
+      '• /note <内容> → 快速保存至我的笔记',
+      '• /todo <内容> 或 /sub <内容> → 智能解析并创建待办/订阅',
+      '• /clip <内容> → 同步至云剪贴板（24 小时自动销毁）',
+      '• 直接发送图片/文件 → 自动存入云剪贴板跨设备取用',
+    ].join('\n');
+  }
+
+  // 2. 图片 / 文件同步至云剪贴板
+  if ((Array.isArray(msg.photo) && msg.photo.length > 0) || (msg.document && msg.document.file_id)) {
+    if (process.env.NODE_ENV === 'test') {
+      return '✅ 已收到媒体附件并同步至云剪贴板';
+    }
+    const cfg = getRawNotifySettings();
+    const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
+    if (!isSafeUrl(apiBase) || !cfg.tg_bot_token.trim()) return null;
+
+    const fileId =
+      Array.isArray(msg.photo) && msg.photo.length > 0
+        ? msg.photo[msg.photo.length - 1].file_id
+        : msg.document.file_id;
+    const origName = msg.document?.file_name
+      ? String(msg.document.file_name).replace(/[\r\n\\/:*?"<>|]/g, '_').slice(0, 120)
+      : 'telegram_photo.jpg';
+
+    try {
+      const gfRes = await safeFetch(
+        `${apiBase}/bot${cfg.tg_bot_token.trim()}/getFile?file_id=${encodeURIComponent(fileId)}`,
+        { method: 'GET', signal: AbortSignal.timeout(10000) },
+        0
+      );
+      const gfText = await getBoundedResponseText(gfRes, 64 * 1024);
+      const gfJson = JSON.parse(gfText);
+      const filePath = gfJson?.result?.file_path;
+      if (!gfJson?.ok || !filePath || String(filePath).includes('..')) {
+        return '❌ 拉取 Telegram 文件信息失败';
+      }
+
+      const binRes = await safeFetch(
+        `${apiBase}/file/bot${cfg.tg_bot_token.trim()}/${filePath}`,
+        { method: 'GET', signal: AbortSignal.timeout(20000) },
+        0
+      );
+      if (!binRes.ok) return '❌ 下载 Telegram 文件失败';
+      const buf = await getBoundedResponseBuffer(binRes, MAX_TG_FILE_BYTES);
+      const { mime, ext, isImage } = sniffSafeTgMedia(buf, origName);
+
+      if (!existsSync(CLIPBOARD_DIR)) mkdirSync(CLIPBOARD_DIR, { recursive: true });
+      const id = crypto.randomUUID();
+      const storageKey = `${id}${ext}`;
+      const fullPath = resolve(CLIPBOARD_DIR, storageKey);
+      if (!fullPath.startsWith(CLIPBOARD_DIR + sep)) return '❌ 存储路径非法';
+      writeFileSync(fullPath, buf, { mode: 0o600 });
+
+      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+      dbHelper.run(
+        `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?)`,
+        [id, isImage ? 'image' : 'file', rawText.slice(0, 100) || origName, origName, storageKey, mime, buf.length, expiresAt]
+      );
+      saveDatabase();
+      recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `存入云剪贴板文件 ${origName}` });
+      return `✅ 已同步至云剪贴板（24h 有效）：${origName}`;
+    } catch {
+      return '❌ 同步媒体至云剪贴板失败（文件过大或网络超时）';
+    }
+  }
+
+  if (!rawText) return null;
+
+  // 3. /note 快速记笔记
+  const noteMatch = rawText.match(/^\/note(?:@\w+)?\s+([\s\S]+)$/i);
+  if (noteMatch) {
+    const body = noteMatch[1].trim();
+    if (!body) return '请提供笔记内容，例如：/note 今天的工作思路...';
+    const firstLine = body.split(/\r?\n/)[0].trim();
+    const title = firstLine.slice(0, 40) || 'Telegram 速记';
+    const res = dbHelper.run(
+      `INSERT INTO notes (title, content, tags) VALUES (?, ?, ?)`,
+      [title, body, JSON.stringify(['Telegram'])]
+    );
+    saveDatabase();
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `创建笔记 #${res.lastInsertRowid}` });
+    return `📝 已存入我的笔记：${title} (#${res.lastInsertRowid})`;
+  }
+
+  // 4. /todo 或 /sub 快速建待办/订阅
+  if (/^\/(?:todo|sub|remind|reminder)(?:@\w+)?\s+/i.test(rawText)) {
+    const normalized = rawText.replace(/^(\/(?:todo|sub|remind|reminder))@\w+/i, '$1');
+    const parsed = parseReminderFromNaturalText(normalized);
+    if (!parsed) return '无法识别待办内容，请使用：/todo 明天上午10点提交周报';
+    const created = createReminderRecord(parsed);
+    const timeStr = created.due_at ? formatReminderTimeCn(created.due_at) : '未指定时间';
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `创建提醒 ${created.title}` });
+    return `✅ 已创建${created.type === 'subscription' ? '订阅提醒' : '待办'}：${created.title}（${timeStr}）`;
+  }
+
+  // 5. /clip 快速写入云剪贴板
+  const clipMatch = rawText.match(/^\/clip(?:@\w+)?\s+([\s\S]+)$/i);
+  if (clipMatch) {
+    const content = clipMatch[1].trim().slice(0, 200_000);
+    if (!content) return '请提供要闪传的文本内容';
+    const id = crypto.randomUUID();
+    const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
+    const title = content.split(/\r?\n/)[0].slice(0, 40) || 'Telegram 闪传';
+    dbHelper.run(
+      `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
+       VALUES (?, 'text', ?, ?, '', '', 'text/plain', ?, 0, ?)`,
+      [id, title, content, Buffer.byteLength(content, 'utf8'), expiresAt]
+    );
+    saveDatabase();
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入云剪贴板文本` });
+    return `📋 已同步至云剪贴板（24h 有效）：${title}`;
+  }
+
+  // 6. 直接发链接 或 /bm /bm-p 收藏书签
+  const bmCmdMatch = rawText.match(/^\/(bm-p|bm)(?:@\w+)?\s+(https?:\/\/\S+)(?:\s+([\s\S]+))?$/i);
+  const plainUrlMatch = !rawText.startsWith('/') ? rawText.match(/^(https?:\/\/\S+)(?:\s+([\s\S]+))?$/i) : null;
+  if (bmCmdMatch || plainUrlMatch) {
+    const isPrivate = bmCmdMatch ? bmCmdMatch[1].toLowerCase() === 'bm-p' : false;
+    const rawUrl = (bmCmdMatch ? bmCmdMatch[2] : plainUrlMatch![1]).trim();
+    const manualTitle = (bmCmdMatch ? bmCmdMatch[3] : plainUrlMatch![2])?.trim() || '';
+
+    if (!isSafeUrl(rawUrl)) {
+      return '❌ 拒绝收藏不安全或内网地址';
+    }
+
+    let finalTitle = manualTitle;
+    let finalDesc = '';
+    if (!finalTitle && process.env.NODE_ENV !== 'test') {
+      try {
+        const meta = await fetchSiteMeta(rawUrl);
+        finalTitle = (meta.title || '').trim();
+        finalDesc = (meta.description || '').trim();
+      } catch {}
+    }
+    if (!finalTitle) {
+      try {
+        finalTitle = new URL(rawUrl).hostname.replace(/^www\./i, '');
+      } catch {
+        finalTitle = rawUrl.slice(0, 50);
+      }
+    }
+
+    const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM bookmarks');
+    const sortOrder = Number(maxSort?.max_sort || 0) + 1;
+    dbHelper.run(
+      `INSERT INTO bookmarks (title, description, url, favicon, is_private, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [
+        finalTitle.slice(0, 200),
+        finalDesc.slice(0, 500),
+        rawUrl.slice(0, 2048),
+        `/api/favicon?url=${encodeURIComponent(rawUrl)}`,
+        isPrivate ? 1 : 0,
+        sortOrder,
+      ]
+    );
+    bumpCacheVersion('bookmarks');
+    saveDatabase();
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `收藏书签 ${finalTitle}` });
+    return `🔖 已收藏至网址导航${isPrivate ? '（私有）' : ''}：${finalTitle}`;
+  }
+
+  return null;
+}

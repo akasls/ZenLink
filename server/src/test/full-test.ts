@@ -2269,6 +2269,533 @@ async function runTests() {
   });
 
   // ==========================================
+  // 16. 云剪贴板、iCalendar 订阅、AI 引用笔记、登录告警与死链巡检
+  // ==========================================
+  suite('16. 云剪贴板、iCalendar 订阅、AI 引用笔记、登录告警与死链巡检');
+
+  await test('新设备登录告警开关与书签定期死链巡检配置读写闭环', async () => {
+    const alertOn = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { login_alert_enabled: true },
+    });
+    assertEqual(alertOn.statusCode, 200, '已配通知渠道下开启登录告警应返回 200');
+    assertEqual(JSON.parse(alertOn.body).settings.login_alert_enabled, true, 'login_alert_enabled 应为 true');
+
+    const dlSave = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/check-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: true, intervalDays: 14 },
+    });
+    assertEqual(dlSave.statusCode, 200, '保存定期死链巡检配置应返回 200');
+    const dlBody = JSON.parse(dlSave.body);
+    assertEqual(dlBody.settings.enabled, true, '定期死链巡检应已开启');
+    assertEqual(dlBody.settings.intervalDays, 14, '巡检间隔应为 14 天');
+
+    // 还原默认关闭
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { login_alert_enabled: false },
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/check-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: false, intervalDays: 7 },
+    });
+  });
+
+  await test('待办与订阅 iCalendar (.ics) 订阅导出与 Token 重置轮换闭环', async () => {
+    // 建一条周期订阅确保 .ics 内含 RRULE 与 VALARM
+    const subRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        type: 'subscription',
+        title: 'ICS 测试订阅 VPS',
+        due_at: new Date(Date.now() + 3 * 86400_000).toISOString(),
+        billing_cycle: 'monthly',
+        price: 29,
+        currency: 'CNY',
+        advance_days: 2,
+      },
+    });
+    assertEqual(subRes.statusCode, 201, '创建测试订阅应返回 201');
+    const subId = JSON.parse(subRes.body).reminder.id;
+
+    try {
+      const tokRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/reminders/ics-token',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(tokRes.statusCode, 200, '获取 ICS 订阅 Token 应返回 200');
+      const { path: icsPath } = JSON.parse(tokRes.body);
+      assert(icsPath.startsWith('/api/reminders/calendar/') && icsPath.endsWith('.ics'), '订阅路径格式应正确');
+
+      const feedRes = await fastify.inject({ method: 'GET', url: icsPath });
+      assertEqual(feedRes.statusCode, 200, '有效私密 Token 拉取 .ics 订阅应返回 200');
+      assert(String(feedRes.headers['content-type'] || '').includes('text/calendar'), 'Content-Type 应为 text/calendar');
+      assert(feedRes.body.includes('BEGIN:VCALENDAR'), '应包含 VCALENDAR 头部');
+      assert(feedRes.body.includes('ICS 测试订阅 VPS'), '应包含待办/订阅标题');
+      assert(feedRes.body.includes('RRULE:FREQ=MONTHLY'), '周期订阅应输出 RRULE:FREQ=MONTHLY');
+      assert(feedRes.body.includes('TRIGGER:-P2D'), '应输出提前 2 天 VALARM 提醒');
+
+      // 重置 Token 后旧链接立刻失效，新链接可用
+      const resetRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/ics-token/reset',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(resetRes.statusCode, 200, '重置 ICS Token 应返回 200');
+      const newPath = JSON.parse(resetRes.body).path;
+      assert(newPath !== icsPath, '重置后应生成全新的高熵路径');
+      assertEqual((await fastify.inject({ method: 'GET', url: icsPath })).statusCode, 404, '旧订阅链接必须立即失效 (404)');
+      assertEqual((await fastify.inject({ method: 'GET', url: newPath })).statusCode, 200, '新订阅链接应正常返回 200');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/reminders/${subId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  await test('跨设备云剪贴板：文本同步、置顶保留、图片上传隔离与清空闭环', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '部署命令', content: 'docker compose up -d', ttlMinutes: 60 },
+    });
+    assertEqual(createRes.statusCode, 201, '创建文本剪贴板条目应返回 201');
+    const pinnedId = JSON.parse(createRes.body).item.id;
+
+    const pinRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/clipboard/${pinnedId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { isPinned: true },
+    });
+    assertEqual(pinRes.statusCode, 200, '置顶条目应返回 200');
+    assertEqual(JSON.parse(pinRes.body).item.isPinned, true, '条目应已置顶');
+
+    // 再建一条非置顶临时条目
+    const tmpRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { content: 'temp-code-9988', ttlMinutes: 60 },
+    });
+    assertEqual(tmpRes.statusCode, 201, '创建第二条临时剪贴板应返回 201');
+    const tmpId = JSON.parse(tmpRes.body).item.id;
+
+    // 上传 PNG 图片到云剪贴板
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkClipTestBoundary';
+    const mpBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="shot.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/upload?ttlMinutes=60',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: mpBody,
+    });
+    assertEqual(upRes.statusCode, 201, '上传 PNG 至云剪贴板应返回 201');
+    const imgItem = JSON.parse(upRes.body).item;
+    assertEqual(imgItem.type, 'image', '应正确识别为图片类型');
+
+    const imgGet = await fastify.inject({
+      method: 'GET',
+      url: imgItem.fileUrl,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(imgGet.statusCode, 200, '已鉴权访问云剪贴板图片应返回 200');
+    assert(String(imgGet.headers['content-security-policy'] || '').includes("default-src 'none'"), '文件响应必须携带沙箱 CSP');
+
+    // 清空非置顶项，校验置顶项保留、临时文本与图片已清除
+    const clearRes = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(clearRes.statusCode, 200, '清空非置顶条目应返回 200');
+    const afterList = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/clipboard', headers: { authorization: `Bearer ${adminToken}` } })).body
+    ).items;
+    assert(afterList.some((x: any) => x.id === pinnedId), '置顶条目应被保留');
+    assert(!afterList.some((x: any) => x.id === tmpId), '非置顶文本条目应已清除');
+
+    // 删除最后测试条目
+    await fastify.inject({
+      method: 'DELETE',
+      url: `/api/clipboard/${pinnedId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+  });
+
+  await test('AI 对话支持挂载我的笔记上下文 (note_ids) 并正常返回 SSE 响应', async () => {
+    const nRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'AI 引用上下文测试笔记', content: 'ZenLink 架构采用 Fastify + Vue 3 + sql.js。' },
+    });
+    assertEqual(nRes.statusCode, 200, '创建测试笔记应返回 200');
+    const noteId = JSON.parse(nRes.body).note.id;
+
+    try {
+      const chatRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/chat',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          message: '请总结我引用的笔记要点',
+          is_private: true,
+          note_ids: [noteId],
+        },
+      });
+      assertEqual(chatRes.statusCode, 200, '携带 note_ids 的 AI 对话应返回 200 SSE');
+      assert(String(chatRes.headers['content-type'] || '').includes('text/event-stream'), '应返回 SSE 事件流');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/notes/${noteId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  // ==========================================
+  // Suite 17: 安全审计日志、30 天回收站、笔记快照、TG 双向随手记与模块显隐开关
+  // ==========================================
+  suite('17. 安全审计日志 / 30 天回收站 / 笔记快照 / TG 双向随手记 / 模块显隐开关');
+
+  await test('安全审计日志记录、查询与清空闭环 (/api/auth/audit-logs)', async () => {
+    // 1. 触发一次备份导出以产生 audit 记录
+    const expRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(expRes.statusCode, 200, '备份导出应返回 200');
+
+    // 2. 查询审计日志
+    const listRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/audit-logs',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(listRes.statusCode, 200, '获取审计日志应返回 200');
+    const logs = JSON.parse(listRes.body).logs;
+    assert(Array.isArray(logs) && logs.length > 0, '审计日志列表不应为空');
+    assert(logs.some((l: any) => l.action === 'backup_export'), '审计日志应记录 backup_export 事件');
+
+    // 3. 清空审计日志（清空自身也会记入 1 条 audit_logs_cleared 以便溯源）
+    const clrRes = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/auth/audit-logs',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(clrRes.statusCode, 200, '清空审计日志应返回 200');
+    const afterLogs = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/audit-logs', headers: { authorization: `Bearer ${adminToken}` } })).body
+    ).logs;
+    assertEqual(afterLogs.length, 1, '清空后应仅留 1 条清空动作自身溯源日志');
+    assertEqual(afterLogs[0].action, 'audit_logs_cleared', '溯源记录动作应为 audit_logs_cleared');
+  });
+
+  await test('书签 30 天回收站：软删除 -> 列表不可见 -> 回收站可见 -> 恢复 -> 彻底删除', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '回收站测试书签', url: 'https://trash-test.example.com' },
+    });
+    assertEqual(createRes.statusCode, 201, '新建测试书签应返回 201');
+    const bmId = JSON.parse(createRes.body).bookmark.id;
+
+    // 软删除
+    const delRes = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/bookmarks/${bmId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delRes.statusCode, 200, '软删除书签应返回 200');
+
+    // 正常列表不再返回
+    const listActive = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/bookmarks', headers: { authorization: `Bearer ${adminToken}` } })).body
+    ).bookmarks;
+    assert(!listActive.some((b: any) => b.id === bmId), '软删除后的书签不应出现在正常列表');
+
+    // 回收站可见
+    const trashRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/bookmarks/trash',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(trashRes.statusCode, 200, '获取书签回收站应返回 200');
+    const trashList = JSON.parse(trashRes.body).bookmarks;
+    assert(trashList.some((b: any) => b.id === bmId), '软删除的书签应出现在回收站');
+
+    // 恢复
+    const restoreRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/bookmarks/${bmId}/restore`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(restoreRes.statusCode, 200, '恢复书签应返回 200');
+    const listRestored = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/bookmarks', headers: { authorization: `Bearer ${adminToken}` } })).body
+    ).bookmarks;
+    assert(listRestored.some((b: any) => b.id === bmId), '恢复后的书签应重新出现在正常列表');
+
+    // 再次软删除并彻底删除
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    const permRes = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/bookmarks/${bmId}/permanent`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(permRes.statusCode, 200, '彻底删除书签应返回 200');
+    const trashAfter = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/bookmarks/trash', headers: { authorization: `Bearer ${adminToken}` } })).body
+    ).bookmarks;
+    assert(!trashAfter.some((b: any) => b.id === bmId), '彻底删除后回收站中不应再存在该书签');
+  });
+
+  await test('笔记 30 天回收站与历史版本快照回滚 (revisions + restore + trash)', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '快照测试笔记 v1', content: '第一版正文内容 [[关联目标]]' },
+    });
+    assertEqual(createRes.statusCode, 200, '新建测试笔记应返回 200');
+    const noteId = JSON.parse(createRes.body).note.id;
+
+    try {
+      // 修改为 v2 -> 自动留存 v1 快照
+      const upd1 = await fastify.inject({
+        method: 'PUT',
+        url: `/api/notes/${noteId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: '快照测试笔记 v2', content: '第二版正文内容' },
+      });
+      assertEqual(upd1.statusCode, 200, '第一次更新应返回 200');
+
+      // 修改为 v3 -> 自动留存 v2 快照
+      const upd2 = await fastify.inject({
+        method: 'PUT',
+        url: `/api/notes/${noteId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: '快照测试笔记 v3', content: '第三版正文内容' },
+      });
+      assertEqual(upd2.statusCode, 200, '第二次更新应返回 200');
+
+      // 查询历史版本
+      const revRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/notes/${noteId}/revisions`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(revRes.statusCode, 200, '查询历史版本应返回 200');
+      const revisions = JSON.parse(revRes.body).revisions;
+      assert(revisions.length >= 2, '应自动留存至少 2 条历史快照');
+      const v1Rev = revisions.find((r: any) => r.title === '快照测试笔记 v1');
+      assert(Boolean(v1Rev), '历史快照应包含 v1 版本');
+
+      // 一键回滚到 v1
+      const rollbackRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/revisions/${v1Rev.id}/restore`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(rollbackRes.statusCode, 200, '恢复历史版本应返回 200');
+      const restoredNote = JSON.parse(rollbackRes.body).note;
+      assertEqual(restoredNote.title, '快照测试笔记 v1', '回滚后标题应恢复为 v1');
+      assert(restoredNote.content.includes('第一版正文内容'), '回滚后正文应恢复为 v1');
+
+      // 软删除 -> 回收站可见 -> 恢复 -> 彻底删除
+      assertEqual(
+        (await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode,
+        200,
+        '软删除笔记应返回 200'
+      );
+      const trashNotes = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: '/api/notes/trash', headers: { authorization: `Bearer ${adminToken}` } })).body
+      ).notes;
+      assert(trashNotes.some((n: any) => n.id === noteId), '软删除笔记应出现在回收站');
+
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: `/api/notes/${noteId}/restore`, headers: { authorization: `Bearer ${adminToken}` } })).statusCode,
+        200,
+        '恢复笔记应返回 200'
+      );
+      const getAfterRestore = await fastify.inject({
+        method: 'GET',
+        url: `/api/notes/${noteId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(getAfterRestore.statusCode, 200, '恢复后的笔记应可正常读取');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  await test('Telegram Bot 双向随手记 / 随手存指令引擎 (/help, /note, /todo, /clip, URL)', async () => {
+    const { handleTelegramInboundMessage } = await import('../services/tg-bot-commands.js');
+    // 开启双向指令开关
+    const onRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { tg_bot_commands_enabled: true },
+    });
+    assertEqual(onRes.statusCode, 200, '开启 TG 双向随手记应返回 200');
+
+    try {
+      const helpReply = await handleTelegramInboundMessage({ text: '/help' });
+      assert(typeof helpReply === 'string' && helpReply.includes('/note') && helpReply.includes('/clip'), '/help 应返回指令帮助');
+
+      const noteReply = await handleTelegramInboundMessage({ text: '/note TG测试笔记\n这是通过 Bot 随手记下的内容' });
+      assert(typeof noteReply === 'string' && noteReply.includes('已存入我的笔记'), '/note 应成功创建笔记');
+
+      const todoReply = await handleTelegramInboundMessage({ text: '/todo 明天 10:00 测试 TG 待办' });
+      assert(typeof todoReply === 'string' && todoReply.includes('已创建待办'), '/todo 应成功创建待办');
+
+      const clipReply = await handleTelegramInboundMessage({ text: '/clip hello-from-tg-clipboard' });
+      assert(typeof clipReply === 'string' && clipReply.includes('已同步至云剪贴板'), '/clip 应成功写入云剪贴板');
+
+      const bmReply = await handleTelegramInboundMessage({ text: 'https://tg-quick-save.example.com TG随手存' });
+      assert(typeof bmReply === 'string' && bmReply.includes('已收藏至网址导航'), '直接发网址应自动收藏为书签');
+    } finally {
+      // 清理测试产生的数据并还原开关
+      dbHelper.run("DELETE FROM notes WHERE title = 'TG测试笔记'");
+      dbHelper.run("DELETE FROM reminders WHERE title LIKE '%测试 TG 待办%'");
+      dbHelper.run("DELETE FROM clipboard_items WHERE content = 'hello-from-tg-clipboard'");
+      dbHelper.run("DELETE FROM bookmarks WHERE url = 'https://tg-quick-save.example.com'");
+      saveDatabase();
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { tg_bot_commands_enabled: false },
+      });
+    }
+  });
+
+  await test('侧边栏功能模块自定义显隐开关持久化 (enable_imgbed / enable_reminders / enable_clipboard)', async () => {
+    const saveRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        enable_imgbed: 'false',
+        enable_reminders: 'false',
+        enable_clipboard: 'false',
+      },
+    });
+    assertEqual(saveRes.statusCode, 200, '保存模块开关应返回 200');
+
+    const getRes = await fastify.inject({ method: 'GET', url: '/api/settings' });
+    assertEqual(getRes.statusCode, 200, '读取站点设置应返回 200');
+    const settings = JSON.parse(getRes.body).settings;
+    assertEqual(settings.enable_imgbed, 'false', 'enable_imgbed 应更新为 false');
+    assertEqual(settings.enable_reminders, 'false', 'enable_reminders 应更新为 false');
+    assertEqual(settings.enable_clipboard, 'false', 'enable_clipboard 应更新为 false');
+
+    // 还原默认开启
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        enable_imgbed: 'true',
+        enable_reminders: 'true',
+        enable_clipboard: 'true',
+      },
+    });
+  });
+
+  await test('磁盘存储统计与孤儿/.tmp 临时文件安全瘦身 (保留有效引用文件)', async () => {
+    const fs = await import('fs');
+    const path = await import('path');
+    const { DATA_DIR } = await import('../db/index.js');
+    const uploadsDir = path.resolve(DATA_DIR, 'uploads');
+    if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
+
+    const staleTmpFile = path.resolve(DATA_DIR, 'zenlink.db.99999.test.tmp');
+    const orphanFileName = 'test-orphan-cleanup-999.bin';
+    const keepFileName = 'test-keep-referenced-999.bin';
+    const orphanPath = path.resolve(uploadsDir, orphanFileName);
+    const keepPath = path.resolve(uploadsDir, keepFileName);
+
+    fs.writeFileSync(staleTmpFile, Buffer.from('stale-tmp-content'));
+    // 将 mtime 回调 20 秒以满足运行时 >= 5s 安全窗口
+    const oldTime = new Date(Date.now() - 20_000);
+    fs.utimesSync(staleTmpFile, oldTime, oldTime);
+    fs.writeFileSync(orphanPath, Buffer.from('orphan-upload-bytes'));
+    fs.writeFileSync(keepPath, Buffer.from('referenced-upload-bytes'));
+
+    // 创建一条引用 keepFileName 的笔记，确认清理不会误删
+    const noteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '附件引用保护测试', content: `![img](/api/notes/raw/${keepFileName})` },
+    });
+    const noteId = JSON.parse(noteRes.body).note.id;
+
+    try {
+      const statsRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/backup/storage-stats',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(statsRes.statusCode, 200, '扫描磁盘统计应返回 200');
+      const stats = JSON.parse(statsRes.body).stats;
+      assert(stats.staleTmpCount >= 1, '应扫描出遗留 .tmp 临时文件');
+      assert(stats.uploadsOrphanCount >= 1, '应扫描出未被引用的孤儿附件');
+
+      const cleanRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/cleanup',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { cleanTmp: true, cleanOrphans: true, cleanFavicons: false },
+      });
+      assertEqual(cleanRes.statusCode, 200, '一键清理应返回 200');
+      const cleanData = JSON.parse(cleanRes.body);
+      assert(cleanData.removedCount >= 2, '应清理至少 2 个临时/孤儿文件');
+      assert(!fs.existsSync(staleTmpFile), '遗留 .tmp 文件应已被清理');
+      assert(!fs.existsSync(orphanPath), '孤儿附件应已被清理');
+      assert(fs.existsSync(keepPath), '被笔记引用的有效附件严禁被误删');
+    } finally {
+      try { if (fs.existsSync(staleTmpFile)) fs.unlinkSync(staleTmpFile); } catch {}
+      try { if (fs.existsSync(orphanPath)) fs.unlinkSync(orphanPath); } catch {}
+      try { if (fs.existsSync(keepPath)) fs.unlinkSync(keepPath); } catch {}
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  // ==========================================
   // 打印全量测试报告
   // ==========================================
   console.log('\n' + '='.repeat(50));
