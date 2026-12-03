@@ -31,8 +31,8 @@ export const useAuthStore = defineStore('auth', () => {
     });
   }
 
-  async function login(username: string, password: string, totpCode?: string) {
-    const { data } = await authApi.login({ username, password, totpCode });
+  async function login(username: string, password: string, totpCode?: string, temporary = false) {
+    const { data } = await authApi.login({ username, password, totpCode, temporary });
 
     if (data.requireTotp) {
       return { requireTotp: true };
@@ -43,6 +43,20 @@ export const useAuthStore = defineStore('auth', () => {
     localStorage.setItem('zenlink_token', data.token);
     localStorage.setItem('zenlink_user', JSON.stringify(data.user));
     return { success: true };
+  }
+
+  function completeTokenLogin(newToken: string, newUser: User) {
+    token.value = newToken;
+    user.value = newUser;
+    localStorage.setItem('zenlink_token', newToken);
+    localStorage.setItem('zenlink_user', JSON.stringify(newUser));
+  }
+
+  function clearLocalAuth() {
+    user.value = null;
+    token.value = null;
+    localStorage.removeItem('zenlink_token');
+    localStorage.removeItem('zenlink_user');
   }
 
   async function loginWithPasskey(credential: any) {
@@ -62,10 +76,7 @@ export const useAuthStore = defineStore('auth', () => {
       localStorage.setItem('zenlink_user', JSON.stringify(data.user));
     } catch (err: any) {
       if (err?.response?.status === 401) {
-        user.value = null;
-        token.value = null;
-        localStorage.removeItem('zenlink_token');
-        localStorage.removeItem('zenlink_user');
+        clearLocalAuth();
       }
     }
   }
@@ -74,11 +85,8 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       await authApi.logout();
     } catch {}
-    user.value = null;
-    token.value = null;
-    localStorage.removeItem('zenlink_token');
-    localStorage.removeItem('zenlink_user');
+    clearLocalAuth();
   }
 
-  return { user, token, isLoggedIn, login, loginWithPasskey, fetchUser, logout };
+  return { user, token, isLoggedIn, login, loginWithPasskey, completeTokenLogin, clearLocalAuth, fetchUser, logout };
 });

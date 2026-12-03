@@ -13,7 +13,8 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { User, Lock, Key, Fingerprint, Loader2, AlertCircle } from 'lucide-vue-next';
+import { User, Lock, Key, Fingerprint, Loader2, AlertCircle, Send } from 'lucide-vue-next';
+import TelegramLoginForm from '@/components/TelegramLoginForm.vue';
 
 const props = defineProps<{
   visible: boolean;
@@ -31,8 +32,10 @@ const form = reactive({
   username: '',
   password: '',
   totpCode: '',
+  temporary: false,
 });
 
+const loginMode = ref<'password' | 'telegram'>('password');
 const loading = ref(false);
 const passkeyLoading = ref(false);
 const generalError = ref('');
@@ -45,6 +48,8 @@ function resetForm() {
   form.username = '';
   form.password = '';
   form.totpCode = '';
+  form.temporary = false;
+  loginMode.value = 'password';
   generalError.value = '';
   Object.keys(errors).forEach((key) => delete errors[key]);
 }
@@ -91,7 +96,8 @@ async function handleLogin(e?: Event) {
     const result = await authStore.login(
       u,
       p,
-      cleanTotp
+      cleanTotp,
+      form.temporary
     );
 
     if (result.requireTotp) {
@@ -150,16 +156,26 @@ async function handlePasskeyLogin() {
       </DialogHeader>
 
       <div class="flex flex-col pt-1">
-        <!-- 错误提示横幅 (确保移动端或无 Toast 情况下清晰可见) -->
-        <div
-          v-if="generalError"
-          class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 mb-3.5 animate-in fade-in duration-200"
-        >
-          <AlertCircle class="h-4 w-4 shrink-0" />
-          <span class="leading-tight">{{ generalError }}</span>
-        </div>
+        <!-- Telegram 数字匹配审批登录模式 -->
+        <TelegramLoginForm
+          v-if="loginMode === 'telegram'"
+          :initial-username="form.username"
+          @back="loginMode = 'password'"
+          @success="emit('update:visible', false); emit('success', props.targetView)"
+        />
 
-        <form class="space-y-3.5" @submit.prevent="handleLogin">
+        <!-- 账号密码登录模式 -->
+        <template v-else>
+          <!-- 错误提示横幅 (确保移动端或无 Toast 情况下清晰可见) -->
+          <div
+            v-if="generalError"
+            class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2 mb-3.5 animate-in fade-in duration-200"
+          >
+            <AlertCircle class="h-4 w-4 shrink-0" />
+            <span class="leading-tight">{{ generalError }}</span>
+          </div>
+
+          <form class="space-y-3.5" @submit.prevent="handleLogin">
           <!-- 用户名 -->
           <div class="space-y-1.5">
             <label class="text-xs font-medium text-foreground/80 flex justify-between">
@@ -220,8 +236,18 @@ async function handlePasskeyLogin() {
             </div>
           </div>
 
+          <!-- 临时会话选项 -->
+          <label class="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+            <input
+              v-model="form.temporary"
+              type="checkbox"
+              class="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+            />
+            <span>临时会话登录（短期自动失效）</span>
+          </label>
+
           <!-- 登录主按钮 -->
-          <div class="pt-1">
+          <div class="pt-0.5">
             <Button
               type="submit"
               class="w-full gap-2 cursor-pointer touch-manipulation"
@@ -235,25 +261,35 @@ async function handlePasskeyLogin() {
           <!-- 分割线 -->
           <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
             <span class="relative z-10 bg-background px-2 text-[11px] text-muted-foreground">
-              或使用生物识别
+              或使用免密方式登录
             </span>
           </div>
 
-          <!-- Passkey 登录按钮 -->
-          <div>
+          <!-- 免密登录按钮组 -->
+          <div class="grid grid-cols-2 gap-2">
             <Button
               type="button"
               variant="outline"
-              class="w-full gap-2"
+              class="w-full gap-1.5 text-xs cursor-pointer"
               :disabled="passkeyLoading"
               @click="handlePasskeyLogin"
             >
-              <Loader2 v-if="passkeyLoading" class="h-4 w-4 animate-spin" />
-              <Fingerprint v-else class="h-4 w-4" />
-              <span>{{ passkeyLoading ? '验证中...' : 'Passkey 免密登录' }}</span>
+              <Loader2 v-if="passkeyLoading" class="h-3.5 w-3.5 animate-spin" />
+              <Fingerprint v-else class="h-3.5 w-3.5" />
+              <span>{{ passkeyLoading ? '验证中...' : 'Passkey' }}</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full gap-1.5 text-xs cursor-pointer"
+              @click="loginMode = 'telegram'; generalError = ''"
+            >
+              <Send class="h-3.5 w-3.5" />
+              <span>TG 审批</span>
             </Button>
           </div>
         </form>
+        </template>
       </div>
     </DialogContent>
   </Dialog>

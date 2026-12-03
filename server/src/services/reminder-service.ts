@@ -664,17 +664,33 @@ export function handleTelegramCallbackData(callbackData: string): {
   };
 }
 
+type TgLoginCallbackResult = {
+  handled: boolean;
+  ok: boolean;
+  statusText: string;
+  buttonLabel: string;
+};
+type TgLoginCallbackHandler = (callbackData: string) => TgLoginCallbackResult;
+
+let tgLoginCallbackHandler: TgLoginCallbackHandler | null = null;
+export function registerTelegramLoginCallbackHandler(handler: TgLoginCallbackHandler): void {
+  tgLoginCallbackHandler = handler;
+}
+
 let tgPollTimer: NodeJS.Timeout | null = null;
 let isPollingTg = false;
+let lastTgPollAt = 0;
 
-export async function pollTelegramCallbacksOnce(): Promise<void> {
+export async function pollTelegramCallbacksOnce(forceMinIntervalMs = 0): Promise<void> {
   if (isPollingTg) return;
+  if (forceMinIntervalMs > 0 && Date.now() - lastTgPollAt < forceMinIntervalMs) return;
   const cfg = getRawNotifySettings();
   if (!cfg.tg_enabled || !cfg.tg_bot_token) return;
   const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
   if (!isSafeUrl(apiBase)) return;
 
   isPollingTg = true;
+  lastTgPollAt = Date.now();
   try {
     const offsetRow = dbHelper.get(
       `SELECT value FROM reminder_notify_settings WHERE key = 'internal_tg_offset'`
@@ -710,13 +726,20 @@ export async function pollTelegramCallbacksOnce(): Promise<void> {
         maxUpdateId = upd.update_id;
       }
       const cq = upd.callback_query;
-      if (!cq || typeof cq.data !== 'string' || !cq.data.startsWith('zr:')) continue;
+      if (!cq || typeof cq.data !== 'string') continue;
+
+      const isReminderCb = cq.data.startsWith('zr:');
+      const isLoginCb = cq.data.startsWith('zl:');
+      if (!isReminderCb && !isLoginCb) continue;
 
       const msgChatId = String(cq.message?.chat?.id ?? '');
       const fromId = String(cq.from?.id ?? '');
       const configuredChatId = cfg.tg_chat_id.trim();
-      const authorized =
-        !configuredChatId || msgChatId === configuredChatId || fromId === configuredChatId;
+
+      // 登录审批严格绑定配置的 Chat ID（不允许空配置或其它会话伪造回调）
+      const authorized = isLoginCb
+        ? Boolean(configuredChatId && msgChatId === configuredChatId)
+        : !configuredChatId || msgChatId === configuredChatId || fromId === configuredChatId;
 
       if (!authorized) {
         await safeFetch(
@@ -724,11 +747,48 @@ export async function pollTelegramCallbacksOnce(): Promise<void> {
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ callback_query_id: cq.id, text: '无权操作该提醒', show_alert: true }),
+            body: JSON.stringify({
+              callback_query_id: cq.id,
+              text: isLoginCb ? '无权审批该登录请求' : '无权操作该提醒',
+              show_alert: true,
+            }),
             signal: AbortSignal.timeout(8000),
           },
           0
         ).catch(() => {});
+        continue;
+      }
+
+      if (isLoginCb) {
+        if (!tgLoginCallbackHandler) continue;
+        const loginResult = tgLoginCallbackHandler(cq.data);
+        await safeFetch(
+          `${apiBase}/bot${cfg.tg_bot_token}/answerCallbackQuery`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ callback_query_id: cq.id, text: loginResult.statusText }),
+            signal: AbortSignal.timeout(8000),
+          },
+          0
+        ).catch(() => {});
+
+        if (loginResult.handled && cq.message?.chat?.id && cq.message?.message_id) {
+          await safeFetch(
+            `${apiBase}/bot${cfg.tg_bot_token}/editMessageReplyMarkup`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                chat_id: cq.message.chat.id,
+                message_id: cq.message.message_id,
+                reply_markup: { inline_keyboard: [[{ text: loginResult.buttonLabel, callback_data: 'noop' }]] },
+              }),
+              signal: AbortSignal.timeout(8000),
+            },
+            0
+          ).catch(() => {});
+        }
         continue;
       }
 

@@ -227,4 +227,23 @@ CREATE TABLE IF NOT EXISTS reminder_notify_settings (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 独立设备会话管理表（支持临时会话与单设备踢下线）
+CREATE TABLE IF NOT EXISTS user_sessions (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  login_method TEXT NOT NULL DEFAULT 'password',
+  is_temporary INTEGER NOT NULL DEFAULT 0,
+  device_name TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  ip_address TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_active_at TEXT NOT NULL DEFAULT (datetime('now')),
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at, expires_at);
+
+
 

@@ -1,4 +1,5 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 import { authenticator } from 'otplib';
 // 配置 TOTP 验证时间窗口容错 (允许前后各 1 个步长，即 ±30s 漂移，解决手机与服务端时钟偏差导致验证失败)
@@ -18,6 +19,21 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { removeInitialPasswordFile } from '../db/seed.js';
 import { requireAuth, verifyToken } from '../middleware/auth.js';
+import {
+  parseDeviceName,
+  getAuthSecuritySettings,
+  saveAuthSecuritySettings,
+  createTelegramLoginRequest,
+  pollTelegramLoginRequest,
+  cancelTelegramLoginRequest,
+  handleTelegramLoginCallback,
+  MIN_TEMP_SESSION_MINUTES,
+  MAX_TEMP_SESSION_MINUTES,
+} from '../services/tg-auth-service.js';
+import {
+  pollTelegramCallbacksOnce,
+  registerTelegramLoginCallbackHandler,
+} from '../services/reminder-service.js';
 
 // WebAuthn 配置
 const RP_NAME = 'ZenLink';
@@ -130,12 +146,83 @@ const authCleanupTimer = setInterval(() => {
 authCleanupTimer.unref();
 
 export default async function authRoutes(fastify: FastifyInstance): Promise<void> {
+  // 注册 Telegram 登录审批回调处理器
+  registerTelegramLoginCallbackHandler(handleTelegramLoginCallback);
+
+  function issueAuthSession(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    user: { id: number; username: string; token_version?: number; must_change_password?: number },
+    loginMethod: 'password' | 'passkey' | 'telegram',
+    temporary = false
+  ) {
+    const sid = crypto.randomUUID();
+    const secSettings = getAuthSecuritySettings();
+    const ttlSeconds = temporary ? secSettings.temp_session_minutes * 60 : 7 * 24 * 3600;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
+    const ua = String(request.headers['user-agent'] || '').slice(0, 240);
+    const deviceName = parseDeviceName(ua);
+    const ipAddress = String(request.ip || 'unknown').slice(0, 64);
+
+    // 清理过久历史失效会话，保持表体积轻量
+    try {
+      const staleCutoff = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
+      dbHelper.run(
+        'DELETE FROM user_sessions WHERE user_id = ? AND (revoked_at IS NOT NULL OR expires_at < ?)',
+        [user.id, staleCutoff]
+      );
+    } catch {}
+
+    dbHelper.run(
+      `INSERT INTO user_sessions (id, user_id, login_method, is_temporary, device_name, user_agent, ip_address, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [sid, user.id, loginMethod, temporary ? 1 : 0, deviceName, ua, ipAddress, expiresAt]
+    );
+    saveDatabase();
+
+    const token = fastify.jwt.sign(
+      {
+        userId: user.id,
+        username: user.username,
+        tokenVersion: user.token_version || 1,
+        sid,
+        isTemporary: Boolean(temporary),
+      },
+      { expiresIn: ttlSeconds }
+    );
+
+    // 写入安全 HttpOnly Cookie 供静态资源/附件渲染自动附带凭据
+    reply.setCookie('token', token, {
+      path: '/',
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: request.protocol === 'https',
+      maxAge: ttlSeconds,
+    });
+
+    return {
+      token,
+      user: {
+        id: user.id,
+        username: user.username,
+        mustChangePassword: !!user.must_change_password,
+      },
+      session: {
+        id: sid,
+        loginMethod,
+        isTemporary: Boolean(temporary),
+        expiresAt,
+      },
+    };
+  }
+
   // ==================== 密码登录 ====================
 
   const loginSchema = z.object({
     username: z.string().min(1),
     password: z.string().min(1),
     totpCode: z.string().optional(),
+    temporary: z.boolean().optional().default(false),
   });
 
   fastify.post('/api/auth/login', async (request, reply) => {
@@ -211,29 +298,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     loginAttempts.delete(clientIp);
     usernameFailureWindow.delete(userAttemptKey);
 
-    // 签发 JWT（嵌入 tokenVersion 实现会话版本与修改密码快速吊销）
-    const token = fastify.jwt.sign(
-      { userId: user.id, username: user.username, tokenVersion: user.token_version || 1 },
-      { expiresIn: '7d' }
-    );
-
-    // 写入安全 HttpOnly Cookie 供静态资源/附件渲染自动附带凭据
-    reply.setCookie('token', token, {
-      path: '/',
-      httpOnly: true,
-      sameSite: 'lax',
-      secure: request.protocol === 'https',
-      maxAge: 7 * 24 * 3600,
-    });
-
-    return {
-      token,
-      user: {
-        id: user.id,
-        username: user.username,
-        mustChangePassword: !!user.must_change_password,
-      },
-    };
+    return issueAuthSession(request, reply, user, 'password', body.temporary);
   });
 
   // ==================== TOTP 2FA ====================
@@ -563,28 +628,7 @@ function getWebAuthnContext(request: any) {
         );
         saveDatabase();
 
-        const token = fastify.jwt.sign(
-          { userId: user.id, username: user.username, tokenVersion: user.token_version || 1 },
-          { expiresIn: '7d' }
-        );
-
-        // 写入安全 HttpOnly Cookie
-        reply.setCookie('token', token, {
-          path: '/',
-          httpOnly: true,
-          sameSite: 'lax',
-          secure: request.protocol === 'https',
-          maxAge: 7 * 24 * 3600,
-        });
-
-        return {
-          token,
-          user: {
-            id: user.id,
-            username: user.username,
-            mustChangePassword: !!user.must_change_password,
-          },
-        };
+        return issueAuthSession(request, reply, user, 'passkey', Boolean((request.body as any)?.temporary));
       }
 
       return reply.status(400).send({ error: '验证失败' });
@@ -648,10 +692,14 @@ function getWebAuthnContext(request: any) {
 
     sensitiveActionAttempts.delete(rateKey);
     const newHash = bcrypt.hashSync(newPassword, 12);
-    // 密码变更时自动递增 token_version，即刻注销所有旧会话与旧 JWT，并解除 must_change_password 强制改密标记
+    // 密码变更时自动递增 token_version 并吊销所有设备会话，解除 must_change_password 强制改密标记
     dbHelper.run(
       'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, must_change_password = 0, updated_at = datetime("now") WHERE id = ?',
       [newHash, userId]
+    );
+    dbHelper.run(
+      `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
+      [userId]
     );
     removeInitialPasswordFile();
     saveDatabase();
@@ -662,13 +710,20 @@ function getWebAuthnContext(request: any) {
   // ==================== 退出登录 ====================
 
   fastify.post('/api/auth/logout', async (request, reply) => {
-    // 登出时服务端递增 token_version 立即吊销既有 JWT 会话，防止泄露令牌在有效期内继续使用
+    // 登出时仅吊销当前设备独立会话（旧版无 sid 令牌回退为递增 token_version），避免退出单台电脑时踢掉手机等其他设备
     const authed = await verifyToken(request);
     if (authed) {
-      dbHelper.run(
-        'UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime("now") WHERE id = ?',
-        [authed.userId]
-      );
+      if (authed.sid) {
+        dbHelper.run(
+          `UPDATE user_sessions SET revoked_at = datetime('now') WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+          [authed.sid, authed.userId]
+        );
+      } else {
+        dbHelper.run(
+          'UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime("now") WHERE id = ?',
+          [authed.userId]
+        );
+      }
       saveDatabase();
     }
     reply.clearCookie('token', {
@@ -713,5 +768,220 @@ function getWebAuthnContext(request: any) {
     saveDatabase();
 
     return { success: true, message: '用户名已修改' };
+  });
+
+  // ==================== Telegram 数字匹配审批登录 ====================
+
+  const tgLoginRequestSchema = z.object({
+    username: z.string().trim().min(1, '请输入用户名').max(100),
+    temporary: z.boolean().optional().default(false),
+  });
+
+  const tgLoginPollSchema = z.object({
+    requestId: z.string().regex(/^[0-9a-f]{32}$/i, '无效的审批请求 ID'),
+    pollSecret: z.string().regex(/^[0-9a-f]{64}$/i, '无效的轮询凭据'),
+  });
+
+  fastify.post('/api/auth/telegram/request', async (request, reply) => {
+    const parsed = tgLoginRequestSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
+    }
+
+    const res = await createTelegramLoginRequest({
+      username: parsed.data.username,
+      ip: request.ip || 'unknown',
+      userAgent: String(request.headers['user-agent'] || ''),
+      temporary: parsed.data.temporary,
+    });
+
+    if (res.rateLimited) {
+      const waitMin = Math.max(1, Math.ceil((res.waitSeconds || 60) / 60));
+      return reply.status(429).send({ error: `请求过于频繁，请 ${waitMin} 分钟后再试` });
+    }
+
+    return {
+      requestId: res.requestId,
+      pollSecret: res.pollSecret,
+      verifyCode: res.verifyCode,
+      expiresIn: res.expiresIn,
+      message: '若账号匹配且已开启 Telegram 审批登录，请在 Telegram 通知中点击对应数字确认',
+    };
+  });
+
+  fastify.post('/api/auth/telegram/poll', async (request, reply) => {
+    const parsed = tgLoginPollSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
+    }
+
+    const preCheck = pollTelegramLoginRequest(parsed.data.requestId, parsed.data.pollSecret);
+    if (!preCheck.valid) {
+      return reply.status(404).send({ status: 'expired', error: '登录请求不存在或已失效' });
+    }
+
+    let state = preCheck;
+    if (state.status === 'pending' && state.isReal && process.env.NODE_ENV !== 'test') {
+      // 触发一次节流轮询（1.5s 间隔上限），让手机端点击 TG 按钮后 1~2 秒内即时生效
+      await pollTelegramCallbacksOnce(1500).catch(() => {});
+      state = pollTelegramLoginRequest(parsed.data.requestId, parsed.data.pollSecret);
+    }
+
+    if (state.status === 'approved' && state.userId) {
+      const user = dbHelper.get(
+        'SELECT id, username, token_version, must_change_password FROM users WHERE id = ?',
+        [state.userId]
+      );
+      if (!user) {
+        return reply.status(401).send({ status: 'rejected', error: '关联用户不存在' });
+      }
+      const issued = issueAuthSession(request, reply, user, 'telegram', Boolean(state.temporary));
+      return {
+        status: 'approved',
+        ...issued,
+      };
+    }
+
+    return {
+      status: state.status,
+      remainingSeconds: state.remainingSeconds,
+    };
+  });
+
+  fastify.post('/api/auth/telegram/cancel', async (request, reply) => {
+    const parsed = tgLoginPollSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数无效' });
+    }
+    cancelTelegramLoginRequest(parsed.data.requestId, parsed.data.pollSecret);
+    return { success: true };
+  });
+
+  // ==================== 安全登录设置（TG 审批开关 & 临时会话时长） ====================
+
+  const securitySettingsSchema = z.object({
+    tg_login_enabled: z.boolean().optional(),
+    temp_session_minutes: z
+      .number()
+      .int('临时会话时长必须为整数分钟')
+      .min(MIN_TEMP_SESSION_MINUTES, `临时会话时长最少 ${MIN_TEMP_SESSION_MINUTES} 分钟`)
+      .max(MAX_TEMP_SESSION_MINUTES, `临时会话时长最多 ${MAX_TEMP_SESSION_MINUTES} 分钟（7 天）`)
+      .optional(),
+  });
+
+  fastify.get('/api/auth/security-settings', { preHandler: [requireAuth] }, async () => {
+    return { settings: getAuthSecuritySettings() };
+  });
+
+  fastify.post('/api/auth/security-settings', { preHandler: [requireAuth] }, async (request, reply) => {
+    const parsed = securitySettingsSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '安全配置参数无效' });
+    }
+    try {
+      const settings = saveAuthSecuritySettings(parsed.data);
+      return { success: true, settings };
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '保存安全配置失败' });
+    }
+  });
+
+  // ==================== 独立设备会话管理（查看与单设备踢下线） ====================
+
+  const SESSION_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+  fastify.get('/api/auth/sessions', { preHandler: [requireAuth] }, async (request) => {
+    const { userId, sid: currentSid } = request.user as any;
+    const now = Date.now();
+    const rows = dbHelper.all(
+      `SELECT id, login_method, is_temporary, device_name, user_agent, ip_address, created_at, last_active_at, expires_at
+       FROM user_sessions
+       WHERE user_id = ? AND revoked_at IS NULL
+       ORDER BY last_active_at DESC`,
+      [userId]
+    ) as Array<{
+      id: string;
+      login_method: string;
+      is_temporary: number;
+      device_name: string;
+      user_agent: string;
+      ip_address: string;
+      created_at: string;
+      last_active_at: string;
+      expires_at: string;
+    }>;
+
+    const sessions = rows
+      .filter((r) => {
+        const expMs = new Date(r.expires_at).getTime();
+        return Number.isFinite(expMs) && expMs > now;
+      })
+      .map((r) => ({
+        id: r.id,
+        loginMethod: r.login_method,
+        isTemporary: !!r.is_temporary,
+        deviceName: r.device_name || parseDeviceName(r.user_agent),
+        userAgent: r.user_agent,
+        ipAddress: r.ip_address || 'unknown',
+        createdAt: r.created_at,
+        lastActiveAt: r.last_active_at,
+        expiresAt: r.expires_at,
+        isCurrent: Boolean(currentSid && r.id === currentSid),
+      }))
+      .sort((a, b) => Number(b.isCurrent) - Number(a.isCurrent));
+
+    return { sessions, currentSessionId: currentSid || null };
+  });
+
+  fastify.delete('/api/auth/sessions/:id', { preHandler: [requireAuth] }, async (request, reply) => {
+    const { userId, sid: currentSid } = request.user as any;
+    const { id } = request.params as { id: string };
+    if (!SESSION_UUID_RE.test(String(id || ''))) {
+      return reply.status(400).send({ error: '无效的设备会话 ID' });
+    }
+
+    const existing = dbHelper.get(
+      'SELECT id FROM user_sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+      [id, userId]
+    );
+    if (!existing) {
+      return reply.status(404).send({ error: '该设备会话不存在或已下线' });
+    }
+
+    dbHelper.run(
+      `UPDATE user_sessions SET revoked_at = datetime('now') WHERE id = ? AND user_id = ?`,
+      [id, userId]
+    );
+    saveDatabase();
+
+    const isSelf = Boolean(currentSid && id === currentSid);
+    if (isSelf) {
+      reply.clearCookie('token', {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: request.protocol === 'https',
+      });
+    }
+
+    return { success: true, revokedCurrent: isSelf };
+  });
+
+  fastify.post('/api/auth/sessions/revoke-others', { preHandler: [requireAuth] }, async (request) => {
+    const { userId, sid: currentSid } = request.user as any;
+    let res;
+    if (currentSid) {
+      res = dbHelper.run(
+        `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND id != ? AND revoked_at IS NULL`,
+        [userId, currentSid]
+      );
+    } else {
+      res = dbHelper.run(
+        `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
+        [userId]
+      );
+    }
+    saveDatabase();
+    return { success: true, revokedCount: res?.changes || 0 };
   });
 }

@@ -79,6 +79,8 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_status_due ON reminders(status, due_at ASC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_type_status ON reminders(type, status);"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS reminder_notify_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '', updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS user_sessions (id TEXT PRIMARY KEY, user_id INTEGER NOT NULL, login_method TEXT NOT NULL DEFAULT 'password', is_temporary INTEGER NOT NULL DEFAULT 0, device_name TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', ip_address TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), last_active_at TEXT NOT NULL DEFAULT (datetime('now')), expires_at TEXT NOT NULL, revoked_at TEXT, FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_user_sessions_user ON user_sessions(user_id, revoked_at, expires_at);"); } catch {}
 
   // 所有迁移与索引完成后再一次性落盘
   saveDatabase(true);

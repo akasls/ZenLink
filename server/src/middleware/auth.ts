@@ -1,11 +1,15 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
-import dbHelper from '../db/index.js';
+import dbHelper, { saveDatabase } from '../db/index.js';
 
 export interface JwtPayload {
   userId: number;
   username: string;
   tokenVersion?: number;
+  sid?: string;
+  isTemporary?: boolean;
 }
+
+const sessionTouchCache = new Map<string, number>();
 
 /**
  * 从请求中提取 Token（仅允许 Authorization 标头或 HttpOnly Cookie，禁止通过 URL Query 传参泄漏令牌）
@@ -24,7 +28,7 @@ export function extractToken(request: FastifyRequest): string | null {
 }
 
 /**
- * 校验 Token 有效性并验证与数据库活跃版本一致性
+ * 校验 Token 有效性并验证与数据库活跃版本及设备会话一致性
  */
 export async function verifyToken(request: FastifyRequest): Promise<JwtPayload | null> {
   const token = extractToken(request);
@@ -42,6 +46,42 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
     const activeVersion = user.token_version ?? 1;
     if (decoded.tokenVersion === undefined || decoded.tokenVersion !== activeVersion) {
       return null;
+    }
+
+    // 独立设备会话校验（支持单设备踢下线与临时会话过期控制）
+    if (decoded.sid !== undefined) {
+      if (typeof decoded.sid !== 'string' || !/^[0-9a-f-]{36}$/i.test(decoded.sid)) {
+        return null;
+      }
+      const sess = dbHelper.get(
+        'SELECT id, expires_at, revoked_at FROM user_sessions WHERE id = ? AND user_id = ?',
+        [decoded.sid, decoded.userId]
+      ) as { id: string; expires_at: string; revoked_at: string | null } | undefined;
+
+      if (!sess || sess.revoked_at) {
+        return null;
+      }
+      const expMs = new Date(sess.expires_at).getTime();
+      if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+        return null;
+      }
+
+      // 每 60 秒节流刷新最近活跃时间与 IP，避免高频写盘
+      const now = Date.now();
+      const lastTouched = sessionTouchCache.get(sess.id) || 0;
+      if (now - lastTouched > 60_000) {
+        sessionTouchCache.set(sess.id, now);
+        if (sessionTouchCache.size > 2000) {
+          sessionTouchCache.clear();
+        }
+        try {
+          dbHelper.run(
+            `UPDATE user_sessions SET last_active_at = datetime('now'), ip_address = ? WHERE id = ?`,
+            [String(request.ip || '').slice(0, 64), sess.id]
+          );
+          saveDatabase();
+        } catch {}
+      }
     }
 
     (request as any).user = decoded;

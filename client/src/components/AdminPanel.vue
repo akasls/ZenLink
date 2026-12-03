@@ -75,6 +75,7 @@ import Sortable from 'sortablejs';
 import IconPicker from '@/components/IconPicker.vue';
 import AdminImgbedTab from '@/components/AdminImgbedTab.vue';
 import AdminNotifyTab from '@/components/AdminNotifyTab.vue';
+import AdminSecuritySessions from '@/components/AdminSecuritySessions.vue';
 import { mapIcon } from '@/utils/icon-map';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 
@@ -2328,6 +2329,11 @@ onMounted(() => {
               </div>
             </div>
           </div>
+
+          <AdminSecuritySessions
+            @go-notify-tab="activeTab = 'notify'"
+            @session-revoked-current="emit('refresh')"
+          />
         </TabsContent>
 
         <!-- Tab 5：站点设置 -->

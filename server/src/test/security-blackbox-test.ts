@@ -4,6 +4,7 @@ process.env.JWT_SECRET = 'test-security-secret-key-12345678901234567890';
 const { fastify } = await import('../index.js');
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { isPrivateIp, isSafeUrl } from '../services/meta-scraper.js';
+import { handleTelegramLoginCallback, resetTgLoginTestState } from '../services/tg-auth-service.js';
 import bcrypt from 'bcryptjs';
 
 interface SecurityTestResult {
@@ -1723,6 +1724,128 @@ async function runSecurityAudit() {
       payload: ssrfImgbed,
     });
     assertEqual(r4.statusCode, 400, '备份还原包含图床内网 SSRF 端点必须被拒绝 (400)');
+  });
+
+  // ==========================================
+  // 11. [TG-AUTH & SESSIONS] TG 审批防枚举/防误触/防轰炸与设备会话隔离
+  // ==========================================
+  category('11. [TG-AUTH & SESSIONS] TG 数字审批防枚举/防轰炸与独立设备会话安全');
+
+  await runSecTest('未鉴权访问安全设置与设备会话接口返回 401，且公开接口与完整备份绝不泄露会话配置', async () => {
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/auth/security-settings' })).statusCode, 401, '未鉴权读取安全设置必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/auth/security-settings', payload: {} })).statusCode, 401, '未鉴权修改安全设置必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/auth/sessions' })).statusCode, 401, '未鉴权读取设备会话必须 401');
+    assertEqual((await fastify.inject({ method: 'DELETE', url: '/api/auth/sessions/00000000-0000-4000-8000-000000000001' })).statusCode, 401, '未鉴权踢设备必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/auth/sessions/revoke-others' })).statusCode, 401, '未鉴权下线其他设备必须 401');
+
+    const tok = await getReminderSecToken();
+    const pubSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+    assert(!('tg_login_enabled' in pubSettings) && !('temp_session_minutes' in pubSettings), '/api/settings 严禁暴露内部认证安全配置');
+
+    const backupData = JSON.parse(
+      (await fastify.inject({ method: 'GET', url: '/api/backup/export', headers: { authorization: `Bearer ${tok}` } })).body
+    ).data;
+    assert(!('user_sessions' in backupData), '完整备份严禁导出 user_sessions 会话表');
+
+    // 校验非法临时会话时长越界参数拒绝 400
+    const badMin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { temp_session_minutes: 1 },
+    });
+    assertEqual(badMin.statusCode, 400, '低于 5 分钟的非法临时会话时长必须拒绝 (400)');
+    const badMax = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { temp_session_minutes: 999999 },
+    });
+    assertEqual(badMax.statusCode, 400, '超过 7 天的非法临时会话时长必须拒绝 (400)');
+  });
+
+  await runSecTest('TG 审批防用户名枚举、点错数字立即作废、错误 pollSecret 拦截与单 IP 防轰炸 429', async () => {
+    resetTgLoginTestState();
+    const tok = await getReminderSecToken();
+
+    // 开启 TG Bot 与 TG 审批
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { tg_enabled: true, tg_bot_token: '123456:AAH_SEC_TEST_TOKEN', tg_chat_id: '555666777', tg_api_base: 'https://api.telegram.org' },
+    });
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { tg_login_enabled: true, temp_session_minutes: 60 },
+    });
+
+    // 1. 不存在的用户名与真实用户名返回一致结构 200（防枚举）
+    const fakeReq = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/request',
+      remoteAddress: '198.51.100.10',
+      payload: { username: 'nonexistent_ghost_user_xyz' },
+    });
+    assertEqual(fakeReq.statusCode, 200, '防枚举：不存在的用户名也应返回 200 占位票据');
+    const fakeData = JSON.parse(fakeReq.body);
+    const fakeCb = handleTelegramLoginCallback(`zl:${fakeData.requestId}:${fakeData.verifyCode}`);
+    assertEqual(fakeCb.ok, false, '占位票据绝不可通过回调审批');
+
+    // 2. 真实用户发起审批 -> 错误 pollSecret 不可窥探 -> 点错数字必须立刻作废
+    const realReq = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/request',
+      remoteAddress: '198.51.100.11',
+      payload: { username: 'admin', temporary: true },
+    });
+    assertEqual(realReq.statusCode, 200, '真实用户发起审批应返回 200');
+    const realData = JSON.parse(realReq.body);
+
+    const badSecretPoll = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/poll',
+      payload: { requestId: realData.requestId, pollSecret: '0'.repeat(64) },
+    });
+    assertEqual(badSecretPoll.statusCode, 404, '错误 pollSecret 必须被拒绝 (404)');
+
+    const wrongCode = realData.verifyCode === '10' ? '11' : '10';
+    handleTelegramLoginCallback(`zl:${realData.requestId}:${wrongCode}`);
+    const afterWrong = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/poll',
+      payload: { requestId: realData.requestId, pollSecret: realData.pollSecret },
+    });
+    assertEqual(JSON.parse(afterWrong.body).status, 'rejected', '点错数字后本次审批必须立即作废为 rejected');
+
+    // 3. 单 IP 超过 5 次请求必须触发 429 防轰炸限流
+    const floodIp = '198.51.100.99';
+    for (let i = 0; i < 5; i++) {
+      const r = await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/telegram/request',
+        remoteAddress: floodIp,
+        payload: { username: 'admin' },
+      });
+      assertEqual(r.statusCode, 200, `第 ${i + 1} 次在配额内应返回 200`);
+    }
+    const flooded = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/request',
+      remoteAddress: floodIp,
+      payload: { username: 'admin' },
+    });
+    assertEqual(flooded.statusCode, 429, '同一 IP 超过频次限制必须触发 429 防轰炸拦截');
+
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { tg_login_enabled: false, temp_session_minutes: 120 },
+    });
+    resetTgLoginTestState();
   });
 
   // ==========================================

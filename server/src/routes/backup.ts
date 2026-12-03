@@ -25,6 +25,8 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'theme_primary_color',
   'enable_ai',
   'enable_notes',
+  'tg_login_enabled',
+  'temp_session_minutes',
 ]);
 const ALLOWED_STORAGE_KEYS = new Set([
   'storage_type',
@@ -375,6 +377,15 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         }
         if (r.key === 'search_bg_mode' && val.trim() !== '' && !['dynamic', 'custom_image'].includes(val.trim())) {
           return reply.status(400).send({ error: '系统设置 search_bg_mode 不在允许范围内' });
+        }
+        if (r.key === 'tg_login_enabled' && val.trim() !== '' && !['true', 'false'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 tg_login_enabled 格式不合法' });
+        }
+        if (r.key === 'temp_session_minutes' && val.trim() !== '') {
+          const mins = Number(val.trim());
+          if (!Number.isInteger(mins) || mins < 5 || mins > 10080) {
+            return reply.status(400).send({ error: '系统设置 temp_session_minutes 超出合法范围 (5~10080)' });
+          }
         }
         cleanSystemSettings.push({ key: r.key, value: val });
       }

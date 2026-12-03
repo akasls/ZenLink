@@ -33,8 +33,27 @@ export default api;
 
 // ==================== Auth API ====================
 
+export interface AuthSecuritySettings {
+  tg_login_enabled: boolean;
+  temp_session_minutes: number;
+  tg_bot_configured: boolean;
+}
+
+export interface UserDeviceSession {
+  id: string;
+  loginMethod: 'password' | 'passkey' | 'telegram' | string;
+  isTemporary: boolean;
+  deviceName: string;
+  userAgent: string;
+  ipAddress: string;
+  createdAt: string;
+  lastActiveAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
 export const authApi = {
-  login(data: { username: string; password: string; totpCode?: string }) {
+  login(data: { username: string; password: string; totpCode?: string; temporary?: boolean }) {
     return api.post('/auth/login', data);
   },
   getMe() {
@@ -66,6 +85,42 @@ export const authApi = {
   },
   verifyWebAuthnLogin(data: any) {
     return api.post('/auth/webauthn/login-verify', data);
+  },
+  requestTelegramLogin(data: { username: string; temporary?: boolean }) {
+    return api.post<{
+      requestId: string;
+      pollSecret: string;
+      verifyCode: string;
+      expiresIn: number;
+      message: string;
+    }>('/auth/telegram/request', data);
+  },
+  pollTelegramLogin(data: { requestId: string; pollSecret: string }) {
+    return api.post<{
+      status: 'pending' | 'approved' | 'rejected' | 'expired';
+      remainingSeconds?: number;
+      token?: string;
+      user?: any;
+      session?: any;
+    }>('/auth/telegram/poll', data);
+  },
+  cancelTelegramLogin(data: { requestId: string; pollSecret: string }) {
+    return api.post<{ success: boolean }>('/auth/telegram/cancel', data);
+  },
+  getSecuritySettings() {
+    return api.get<{ settings: AuthSecuritySettings }>('/auth/security-settings');
+  },
+  saveSecuritySettings(data: { tg_login_enabled?: boolean; temp_session_minutes?: number }) {
+    return api.post<{ success: boolean; settings: AuthSecuritySettings }>('/auth/security-settings', data);
+  },
+  getSessions() {
+    return api.get<{ sessions: UserDeviceSession[]; currentSessionId: string | null }>('/auth/sessions');
+  },
+  revokeSession(id: string) {
+    return api.delete<{ success: boolean; revokedCurrent: boolean }>(`/auth/sessions/${encodeURIComponent(id)}`);
+  },
+  revokeOtherSessions() {
+    return api.post<{ success: boolean; revokedCount: number }>('/auth/sessions/revoke-others');
   },
   logout() {
     return api.post('/auth/logout');

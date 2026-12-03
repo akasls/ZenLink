@@ -9,7 +9,8 @@ import { startAuthentication } from '@simplewebauthn/browser';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
-import { User, Lock, Key, Fingerprint, Loader2, AlertCircle } from 'lucide-vue-next';
+import { User, Lock, Key, Fingerprint, Loader2, AlertCircle, Send } from 'lucide-vue-next';
+import TelegramLoginForm from '@/components/TelegramLoginForm.vue';
 
 const router = useRouter();
 const authStore = useAuthStore();
@@ -19,8 +20,10 @@ const form = reactive({
   username: '',
   password: '',
   totpCode: '',
+  temporary: false,
 });
 
+const loginMode = ref<'password' | 'telegram'>('password');
 const loading = ref(false);
 const passkeyLoading = ref(false);
 const generalError = ref('');
@@ -64,7 +67,8 @@ async function handleLogin(e?: Event) {
     const result = await authStore.login(
       u,
       p,
-      cleanTotp
+      cleanTotp,
+      form.temporary
     );
 
     if (result.requireTotp) {
@@ -123,6 +127,15 @@ async function handlePasskeyLogin() {
       <!-- 登录表单卡片 -->
       <Card class="shadow-sm border-border">
         <CardContent class="p-6">
+          <!-- Telegram 数字匹配审批登录模式 -->
+          <TelegramLoginForm
+            v-if="loginMode === 'telegram'"
+            :initial-username="form.username"
+            @back="loginMode = 'password'"
+            @success="router.push('/')"
+          />
+
+          <template v-else>
           <!-- 错误提示横幅 (确保移动端或无 Toast 情况下清晰可见) -->
           <div
             v-if="generalError"
@@ -185,6 +198,15 @@ async function handlePasskeyLogin() {
               <p v-if="errors.totp" class="text-xs text-destructive font-medium">{{ errors.totp }}</p>
             </div>
 
+            <label class="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+              <input
+                v-model="form.temporary"
+                type="checkbox"
+                class="h-3.5 w-3.5 rounded border-border accent-primary cursor-pointer"
+              />
+              <span>临时会话登录（短期自动失效）</span>
+            </label>
+
             <Button
               type="submit"
               class="w-full gap-2 cursor-pointer touch-manipulation"
@@ -196,27 +218,39 @@ async function handlePasskeyLogin() {
 
             <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
               <span class="relative z-10 bg-card px-2 text-[11px] text-muted-foreground">
-                或使用生物识别
+                或使用免密方式登录
               </span>
             </div>
 
-            <!-- Passkey 登录 -->
-            <Button
-              type="button"
-              variant="outline"
-              class="w-full gap-2"
-              :disabled="passkeyLoading"
-              @click="handlePasskeyLogin"
-            >
-              <Loader2 v-if="passkeyLoading" class="h-4 w-4 animate-spin" />
-              <Fingerprint v-else class="h-4 w-4" />
-              <span>{{ passkeyLoading ? '验证中...' : '使用 Passkey 登录' }}</span>
-            </Button>
+            <!-- 免密登录按钮组 -->
+            <div class="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                class="w-full gap-1.5 text-xs cursor-pointer"
+                :disabled="passkeyLoading"
+                @click="handlePasskeyLogin"
+              >
+                <Loader2 v-if="passkeyLoading" class="h-3.5 w-3.5 animate-spin" />
+                <Fingerprint v-else class="h-3.5 w-3.5" />
+                <span>{{ passkeyLoading ? '验证中...' : 'Passkey' }}</span>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                class="w-full gap-1.5 text-xs cursor-pointer"
+                @click="loginMode = 'telegram'; generalError = ''"
+              >
+                <Send class="h-3.5 w-3.5" />
+                <span>TG 审批</span>
+              </Button>
+            </div>
 
             <p class="text-[11px] text-muted-foreground text-center mt-2 mb-0">
-              支持指纹、Face ID 或 Windows Hello 硬件密钥
+              支持硬件密钥免密与 Telegram 数字匹配审批登录
             </p>
           </form>
+          </template>
         </CardContent>
       </Card>
 

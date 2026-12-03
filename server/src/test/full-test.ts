@@ -15,6 +15,10 @@ import {
   createReminderActionCode,
   handleTelegramCallbackData,
 } from '../services/reminder-service.js';
+import {
+  handleTelegramLoginCallback,
+  resetTgLoginTestState,
+} from '../services/tg-auth-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -2088,6 +2092,180 @@ async function runTests() {
         payload: origBackup,
       });
     }
+  });
+
+  // ==========================================
+  // 15. Telegram 数字匹配审批登录、临时会话时长与独立设备踢下线
+  // ==========================================
+  suite('15. Telegram 数字匹配审批登录、临时会话时长与独立设备管理');
+
+  await test('配置临时会话时长与 TG 审批登录，完成数字匹配审批换取临时会话且严格一次性消费', async () => {
+    resetTgLoginTestState();
+
+    // 1. 先配置 TG 通知通道以便开启 TG 审批登录
+    const notifySave = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        tg_enabled: true,
+        tg_bot_token: '123456:AAH_TEST_TOKEN_FOR_TG_AUTH',
+        tg_chat_id: '987654321',
+        tg_api_base: 'https://api.telegram.org',
+      },
+    });
+    assertEqual(notifySave.statusCode, 200, '配置 TG Bot 应返回 200');
+
+    // 2. 开启 TG 审批登录并将临时会话时长设为 45 分钟
+    const secSave = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { tg_login_enabled: true, temp_session_minutes: 45 },
+    });
+    assertEqual(secSave.statusCode, 200, '保存安全设置应返回 200');
+    const secBody = JSON.parse(secSave.body);
+    assertEqual(secBody.settings.tg_login_enabled, true, 'TG 审批登录应已开启');
+    assertEqual(secBody.settings.temp_session_minutes, 45, '临时会话时长应更新为 45 分钟');
+
+    // 3. 新设备仅凭用户名发起临时会话 TG 审批请求
+    const reqRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/request',
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0' },
+      payload: { username: 'admin', temporary: true },
+    });
+    assertEqual(reqRes.statusCode, 200, '发起 TG 审批请求应返回 200');
+    const reqData = JSON.parse(reqRes.body);
+    assert(/^[0-9a-f]{32}$/i.test(reqData.requestId), 'requestId 应为 32 位十六进制');
+    assert(/^\d{2}$/.test(reqData.verifyCode), 'verifyCode 应为 2 位数字');
+
+    // 未审批前轮询应为 pending
+    const pollPending = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/poll',
+      payload: { requestId: reqData.requestId, pollSecret: reqData.pollSecret },
+    });
+    assertEqual(JSON.parse(pollPending.body).status, 'pending', '审批前轮询状态应为 pending');
+
+    // 4. 模拟手机在 Telegram 中点击正确匹配数字
+    const cbRes = handleTelegramLoginCallback(`zl:${reqData.requestId}:${reqData.verifyCode}`);
+    assertEqual(cbRes.ok, true, '点击正确数字应审批通过');
+
+    // 5. 新设备轮询换取正式临时会话 Token
+    const pollApproved = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/poll',
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0' },
+      payload: { requestId: reqData.requestId, pollSecret: reqData.pollSecret },
+    });
+    assertEqual(pollApproved.statusCode, 200, '审批通过后换取会话应返回 200');
+    const approvedData = JSON.parse(pollApproved.body);
+    assertEqual(approvedData.status, 'approved', '状态应为 approved');
+    assert(Boolean(approvedData.token), '应签发有效 JWT');
+    assertEqual(approvedData.session.isTemporary, true, '应标记为临时会话');
+    const ttlMinutes = Math.round((new Date(approvedData.session.expiresAt).getTime() - Date.now()) / 60000);
+    assert(ttlMinutes >= 44 && ttlMinutes <= 46, `临时会话有效期应约为 45 分钟，实际: ${ttlMinutes}`);
+
+    // 6. 新签发的 TG 临时会话 Token 可正常访问受保护接口
+    const meRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${approvedData.token}` },
+    });
+    assertEqual(meRes.statusCode, 200, 'TG 审批签发的临时会话 Token 应可访问 /api/auth/me');
+
+    // 7. 严格一次性消费：重复轮询同一票据必须返回 404
+    const replayPoll = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/telegram/poll',
+      payload: { requestId: reqData.requestId, pollSecret: reqData.pollSecret },
+    });
+    assertEqual(replayPoll.statusCode, 404, '已消费的审批票据再次轮询必须返回 404 防重放');
+  });
+
+  await test('独立设备会话管理：查看设备列表、单设备踢下线不影响当前设备与一键下线其他设备', async () => {
+    // 使用不同 UA 模拟两台额外设备登录
+    const devA = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { 'user-agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1' },
+      payload: { username: 'admin', password: 'newAdminPassword123!', temporary: false },
+    });
+    assertEqual(devA.statusCode, 200, '设备 A 登录应成功');
+    const tokA = JSON.parse(devA.body).token;
+    const sidA = JSON.parse(devA.body).session.id;
+
+    const devB = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Edg/130.0.0.0' },
+      payload: { username: 'admin', password: 'newAdminPassword123!', temporary: true },
+    });
+    assertEqual(devB.statusCode, 200, '设备 B 临时登录应成功');
+    const tokB = JSON.parse(devB.body).token;
+    const sidB = JSON.parse(devB.body).session.id;
+
+    // 1. 查看在线设备列表
+    const listRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/sessions',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(listRes.statusCode, 200, '获取设备会话列表应返回 200');
+    const sessions = JSON.parse(listRes.body).sessions;
+    assert(sessions.some((s: any) => s.id === sidA && s.deviceName.includes('iPhone')), '列表应包含设备 A (iPhone)');
+    assert(sessions.some((s: any) => s.id === sidB && s.isTemporary === true), '列表应包含设备 B (临时会话)');
+
+    // 2. 单独踢掉设备 A，校验设备 A 立即 401，而设备 B 与当前主会话仍保持 200
+    const kickA = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/auth/sessions/${sidA}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(kickA.statusCode, 200, '踢掉设备 A 应返回 200');
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${tokA}` } })).statusCode,
+      401,
+      '被踢掉的设备 A 令牌必须立即失效 (401)'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${tokB}` } })).statusCode,
+      200,
+      '未被踢的设备 B 应不受影响继续有效'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${adminToken}` } })).statusCode,
+      200,
+      '当前管理员设备应继续保持在线'
+    );
+
+    // 3. 一键下线除当前设备外的全部其他设备，校验设备 B 立即 401 且当前设备仍在线
+    const revokeOthers = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/sessions/revoke-others',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(revokeOthers.statusCode, 200, '下线其他设备应返回 200');
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${tokB}` } })).statusCode,
+      401,
+      '执行下线其他设备后，设备 B 必须立即失效 (401)'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/auth/me', headers: { authorization: `Bearer ${adminToken}` } })).statusCode,
+      200,
+      '执行下线其他设备后，当前设备必须保持在线'
+    );
+
+    // 恢复默认安全开关与测试状态
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/security-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { tg_login_enabled: false, temp_session_minutes: 120 },
+    });
+    resetTgLoginTestState();
   });
 
   // ==========================================
