@@ -12,11 +12,11 @@ import {
 import { X } from 'lucide-vue-next';
 import { cn } from '@/utils/cn';
 
-const props = defineProps<DialogContentProps & { class?: HTMLAttributes['class'] }>();
+const props = defineProps<DialogContentProps & { class?: HTMLAttributes['class']; hideClose?: boolean }>();
 const emits = defineEmits<DialogContentEmits>();
 
 const delegatedProps = computed(() => {
-  const { class: _, ...delegated } = props;
+  const { class: _, hideClose: __, ...delegated } = props;
   return delegated;
 });
 
@@ -40,6 +40,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits);
       <slot />
 
       <DialogClose
+        v-if="!props.hideClose"
         class="absolute right-4 top-4 rounded-md opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground cursor-pointer text-muted-foreground hover:text-foreground"
       >
         <X class="h-4 w-4" />

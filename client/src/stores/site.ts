@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
-import { settingsApi } from '@/api';
+import { settingsApi, type PreferredLoginMethod } from '@/api';
 
 // 清理历史残留的动态内联主题颜色变量与缓存，确保全量回归 Shadcn 原生规范
 if (typeof document !== 'undefined') {
@@ -21,6 +21,39 @@ if (typeof document !== 'undefined') {
   } catch {}
 }
 
+export type SidebarModuleKey = 'home' | 'software' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard';
+export const DEFAULT_SIDEBAR_MODULE_ORDER: SidebarModuleKey[] = [
+  'home',
+  'software',
+  'ai',
+  'notes',
+  'imgbed',
+  'reminders',
+  'clipboard',
+];
+
+function normalizeSidebarOrder(raw: unknown): SidebarModuleKey[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {}
+  }
+  const allowed = new Set<string>(DEFAULT_SIDEBAR_MODULE_ORDER);
+  const out: SidebarModuleKey[] = [];
+  for (const item of list) {
+    if (typeof item === 'string' && allowed.has(item) && !out.includes(item as SidebarModuleKey)) {
+      out.push(item as SidebarModuleKey);
+    }
+  }
+  for (const m of DEFAULT_SIDEBAR_MODULE_ORDER) {
+    if (!out.includes(m)) out.push(m);
+  }
+  return out;
+}
+
 export const useSiteStore = defineStore('site', () => {
   const siteName = ref(localStorage.getItem('zl_site_name') || 'ZenLink');
   const siteDesc = ref(localStorage.getItem('zl_site_desc') || '简洁高效的个人网址导航与知识工作台');
@@ -33,6 +66,23 @@ export const useSiteStore = defineStore('site', () => {
   const enableImgbed = ref(localStorage.getItem('zl_enable_imgbed') !== 'false');
   const enableReminders = ref(localStorage.getItem('zl_enable_reminders') !== 'false');
   const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
+  const enableSoftware = ref(localStorage.getItem('zl_enable_software') !== 'false');
+  const sidebarModuleOrder = ref<SidebarModuleKey[]>(
+    normalizeSidebarOrder(localStorage.getItem('zl_sidebar_module_order'))
+  );
+  const trashRetentionDays = ref<number>(
+    Math.min(365, Math.max(1, Number(localStorage.getItem('zl_trash_retention_days')) || 30))
+  );
+  const rawPreferred = localStorage.getItem('zl_preferred_login_method');
+  const preferredLoginMethod = ref<PreferredLoginMethod>(
+    rawPreferred === 'passkey' || rawPreferred === 'telegram' ? rawPreferred : 'password'
+  );
+
+  function setPreferredLoginMethod(method: PreferredLoginMethod) {
+    const clean: PreferredLoginMethod = method === 'passkey' || method === 'telegram' ? method : 'password';
+    preferredLoginMethod.value = clean;
+    localStorage.setItem('zl_preferred_login_method', clean);
+  }
 
   function updateDocumentTitle() {
     if (typeof document === 'undefined') return;
@@ -154,6 +204,25 @@ export const useSiteStore = defineStore('site', () => {
           enableClipboard.value = String(data.settings.enable_clipboard) !== 'false';
           localStorage.setItem('zl_enable_clipboard', String(enableClipboard.value));
         }
+        if (data.settings.enable_software !== undefined) {
+          enableSoftware.value = String(data.settings.enable_software) !== 'false';
+          localStorage.setItem('zl_enable_software', String(enableSoftware.value));
+        }
+        if (data.settings.sidebar_module_order !== undefined) {
+          sidebarModuleOrder.value = normalizeSidebarOrder(data.settings.sidebar_module_order);
+          localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
+        }
+        if (data.settings.trash_retention_days !== undefined) {
+          const days = Number(data.settings.trash_retention_days);
+          if (Number.isInteger(days) && days >= 1 && days <= 365) {
+            trashRetentionDays.value = days;
+            localStorage.setItem('zl_trash_retention_days', String(days));
+          }
+        }
+        if (data.settings.preferred_login_method !== undefined) {
+          const m = data.settings.preferred_login_method;
+          setPreferredLoginMethod(m === 'passkey' || m === 'telegram' ? m : 'password');
+        }
         updateDocumentTitle();
       }
     } catch {}
@@ -171,6 +240,9 @@ export const useSiteStore = defineStore('site', () => {
     enable_imgbed?: boolean;
     enable_reminders?: boolean;
     enable_clipboard?: boolean;
+    enable_software?: boolean;
+    sidebar_module_order?: SidebarModuleKey[];
+    trash_retention_days?: number;
   }) {
     const engine = data.default_engine || defaultEngine.value || 'google';
     await settingsApi.save({ ...data, default_engine: engine });
@@ -212,6 +284,19 @@ export const useSiteStore = defineStore('site', () => {
       enableClipboard.value = data.enable_clipboard;
       localStorage.setItem('zl_enable_clipboard', String(data.enable_clipboard));
     }
+    if (data.enable_software !== undefined) {
+      enableSoftware.value = data.enable_software;
+      localStorage.setItem('zl_enable_software', String(data.enable_software));
+    }
+    if (data.sidebar_module_order !== undefined) {
+      sidebarModuleOrder.value = normalizeSidebarOrder(data.sidebar_module_order);
+      localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
+    }
+    if (data.trash_retention_days !== undefined) {
+      const days = Math.min(365, Math.max(1, Math.round(data.trash_retention_days)));
+      trashRetentionDays.value = days;
+      localStorage.setItem('zl_trash_retention_days', String(days));
+    }
 
     updateDocumentTitle();
   }
@@ -222,6 +307,11 @@ export const useSiteStore = defineStore('site', () => {
     enableImgbed,
     enableReminders,
     enableClipboard,
+    enableSoftware,
+    sidebarModuleOrder,
+    trashRetentionDays,
+    preferredLoginMethod,
+    setPreferredLoginMethod,
     siteName,
     siteDesc,
     siteLogo,

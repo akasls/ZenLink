@@ -33,6 +33,11 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   CheckCircle2,
   Circle,
   Bell,
@@ -73,7 +78,7 @@ const stats = ref<ReminderStats>({
   completedCount: 0,
   monthlySpendCny: 0,
 });
-const activeFilter = ref<string>('all');
+const activeFilter = ref<string>('upcoming');
 const searchQuery = ref('');
 const loading = ref(false);
 const pushingId = ref<string | null>(null);
@@ -195,8 +200,8 @@ const currencyModel = computed({
 });
 
 const filterTitleMap: Record<string, string> = {
-  all: '全部事项',
-  upcoming: '近期即将到期',
+  upcoming: '近期待办',
+  all: '近期待办',
   todo: '待办事项',
   subscription: '订阅续费',
   completed: '已完成',
@@ -204,7 +209,7 @@ const filterTitleMap: Record<string, string> = {
 
 const currentFilterTitle = computed(() => {
   if (searchQuery.value.trim()) return '搜索结果';
-  return filterTitleMap[activeFilter.value] || '全部事项';
+  return filterTitleMap[activeFilter.value] || '近期待办';
 });
 
 const currencyOptions: Array<{ code: string; label: string }> = [
@@ -483,33 +488,38 @@ onMounted(loadReminders);
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-screen w-full bg-background">
+  <div class="flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground">
+    <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/图床/闪传） -->
     <div
-      class="flex-1 w-full max-w-[1200px] mx-auto px-3.5 sm:px-6 pb-10 space-y-4 box-border"
-      style="padding-top: max(1.25rem, calc(0.75rem + env(safe-area-inset-top, 0px)));"
+      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
+      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
     >
-      <!-- 顶部栏 -->
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-2 min-w-0">
-          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-foreground m-0 truncate">
-            {{ currentFilterTitle }}
-          </h1>
-          <span class="text-[11px] font-mono text-muted-foreground">({{ reminders.length }})</span>
-          <Badge v-if="stats.monthlySpendCny > 0" variant="secondary" class="text-[10px] h-5 px-2 font-mono">
-            月均订阅 ¥{{ stats.monthlySpendCny.toFixed(2) }}
-          </Badge>
-        </div>
-
-        <Button
-          size="sm"
-          variant="outline"
-          class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer shrink-0"
-          @click="openIcsDialog"
-        >
-          <CalendarPlus class="h-3.5 w-3.5" />
-          <span>日历订阅 (.ics)</span>
-        </Button>
+      <div class="flex items-center gap-2 min-w-0">
+        <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
+          {{ currentFilterTitle }}
+        </h1>
+        <span class="text-[11px] font-mono text-muted-foreground">({{ reminders.length }})</span>
+        <Badge v-if="stats.monthlySpendCny > 0" variant="secondary" class="text-[10px] h-5 px-2 font-mono">
+          月均订阅 ¥{{ stats.monthlySpendCny.toFixed(2) }}
+        </Badge>
       </div>
+
+      <Tooltip>
+        <TooltipTrigger as-child>
+          <Button
+            size="icon"
+            variant="ghost"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+            @click="openIcsDialog"
+          >
+            <CalendarPlus class="size-4" />
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">日历订阅 (.ics)</TooltipContent>
+      </Tooltip>
+    </div>
+
+    <div class="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
 
       <!-- 列表 -->
       <div v-if="loading && !reminders.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">

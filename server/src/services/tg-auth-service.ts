@@ -3,6 +3,9 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from './reminder-service.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
 import { recordAuditLog } from './audit-service.js';
+import { bumpCacheVersion } from '../utils/cache.js';
+
+export type PreferredLoginMethod = 'password' | 'passkey' | 'telegram';
 
 export const DEFAULT_TEMP_SESSION_MINUTES = 120;
 export const MIN_TEMP_SESSION_MINUTES = 5;
@@ -19,6 +22,7 @@ export interface AuthSecuritySettings {
   tg_bot_commands_enabled: boolean;
   login_alert_enabled: boolean;
   temp_session_minutes: number;
+  preferred_login_method: PreferredLoginMethod;
   tg_bot_configured: boolean;
   notify_any_configured: boolean;
 }
@@ -103,18 +107,29 @@ export function isAnyNotifyChannelConfigured(): boolean {
   return tgOk || barkOk;
 }
 
+function normalizePreferredLoginMethod(raw: unknown): PreferredLoginMethod {
+  return raw === 'passkey' || raw === 'telegram' ? raw : 'password';
+}
+
 export function getAuthSecuritySettings(): AuthSecuritySettings {
   const rows = dbHelper.all(
-    `SELECT key, value FROM system_settings WHERE key IN ('tg_login_enabled', 'tg_bot_commands_enabled', 'login_alert_enabled', 'temp_session_minutes')`
+    `SELECT key, value FROM system_settings WHERE key IN ('tg_login_enabled', 'tg_bot_commands_enabled', 'login_alert_enabled', 'temp_session_minutes', 'preferred_login_method')`
   ) as Array<{ key: string; value: string }>;
   const map: Record<string, string> = {};
   for (const r of rows) map[r.key] = r.value;
 
+  const tgEnabled = map.tg_login_enabled === 'true';
+  let preferred = normalizePreferredLoginMethod(map.preferred_login_method);
+  if (preferred === 'telegram' && !tgEnabled) {
+    preferred = 'password';
+  }
+
   return {
-    tg_login_enabled: map.tg_login_enabled === 'true',
+    tg_login_enabled: tgEnabled,
     tg_bot_commands_enabled: map.tg_bot_commands_enabled === 'true',
     login_alert_enabled: map.login_alert_enabled === 'true',
     temp_session_minutes: clampTempSessionMinutes(map.temp_session_minutes ?? DEFAULT_TEMP_SESSION_MINUTES),
+    preferred_login_method: preferred,
     tg_bot_configured: isTelegramBotConfigured(),
     notify_any_configured: isAnyNotifyChannelConfigured(),
   };
@@ -125,6 +140,7 @@ export function saveAuthSecuritySettings(input: {
   tg_bot_commands_enabled?: boolean;
   login_alert_enabled?: boolean;
   temp_session_minutes?: number;
+  preferred_login_method?: PreferredLoginMethod;
 }): AuthSecuritySettings {
   const current = getAuthSecuritySettings();
   const nextTgEnabled = input.tg_login_enabled !== undefined ? Boolean(input.tg_login_enabled) : current.tg_login_enabled;
@@ -136,12 +152,22 @@ export function saveAuthSecuritySettings(input: {
     input.temp_session_minutes !== undefined
       ? clampTempSessionMinutes(input.temp_session_minutes)
       : current.temp_session_minutes;
+  let nextPreferred: PreferredLoginMethod =
+    input.preferred_login_method !== undefined
+      ? normalizePreferredLoginMethod(input.preferred_login_method)
+      : current.preferred_login_method;
 
   if ((nextTgEnabled || nextTgBotCmds) && !isTelegramBotConfigured()) {
     throw new Error('请先在「通知提醒」中启用并配置 Telegram Bot Token 与 Chat ID');
   }
   if (nextLoginAlert && !isAnyNotifyChannelConfigured()) {
     throw new Error('请先在「通知提醒」中启用并配置 Telegram 或 Bark 推送渠道');
+  }
+  if (input.preferred_login_method === 'telegram' && !nextTgEnabled) {
+    throw new Error('请先开启「Telegram 数字匹配审批登录」再将其设为优先登录方式');
+  }
+  if (!nextTgEnabled && nextPreferred === 'telegram') {
+    nextPreferred = 'password';
   }
 
   dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
@@ -160,6 +186,11 @@ export function saveAuthSecuritySettings(input: {
     'temp_session_minutes',
     String(nextTempMinutes),
   ]);
+  dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+    'preferred_login_method',
+    nextPreferred,
+  ]);
+  bumpCacheVersion('settings');
   saveDatabase();
 
   return getAuthSecuritySettings();
@@ -274,7 +305,7 @@ async function sendTelegramApprovalPrompt(rec: TgLoginRequestRecord, tempMinutes
 
   const inlineKeyboard = [
     rec.options.map((code) => ({
-      text: `🔢 ${code}`,
+      text: code,
       callback_data: `zl:${rec.requestId}:${code}`,
     })),
     [

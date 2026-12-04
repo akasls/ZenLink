@@ -424,10 +424,10 @@ onMounted(() => {
         <div
           v-for="(p, idx) in profiles"
           :key="p.id"
-          class="rounded-lg border border-border/80 bg-background/70 px-3 py-2.5 flex items-center justify-between gap-3 transition-opacity"
+          class="rounded-lg border border-border/80 bg-background/70 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3 transition-opacity"
           :class="{ 'opacity-60': !p.enabled }"
         >
-          <div class="flex items-center gap-2.5 min-w-0">
+          <div class="flex items-center gap-2.5 min-w-0 flex-1">
             <span class="text-[11px] font-mono font-semibold text-muted-foreground w-6 text-center shrink-0">
               #{{ idx + 1 }}
             </span>
@@ -437,12 +437,12 @@ onMounted(() => {
               <Send v-else-if="p.provider === 'telegram'" class="h-4 w-4" />
               <Webhook v-else class="h-4 w-4" />
             </div>
-            <div class="min-w-0">
+            <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-xs font-semibold text-foreground truncate">{{ p.name }}</span>
-                <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ providerLabels[p.provider] }}</Badge>
-                <Badge v-if="firstEnabledProfileId === p.id" variant="default" class="text-[10px] h-4 px-1.5">主加载</Badge>
-                <Badge v-else-if="!p.enabled" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">已停用</Badge>
+                <span class="text-xs font-semibold text-foreground truncate max-w-full">{{ p.name }}</span>
+                <Badge variant="secondary" class="text-[10px] h-4 px-1.5 whitespace-nowrap shrink-0">{{ providerLabels[p.provider] }}</Badge>
+                <Badge v-if="firstEnabledProfileId === p.id" variant="default" class="text-[10px] h-4 px-1.5 whitespace-nowrap shrink-0">主加载</Badge>
+                <Badge v-else-if="!p.enabled" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground whitespace-nowrap shrink-0">已停用</Badge>
               </div>
               <div class="text-[11px] text-muted-foreground truncate mt-0.5">
                 <template v-if="p.provider === 'local'">{{ p.config?.public_base_url || '本机目录 /api/imgbed/raw/...' }}</template>
@@ -453,7 +453,7 @@ onMounted(() => {
             </div>
           </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center justify-end sm:justify-start gap-1.5 shrink-0 pt-2 sm:pt-0 border-t border-border/50 sm:border-t-0">
             <div class="flex items-center gap-0.5">
               <Button
                 size="sm"

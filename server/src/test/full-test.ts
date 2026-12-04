@@ -2681,7 +2681,7 @@ async function runTests() {
       assert(typeof todoReply === 'string' && todoReply.includes('已创建待办'), '/todo 应成功创建待办');
 
       const clipReply = await handleTelegramInboundMessage({ text: '/clip hello-from-tg-clipboard' });
-      assert(typeof clipReply === 'string' && clipReply.includes('已同步至云剪贴板'), '/clip 应成功写入云剪贴板');
+      assert(typeof clipReply === 'string' && clipReply.includes('已同步至闪传'), '/clip 应成功写入闪传');
 
       const bmReply = await handleTelegramInboundMessage({ text: 'https://tg-quick-save.example.com TG随手存' });
       assert(typeof bmReply === 'string' && bmReply.includes('已收藏至网址导航'), '直接发网址应自动收藏为书签');
@@ -2792,6 +2792,524 @@ async function runTests() {
       try { if (fs.existsSync(keepPath)) fs.unlinkSync(keepPath); } catch {}
       await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
       await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  // ==========================================
+  // Suite 18: 软件推荐 (PC / 安卓 / iOS、公开私有隔离、图文上传与默认分类)
+  // ==========================================
+  suite('18. 软件推荐模块 (PC / 安卓 / iOS + 公开私有 + 默认分类 + 图文上传)');
+
+  await test('默认软件分类初始化、多平台增改查、图片上传与公开/私有可见性隔离', async () => {
+    // 1. 验证默认预置分类已自动创建
+    const catRes = await fastify.inject({ method: 'GET', url: '/api/software/categories' });
+    assertEqual(catRes.statusCode, 200, '游客读取公开软件分类应返回 200');
+    const defaultCats = JSON.parse(catRes.body).categories;
+    assert(Array.isArray(defaultCats) && defaultCats.length >= 6, '应自动初始化默认软件推荐分类');
+    const pubCatId = defaultCats[0].id;
+
+    // 2. 创建 1 个私有分类
+    const privCatRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: '测试私有软件分类', isPrivate: true },
+    });
+    assertEqual(privCatRes.statusCode, 201, '创建私有软件分类应返回 201');
+    const privCatId = JSON.parse(privCatRes.body).category.id;
+
+    // 3. 上传一张合法 PNG 介绍图
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkSwUploadBoundary';
+    const mpBody = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="preview.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: mpBody,
+    });
+    assertEqual(upRes.statusCode, 201, '上传软件介绍 PNG 应返回 201');
+    const uploadedImgUrl = JSON.parse(upRes.body).url;
+    assert(uploadedImgUrl.startsWith('/api/software/media/'), '应返回站内安全媒体地址');
+
+    let pubSwId = 0;
+    let privSwId = 0;
+    let privCatSwId = 0;
+
+    try {
+      // 4. 创建公开软件 (PC + iOS)、私有软件 (安卓)、以及归属私有分类的软件 (PC)
+      const pubRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '测试跨平台神器',
+          summary: '支持 PC 与 iOS 的高效工具',
+          description: '## 亮点\n- 极速启动\n- 跨端同步',
+          platforms: ['pc', 'ios'],
+          categoryId: pubCatId,
+          url: 'https://software.example.com',
+          links: [{ label: 'GitHub', url: 'https://github.com/example/app' }],
+          images: [uploadedImgUrl],
+          tags: ['开源', '效率'],
+          isPrivate: false,
+        },
+      });
+      assertEqual(pubRes.statusCode, 201, '创建公开软件应返回 201');
+      pubSwId = JSON.parse(pubRes.body).item.id;
+
+      const privRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '内部安卓工具',
+          summary: '仅管理员可见',
+          platforms: ['android'],
+          categoryId: pubCatId,
+          url: 'https://private-android.example.com',
+          isPrivate: true,
+        },
+      });
+      assertEqual(privRes.statusCode, 201, '创建私有软件应返回 201');
+      privSwId = JSON.parse(privRes.body).item.id;
+
+      const privCatSwRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '私有分类内软件',
+          platforms: ['pc'],
+          categoryId: privCatId,
+          isPrivate: false,
+        },
+      });
+      assertEqual(privCatSwRes.statusCode, 201, '创建私有分类内软件应返回 201');
+      privCatSwId = JSON.parse(privCatSwRes.body).item.id;
+
+      // 5. 匿名访客仅能看到公开软件，且能访问公开软件绑定的介绍图片
+      const anonList = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/software' })).body).items;
+      assert(anonList.some((x: any) => x.id === pubSwId), '游客应可见公开软件');
+      assert(!anonList.some((x: any) => x.id === privSwId), '游客不可见私有软件');
+      assert(!anonList.some((x: any) => x.id === privCatSwId), '游客不可见私有分类下的软件');
+
+      const pubMediaRes = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
+      assertEqual(pubMediaRes.statusCode, 200, '游客应可查看公开软件绑定的介绍图片');
+      assertEqual(pubMediaRes.headers['x-content-type-options'], 'nosniff', '图片响应必须带 nosniff');
+
+      // 6. 管理员可看到全部软件并按平台筛选
+      const iosItems = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: '/api/software?platform=ios', headers: { authorization: `Bearer ${adminToken}` } })).body
+      ).items;
+      assert(iosItems.some((x: any) => x.id === pubSwId), 'iOS 平台筛选应命中跨平台软件');
+      assert(!iosItems.some((x: any) => x.id === privSwId), 'iOS 平台筛选不应命中纯安卓软件');
+
+      const androidItems = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: '/api/software?platform=android', headers: { authorization: `Bearer ${adminToken}` } })).body
+      ).items;
+      assert(androidItems.some((x: any) => x.id === privSwId), '管理员安卓筛选应命中私有安卓软件');
+
+      // 7. 编辑软件 & 校验 enable_software 开关
+      const updRes = await fastify.inject({
+        method: 'PUT',
+        url: `/api/software/${pubSwId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { platforms: ['pc', 'android', 'ios'], summary: '全平台覆盖' },
+      });
+      assertEqual(updRes.statusCode, 200, '更新软件应返回 200');
+      assertEqual(JSON.parse(updRes.body).item.platforms.length, 3, '更新后应包含 3 个平台');
+
+      // 7.5 分类拖拽排序 & 软件条目拖拽排序
+      const reordCatRes = await fastify.inject({
+        method: 'PUT',
+        url: '/api/software/categories/reorder',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { ids: [privCatId, pubCatId] },
+      });
+      assertEqual(reordCatRes.statusCode, 200, '软件分类排序应返回 200');
+
+      const reordSwRes = await fastify.inject({
+        method: 'PUT',
+        url: '/api/software/reorder',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { ids: [privSwId, pubSwId] },
+      });
+      assertEqual(reordSwRes.statusCode, 200, '软件条目排序应返回 200');
+
+      // 8. 备份导出应包含 software_categories 与 software_items
+      const expRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/backup/export',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const exported = JSON.parse(expRes.body);
+      assert(Array.isArray(exported.data.software_categories) && exported.data.software_categories.length >= 1, '完整备份应包含软件分类');
+      assert(exported.data.software_items.some((s: any) => s.id === pubSwId), '完整备份应包含软件条目');
+    } finally {
+      if (pubSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${pubSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      if (privSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${privSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      if (privCatSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${privCatSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${privCatId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/cleanup',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
+      });
+    }
+  });
+
+  await test('软件推荐 AI 智能生成介绍、自动选择分类与平台识别 (/api/software/ai-analyze)', async () => {
+    const res1 = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/ai-analyze',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'VSCode', url: 'https://code.visualstudio.com' },
+    });
+    assertEqual(res1.statusCode, 200, 'AI 分析软件应返回 200');
+    const data1 = JSON.parse(res1.body);
+    assert(data1.result && data1.result.summary.length > 0 && data1.result.description.length > 0, '应生成软件简介与详细介绍');
+    assert(data1.result.categoryId !== null && String(data1.result.categoryName || '').includes('开发'), 'VSCode 应自动匹配到开发编程分类');
+    assert(Array.isArray(data1.result.platforms) && data1.result.platforms.includes('pc'), '应自动识别 PC 平台');
+
+    const res2 = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/ai-analyze',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'Shadowrocket', url: 'https://apps.apple.com/app/id932747118' },
+    });
+    assertEqual(res2.statusCode, 200, 'iOS App Store 链接分析应返回 200');
+    const data2 = JSON.parse(res2.body);
+    assert(data2.result.platforms.includes('ios'), 'apps.apple.com 链接应自动识别为 iOS 平台');
+    assert(String(data2.result.categoryName || '').includes('网络'), 'Shadowrocket 应自动匹配到网络工具分类');
+  });
+
+  await test('系统常规设置：侧边栏模块排序与回收站保留天数持久化', async () => {
+    const beforeSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+    const customOrder = ['home', 'notes', 'software', 'ai', 'clipboard', 'imgbed', 'reminders'];
+    try {
+      const saveRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          sidebar_module_order: customOrder,
+          trash_retention_days: 45,
+        },
+      });
+      assertEqual(saveRes.statusCode, 200, '保存模块排序与回收站天数应返回 200');
+
+      const afterSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+      assertEqual(afterSettings.trash_retention_days, '45', 'trash_retention_days 应持久化为 45');
+      assertEqual(afterSettings.sidebar_module_order, JSON.stringify(customOrder), 'sidebar_module_order 应准确持久化');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          sidebar_module_order: beforeSettings.sidebar_module_order
+            ? JSON.parse(beforeSettings.sidebar_module_order)
+            : ['home', 'software', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'],
+          trash_retention_days: Number(beforeSettings.trash_retention_days) || 30,
+        },
+      });
+    }
+  });
+
+  await test('云剪贴板升级：默认永不过期、图文混排、AI 整理、加密公开分享与回收站闭环', async () => {
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkClipAssetBoundary';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="clip.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const assetRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/upload-asset',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    assertEqual(assetRes.statusCode, 201, '上传图文混排附件应返回 201');
+    const asset = JSON.parse(assetRes.body).asset;
+    assert(asset && asset.isImage && asset.storageKey, '应返回有效图片附件元数据');
+
+    // 创建图文混排条目（不传 ttlMinutes，验证默认永不过期）
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        content: '## 会议纪要\n- 完成图床回收站\n- 完成云剪贴板重构',
+        attachments: [asset],
+      },
+    });
+    assertEqual(createRes.statusCode, 201, '创建图文混排剪贴板应返回 201');
+    const created = JSON.parse(createRes.body).item;
+    assertEqual(created.expiresAt, null, '默认应永不过期 (expiresAt === null)');
+    assertEqual(created.attachments.length, 1, '应保留图文附件');
+
+    try {
+      // AI 整理（无外部 API Key 时自动本地整理降级）
+      const orgRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard/ai-organize',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { content: '第一行内容\r\n\r\n\r\n第二行内容   ' },
+      });
+      assertEqual(orgRes.statusCode, 200, 'AI 整理应返回 200');
+      assert(JSON.parse(orgRes.body).content.length > 0, 'AI 整理应返回非空内容');
+
+      // 开启带密码公开分享
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/${created.id}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: 'clip-secret-88' },
+      });
+      assertEqual(shareRes.statusCode, 200, '开启公开分享应返回 200');
+      const shareCode = JSON.parse(shareRes.body).shareCode;
+      assert(shareCode && shareCode.length >= 6, '应生成有效分享码');
+
+      // 未验密访问不应暴露正文
+      const lockedGet = await fastify.inject({ method: 'GET', url: `/api/clipboard/public/${shareCode}` });
+      assertEqual(lockedGet.statusCode, 200, '公开分享查询应返回 200');
+      const lockedData = JSON.parse(lockedGet.body);
+      assertEqual(lockedData.needPassword, true, '带密码分享应返回 needPassword: true');
+      assertEqual(lockedData.item, undefined, '未验密时绝不可暴露 item 内容');
+
+      // 正确密码验证并携带 Cookie 读取附件
+      const verifyRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/public/${shareCode}/verify`,
+        payload: { password: 'clip-secret-88' },
+      });
+      assertEqual(verifyRes.statusCode, 200, '正确密码验密应返回 200');
+      const verifiedData = JSON.parse(verifyRes.body);
+      assert(verifiedData.item?.content?.includes('会议纪要'), '验密后应返回正文');
+      const setCookie = verifyRes.headers['set-cookie'];
+      const cookieHeader = Array.isArray(setCookie) ? setCookie.map((c) => c.split(';')[0]).join('; ') : String(setCookie || '').split(';')[0];
+      const pubAssetRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/clipboard/asset/${asset.storageKey}?shareCode=${shareCode}`,
+        headers: { cookie: cookieHeader },
+      });
+      assertEqual(pubAssetRes.statusCode, 200, '验密后凭借 Cookie 应可加载分享内嵌图片');
+
+      // 软删除 -> 进入回收站 -> 恢复 -> 再次软删除 -> 彻底删除
+      const softDelRes = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/clipboard/${created.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(softDelRes.statusCode, 200, '软删除云剪贴板应返回 200');
+
+      const trashRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/clipboard/trash',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(trashRes.statusCode, 200, '读取云剪贴板回收站应返回 200');
+      assert(JSON.parse(trashRes.body).items.some((x: any) => x.id === created.id), '回收站应包含软删除条目');
+
+      const restoreRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/${created.id}/restore`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(restoreRes.statusCode, 200, '恢复云剪贴板应返回 200');
+
+      // 修改自定义到期时间 -> 再改回永不过期
+      const futureIso = new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString();
+      const setExpRes = await fastify.inject({
+        method: 'PUT',
+        url: `/api/clipboard/${created.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { expiresAt: futureIso },
+      });
+      assertEqual(setExpRes.statusCode, 200, '修改闪传自定义到期时间应返回 200');
+      assertEqual(JSON.parse(setExpRes.body).item.expiresAt, futureIso, '到期时间应准确更新');
+
+      const clearExpRes = await fastify.inject({
+        method: 'PUT',
+        url: `/api/clipboard/${created.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { expiresAt: null },
+      });
+      assertEqual(clearExpRes.statusCode, 200, '设为永不过期应返回 200');
+      assertEqual(JSON.parse(clearExpRes.body).item.expiresAt, null, '到期时间应重置为 null');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/clipboard/${created.id}/permanent`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  await test('图床回收站闭环：软删除、隐藏原图、恢复与彻底删除', async () => {
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkImgTrashBoundary';
+    const body = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\nlocal\r\n`),
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="trash-test.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: body,
+    });
+    assertEqual(upRes.statusCode, 201, '上传图床测试图片应返回 201');
+    const item = JSON.parse(upRes.body).item;
+
+    try {
+      // 软删除
+      const delRes = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/imgbed/items/${item.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(delRes.statusCode, 200, '软删除图片应返回 200');
+
+      // 在回收站可见，但公开直链返回 404
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/imgbed/v/${item.id}` })).statusCode, 404, '回收站图片 /v/:id 应返回 404');
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/imgbed/raw/${item.storage_key}` })).statusCode, 404, '回收站图片匿名 /raw 应返回 404');
+
+      const trashRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/imgbed/trash',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(trashRes.statusCode, 200, '查询图床回收站应返回 200');
+      assert(JSON.parse(trashRes.body).items.some((x: any) => x.id === item.id), '图床回收站应包含该图片');
+
+      // 恢复后再次可公开访问
+      const restoreRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/imgbed/items/${item.id}/restore`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(restoreRes.statusCode, 200, '恢复图床图片应返回 200');
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/imgbed/v/${item.id}` })).statusCode, 200, '恢复后 /v/:id 应恢复 200');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/imgbed/items/${item.id}/permanent`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  await test('软件推荐二级分类树：支持父子层级、拦截三级嵌套与私有父级权限继承', async () => {
+    let parentId = 0;
+    let childId = 0;
+    let swId = 0;
+    try {
+      const pRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software/categories',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { name: '私有父分类测试', icon: 'pi pi-lock', isPrivate: true },
+      });
+      assertEqual(pRes.statusCode, 201, '创建软件一级分类应返回 201');
+      parentId = JSON.parse(pRes.body).category.id;
+
+      const cRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software/categories',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { name: '公开子分类测试', icon: 'pi pi-folder', parentId, isPrivate: false },
+      });
+      assertEqual(cRes.statusCode, 201, '创建软件二级分类应返回 201');
+      childId = JSON.parse(cRes.body).category.id;
+      assertEqual(JSON.parse(cRes.body).category.parent_id, parentId, '二级分类应正确保存 parent_id');
+
+      // 禁止第三级嵌套
+      const level3Res = await fastify.inject({
+        method: 'POST',
+        url: '/api/software/categories',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { name: '非法三级分类', parentId: childId },
+      });
+      assertEqual(level3Res.statusCode, 400, '三级软件分类嵌套必须返回 400');
+
+      // 在私有父分类下的公开子分类里新建公开软件 -> 匿名访客不可见（继承父级私有）
+      const swRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { name: '继承私有软件', platforms: ['pc'], categoryId: childId, isPrivate: false },
+      });
+      assertEqual(swRes.statusCode, 201, '创建软件成功');
+      swId = JSON.parse(swRes.body).item.id;
+
+      const anonItems = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/software' })).body).items;
+      assert(!anonItems.some((x: any) => x.id === swId), '父分类私有时，子分类下软件对游客不可见');
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/software/${swId}` })).statusCode, 404, '父分类私有时，软件详情对游客应返回 404');
+    } finally {
+      if (swId) await fastify.inject({ method: 'DELETE', url: `/api/software/${swId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      if (childId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${childId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      if (parentId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${parentId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+  });
+
+  await test('安全与认证：优先登录方式持久化与未开启 TG 审批时的拦截保护', async () => {
+    try {
+      // 未开启 TG 登录时不可将 telegram 设为优先方式
+      const rejectTg = await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { tg_login_enabled: false, preferred_login_method: 'telegram' },
+      });
+      assertEqual(rejectTg.statusCode, 400, '未开启 TG 登录时选择 telegram 优先登录应返回 400');
+
+      // 切换为 passkey 并验证公开配置 /api/settings 实时可见
+      const setPk = await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { preferred_login_method: 'passkey' },
+      });
+      assertEqual(setPk.statusCode, 200, '设置优先登录方式为 passkey 应返回 200');
+      assertEqual(JSON.parse(setPk.body).settings.preferred_login_method, 'passkey', '安全配置应返回 passkey');
+
+      const pubSet = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+      assertEqual(pubSet.preferred_login_method, 'passkey', '公开设置应立即反映 preferred_login_method=passkey');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { preferred_login_method: 'password' },
+      });
     }
   });
 

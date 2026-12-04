@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue';
-import { authApi, type UserDeviceSession, type AuditLogItem } from '@/api';
+import { authApi, type UserDeviceSession, type AuditLogItem, type PreferredLoginMethod } from '@/api';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -21,6 +22,8 @@ import {
   ShieldAlert,
   History,
   Trash2,
+  KeyRound,
+  Fingerprint,
 } from 'lucide-vue-next';
 
 const emit = defineEmits<{
@@ -29,6 +32,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 
 const loadingSettings = ref(false);
 const savingSettings = ref(false);
@@ -43,9 +47,21 @@ const settingsForm = reactive({
   tg_bot_commands_enabled: false,
   login_alert_enabled: false,
   temp_session_minutes: 120,
+  preferred_login_method: 'password' as PreferredLoginMethod,
   tg_bot_configured: false,
   notify_any_configured: false,
 });
+
+const LOGIN_METHOD_OPTIONS: Array<{
+  value: PreferredLoginMethod;
+  label: string;
+  desc: string;
+  icon: any;
+}> = [
+  { value: 'password', label: '账号密码', desc: '默认显示用户名、密码与两步验证', icon: KeyRound },
+  { value: 'passkey', label: 'Passkey 免密', desc: '优先展示指纹 / Face ID / 硬件密钥', icon: Fingerprint },
+  { value: 'telegram', label: 'Telegram 审批', desc: '优先展示 TG 数字匹配审批登录', icon: Send },
+];
 
 const sessions = ref<UserDeviceSession[]>([]);
 
@@ -106,8 +122,10 @@ async function loadSecuritySettings() {
       settingsForm.tg_bot_commands_enabled = data.settings.tg_bot_commands_enabled;
       settingsForm.login_alert_enabled = data.settings.login_alert_enabled;
       settingsForm.temp_session_minutes = data.settings.temp_session_minutes;
+      settingsForm.preferred_login_method = data.settings.preferred_login_method || 'password';
       settingsForm.tg_bot_configured = data.settings.tg_bot_configured;
       settingsForm.notify_any_configured = data.settings.notify_any_configured;
+      siteStore.setPreferredLoginMethod(settingsForm.preferred_login_method);
     }
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '加载登录安全配置失败');
@@ -129,14 +147,17 @@ async function saveSecuritySettings() {
       tg_bot_commands_enabled: settingsForm.tg_bot_commands_enabled,
       login_alert_enabled: settingsForm.login_alert_enabled,
       temp_session_minutes: mins,
+      preferred_login_method: settingsForm.preferred_login_method,
     });
     if (data?.settings) {
       settingsForm.tg_login_enabled = data.settings.tg_login_enabled;
       settingsForm.tg_bot_commands_enabled = data.settings.tg_bot_commands_enabled;
       settingsForm.login_alert_enabled = data.settings.login_alert_enabled;
       settingsForm.temp_session_minutes = data.settings.temp_session_minutes;
+      settingsForm.preferred_login_method = data.settings.preferred_login_method || 'password';
       settingsForm.tg_bot_configured = data.settings.tg_bot_configured;
       settingsForm.notify_any_configured = data.settings.notify_any_configured;
+      siteStore.setPreferredLoginMethod(settingsForm.preferred_login_method);
     }
     toast.success('登录安全与临时会话设置已保存');
   } catch (err: any) {
@@ -147,12 +168,26 @@ async function saveSecuritySettings() {
   }
 }
 
+async function handleSelectPreferredLoginMethod(method: PreferredLoginMethod) {
+  if (savingSettings.value || loadingSettings.value) return;
+  if (settingsForm.preferred_login_method === method) return;
+  if (method === 'telegram' && !settingsForm.tg_login_enabled) {
+    toast.warning('请先开启下方的「Telegram 数字匹配审批登录」开关');
+    return;
+  }
+  settingsForm.preferred_login_method = method;
+  await saveSecuritySettings();
+}
+
 async function handleToggleTgLogin(checked: boolean) {
   if (checked && !settingsForm.tg_bot_configured) {
     toast.warning('请先在「通知提醒」中启用并配置 Telegram Bot Token 与 Chat ID');
     return;
   }
   settingsForm.tg_login_enabled = checked;
+  if (!checked && settingsForm.preferred_login_method === 'telegram') {
+    settingsForm.preferred_login_method = 'password';
+  }
   await saveSecuritySettings();
 }
 
@@ -299,6 +334,42 @@ onMounted(() => {
   <div class="space-y-4">
     <Separator />
 
+    <!-- 2.5 优先登录方式选择 -->
+    <div class="space-y-2.5">
+      <div>
+        <h3 class="text-xs font-semibold text-foreground m-0">优先登录方式</h3>
+        <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          控制打开登录页或登录弹窗时默认展示的首选登录方式（仍可随时手动切换其他方式）
+        </p>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <button
+          v-for="opt in LOGIN_METHOD_OPTIONS"
+          :key="opt.value"
+          type="button"
+          class="flex items-start justify-between gap-2 p-3 rounded-lg border text-left transition-colors cursor-pointer"
+          :class="
+            settingsForm.preferred_login_method === opt.value
+              ? 'border-primary bg-primary/5 text-foreground'
+              : 'border-border/70 bg-muted/20 text-muted-foreground hover:border-border hover:text-foreground'
+          "
+          :disabled="savingSettings || loadingSettings"
+          @click="handleSelectPreferredLoginMethod(opt.value)"
+        >
+          <div class="flex items-start gap-2 min-w-0">
+            <component :is="opt.icon" class="size-4 mt-0.5 text-primary shrink-0" />
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-foreground">{{ opt.label }}</div>
+              <div class="text-[11px] text-muted-foreground leading-snug mt-0.5">{{ opt.desc }}</div>
+            </div>
+          </div>
+          <Check v-if="settingsForm.preferred_login_method === opt.value" class="size-3.5 text-primary shrink-0 mt-0.5" />
+        </button>
+      </div>
+    </div>
+
+    <Separator />
+
     <!-- 3. Telegram 审批登录 & 临时会话时长设置 -->
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -357,7 +428,7 @@ onMounted(() => {
             </Badge>
           </div>
           <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
-            严格绑定您的 Chat ID：直接向 Bot 发链接存书签，发 /note 记笔记、/todo 建待办、/clip 或图片同步云剪贴板
+            严格绑定您的 Chat ID：直接向 Bot 发链接存书签，发 /note 记笔记、/todo 建待办、/clip 或图片同步闪传
           </p>
         </div>
         <Switch

@@ -17,6 +17,9 @@ data/favicons/*
 !data/favicons/.gitkeep
 data/favicons_private/
 data/imgbed/
+data/clipboard/
+data/software/
+data/software_media/
 data/uploads/*
 !data/uploads/.gitkeep
 server/data/*.db
@@ -26,6 +29,9 @@ server/data/favicons/*
 !server/data/favicons/.gitkeep
 server/data/favicons_private/
 server/data/imgbed/
+server/data/clipboard/
+server/data/software/
+server/data/software_media/
 server/data/uploads/*
 !server/data/uploads/.gitkeep
 zenlink_data/

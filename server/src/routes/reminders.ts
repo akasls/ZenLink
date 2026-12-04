@@ -117,7 +117,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
     const allItems = allRows.map(serializeReminderRow);
 
     const nowMs = Date.now();
-    const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
+    const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
 
     let pendingTodos = 0;
     let completedCount = 0;
@@ -143,7 +143,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       }
       if (item.due_at) {
         const dueMs = new Date(item.due_at).getTime();
-        if (!Number.isNaN(dueMs) && dueMs <= nowMs + sevenDaysMs) {
+        if (!Number.isNaN(dueMs) && dueMs <= nowMs + fourteenDaysMs) {
           upcomingCount++;
         }
       }
@@ -154,7 +154,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       if (q.filter === 'upcoming') {
         if (item.status !== 'pending' || !item.due_at) return false;
         const dueMs = new Date(item.due_at).getTime();
-        if (Number.isNaN(dueMs) || dueMs > nowMs + sevenDaysMs) return false;
+        if (Number.isNaN(dueMs) || dueMs > nowMs + fourteenDaysMs) return false;
       } else if (q.filter === 'completed') {
         if (item.status !== 'completed') return false;
       } else if (q.filter === 'todo') {

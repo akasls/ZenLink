@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
-import dbHelper, { saveDatabase } from '../db/index.js';
+import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
@@ -236,8 +236,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   // ==================== 笔记 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
 
   function purgeExpiredNoteTrash(): number {
+    const days = getTrashRetentionDays();
     const res = dbHelper.run(
-      `DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')`
+      `DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
+      [days]
     );
     if (res.changes > 0) saveDatabase();
     return res.changes;

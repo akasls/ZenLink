@@ -190,6 +190,7 @@ CREATE TABLE IF NOT EXISTS image_host_items (
   replicas TEXT NOT NULL DEFAULT '[]',
   mime_type TEXT NOT NULL,
   size INTEGER NOT NULL DEFAULT 0,
+  deleted_at TEXT DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   FOREIGN KEY (category_id) REFERENCES image_host_categories(id) ON DELETE SET NULL
 );
@@ -259,6 +260,10 @@ CREATE TABLE IF NOT EXISTS clipboard_items (
   size INTEGER NOT NULL DEFAULT 0,
   is_pinned INTEGER NOT NULL DEFAULT 0,
   expires_at TEXT,
+  deleted_at TEXT DEFAULT NULL,
+  share_code TEXT DEFAULT NULL,
+  share_password TEXT DEFAULT NULL,
+  attachments TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -289,6 +294,43 @@ CREATE TABLE IF NOT EXISTS note_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);
+
+-- 软件推荐：分类表（支持公开/私有）
+CREATE TABLE IF NOT EXISTS software_categories (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  icon TEXT NOT NULL DEFAULT 'AppWindow',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_private INTEGER NOT NULL DEFAULT 0,
+  parent_id INTEGER DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (parent_id) REFERENCES software_categories(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_software_categories_sort ON software_categories(is_private, sort_order ASC, id ASC);
+
+-- 软件推荐：软件条目表（支持 PC / 安卓 / iOS、公开/私有、URL 与图文介绍）
+CREATE TABLE IF NOT EXISTS software_items (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  platforms TEXT NOT NULL DEFAULT '["pc"]',
+  category_id INTEGER,
+  icon TEXT NOT NULL DEFAULT '',
+  url TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '[]',
+  images TEXT NOT NULL DEFAULT '[]',
+  tags TEXT NOT NULL DEFAULT '[]',
+  is_private INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (category_id) REFERENCES software_categories(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_software_items_query ON software_items(is_private, category_id, sort_order ASC, created_at DESC);
 
 
 

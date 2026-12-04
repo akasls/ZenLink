@@ -17,6 +17,37 @@ function isSafeImageSettingUrl(val: string): boolean {
   return false;
 }
 
+const ALLOWED_SIDEBAR_MODULES = ['home', 'software', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'] as const;
+const DEFAULT_SIDEBAR_ORDER = JSON.stringify(ALLOWED_SIDEBAR_MODULES);
+
+function sanitizeSidebarModuleOrder(raw: unknown): string | null {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+      else return null;
+    } catch {
+      return null;
+    }
+  } else {
+    return null;
+  }
+  const allowedSet = new Set<string>(ALLOWED_SIDEBAR_MODULES);
+  const deduped: string[] = [];
+  for (const item of list) {
+    if (typeof item === 'string' && allowedSet.has(item) && !deduped.includes(item)) {
+      deduped.push(item);
+    }
+  }
+  for (const m of ALLOWED_SIDEBAR_MODULES) {
+    if (!deduped.includes(m)) deduped.push(m);
+  }
+  return JSON.stringify(deduped);
+}
+
 const settingsUpdateSchema = z.object({
   site_name: z.string().max(100).optional(),
   site_logo: z.string().max(100000).refine(isSafeImageSettingUrl, '站点 Logo URL 格式不合法').optional(),
@@ -30,6 +61,9 @@ const settingsUpdateSchema = z.object({
   enable_imgbed: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_reminders: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_clipboard: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_software: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  sidebar_module_order: z.union([z.string().max(500), z.array(z.string().max(32)).max(20)]).optional(),
+  trash_retention_days: z.union([z.number().int().min(1).max(365), z.string().regex(/^\d{1,3}$/)]).optional(),
 });
 
 const storageSettingsSchema = z.object({
@@ -63,6 +97,10 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'enable_imgbed',
     'enable_reminders',
     'enable_clipboard',
+    'enable_software',
+    'sidebar_module_order',
+    'trash_retention_days',
+    'preferred_login_method',
   ]);
 
   // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存）
@@ -88,11 +126,22 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_imgbed: 'true',
       enable_reminders: 'true',
       enable_clipboard: 'true',
+      enable_software: 'true',
+      sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
+      trash_retention_days: '30',
+      preferred_login_method: 'password',
     };
+    let tgLoginEnabled = false;
     for (const row of rows) {
+      if (row.key === 'tg_login_enabled' && row.value === 'true') {
+        tgLoginEnabled = true;
+      }
       if (PUBLIC_SETTING_KEYS.has(row.key)) {
         settings[row.key] = row.value;
       }
+    }
+    if (settings.preferred_login_method === 'telegram' && !tgLoginEnabled) {
+      settings.preferred_login_method = 'password';
     }
     return reply.send({ settings });
   });
@@ -113,6 +162,9 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_imgbed,
       enable_reminders,
       enable_clipboard,
+      enable_software,
+      sidebar_module_order,
+      trash_retention_days,
     } = body;
 
     if (site_name !== undefined) {
@@ -150,6 +202,23 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     if (enable_clipboard !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_clipboard', String(enable_clipboard)]);
+    }
+    if (enable_software !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_software', String(enable_software)]);
+    }
+    if (sidebar_module_order !== undefined) {
+      const cleanOrder = sanitizeSidebarModuleOrder(sidebar_module_order);
+      if (!cleanOrder) {
+        return reply.status(400).send({ error: '侧边栏模块排序格式不合法' });
+      }
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['sidebar_module_order', cleanOrder]);
+    }
+    if (trash_retention_days !== undefined) {
+      const days = Number(trash_retention_days);
+      if (!Number.isInteger(days) || days < 1 || days > 365) {
+        return reply.status(400).send({ error: '回收站保留天数必须在 1~365 天之间' });
+      }
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['trash_retention_days', String(days)]);
     }
 
     bumpCacheVersion('settings');

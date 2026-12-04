@@ -65,10 +65,11 @@ import {
   Clock,
   Repeat,
   CheckCircle2,
-  ListTodo,
   Clipboard,
-  FileText,
-  File as FileIcon,
+  AppWindow,
+  Monitor,
+  Smartphone,
+  Tablet,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -128,7 +129,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
+    currentView: 'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -162,6 +163,23 @@ const props = withDefaults(
       fileCount: number;
       activeType: 'all' | 'text' | 'image' | 'file';
     };
+    softwareState?: {
+      categories: Array<{ id: number; name: string; icon?: string; is_private?: number; count?: number }>;
+      items: Array<{
+        id: number;
+        name: string;
+        icon?: string;
+        platforms: Array<'pc' | 'android' | 'ios'>;
+        category_id: number | null;
+        category_name?: string | null;
+        is_private: number;
+      }>;
+      total: number;
+      selectedPlatform: string;
+      selectedCategoryId: string | number;
+      selectedItemId?: number | null;
+      countsByPlatform: { all: number; pc: number; android: number; ios: number };
+    };
   }>(),
   {
     bookmarks: () => [],
@@ -188,7 +206,7 @@ const props = withDefaults(
       completedCount: 0,
       monthlySpendCny: 0,
     }),
-    selectedReminderFilter: 'all',
+    selectedReminderFilter: 'upcoming',
     clipboardStats: () => ({
       total: 0,
       textCount: 0,
@@ -196,13 +214,22 @@ const props = withDefaults(
       fileCount: 0,
       activeType: 'all',
     }),
+    softwareState: () => ({
+      categories: [],
+      items: [],
+      total: 0,
+      selectedPlatform: 'all',
+      selectedCategoryId: 'all',
+      selectedItemId: null,
+      countsByPlatform: { all: 0, pc: 0, android: 0, ios: 0 },
+    }),
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
+  changeView: [view: 'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
   login: [targetView?: string];
   openCommandPalette: [];
   createNote: [];
@@ -235,11 +262,16 @@ const emit = defineEmits<{
   selectClipboardType: [type: 'all' | 'text' | 'image' | 'file'];
   searchClipboard: [query: string];
   uploadClipboard: [];
+  selectSoftwarePlatform: [platform: 'all' | 'pc' | 'android' | 'ios'];
+  selectSoftwareCategory: [catId: string | number];
+  selectSoftwareItem: [id: number, platform: 'pc' | 'android' | 'ios'];
+  searchSoftware: [query: string];
+  createSoftware: [];
 }>();
 
 // ===================== 模式切换逻辑 =====================
-function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
-  if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
+function handleSwitchMode(mode: 'home' | 'software' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
+  if (mode !== 'home' && mode !== 'software' && !props.isLoggedIn && mode !== 'admin') {
     emit('login', mode);
     return;
   }
@@ -249,6 +281,12 @@ function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders'
   }
   emit('changeView', mode);
 
+  if (mode === 'clipboard') {
+    // 闪传模式不显示副侧边栏，仅保留左侧 52px 图标轨
+    setOpen(false);
+    return;
+  }
+
   if (isMobile.value) {
     // 移动端切换功能页面：不要默认展开副侧边栏，保持收起或直接关闭抽屉
     setOpen(false);
@@ -257,6 +295,16 @@ function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders'
     setOpen(true);
   }
 }
+
+watch(
+  () => props.currentView,
+  (view) => {
+    if (view === 'clipboard') {
+      setOpen(false);
+    }
+  },
+  { immediate: true }
+);
 
 // ===================== 抽屉搜索状态与展开控制 =====================
 const searchInputQuery = ref('');
@@ -348,20 +396,17 @@ function closeReminderSearch() {
   emit('searchReminder', '');
 }
 
-const isClipboardSearchOpen = ref(false);
-const clipboardSearchInputRef = ref<HTMLInputElement | null>(null);
-function openClipboardSearch() {
-  isClipboardSearchOpen.value = true;
-  nextTick(() => clipboardSearchInputRef.value?.focus());
+// 软件推荐搜索（与书签/笔记/图床保持一致）
+const isSoftwareSearchOpen = ref(false);
+const softwareSearchInputRef = ref<HTMLInputElement | null>(null);
+function openSoftwareSearch() {
+  isSoftwareSearchOpen.value = true;
+  nextTick(() => softwareSearchInputRef.value?.focus());
 }
-function closeClipboardSearch() {
-  isClipboardSearchOpen.value = false;
+function closeSoftwareSearch() {
+  isSoftwareSearchOpen.value = false;
   searchInputQuery.value = '';
-  emit('searchClipboard', '');
-}
-function handleSelectClipboardType(t: 'all' | 'text' | 'image' | 'file') {
-  emit('selectClipboardType', t);
-  if (isMobile.value) setOpen(false);
+  emit('searchSoftware', '');
 }
 
 let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -386,6 +431,11 @@ watch(searchInputQuery, (q) => {
     noteSearchTimer = setTimeout(() => {
       emit('searchClipboard', q);
     }, 180);
+  } else if (props.currentView === 'software') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchSoftware', q);
+    }, 180);
   }
 });
 
@@ -397,6 +447,7 @@ watch(
     isAiSearchOpen.value = false;
     isImgbedSearchOpen.value = false;
     isReminderSearchOpen.value = false;
+    isSoftwareSearchOpen.value = false;
     bookmarkSearchQuery.value = '';
     isBookmarkSearchOpen.value = false;
     emit('searchBookmark', '');
@@ -563,12 +614,42 @@ const adminTabs = [
   { value: 'bookmarks', label: '书签管理', icon: Bookmark },
   { value: 'categories', label: '书签分类', icon: Folder },
   { value: 'note_categories', label: '笔记分类', icon: SquarePen },
+  { value: 'software', label: '推荐分类', icon: AppWindow },
   { value: 'imgbed', label: '图床渠道', icon: ImageIcon },
   { value: 'notify', label: '通知提醒', icon: Bell },
   { value: 'ai', label: 'AI 模型配置', icon: Cpu },
   { value: 'security', label: '安全与认证', icon: ShieldCheck },
   { value: 'site', label: '系统常规设置', icon: Settings },
 ];
+
+const sidebarModuleRegistry = {
+  home: { label: '网址导航', icon: Compass },
+  software: { label: '软件推荐', icon: AppWindow },
+  ai: { label: 'AI 对话', icon: Bot },
+  notes: { label: '我的笔记', icon: SquarePen },
+  imgbed: { label: '我的图床', icon: ImageIcon },
+  reminders: { label: '待办提醒', icon: CheckSquare },
+  clipboard: { label: '闪传', icon: Clipboard },
+} as const;
+
+const visibleSidebarModules = computed(() => {
+  const enabledMap: Record<keyof typeof sidebarModuleRegistry, boolean> = {
+    home: true,
+    software: siteStore.enableSoftware,
+    ai: siteStore.enableAi,
+    notes: siteStore.enableNotes,
+    imgbed: siteStore.enableImgbed,
+    reminders: siteStore.enableReminders,
+    clipboard: siteStore.enableClipboard,
+  };
+  return siteStore.sidebarModuleOrder
+    .filter((key) => enabledMap[key])
+    .map((key) => ({
+      key,
+      label: sidebarModuleRegistry[key].label,
+      icon: sidebarModuleRegistry[key].icon,
+    }));
+});
 
 function handleSelectReminderFilter(filter: string) {
   emit('selectReminderFilter', filter);
@@ -594,6 +675,30 @@ function handleUploadImgbed() {
   emit('uploadImgbed');
   if (isMobile.value) setOpen(false);
 }
+
+// ===================== 软件推荐树：PC / 安卓 / iOS 一级菜单，软件推荐二级菜单 =====================
+const expandedSoftwarePlatforms = ref<Record<'pc' | 'android' | 'ios', boolean>>({
+  pc: true,
+  android: true,
+  ios: true,
+});
+
+function toggleSoftwarePlatformMenu(plat: 'pc' | 'android' | 'ios') {
+  expandedSoftwarePlatforms.value[plat] = !expandedSoftwarePlatforms.value[plat];
+}
+
+function handleClickSoftwarePlatform(plat: 'pc' | 'android' | 'ios') {
+  if (props.softwareState.selectedPlatform === plat) {
+    expandedSoftwarePlatforms.value[plat] = !expandedSoftwarePlatforms.value[plat];
+  } else {
+    expandedSoftwarePlatforms.value[plat] = true;
+    emit('selectSoftwarePlatform', plat);
+  }
+}
+
+function getSoftwareItemsByPlatform(plat: 'pc' | 'android' | 'ios') {
+  return (props.softwareState.items || []).filter((it) => Array.isArray(it.platforms) && it.platforms.includes(plat));
+}
 </script>
 
 <template>
@@ -612,137 +717,48 @@ function handleUploadImgbed() {
     >
       <!-- 上半部: 展开收起副侧边栏按钮 & 核心导航图标列 -->
       <div class="flex flex-col items-center gap-3.5 w-full">
-        <!-- 展开/收缩副侧边栏按钮 (替换原网站图标) -->
+        <!-- 展开/收缩副侧边栏按钮（始终占位不隐藏，闪传页面置灰禁用以保持下方图标位置恒定） -->
         <Tooltip :delay-duration="0">
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation hover:bg-muted/70 active:scale-95"
-              :class="state === 'expanded' ? 'text-foreground bg-muted/40' : 'text-muted-foreground'"
-              @click="toggleSidebar"
+              class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 touch-manipulation"
+              :class="
+                currentView === 'clipboard'
+                  ? 'text-muted-foreground/35 cursor-not-allowed'
+                  : state === 'expanded'
+                    ? 'text-foreground bg-muted/40 cursor-pointer hover:bg-muted/70 active:scale-95'
+                    : 'text-muted-foreground cursor-pointer hover:bg-muted/70 active:scale-95'
+              "
+              :disabled="currentView === 'clipboard'"
+              @click="currentView !== 'clipboard' && toggleSidebar()"
             >
               <PanelLeft :size="19" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">
-            {{ state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
+            {{ currentView === 'clipboard' ? '闪传无副侧边栏' : state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
           </TooltipContent>
         </Tooltip>
 
-        <!-- 核心模式导航列 (图标统一 size-9 rounded-xl，无变形、无文字外溢) -->
+        <!-- 核心模式导航列 (图标统一 size-9 rounded-xl，支持自定义显隐与拖拽顺序) -->
         <div class="flex flex-col items-center gap-2 w-full px-1.5">
-          <!-- 网址导航 -->
-          <Tooltip :delay-duration="0">
+          <Tooltip v-for="mod in visibleSidebarModules" :key="mod.key" :delay-duration="0">
             <TooltipTrigger as-child>
               <button
                 type="button"
                 class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
                 :class="
-                  currentView === 'home'
+                  currentView === mod.key
                     ? 'text-primary font-semibold'
                     : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
                 "
-                @click="handleSwitchMode('home')"
+                @click="handleSwitchMode(mod.key)"
               >
-                <Compass :size="19" :stroke-width="1.8" />
+                <component :is="mod.icon" :size="19" :stroke-width="1.8" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">网址导航</TooltipContent>
-          </Tooltip>
-
-          <!-- AI 对话 -->
-          <Tooltip v-if="siteStore.enableAi" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'ai'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('ai')"
-              >
-                <Bot :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">AI 对话</TooltipContent>
-          </Tooltip>
-
-          <!-- 我的笔记 -->
-          <Tooltip v-if="siteStore.enableNotes" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'notes'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('notes')"
-              >
-                <SquarePen :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">我的笔记</TooltipContent>
-          </Tooltip>
-
-          <!-- 我的图床 -->
-          <Tooltip v-if="siteStore.enableImgbed" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'imgbed'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('imgbed')"
-              >
-                <ImageIcon :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">我的图床</TooltipContent>
-          </Tooltip>
-
-          <!-- 待办提醒 -->
-          <Tooltip v-if="siteStore.enableReminders" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'reminders'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('reminders')"
-              >
-                <CheckSquare :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">待办提醒</TooltipContent>
-          </Tooltip>
-
-          <!-- 云剪贴板 / 临时闪传 -->
-          <Tooltip v-if="siteStore.enableClipboard" :delay-duration="0">
-            <TooltipTrigger as-child>
-              <button
-                type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
-                :class="
-                  currentView === 'clipboard'
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
-                "
-                @click="handleSwitchMode('clipboard')"
-              >
-                <Clipboard :size="19" :stroke-width="1.8" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">云剪贴板</TooltipContent>
+            <TooltipContent side="right">{{ mod.label }}</TooltipContent>
           </Tooltip>
         </div>
       </div>
@@ -798,8 +814,9 @@ function handleUploadImgbed() {
       </div>
     </Sidebar>
 
-    <!-- 第二轨: 弹性内容抽屉 (Content Drawer) -->
+    <!-- 第二轨: 弹性内容抽屉 (Content Drawer，闪传模式隐藏) -->
     <Sidebar
+      v-if="currentView !== 'clipboard'"
       collapsible="none"
       class="flex flex-1 md:flex overflow-hidden transition-opacity duration-150 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:pointer-events-none bg-sidebar"
     >
@@ -1079,18 +1096,18 @@ function handleUploadImgbed() {
           </div>
         </div>
 
-        <!-- 4.6 云剪贴板模式：标题 + 搜索与上传 -->
-        <div v-else-if="currentView === 'clipboard'" class="w-full">
-          <div v-if="isClipboardSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+        <!-- 4.7 软件推荐模式：标题 + 侧边栏搜索 + 新建推荐（与书签/笔记/图床完全一致） -->
+        <div v-else-if="currentView === 'software'" class="w-full">
+          <div v-if="isSoftwareSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
             <div class="relative flex-1 flex items-center">
               <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
               <input
-                ref="clipboardSearchInputRef"
+                ref="softwareSearchInputRef"
                 v-model="searchInputQuery"
                 type="text"
-                placeholder="搜索剪贴板内容..."
+                placeholder="搜索软件 / 标签..."
                 class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
-                @keydown.esc="closeClipboardSearch"
+                @keydown.esc="closeSoftwareSearch"
               />
             </div>
             <Button
@@ -1098,7 +1115,7 @@ function handleUploadImgbed() {
               size="icon"
               class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
-              @click="closeClipboardSearch"
+              @click="closeSoftwareSearch"
             >
               <X class="h-3.5 w-3.5" />
             </Button>
@@ -1106,26 +1123,27 @@ function handleUploadImgbed() {
 
           <div v-else class="flex w-full items-center justify-between">
             <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-              云剪贴板
+              软件推荐
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-                title="搜索云剪贴板"
-                @click="openClipboardSearch"
+                title="搜索软件推荐"
+                @click="openSoftwareSearch"
               >
                 <Search class="h-3.5 w-3.5" />
               </Button>
               <Button
+                v-if="isLoggedIn"
                 variant="ghost"
                 size="icon"
                 class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-                title="上传闪传文件"
-                @click="emit('uploadClipboard')"
+                title="新建软件推荐"
+                @click="emit('createSoftware'); if (isMobile) setOpen(false);"
               >
-                <Upload class="h-3.5 w-3.5" />
+                <Plus class="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -1404,40 +1422,21 @@ function handleUploadImgbed() {
           </div>
         </SidebarGroup>
 
-        <!-- 4.5 待办提醒模式：视图筛选分组 -->
+        <!-- 4.5 待办提醒模式：近期待办 (14天内) / 待办事项 / 订阅续费 / 已完成 -->
         <SidebarGroup v-else-if="currentView === 'reminders'" class="p-1.5 space-y-1">
           <button
             type="button"
             class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
             :class="
-              selectedReminderFilter === 'all'
-                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-            "
-            @click="handleSelectReminderFilter('all')"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <ListTodo class="size-4 shrink-0 text-primary" />
-              <span class="truncate font-medium">全部事项</span>
-            </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ reminderStats.totalPending }}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
-            :class="
-              selectedReminderFilter === 'upcoming'
+              selectedReminderFilter === 'upcoming' || selectedReminderFilter === 'all'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
                 : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
             "
             @click="handleSelectReminderFilter('upcoming')"
           >
             <div class="flex items-center gap-2.5 min-w-0">
-              <Clock class="size-4 shrink-0 text-amber-500" />
-              <span class="truncate">近期到期 (7天内)</span>
+              <Clock class="size-4 shrink-0 text-muted-foreground" />
+              <span class="truncate font-medium">近期待办</span>
             </div>
             <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.upcomingCount }}
@@ -1502,83 +1501,104 @@ function handleUploadImgbed() {
           </button>
         </SidebarGroup>
 
-        <!-- 4.6 云剪贴板模式：按类型筛选 -->
-        <SidebarGroup v-else-if="currentView === 'clipboard'" class="p-1.5 space-y-1">
+        <!-- 4.7 软件推荐模式：PC / 安卓 / iOS 为一级菜单，二级菜单直接展示软件推荐 -->
+        <SidebarGroup v-else-if="currentView === 'software'" class="p-1.5 space-y-1">
+          <!-- 全部软件总览 -->
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left select-none"
             :class="
-              clipboardStats.activeType === 'all'
+              softwareState.selectedPlatform === 'all' && softwareState.selectedCategoryId === 'all'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
                 : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
             "
-            @click="handleSelectClipboardType('all')"
+            @click="emit('selectSoftwarePlatform', 'all'); emit('selectSoftwareCategory', 'all'); if (isMobile) setOpen(false);"
           >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <Clipboard class="size-4 shrink-0 text-primary" />
-              <span class="truncate font-medium">全部同步</span>
+            <div class="flex items-center gap-2 min-w-0">
+              <AppWindow class="size-3.5 shrink-0" />
+              <span class="truncate">全部软件推荐</span>
             </div>
             <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ clipboardStats.total }}
+              {{ softwareState.countsByPlatform.all }}
             </span>
           </button>
 
-          <button
-            type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
-            :class="
-              clipboardStats.activeType === 'text'
-                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-            "
-            @click="handleSelectClipboardType('text')"
+          <!-- 一级菜单：PC / 安卓 / iOS -->
+          <div
+            v-for="plat in ([
+              { key: 'pc', label: 'PC', count: softwareState.countsByPlatform.pc },
+              { key: 'android', label: '安卓', count: softwareState.countsByPlatform.android },
+              { key: 'ios', label: 'iOS', count: softwareState.countsByPlatform.ios },
+            ] as const)"
+            :key="plat.key"
+            class="space-y-0.5"
           >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <FileText class="size-4 shrink-0 text-muted-foreground" />
-              <span class="truncate">文本片段</span>
+            <div
+              class="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors select-none"
+              :class="
+                softwareState.selectedPlatform === plat.key
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
+                  : 'text-foreground/85 hover:bg-sidebar-accent/50'
+              "
+              @click="handleClickSoftwarePlatform(plat.key)"
+            >
+              <div class="flex items-center gap-2 min-w-0">
+                <ChevronRight
+                  class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150"
+                  :class="expandedSoftwarePlatforms[plat.key] ? 'rotate-90' : ''"
+                  @click.stop="toggleSoftwarePlatformMenu(plat.key)"
+                />
+                <Monitor v-if="plat.key === 'pc'" class="size-3.5 shrink-0 text-muted-foreground" />
+                <Smartphone v-else-if="plat.key === 'android'" class="size-3.5 shrink-0 text-muted-foreground" />
+                <Tablet v-else class="size-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate">{{ plat.label }}</span>
+              </div>
+              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+                {{ plat.count }}
+              </span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ clipboardStats.textCount }}
-            </span>
-          </button>
 
-          <button
-            type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
-            :class="
-              clipboardStats.activeType === 'image'
-                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-            "
-            @click="handleSelectClipboardType('image')"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <ImageIcon class="size-4 shrink-0 text-muted-foreground" />
-              <span class="truncate">截图图片</span>
-            </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ clipboardStats.imageCount }}
-            </span>
-          </button>
+            <!-- 二级菜单：该平台下的软件推荐列表 -->
+            <div
+              v-show="expandedSoftwarePlatforms[plat.key]"
+              class="pl-5 pr-1 py-0.5 space-y-0.5 border-l border-sidebar-border/70 ml-4"
+            >
+              <button
+                v-for="sw in getSoftwareItemsByPlatform(plat.key)"
+                :key="`${plat.key}-${sw.id}`"
+                type="button"
+                class="w-full flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md text-xs transition-colors cursor-pointer text-left select-none"
+                :class="
+                  softwareState.selectedItemId === sw.id
+                    ? 'bg-sidebar-accent/90 text-sidebar-accent-foreground font-medium'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+                "
+                @click="emit('selectSoftwareItem', sw.id, plat.key); if (isMobile) setOpen(false);"
+              >
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <img
+                    v-if="sw.icon"
+                    :src="sw.icon"
+                    :alt="sw.name"
+                    class="size-3.5 rounded-xs object-contain shrink-0"
+                  />
+                  <span
+                    v-else
+                    class="size-1.5 rounded-full bg-muted-foreground/50 shrink-0 ml-1 mr-0.5"
+                  />
+                  <span class="truncate">{{ sw.name }}</span>
+                </div>
+                <Lock v-if="sw.is_private === 1" class="size-3 text-amber-500 shrink-0" title="私有软件" />
+              </button>
 
-          <button
-            type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
-            :class="
-              clipboardStats.activeType === 'file'
-                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-            "
-            @click="handleSelectClipboardType('file')"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <FileIcon class="size-4 shrink-0 text-muted-foreground" />
-              <span class="truncate">临时文件</span>
+              <div
+                v-if="getSoftwareItemsByPlatform(plat.key).length === 0"
+                class="px-2 py-1 text-[11px] text-muted-foreground/60 select-none"
+              >
+                暂无软件推荐
+              </div>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ clipboardStats.fileCount }}
-            </span>
-          </button>
+          </div>
         </SidebarGroup>
 
         <!-- 5. 系统管理模式：Tab 列表 -->

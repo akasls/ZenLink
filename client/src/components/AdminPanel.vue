@@ -2,7 +2,7 @@
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
-import { useSiteStore } from '@/stores/site';
+import { useSiteStore, type SidebarModuleKey } from '@/stores/site';
 import { authApi, bookmarkApi, categoryApi, aiApi, storageApi, noteApi, noteCategoryApi, backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -69,6 +69,14 @@ import {
   Sparkles,
   Unlock,
   AlertTriangle,
+  Compass,
+  AppWindow,
+  Bot,
+  SquarePen,
+  Image as ImageIcon,
+  CheckSquare,
+  Clipboard,
+  Recycle,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';
@@ -79,7 +87,7 @@ const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vu
 const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
 const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
-const AdminStorageCleanup = defineAsyncComponent(() => import('@/components/AdminStorageCleanup.vue'));
+const AdminSoftwareTab = defineAsyncComponent(() => import('@/components/AdminSoftwareTab.vue'));
 
 let sortableLibPromise: Promise<typeof Sortable> | null = null;
 function loadSortable(): Promise<typeof Sortable> {
@@ -95,7 +103,7 @@ const siteStore = useSiteStore();
 const props = withDefaults(
   defineProps<{
     categories: any[];
-    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site';
+    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site';
   }>(),
   {
     activeTab: 'bookmarks',
@@ -103,7 +111,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   refresh: [];
-  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'];
+  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'];
 }>();
 
 const rowImgErrors = ref<Record<number, boolean>>({});
@@ -125,9 +133,11 @@ onUnmounted(() => {
   }
   noteCategorySortable?.destroy();
   noteCategorySortable = null;
+  moduleOrderSortable?.destroy();
+  moduleOrderSortable = null;
 });
 
-const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'ai' | 'notify' | 'security' | 'site'>(props.activeTab || 'bookmarks');
+const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'ai' | 'notify' | 'security' | 'site'>(props.activeTab || 'bookmarks');
 watch(() => props.activeTab, (val) => {
   if (val) activeTab.value = val;
 });
@@ -140,6 +150,7 @@ const activeTabTitle = computed(() => {
     case 'bookmarks': return '书签管理';
     case 'categories': return '书签分类管理';
     case 'note_categories': return '笔记分类管理';
+    case 'software': return '推荐分类';
     case 'imgbed': return '图床渠道与分类';
     case 'ai': return 'AI 模型配置';
     case 'notify': return '通知推送配置 (TG / Bark)';
@@ -1265,6 +1276,18 @@ async function registerPasskey() {
 // ==========================================
 const logoUploadInputRef = ref<HTMLInputElement | null>(null);
 const uploadingLogo = ref(false);
+const moduleOrderListRef = ref<HTMLElement | null>(null);
+let moduleOrderSortable: Sortable | null = null;
+
+const sidebarModuleMeta: Record<SidebarModuleKey, { label: string; icon: any; fixed?: boolean }> = {
+  home: { label: '网址导航', icon: Compass, fixed: true },
+  software: { label: '软件推荐', icon: AppWindow },
+  ai: { label: 'AI 对话', icon: Bot },
+  notes: { label: '我的笔记', icon: SquarePen },
+  imgbed: { label: '我的图床', icon: ImageIcon },
+  reminders: { label: '待办提醒', icon: CheckSquare },
+  clipboard: { label: '闪传', icon: Clipboard },
+};
 
 const siteForm = ref({
   siteName: siteStore.siteName,
@@ -1275,7 +1298,56 @@ const siteForm = ref({
   enableImgbed: siteStore.enableImgbed,
   enableReminders: siteStore.enableReminders,
   enableClipboard: siteStore.enableClipboard,
+  enableSoftware: siteStore.enableSoftware,
+  sidebarModuleOrder: [...siteStore.sidebarModuleOrder] as SidebarModuleKey[],
+  trashRetentionDays: siteStore.trashRetentionDays,
 });
+
+function getModuleEnabled(key: SidebarModuleKey): boolean {
+  switch (key) {
+    case 'home': return true;
+    case 'ai': return siteForm.value.enableAi;
+    case 'notes': return siteForm.value.enableNotes;
+    case 'imgbed': return siteForm.value.enableImgbed;
+    case 'reminders': return siteForm.value.enableReminders;
+    case 'clipboard': return siteForm.value.enableClipboard;
+    case 'software': return siteForm.value.enableSoftware;
+  }
+}
+
+function setModuleEnabled(key: SidebarModuleKey, val: boolean) {
+  switch (key) {
+    case 'ai': siteForm.value.enableAi = val; break;
+    case 'notes': siteForm.value.enableNotes = val; break;
+    case 'imgbed': siteForm.value.enableImgbed = val; break;
+    case 'reminders': siteForm.value.enableReminders = val; break;
+    case 'clipboard': siteForm.value.enableClipboard = val; break;
+    case 'software': siteForm.value.enableSoftware = val; break;
+  }
+}
+
+async function initModuleOrderSortable() {
+  await nextTick();
+  moduleOrderSortable?.destroy();
+  moduleOrderSortable = null;
+  if (!moduleOrderListRef.value) return;
+  const SortableLib = await loadSortable();
+  if (!moduleOrderListRef.value) return;
+  moduleOrderSortable = SortableLib.create(moduleOrderListRef.value, {
+    handle: '.module-drag-handle',
+    animation: 150,
+    ghostClass: 'opacity-40',
+    onEnd: (evt) => {
+      const { oldIndex, newIndex } = evt;
+      if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
+      const list = [...siteForm.value.sidebarModuleOrder];
+      const [moved] = list.splice(oldIndex, 1);
+      if (!moved) return;
+      list.splice(newIndex, 0, moved);
+      siteForm.value.sidebarModuleOrder = list;
+    },
+  });
+}
 
 watch(
   () => [
@@ -1287,6 +1359,9 @@ watch(
     siteStore.enableImgbed,
     siteStore.enableReminders,
     siteStore.enableClipboard,
+    siteStore.enableSoftware,
+    siteStore.sidebarModuleOrder.join(','),
+    siteStore.trashRetentionDays,
   ],
   () => {
     siteForm.value.siteName = siteStore.siteName;
@@ -1297,6 +1372,9 @@ watch(
     siteForm.value.enableImgbed = siteStore.enableImgbed;
     siteForm.value.enableReminders = siteStore.enableReminders;
     siteForm.value.enableClipboard = siteStore.enableClipboard;
+    siteForm.value.enableSoftware = siteStore.enableSoftware;
+    siteForm.value.sidebarModuleOrder = [...siteStore.sidebarModuleOrder];
+    siteForm.value.trashRetentionDays = siteStore.trashRetentionDays;
   },
   { immediate: true }
 );
@@ -1328,6 +1406,8 @@ function clearCustomLogo() {
 }
 
 async function saveSiteSettings() {
+  const days = Math.min(365, Math.max(1, Math.round(Number(siteForm.value.trashRetentionDays) || 30)));
+  siteForm.value.trashRetentionDays = days;
   try {
     await siteStore.saveSettings({
       site_name: siteForm.value.siteName,
@@ -1338,6 +1418,9 @@ async function saveSiteSettings() {
       enable_imgbed: siteForm.value.enableImgbed,
       enable_reminders: siteForm.value.enableReminders,
       enable_clipboard: siteForm.value.enableClipboard,
+      enable_software: siteForm.value.enableSoftware,
+      sidebar_module_order: siteForm.value.sidebarModuleOrder,
+      trash_retention_days: days,
     });
     toast.success('站点设置已保存并即时生效');
   } catch {
@@ -1580,6 +1663,7 @@ function loadTabData(t: string) {
       loadStorageSettings();
       siteStore.fetchSettings();
     }
+    initModuleOrderSortable();
   }
 }
 
@@ -1596,7 +1680,6 @@ function handleLogout() {
 onMounted(() => {
   loadTabData(activeTab.value);
   loadDeadLinkSettings();
-  props.categories.filter(c => !c.parent_id).forEach(c => expandedCategories.value.push(c.id));
 });
 </script>
 
@@ -1765,7 +1848,7 @@ onMounted(() => {
                 class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
                 @click="openBookmarkTrash"
               >
-                <Trash2 class="h-3 w-3" />
+                <Recycle class="h-3 w-3" />
                 <span>回收站</span>
               </Button>
             </div>
@@ -2651,31 +2734,64 @@ onMounted(() => {
               </div>
             </div>
 
-            <!-- 功能模块显隐开关 -->
+            <!-- 功能模块显隐开关与拖拽排序 -->
             <div class="space-y-2 pt-1">
-              <label class="block text-xs font-medium text-foreground">侧边栏功能模块显示开关</label>
-              <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
-                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
-                  <span>AI 对话</span>
-                  <Switch :checked="siteForm.enableAi" @update:checked="siteForm.enableAi = $event" />
-                </label>
-                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
-                  <span>我的笔记</span>
-                  <Switch :checked="siteForm.enableNotes" @update:checked="siteForm.enableNotes = $event" />
-                </label>
-                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
-                  <span>我的图床</span>
-                  <Switch :checked="siteForm.enableImgbed" @update:checked="siteForm.enableImgbed = $event" />
-                </label>
-                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
-                  <span>待办提醒</span>
-                  <Switch :checked="siteForm.enableReminders" @update:checked="siteForm.enableReminders = $event" />
-                </label>
-                <label class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs cursor-pointer select-none">
-                  <span>云剪贴板</span>
-                  <Switch :checked="siteForm.enableClipboard" @update:checked="siteForm.enableClipboard = $event" />
-                </label>
+              <div class="flex items-center justify-between gap-2">
+                <label class="block text-xs font-medium text-foreground">侧边栏功能模块开关与排序</label>
+                <span class="text-[11px] text-muted-foreground">拖拽左侧手柄调整侧边栏图标顺序</span>
               </div>
+              <div ref="moduleOrderListRef" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div
+                  v-for="modKey in siteForm.sidebarModuleOrder"
+                  :key="modKey"
+                  class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs select-none"
+                >
+                  <div class="flex items-center gap-2 min-w-0">
+                    <GripVertical class="module-drag-handle size-3.5 text-muted-foreground/60 hover:text-foreground cursor-grab shrink-0" />
+                    <component :is="sidebarModuleMeta[modKey].icon" class="size-3.5 text-muted-foreground shrink-0" />
+                    <span class="truncate text-foreground">{{ sidebarModuleMeta[modKey].label }}</span>
+                  </div>
+                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[11px] text-muted-foreground shrink-0">常驻开启</span>
+                  <Switch
+                    v-else
+                    :checked="getModuleEnabled(modKey)"
+                    @update:checked="setModuleEnabled(modKey, $event)"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <!-- 回收站保留天数 -->
+            <div class="space-y-2 pt-1">
+              <label class="block text-xs font-medium text-foreground">回收站保留天数</label>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="flex items-center gap-1.5">
+                  <Input
+                    v-model.number="siteForm.trashRetentionDays"
+                    type="number"
+                    min="1"
+                    max="365"
+                    class="w-24 h-8 text-xs bg-background"
+                  />
+                  <span class="text-xs text-muted-foreground">天</span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <Button
+                    v-for="preset in [7, 30, 90, 365]"
+                    :key="preset"
+                    type="button"
+                    size="sm"
+                    :variant="Number(siteForm.trashRetentionDays) === preset ? 'secondary' : 'outline'"
+                    class="h-7 px-2 text-[11px] cursor-pointer"
+                    @click="siteForm.trashRetentionDays = preset"
+                  >
+                    {{ preset }}天
+                  </Button>
+                </div>
+              </div>
+              <p class="text-[11px] text-muted-foreground m-0">
+                统一控制书签、笔记、图床与闪传回收站的自动清理周期（支持 1 ~ 365 天，默认 30 天）
+              </p>
             </div>
 
             <div class="flex justify-end pt-2">
@@ -2693,10 +2809,15 @@ onMounted(() => {
 
           <!-- 2. 存储驱动设置 -->
           <div class="space-y-3">
-            <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <Cloud class="size-4 text-primary" />
-              <span>附件存储驱动设置</span>
-            </h3>
+            <div class="space-y-1">
+              <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <Cloud class="size-4 text-primary" />
+                <span>附件存储驱动设置</span>
+              </h3>
+              <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+                以下模块的上传文件将统一存放至下方选择的存储位置：<span class="text-foreground/90 font-medium">笔记附件</span>、<span class="text-foreground/90 font-medium">AI 对话附件</span>、<span class="text-foreground/90 font-medium">站点自定义图标</span>、<span class="text-foreground/90 font-medium">闪传图片与文件</span>（切换驱动后历史文件仍可自动兼容读取；「我的图床」由独立的「图床渠道」管理）。
+              </p>
+            </div>
 
             <div class="space-y-3">
               <div>
@@ -2711,7 +2832,7 @@ onMounted(() => {
                       <FolderOpen class="h-5 w-5 text-primary" />
                       <div>
                         <div class="text-xs font-medium text-foreground">本地服务器存储 (Local)</div>
-                        <div class="text-[11px] text-muted-foreground">保存在 data/uploads 目录</div>
+                        <div class="text-[11px] text-muted-foreground">保存在 data/uploads 与 data/clipboard 目录</div>
                       </div>
                     </div>
                     <Check v-if="storageSettings.storage_type === 'local'" class="h-4 w-4 text-primary" />
@@ -2843,14 +2964,14 @@ onMounted(() => {
               「导出完整备份」包含全站书签与分类、笔记及分享、AI 会话与模型配置、图床渠道与本地图片、待办与推送配置以及系统常规设置（不含登录密码凭据）；导入会自动识别完整项目备份、书签 JSON 或浏览器 HTML 文件并严格保持原有排序。
             </p>
           </div>
-
-          <Separator class="my-5" />
-
-          <!-- 4. 磁盘空间统计与孤儿文件瘦身 -->
-          <AdminStorageCleanup />
         </TabsContent>
 
-        <!-- Tab 7：图床渠道配置与优先级排序 -->
+        <!-- Tab 7：软件推荐分类与排序管理 -->
+        <TabsContent value="software" class="space-y-4 mt-0">
+          <AdminSoftwareTab @changed="emit('refresh')" />
+        </TabsContent>
+
+        <!-- Tab 8：图床渠道配置与优先级排序 -->
         <TabsContent value="imgbed" class="space-y-4 mt-0">
           <AdminImgbedTab @changed="emit('refresh')" />
         </TabsContent>
@@ -3141,9 +3262,9 @@ onMounted(() => {
     <Dialog :open="showBookmarkTrashDialog" @update:open="showBookmarkTrashDialog = $event">
       <DialogContent class="w-[calc(100%-2rem)] max-w-[540px]">
         <DialogHeader>
-          <DialogTitle>书签回收站（保留 30 天）</DialogTitle>
+          <DialogTitle>书签回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
           <DialogDescription class="text-xs text-muted-foreground">
-            已删除的书签会在回收站暂存 30 天，支持随时恢复或彻底删除。
+            已删除的书签会在回收站暂存 {{ siteStore.trashRetentionDays }} 天，支持随时恢复或彻底删除。
           </DialogDescription>
         </DialogHeader>
 

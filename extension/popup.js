@@ -928,20 +928,26 @@ function updateMainActionButton() {
 function updateFooterStat() {
   if (!elements.statCount) return;
   if (state.activeModule === 'nav') {
-    elements.statCount.textContent = `共 ${state.bookmarks.length} 个书签`;
+    elements.statCount.textContent = `${state.bookmarks.length}`;
+    elements.statCount.title = `共 ${state.bookmarks.length} 个书签`;
   } else if (state.activeModule === 'notes') {
-    elements.statCount.textContent = `共 ${state.notes.length} 篇笔记`;
+    elements.statCount.textContent = `${state.notes.length}`;
+    elements.statCount.title = `共 ${state.notes.length} 篇笔记`;
   } else if (state.activeModule === 'ai') {
-    elements.statCount.textContent = '已就绪';
+    elements.statCount.textContent = 'AI';
+    elements.statCount.title = 'AI 助手已就绪';
   } else if (state.activeModule === 'imgbed') {
-    elements.statCount.textContent = `共 ${state.imgbedItems.length} 个文件`;
+    elements.statCount.textContent = `${state.imgbedItems.length}`;
+    elements.statCount.title = `共 ${state.imgbedItems.length} 个图床文件`;
   } else if (state.activeModule === 'reminders') {
     const pendingCount = state.reminderStats && typeof state.reminderStats.totalPending === 'number'
       ? state.reminderStats.totalPending
       : state.reminders.filter((r) => r.status !== 'completed').length;
-    elements.statCount.textContent = `待办 ${pendingCount} 项`;
+    elements.statCount.textContent = `${pendingCount}`;
+    elements.statCount.title = `待办 ${pendingCount} 项`;
   } else if (state.activeModule === 'clipboard') {
-    elements.statCount.textContent = `闪传 ${state.clipboardItems.length} 条`;
+    elements.statCount.textContent = `${state.clipboardItems.length}`;
+    elements.statCount.title = `闪传 ${state.clipboardItems.length} 条`;
   }
 }
 
@@ -1020,7 +1026,7 @@ async function silentSyncData() {
 }
 
 async function loadData(showSuccessToast = false) {
-  if (elements.statCount) elements.statCount.textContent = '正在同步最新数据...';
+  if (elements.statCount) elements.statCount.textContent = '同步中...';
 
   try {
     const [catRes, bmRes, notesRes, noteCatRes] = await Promise.all([
@@ -1056,7 +1062,7 @@ async function loadData(showSuccessToast = false) {
     if (showSuccessToast) showToast('已成功同步全站最新数据');
   } catch (err) {
     showToast(err.message || '加载数据失败');
-    if (elements.statCount) elements.statCount.textContent = '同步遇到问题，展示离线缓存';
+    if (elements.statCount) elements.statCount.textContent = '离线缓存';
   }
 }
 
@@ -1452,7 +1458,10 @@ function renderBookmarks() {
   });
 
   if (state.activeModule === 'nav' && elements.statCount) {
-    elements.statCount.textContent = `共 ${state.bookmarks.length} 个书签 (当前显示 ${filtered.length})`;
+    elements.statCount.textContent = filtered.length === state.bookmarks.length
+      ? `${state.bookmarks.length}`
+      : `${filtered.length}/${state.bookmarks.length}`;
+    elements.statCount.title = `共 ${state.bookmarks.length} 个书签 (当前显示 ${filtered.length})`;
   }
 
   if (filtered.length === 0) {
@@ -1630,7 +1639,10 @@ function renderNotes() {
   });
 
   if (state.activeModule === 'notes' && elements.statCount) {
-    elements.statCount.textContent = `共 ${state.notes.length} 篇笔记 (当前显示 ${filtered.length})`;
+    elements.statCount.textContent = filtered.length === state.notes.length
+      ? `${state.notes.length}`
+      : `${filtered.length}/${state.notes.length}`;
+    elements.statCount.title = `共 ${state.notes.length} 篇笔记 (当前显示 ${filtered.length})`;
   }
 
   if (filtered.length === 0) {

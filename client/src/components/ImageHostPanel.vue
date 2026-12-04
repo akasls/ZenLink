@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { imgbedApi, type ImgbedProfile, type ImgbedItem, type ImgbedCategory } from '@/api';
+import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Select,
   SelectContent,
@@ -21,6 +23,11 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
+import {
   Upload,
   Copy,
   Trash2,
@@ -31,7 +38,11 @@ import {
   Check,
   CheckSquare,
   X,
+  RotateCcw,
+  Recycle,
 } from 'lucide-vue-next';
+
+const siteStore = useSiteStore();
 
 const props = withDefaults(
   defineProps<{
@@ -571,6 +582,82 @@ async function deleteCategory(cat: { id: number; name: string }) {
   }
 }
 
+// 图床回收站
+const showTrashDialog = ref(false);
+const trashItems = ref<Array<ImgbedItem & { deleted_at?: string }>>([]);
+const trashLoading = ref(false);
+const trashRetentionDays = ref(siteStore.trashRetentionDays);
+
+async function openTrashDialog() {
+  showTrashDialog.value = true;
+  trashLoading.value = true;
+  try {
+    const { data } = await imgbedApi.getTrash();
+    trashItems.value = data.items || [];
+    if (data.retentionDays) trashRetentionDays.value = data.retentionDays;
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '获取回收站失败');
+  } finally {
+    trashLoading.value = false;
+  }
+}
+
+function getTrashThumbUrl(item: ImgbedItem): string {
+  if (item.provider === 'local' && item.storage_key) {
+    return `/api/imgbed/raw/${encodeURIComponent(item.storage_key)}`;
+  }
+  const localRep = (item.replicas || []).find((r) => r.provider === 'local' && r.storage_key);
+  if (localRep) {
+    return `/api/imgbed/raw/${encodeURIComponent(localRep.storage_key)}`;
+  }
+  return item.url || '';
+}
+
+async function restoreTrashedItem(id: string) {
+  try {
+    await imgbedApi.restoreItem(id);
+    trashItems.value = trashItems.value.filter((x) => x.id !== id);
+    toast.success('图片已恢复');
+    await Promise.all([loadCategories(), loadItems()]);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '恢复失败');
+  }
+}
+
+async function permanentDeleteTrashedItem(id: string) {
+  const ok = await confirmDialog({
+    title: '彻底删除图片',
+    message: '彻底删除后将同步销毁本机与 R2 副本文件且无法恢复，确定继续？',
+    confirmText: '彻底删除',
+    destructive: true,
+  });
+  if (!ok) return;
+  try {
+    await imgbedApi.permanentDeleteItem(id);
+    trashItems.value = trashItems.value.filter((x) => x.id !== id);
+    toast.success('已彻底删除');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '彻底删除失败');
+  }
+}
+
+async function emptyImgbedTrash() {
+  const ok = await confirmDialog({
+    title: '清空图床回收站',
+    message: '确定清空图床回收站？所有已删图片及其物理副本将永久丢失。',
+    confirmText: '清空回收站',
+    destructive: true,
+  });
+  if (!ok) return;
+  try {
+    await imgbedApi.emptyTrash();
+    trashItems.value = [];
+    toast.success('图床回收站已清空');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '清空失败');
+  }
+}
+
 defineExpose({
   triggerUpload,
   selectCategory,
@@ -616,7 +703,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="relative flex-1 flex flex-col min-h-screen w-full bg-background"
+    class="relative flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave.prevent="onDragLeave"
@@ -646,13 +733,13 @@ onUnmounted(() => {
       </div>
     </div>
 
+    <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/待办/闪传） -->
     <div
-      class="flex-1 w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 pb-10 space-y-4 box-border"
-      style="padding-top: max(1.25rem, calc(0.75rem + env(safe-area-inset-top, 0px)));"
+      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
+      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
     >
-      <!-- 顶部栏：平时极简标题 + 多选入口；多选模式下切换为紧凑批量操作栏 -->
-      <div v-if="isSelecting" class="flex items-center justify-between gap-2 flex-wrap rounded-xl border border-border bg-card px-3 py-2">
-        <div class="flex items-center gap-2">
+      <template v-if="isSelecting">
+        <div class="flex items-center gap-2 min-w-0">
           <span class="text-xs font-semibold text-foreground">已选 {{ selectedCount }} 项</span>
           <Button
             size="sm"
@@ -681,69 +768,100 @@ onUnmounted(() => {
             </SelectContent>
           </Select>
 
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchCopyUrls"
-          >
-            <Copy class="h-3.5 w-3.5" />
-            <span class="hidden sm:inline">复制链接</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="size-8 rounded-lg cursor-pointer"
+                :disabled="selectedCount === 0 || batchBusy"
+                @click="handleBatchCopyUrls"
+              >
+                <Copy class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">复制选中链接</TooltipContent>
+          </Tooltip>
 
-          <Button
-            size="sm"
-            variant="destructive"
-            class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-            :disabled="selectedCount === 0 || batchBusy"
-            @click="handleBatchDelete"
-          >
-            <Loader2 v-if="batchBusy" class="h-3.5 w-3.5 animate-spin" />
-            <Trash2 v-else class="h-3.5 w-3.5" />
-            <span>删除</span>
-          </Button>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="size-8 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                :disabled="selectedCount === 0 || batchBusy"
+                @click="handleBatchDelete"
+              >
+                <Loader2 v-if="batchBusy" class="size-4 animate-spin" />
+                <Trash2 v-else class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">删除选中</TooltipContent>
+          </Tooltip>
 
-          <Button
-            size="sm"
-            variant="ghost"
-            class="h-7 w-7 p-0 cursor-pointer"
-            title="退出多选 (Esc)"
-            @click="exitSelectionMode"
-          >
-            <X class="h-3.5 w-3.5" />
-          </Button>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="size-8 rounded-lg cursor-pointer"
+                @click="exitSelectionMode"
+              >
+                <X class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">退出多选 (Esc)</TooltipContent>
+          </Tooltip>
         </div>
-      </div>
+      </template>
 
-      <div v-else class="flex items-center justify-between gap-2 min-h-[28px]">
+      <template v-else>
         <div class="flex items-center gap-2 min-w-0">
-          <h1 class="text-sm sm:text-base font-semibold tracking-tight text-foreground m-0 truncate">
+          <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
             {{ currentCategoryName }}
           </h1>
           <span class="text-[11px] font-mono text-muted-foreground">({{ items.length }})</span>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-1">
           <div
             v-if="uploading"
-            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-xs text-foreground"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-xs text-foreground mr-1"
           >
             <Loader2 class="h-3.5 w-3.5 animate-spin" />
             <span>{{ uploadText }}</span>
           </div>
-          <Button
-            v-if="items.length > 0"
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1 cursor-pointer"
-            @click="enterSelectionMode"
-          >
-            <CheckSquare class="h-3.5 w-3.5" />
-            <span>多选</span>
-          </Button>
+          <Tooltip v-if="items.length > 0">
+            <TooltipTrigger as-child>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="enterSelectionMode"
+              >
+                <CheckSquare class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">多选</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger as-child>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="openTrashDialog"
+              >
+                <Recycle class="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天图床回收站</TooltipContent>
+          </Tooltip>
         </div>
-      </div>
+      </template>
+    </div>
+
+    <div class="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
 
       <!-- 清爽图片网格 -->
       <div v-if="loading && !items.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
@@ -979,6 +1097,68 @@ onUnmounted(() => {
         <DialogFooter class="gap-2">
           <Button variant="outline" size="sm" class="cursor-pointer" @click="showCatDialog = false">取消</Button>
           <Button size="sm" class="cursor-pointer" :disabled="savingCat" @click="handleSaveCategory">保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
+    <!-- 图床回收站弹窗 -->
+    <Dialog v-model:open="showTrashDialog">
+      <DialogContent class="sm:max-w-[580px]">
+        <DialogHeader>
+          <DialogTitle>图床回收站</DialogTitle>
+          <DialogDescription>已删除图片保留 {{ trashRetentionDays }} 天（可在系统常规设置调整），超期自动清理；移入回收站的图片外链已暂停访问</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="trashLoading" class="py-10 text-center text-xs text-muted-foreground">
+          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
+          加载中...
+        </div>
+        <div v-else-if="trashItems.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+          回收站为空
+        </div>
+        <ScrollArea v-else class="max-h-[380px] pr-2">
+          <div class="divide-y divide-border border border-border rounded-md">
+            <div
+              v-for="item in trashItems"
+              :key="item.id"
+              class="flex items-center justify-between gap-3 px-3 py-2"
+            >
+              <div class="flex items-center gap-2.5 min-w-0 flex-1">
+                <div class="size-10 rounded-md border border-border bg-muted/40 overflow-hidden shrink-0 flex items-center justify-center">
+                  <img
+                    v-if="item.mime_type?.startsWith('image/') && getTrashThumbUrl(item)"
+                    :src="getTrashThumbUrl(item)"
+                    :alt="item.filename"
+                    class="size-full object-cover"
+                  />
+                  <ImageIcon v-else class="size-4 text-muted-foreground" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-medium truncate">{{ item.filename }}</div>
+                  <div class="text-[11px] text-muted-foreground mt-0.5 truncate">
+                    删除于 {{ item.deleted_at }}
+                  </div>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer gap-1" @click="restoreTrashedItem(item.id)">
+                  <RotateCcw class="size-3" />
+                  恢复
+                </Button>
+                <Button size="sm" variant="ghost" class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer" @click="permanentDeleteTrashedItem(item.id)">
+                  彻底删除
+                </Button>
+              </div>
+            </div>
+          </div>
+        </ScrollArea>
+
+        <DialogFooter class="flex items-center justify-between sm:justify-between">
+          <Button v-if="trashItems.length > 0" variant="destructive" size="sm" class="cursor-pointer" @click="emptyImgbedTrash">
+            清空回收站
+          </Button>
+          <div v-else />
+          <Button variant="outline" size="sm" @click="showTrashDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

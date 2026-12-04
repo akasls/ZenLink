@@ -649,22 +649,41 @@ input:checked + .slider:before {
 .header-left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
 }
 .header-logo {
   width: 20px;
   height: 20px;
+  flex-shrink: 0;
 }
 .header-title {
   font-size: 14px;
   font-weight: 700;
   letter-spacing: -0.3px;
   color: var(--text-main);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.header-stat-badge {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1;
+  padding: 2.5px 6px;
+  border-radius: 9999px;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
 }
 .header-right {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 /* 快捷横幅卡片 */
@@ -1398,19 +1417,21 @@ input:checked + .slider:before {
 /* ==================== 2.4 底栏与左下角模块切换器 ==================== */
 .app-footer {
   height: 38px;
-  padding: 0 10px;
+  padding: 0 8px;
   border-top: 1px solid var(--border-color);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   background: var(--bg-app);
   flex-shrink: 0;
 }
 
-/* 左下角模块切换标签组 */
+/* 底部模块切换标签组 */
 .footer-nav-tabs {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  width: 100%;
   gap: 2px;
   background: var(--bg-subtle);
   padding: 2px;
@@ -1418,6 +1439,8 @@ input:checked + .slider:before {
   border: 1px solid var(--border-color);
 }
 .footer-tab-btn {
+  flex: 1;
+  justify-content: center;
   display: inline-flex;
   align-items: center;
   gap: 3px;

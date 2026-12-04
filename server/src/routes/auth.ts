@@ -913,6 +913,7 @@ function getWebAuthnContext(request: any) {
     tg_login_enabled: z.boolean().optional(),
     tg_bot_commands_enabled: z.boolean().optional(),
     login_alert_enabled: z.boolean().optional(),
+    preferred_login_method: z.enum(['password', 'passkey', 'telegram']).optional(),
     temp_session_minutes: z
       .number()
       .int('临时会话时长必须为整数分钟')

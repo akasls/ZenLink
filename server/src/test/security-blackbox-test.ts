@@ -2026,6 +2026,386 @@ async function runSecurityAudit() {
     assert(!('audit_logs' in (exported.data || {})), '完整备份不应导出 audit_logs 审计表');
   });
 
+  await runSecTest('[SOFTWARE] 软件推荐公私有隔离、私有图片防泄露、XSS 协议拦截与恶意上传阻断', async () => {
+    // 1. 未鉴权写入必须 401
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software', payload: { name: 'hack', platforms: ['pc'] } })).statusCode, 401, '未鉴权创建软件必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/categories', payload: { name: 'hack' } })).statusCode, 401, '未鉴权创建软件分类必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/upload' })).statusCode, 401, '未鉴权上传软件图片必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/ai-analyze', payload: { name: 'VSCode' } })).statusCode, 401, '未鉴权调用软件 AI 生成必须 401');
+
+    const tok = await getReminderSecToken();
+
+    // 1.5 AI 分析接口 SSRF 拦截与空参拒绝
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/software/ai-analyze',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { url: 'http://127.0.0.1:3000/api/auth/me' },
+      })).statusCode,
+      400,
+      '软件 AI 分析内网环回 URL 必须被 SSRF 拦截 (400)'
+    );
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/software/ai-analyze',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { name: '', url: '' },
+      })).statusCode,
+      400,
+      '软件 AI 分析空名称与空链接必须返回 400'
+    );
+
+    // 2. XSS 协议链接 & 越界外键 categoryId 必须 400
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { name: 'XSS App', platforms: ['pc'], url: 'javascript:alert(1)' },
+      })).statusCode,
+      400,
+      '软件主链接 javascript: 协议必须拦截 (400)'
+    );
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/software',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { name: 'FK App', platforms: ['pc'], categoryId: 9999999 },
+      })).statusCode,
+      400,
+      '不存在的软件分类 ID 必须返回 400'
+    );
+
+    // 3. 路径穿越访问软件媒体必须 400
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/software/media/..%2F..%2Fpackage.json' })).statusCode,
+      400,
+      '软件媒体路径穿越必须拦截 (400)'
+    );
+
+    // 4. 伪装 SVG/HTML 脚本上传至软件图片接口必须被魔数校验拒绝 (400)
+    const boundary = '----ZenLinkSecSwBoundary';
+    const fakeSvg = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evil.png"\r\nContent-Type: image/png\r\n\r\n`),
+      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/software/upload',
+        headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: fakeSvg,
+      })).statusCode,
+      400,
+      'SVG/HTML 伪装 PNG 上传至软件媒体必须被魔数校验拒绝 (400)'
+    );
+
+    // 5. 私有软件绑定的图片对匿名访客必须严格返回 404，仅管理员可读
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const realPng = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="secret.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const upRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/upload',
+      headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: realPng,
+    });
+    assertEqual(upRes.statusCode, 201, '合法 PNG 上传成功');
+    const secretMediaUrl = JSON.parse(upRes.body).url;
+
+    const privSwRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/software',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: '机密私有软件', platforms: ['pc'], images: [secretMediaUrl], isPrivate: true },
+    });
+    const privSwId = JSON.parse(privSwRes.body).item.id;
+
+    try {
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/software/${privSwId}` })).statusCode, 404, '匿名访问私有软件详情必须返回 404');
+      assertEqual((await fastify.inject({ method: 'GET', url: secretMediaUrl })).statusCode, 404, '匿名访问仅归属私有软件的媒体图片必须返回 404');
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: secretMediaUrl, headers: { authorization: `Bearer ${tok}` } })).statusCode,
+        200,
+        '管理员鉴权后应正常读取私有软件图片'
+      );
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/software/${privSwId}`, headers: { authorization: `Bearer ${tok}` } });
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/cleanup',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
+      });
+    }
+  });
+
+  await runSecTest('[CLIPBOARD-SHARE / IMGBED-TRASH / SETTINGS] 云剪贴板加密分享隔离、回收站鉴权与参数边界安全', async () => {
+    // 1. 未鉴权访问新增私有接口全部 401
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/clipboard/trash' })).statusCode, 401, '未鉴权读取剪贴板回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'DELETE', url: '/api/clipboard/trash' })).statusCode, 401, '未鉴权清空剪贴板回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/clipboard/ai-organize', payload: { content: 'hi' } })).statusCode, 401, '未鉴权调用剪贴板 AI 整理必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/clipboard/upload-asset' })).statusCode, 401, '未鉴权上传剪贴板图文附件必须 401');
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/imgbed/trash' })).statusCode, 401, '未鉴权读取图床回收站必须 401');
+    assertEqual((await fastify.inject({ method: 'DELETE', url: '/api/imgbed/trash' })).statusCode, 401, '未鉴权清空图床回收站必须 401');
+
+    const tok = await getReminderSecToken();
+
+    // 2. trash_retention_days 越界必须返回 400
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/settings', headers: { authorization: `Bearer ${tok}` }, payload: { trash_retention_days: 0 } })).statusCode,
+      400,
+      'trash_retention_days=0 必须被拒绝 (400)'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/settings', headers: { authorization: `Bearer ${tok}` }, payload: { trash_retention_days: 999 } })).statusCode,
+      400,
+      'trash_retention_days=999 必须被拒绝 (400)'
+    );
+
+    // 3. 剪贴板加密分享：未验密不可泄露正文、错误密码 401、软删除立即吊销分享链接
+    const clipRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { content: 'TOP_SECRET_CLIPBOARD_TOKEN_XYZ' },
+    });
+    assertEqual(clipRes.statusCode, 201, '创建测试剪贴板成功');
+    const clipId = JSON.parse(clipRes.body).item.id;
+    try {
+      const shRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/${clipId}/share`,
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { password: 'UltraSafeClipPass' },
+      });
+      const code = JSON.parse(shRes.body).shareCode;
+
+      const unauthGet = await fastify.inject({ method: 'GET', url: `/api/clipboard/public/${code}` });
+      assertEqual(unauthGet.statusCode, 200, '加密分享查询返回 200');
+      assert(!unauthGet.body.includes('TOP_SECRET_CLIPBOARD_TOKEN_XYZ'), '未验密绝不可泄露剪贴板正文');
+
+      const badPwd = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/public/${code}/verify`,
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.222' },
+        payload: { password: 'wrong-password' },
+      });
+      assertEqual(badPwd.statusCode, 401, '错误密码验密必须返回 401');
+
+      // 软删除后公开分享立即返回 404
+      await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipId}`, headers: { authorization: `Bearer ${tok}` } });
+      assertEqual((await fastify.inject({ method: 'GET', url: `/api/clipboard/public/${code}` })).statusCode, 404, '软删除剪贴板后原分享链接必须立即失效 (404)');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipId}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+    }
+  });
+
+  await runSecTest('[RELEASE-AUDIT] 闪传分享 Cookie 防伪造/跨分享越权、内部密钥零泄露、软件父分类隐私继承与参数校验', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 非法 preferred_login_method 与非法 expiresAt 必须 400
+    assertEqual(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { preferred_login_method: 'evil_mode' },
+      })).statusCode,
+      400,
+      '非法 preferred_login_method 必须返回 400'
+    );
+
+    // 2. 创建两条带不同密码的闪传及内嵌附件，验证伪造 Cookie 与跨分享 Cookie 均无法越权读取附件
+    const pngBuf = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const boundary = '----ZenLinkSecClipCrossBoundary';
+    const mkBody = (name: string) =>
+      Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: image/png\r\n\r\n`),
+        pngBuf,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+    const assetA = JSON.parse(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard/upload-asset',
+        headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: mkBody('a.png'),
+      })).body
+    ).asset;
+    const assetB = JSON.parse(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard/upload-asset',
+        headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+        payload: mkBody('b.png'),
+      })).body
+    ).asset;
+
+    const clipA = JSON.parse(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { content: 'Share A', attachments: [assetA] },
+      })).body
+    ).item;
+    const clipB = JSON.parse(
+      (await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { content: 'Share B Secret', attachments: [assetB] },
+      })).body
+    ).item;
+
+    let privParentId = 0;
+    let pubChildId = 0;
+    let inheritedSwId = 0;
+
+    try {
+      // 非法 expiresAt 拦截
+      assertEqual(
+        (await fastify.inject({
+          method: 'PUT',
+          url: `/api/clipboard/${clipA.id}`,
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { expiresAt: 'not-a-date' },
+        })).statusCode,
+        400,
+        '非法 expiresAt 格式必须返回 400'
+      );
+
+      const codeA = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: `/api/clipboard/${clipA.id}/share`,
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { password: 'PassA123' },
+        })).body
+      ).shareCode;
+      const codeB = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: `/api/clipboard/${clipB.id}/share`,
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { password: 'PassB123' },
+        })).body
+      ).shareCode;
+
+      // 伪造 Cookie 访问 B 附件必须 401
+      const forgedCookie = `clip_share_access=${codeB}.${Math.floor(Date.now() / 1000) + 3600}.forgedsig123456`;
+      assertEqual(
+        (await fastify.inject({
+          method: 'GET',
+          url: `/api/clipboard/asset/${assetB.storageKey}`,
+          headers: { cookie: forgedCookie },
+        })).statusCode,
+        401,
+        '伪造 clip_share_access Cookie 必须被 401 拒绝'
+      );
+
+      // 通过 A 的正确密码拿到合法 Cookie，尝试越权访问 B 的加密附件必须 401
+      const verifyA = await fastify.inject({
+        method: 'POST',
+        url: `/api/clipboard/public/${codeA}/verify`,
+        remoteAddress: '127.0.0.1',
+        headers: { 'x-forwarded-for': '203.0.113.225' },
+        payload: { password: 'PassA123' },
+      });
+      assertEqual(verifyA.statusCode, 200, '验证分享 A 密码应返回 200');
+      const setCookieA = verifyA.headers['set-cookie'];
+      const cookieA = Array.isArray(setCookieA) ? setCookieA[0].split(';')[0] : String(setCookieA || '').split(';')[0];
+
+      assertEqual(
+        (await fastify.inject({
+          method: 'GET',
+          url: `/api/clipboard/asset/${assetB.storageKey}`,
+          headers: { cookie: cookieA },
+        })).statusCode,
+        401,
+        '分享 A 的有效 Cookie 绝不可越权读取分享 B 的加密附件'
+      );
+
+      // 验证内部 HMAC 密钥严禁在 /api/settings 与 /api/backup/export 中泄露
+      const pubSetBody = (await fastify.inject({ method: 'GET', url: '/api/settings' })).body;
+      assert(!pubSetBody.includes('internal_clip_share_secret'), '/api/settings 严禁泄露 internal_clip_share_secret');
+      const expBody = (await fastify.inject({ method: 'GET', url: '/api/backup/export', headers: { authorization: `Bearer ${tok}` } })).body;
+      assert(!expBody.includes('internal_clip_share_secret'), '/api/backup/export 严禁泄露 internal_clip_share_secret');
+
+      // 3. 私有父分类 -> 公开子分类 -> 公开软件的图片对匿名访客必须返回 404
+      privParentId = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: '/api/software/categories',
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { name: '安全测试私有父级', isPrivate: true },
+        })).body
+      ).category.id;
+      pubChildId = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: '/api/software/categories',
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { name: '安全测试公开子级', parentId: privParentId, isPrivate: false },
+        })).body
+      ).category.id;
+      const swImgUrl = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: '/api/software/upload',
+          headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+          payload: mkBody('inherited-secret.png'),
+        })).body
+      ).url;
+      inheritedSwId = JSON.parse(
+        (await fastify.inject({
+          method: 'POST',
+          url: '/api/software',
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { name: '父级私有隔离测试软件', platforms: ['pc'], categoryId: pubChildId, images: [swImgUrl], isPrivate: false },
+        })).body
+      ).item.id;
+
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: swImgUrl })).statusCode,
+        404,
+        '父分类私有时，子分类下软件的图片对匿名访客必须返回 404'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: swImgUrl, headers: { authorization: `Bearer ${tok}` } })).statusCode,
+        200,
+        '管理员鉴权后应正常读取父分类私有软件图片'
+      );
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipA.id}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipB.id}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+      if (inheritedSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${inheritedSwId}`, headers: { authorization: `Bearer ${tok}` } });
+      if (pubChildId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${pubChildId}`, headers: { authorization: `Bearer ${tok}` } });
+      if (privParentId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${privParentId}`, headers: { authorization: `Bearer ${tok}` } });
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/cleanup',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
+      });
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { authApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import {
@@ -26,6 +27,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 
 const form = reactive({
   username: '',
@@ -34,7 +36,7 @@ const form = reactive({
   temporary: false,
 });
 
-const loginMode = ref<'password' | 'telegram'>('password');
+const loginMode = ref<'password' | 'passkey' | 'telegram'>(siteStore.preferredLoginMethod || 'password');
 const loading = ref(false);
 const passkeyLoading = ref(false);
 const generalError = ref('');
@@ -48,7 +50,7 @@ function resetForm() {
   form.password = '';
   form.totpCode = '';
   form.temporary = false;
-  loginMode.value = 'password';
+  loginMode.value = siteStore.preferredLoginMethod || 'password';
   generalError.value = '';
   Object.keys(errors).forEach((key) => delete errors[key]);
 }
@@ -56,7 +58,12 @@ function resetForm() {
 watch(
   () => props.visible,
   (val) => {
-    if (!val) resetForm();
+    if (val) {
+      loginMode.value = siteStore.preferredLoginMethod || 'password';
+      generalError.value = '';
+    } else {
+      resetForm();
+    }
   }
 );
 
@@ -165,6 +172,65 @@ async function handlePasskeyLogin() {
           @back="loginMode = 'password'"
           @success="emit('update:visible', false); emit('success', props.targetView)"
         />
+
+        <!-- Passkey 优先登录模式 -->
+        <div v-else-if="loginMode === 'passkey'" class="space-y-3.5">
+          <div
+            v-if="generalError"
+            class="p-2.5 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center gap-2"
+          >
+            <AlertCircle class="h-4 w-4 shrink-0" />
+            <span class="leading-tight">{{ generalError }}</span>
+          </div>
+
+          <div class="rounded-xl border border-border bg-muted/30 p-4 text-center space-y-2">
+            <div class="size-11 rounded-full bg-primary/10 text-primary flex items-center justify-center mx-auto">
+              <Fingerprint class="size-5" />
+            </div>
+            <div class="text-sm font-semibold text-foreground">Passkey 免密登录</div>
+            <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+              使用指纹、面容 ID 或硬件安全密钥一键完成验证
+            </p>
+          </div>
+
+          <Button
+            type="button"
+            class="w-full gap-2 cursor-pointer touch-manipulation"
+            :disabled="passkeyLoading"
+            @click="handlePasskeyLogin"
+          >
+            <Loader2 v-if="passkeyLoading" class="h-4 w-4 animate-spin" />
+            <Fingerprint v-else class="h-4 w-4" />
+            <span>{{ passkeyLoading ? '正在验证 Passkey...' : '使用 Passkey 登录' }}</span>
+          </Button>
+
+          <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
+            <span class="relative z-10 bg-background px-2 text-[11px] text-muted-foreground">
+              或使用其他方式登录
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full gap-1.5 text-xs cursor-pointer"
+              @click="loginMode = 'password'; generalError = ''"
+            >
+              <Lock class="h-3.5 w-3.5" />
+              <span>账号密码</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              class="w-full gap-1.5 text-xs cursor-pointer"
+              @click="loginMode = 'telegram'; generalError = ''"
+            >
+              <Send class="h-3.5 w-3.5" />
+              <span>TG 审批</span>
+            </Button>
+          </div>
+        </div>
 
         <!-- 账号密码登录模式 -->
         <template v-else>

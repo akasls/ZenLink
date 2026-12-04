@@ -4,8 +4,8 @@ import crypto from 'crypto';
 import { resolve, sep, extname } from 'path';
 import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'fs';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
-import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 
@@ -1112,17 +1112,36 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
   // ==================== 2. 图片分类管理 ====================
 
+  async function purgeExpiredImgbedTrash(): Promise<number> {
+    const days = getTrashRetentionDays();
+    const expired = dbHelper.all(
+      `SELECT * FROM image_host_items WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
+      [days]
+    ) as ItemRow[];
+    if (expired.length === 0) return 0;
+    const allReplicas: ImgbedReplica[] = [];
+    for (const item of expired) allReplicas.push(...parseReplicas(item));
+    await cleanupReplicaFiles(allReplicas);
+    dbHelper.transaction(() => {
+      for (const item of expired) {
+        dbHelper.run('DELETE FROM image_host_items WHERE id = ?', [item.id]);
+      }
+    });
+    saveDatabase();
+    return expired.length;
+  }
+
   fastify.get('/api/imgbed/categories', { preHandler: requireAuth }, async () => {
     const categories = dbHelper.all(
       `SELECT c.id, c.name, c.sort_order, c.created_at,
               COUNT(i.id) as count
        FROM image_host_categories c
-       LEFT JOIN image_host_items i ON i.category_id = c.id
+       LEFT JOIN image_host_items i ON i.category_id = c.id AND i.deleted_at IS NULL
        GROUP BY c.id
        ORDER BY c.sort_order ASC, c.id ASC`
     );
-    const totalRow = dbHelper.get('SELECT COUNT(*) as total FROM image_host_items');
-    const uncatRow = dbHelper.get('SELECT COUNT(*) as count FROM image_host_items WHERE category_id IS NULL');
+    const totalRow = dbHelper.get('SELECT COUNT(*) as total FROM image_host_items WHERE deleted_at IS NULL');
+    const uncatRow = dbHelper.get('SELECT COUNT(*) as count FROM image_host_items WHERE deleted_at IS NULL AND category_id IS NULL');
     return {
       categories,
       total: totalRow?.total || 0,
@@ -1353,7 +1372,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     const limit = Math.min(Math.max(parseInt(q.limit || '80', 10) || 80, 1), 200);
     const offset = Math.max(parseInt(q.offset || '0', 10) || 0, 0);
 
-    const conditions: string[] = [];
+    const conditions: string[] = ['i.deleted_at IS NULL'];
     const params: any[] = [];
 
     if (q.categoryId && q.categoryId !== 'all') {
@@ -1426,23 +1445,17 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       return { success: true, affected: updated };
     }
 
-    // 批量删除：先并行清理所有选中记录的本机/R2 物理副本，再事务删除数据库记录
+    // 批量软删除移入回收站（暂不清理物理文件，彻底删除或超期时再释放）
     const placeholders = uniqueIds.map(() => '?').join(',');
     const targetItems = dbHelper.all(
-      `SELECT * FROM image_host_items WHERE id IN (${placeholders})`,
+      `SELECT id FROM image_host_items WHERE deleted_at IS NULL AND id IN (${placeholders})`,
       uniqueIds
-    ) as ItemRow[];
-
-    const allReplicas: ImgbedReplica[] = [];
-    for (const item of targetItems) {
-      allReplicas.push(...parseReplicas(item));
-    }
-    await cleanupReplicaFiles(allReplicas);
+    ) as Array<{ id: string }>;
 
     let deleted = 0;
     dbHelper.transaction(() => {
       for (const item of targetItems) {
-        const res = dbHelper.run('DELETE FROM image_host_items WHERE id = ?', [item.id]);
+        const res = dbHelper.run(`UPDATE image_host_items SET deleted_at = datetime('now') WHERE id = ?`, [item.id]);
         deleted += res.changes || 0;
       }
     });
@@ -1455,7 +1468,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的图片记录 ID' });
     }
-    const item = dbHelper.get('SELECT id FROM image_host_items WHERE id = ?', [id]);
+    const item = dbHelper.get('SELECT id FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]);
     if (!item) {
       return reply.status(404).send({ error: '图片记录不存在' });
     }
@@ -1471,21 +1484,72 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
+  // 单条软删除移入回收站
   fastify.delete('/api/imgbed/items/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的图片记录 ID' });
     }
 
-    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
+    const item = dbHelper.get('SELECT id FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]);
     if (!item) {
       return reply.status(404).send({ error: '图片记录不存在' });
     }
 
+    dbHelper.run(`UPDATE image_host_items SET deleted_at = datetime('now') WHERE id = ?`, [id]);
+    saveDatabase();
+    return { success: true };
+  });
+
+  // 图床回收站：列表 / 恢复 / 彻底删除 / 清空
+  fastify.get('/api/imgbed/trash', { preHandler: requireAuth }, async () => {
+    await purgeExpiredImgbedTrash();
+    const rows = dbHelper.all(
+      `SELECT i.*, COALESCE(p.name, i.provider) as profile_name, c.name as category_name
+       FROM image_host_items i
+       LEFT JOIN image_host_profiles p ON i.profile_id = p.id
+       LEFT JOIN image_host_categories c ON i.category_id = c.id
+       WHERE i.deleted_at IS NOT NULL
+       ORDER BY i.deleted_at DESC`
+    ) as Array<ItemRow & { profile_name?: string; category_name?: string; deleted_at?: string }>;
+    const profileMap = buildProfilePriorityMap();
+    const items = rows.map((row) => ({
+      ...row,
+      replicas: sortReplicasByLivePriority(parseReplicas(row), profileMap),
+      failover_url: `/api/imgbed/v/${row.id}`,
+    }));
+    return { items, retentionDays: getTrashRetentionDays() };
+  });
+
+  fastify.post('/api/imgbed/items/:id/restore', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的图片记录 ID' });
+    const item = dbHelper.get('SELECT id FROM image_host_items WHERE id = ? AND deleted_at IS NOT NULL', [id]);
+    if (!item) return reply.status(404).send({ error: '回收站中未找到该图片' });
+    dbHelper.run('UPDATE image_host_items SET deleted_at = NULL WHERE id = ?', [id]);
+    saveDatabase();
+    return { success: true };
+  });
+
+  fastify.delete('/api/imgbed/items/:id/permanent', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { id } = request.params as { id: string };
+    if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的图片记录 ID' });
+    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
+    if (!item) return reply.status(404).send({ error: '图片记录不存在' });
     await cleanupReplicaFiles(parseReplicas(item));
     dbHelper.run('DELETE FROM image_host_items WHERE id = ?', [id]);
     saveDatabase();
     return { success: true };
+  });
+
+  fastify.delete('/api/imgbed/trash', { preHandler: requireAuth }, async () => {
+    const rows = dbHelper.all('SELECT * FROM image_host_items WHERE deleted_at IS NOT NULL') as ItemRow[];
+    const allReplicas: ImgbedReplica[] = [];
+    for (const item of rows) allReplicas.push(...parseReplicas(item));
+    await cleanupReplicaFiles(allReplicas);
+    dbHelper.run('DELETE FROM image_host_items WHERE deleted_at IS NOT NULL');
+    saveDatabase();
+    return { success: true, cleared: rows.length };
   });
 
   // ==================== 4. 多渠道按优先级自动容灾访问 + 单渠道路由 ====================
@@ -1497,7 +1561,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的文件 ID' });
     }
 
-    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
+    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]) as ItemRow | undefined;
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
     }
@@ -1563,10 +1627,19 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return reply.status(502).send({ error: '所有可用渠道均加载失败' });
   });
 
-  fastify.get('/api/imgbed/raw/:filename', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/imgbed/raw/:filename', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { filename } = request.params as { filename: string };
     if (!RAW_FILENAME_REGEX.test(filename)) {
       return reply.status(400).send({ error: '非法文件名' });
+    }
+    if (!request.user) {
+      const trashed = dbHelper.get(
+        `SELECT id FROM image_host_items WHERE deleted_at IS NOT NULL AND (storage_key = ? OR replicas LIKE ?) LIMIT 1`,
+        [filename, `%"storage_key":"${filename}"%`]
+      );
+      if (trashed) {
+        return reply.status(404).send({ error: '图片不存在' });
+      }
     }
 
     const fullPath = resolve(IMGBED_DIR, filename);
@@ -1592,7 +1665,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的文件 ID' });
     }
 
-    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
+    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]) as ItemRow | undefined;
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
     }
@@ -1621,7 +1694,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的文件 ID' });
     }
 
-    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
+    const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]) as ItemRow | undefined;
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
     }

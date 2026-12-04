@@ -12,6 +12,7 @@ import { recordAuditLog } from '../services/audit-service.js';
 const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
+const SOFTWARE_DIR = resolve(DATA_DIR, 'software');
 const FAVICONS_DIR = resolve(DATA_DIR, 'favicons');
 const FAVICONS_PRIVATE_DIR = resolve(DATA_DIR, 'favicons_private');
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,180}$/;
@@ -32,10 +33,15 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'enable_imgbed',
   'enable_reminders',
   'enable_clipboard',
+  'enable_software',
+  'software_categories_seeded',
+  'sidebar_module_order',
+  'trash_retention_days',
   'tg_login_enabled',
   'tg_bot_commands_enabled',
   'login_alert_enabled',
   'temp_session_minutes',
+  'preferred_login_method',
   'deadlink_check_enabled',
   'deadlink_check_interval_days',
 ]);
@@ -276,14 +282,17 @@ const fullBackupImportSchema = z.object({
     image_host_items: z.array(z.record(z.string(), z.any())).max(20000).optional().default([]),
     reminders: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
+    software_categories: z.array(z.record(z.string(), z.any())).max(500).optional().default([]),
+    software_items: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
   }),
   files: z
     .object({
       uploads: z.array(fileEntrySchema).max(2000).optional().default([]),
       imgbed: z.array(fileEntrySchema).max(2000).optional().default([]),
+      software: z.array(fileEntrySchema).max(2000).optional().default([]),
     })
     .optional()
-    .default({ uploads: [], imgbed: [] }),
+    .default({ uploads: [], imgbed: [], software: [] }),
 });
 
 export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
@@ -305,7 +314,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       version: 1,
       exportedAt: new Date().toISOString(),
       data: {
-        system_settings: dbHelper.all('SELECT key, value FROM system_settings'),
+        system_settings: dbHelper.all("SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%'"),
         storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
         categories: dbHelper.all(
           'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
@@ -339,16 +348,23 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           'SELECT id, name, sort_order, created_at FROM image_host_categories ORDER BY sort_order ASC, id ASC'
         ),
         image_host_items: dbHelper.all(
-          'SELECT id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at FROM image_host_items ORDER BY created_at DESC'
+          'SELECT id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at FROM image_host_items WHERE deleted_at IS NULL ORDER BY created_at DESC'
         ),
         reminders: dbHelper.all(
           'SELECT id, type, title, notes, status, priority, due_at, remind_at, advance_days, billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at FROM reminders ORDER BY created_at ASC'
         ),
         reminder_notify_settings: notifyRows,
+        software_categories: dbHelper.all(
+          'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM software_categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+        ),
+        software_items: dbHelper.all(
+          'SELECT id, name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at FROM software_items ORDER BY sort_order ASC, created_at DESC, id DESC'
+        ),
       },
       files: {
         uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
         imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
+        software: collectDirectoryFiles(SOFTWARE_DIR, budget, warnings, 'software'),
       },
       warnings,
     };
@@ -420,6 +436,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           if (!Number.isInteger(mins) || mins < 5 || mins > 10080) {
             return reply.status(400).send({ error: '系统设置 temp_session_minutes 超出合法范围 (5~10080)' });
           }
+        }
+        if (r.key === 'preferred_login_method' && val.trim() !== '' && !['password', 'passkey', 'telegram'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 preferred_login_method 不在允许范围内' });
         }
         cleanSystemSettings.push({ key: r.key, value: val });
       }
@@ -540,7 +559,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM image_host_categories');
         dbHelper.run('DELETE FROM image_host_profiles');
         dbHelper.run('DELETE FROM reminders');
-        dbHelper.run('DELETE FROM system_settings');
+        dbHelper.run('DELETE FROM software_items');
+        dbHelper.run('DELETE FROM software_categories');
+        dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
         dbHelper.run('DELETE FROM ai_settings');
         dbHelper.run("DELETE FROM reminder_notify_settings WHERE key NOT LIKE 'internal_%'");
@@ -897,11 +918,109 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           );
           summary.reminders++;
         }
+
+        // 软件推荐分类（先一级后二级）
+        const validSoftwareCatIds = new Set<number>();
+        const orderedSwCats = [...data.software_categories].sort((a, b) => {
+          const ap = a.parent_id == null ? 0 : 1;
+          const bp = b.parent_id == null ? 0 : 1;
+          if (ap !== bp) return ap - bp;
+          return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
+        });
+        for (const sc of orderedSwCats) {
+          const scid = Number(sc.id);
+          if (!Number.isInteger(scid) || scid <= 0 || !sc.name) continue;
+          const swParentId =
+            sc.parent_id != null && validSoftwareCatIds.has(Number(sc.parent_id)) ? Number(sc.parent_id) : null;
+          dbHelper.run(
+            `INSERT INTO software_categories (id, name, icon, sort_order, is_private, parent_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              scid,
+              String(sc.name).trim().slice(0, 40),
+              String(sc.icon || 'AppWindow').slice(0, 60),
+              Number.isFinite(Number(sc.sort_order)) ? Number(sc.sort_order) : 0,
+              sc.is_private ? 1 : 0,
+              swParentId,
+              sc.created_at || null,
+              sc.updated_at || null,
+            ]
+          );
+          validSoftwareCatIds.add(scid);
+        }
+
+        // 软件推荐条目
+        for (const sw of data.software_items) {
+          if (!sw.name) continue;
+          const catId = sw.category_id != null && validSoftwareCatIds.has(Number(sw.category_id))
+            ? Number(sw.category_id)
+            : null;
+          let rawPlatforms: unknown[] = ['pc'];
+          try {
+            rawPlatforms = typeof sw.platforms === 'string' ? JSON.parse(sw.platforms) : Array.isArray(sw.platforms) ? sw.platforms : ['pc'];
+          } catch {}
+          const cleanPlatforms = Array.from(
+            new Set(rawPlatforms.filter((p) => p === 'pc' || p === 'android' || p === 'ios'))
+          );
+          if (cleanPlatforms.length === 0) cleanPlatforms.push('pc');
+
+          let rawLinks: any[] = [];
+          try {
+            rawLinks = typeof sw.links === 'string' ? JSON.parse(sw.links) : Array.isArray(sw.links) ? sw.links : [];
+          } catch {}
+          const cleanLinks = rawLinks
+            .filter((l) => l && typeof l.label === 'string' && typeof l.url === 'string' && isSafeHttpUrl(l.url))
+            .slice(0, 12)
+            .map((l) => ({ label: String(l.label).trim().slice(0, 40), url: String(l.url).trim().slice(0, 2048) }));
+
+          let rawImages: unknown[] = [];
+          try {
+            rawImages = typeof sw.images === 'string' ? JSON.parse(sw.images) : Array.isArray(sw.images) ? sw.images : [];
+          } catch {}
+          const cleanImages = rawImages
+            .filter((img) => typeof img === 'string' && isSafeFaviconUrl(img))
+            .slice(0, 12)
+            .map((img) => String(img).trim().slice(0, 2048));
+
+          let rawTags: unknown[] = [];
+          try {
+            rawTags = typeof sw.tags === 'string' ? JSON.parse(sw.tags) : Array.isArray(sw.tags) ? sw.tags : [];
+          } catch {}
+          const cleanTags = Array.from(
+            new Set(rawTags.filter((t) => typeof t === 'string' && t.trim().length > 0).map((t) => String(t).trim().slice(0, 24)))
+          ).slice(0, 10);
+
+          const safeUrl = sw.url && isSafeHttpUrl(sw.url) ? String(sw.url).trim().slice(0, 2048) : '';
+          const safeIcon = sw.icon && isSafeFaviconUrl(sw.icon) ? String(sw.icon).trim().slice(0, 2048) : '';
+
+          dbHelper.run(
+            `INSERT INTO software_items (
+               name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              String(sw.name).trim().slice(0, 80),
+              String(sw.summary || '').slice(0, 240),
+              String(sw.description || '').slice(0, 30000),
+              JSON.stringify(cleanPlatforms),
+              catId,
+              safeIcon,
+              safeUrl,
+              JSON.stringify(cleanLinks),
+              JSON.stringify(cleanImages),
+              JSON.stringify(cleanTags),
+              sw.is_private ? 1 : 0,
+              Number.isFinite(Number(sw.sort_order)) ? Number(sw.sort_order) : 0,
+              sw.created_at || null,
+              sw.updated_at || null,
+            ]
+          );
+        }
       });
 
-      // 恢复本机附件与图床文件（图床目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
+      // 恢复本机附件与图床文件（图床及软件图片目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
       summary.filesRestored += restoreDirectoryFiles(UPLOADS_DIR, files.uploads || [], warnings, 'uploads', false);
       summary.filesRestored += restoreDirectoryFiles(IMGBED_DIR, files.imgbed || [], warnings, 'imgbed', true);
+      summary.filesRestored += restoreDirectoryFiles(SOFTWARE_DIR, files.software || [], warnings, 'software', true);
 
       bumpCacheVersion('settings');
       bumpCacheVersion('categories');
@@ -920,131 +1039,6 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     }
   );
 
-  // ==========================================
-  // 磁盘存储空间统计 & 孤儿文件 / 临时文件瘦身
-  // ==========================================
-  function scanStorageUsage(orphanMinAgeMs = 60_000) {
-    const now = Date.now();
-    const dbBytes = existsSync(DB_PATH) ? statSync(DB_PATH).size : 0;
-
-    // 1. 统计遗留的 zenlink.db.*.tmp
-    const staleTmpPaths: Array<{ path: string; size: number }> = [];
-    if (existsSync(DATA_DIR)) {
-      for (const name of readdirSync(DATA_DIR)) {
-        if (!name.startsWith('zenlink.db.') || !name.endsWith('.tmp')) continue;
-        const full = resolve(DATA_DIR, name);
-        try {
-          const st = statSync(full);
-          if (st.isFile() && now - st.mtimeMs >= 5000) {
-            staleTmpPaths.push({ path: full, size: st.size });
-          }
-        } catch {}
-      }
-    }
-
-    // 2. 统计图标缓存 (favicons + favicons_private)
-    const faviconFiles: Array<{ path: string; size: number }> = [];
-    for (const dir of [FAVICONS_DIR, FAVICONS_PRIVATE_DIR]) {
-      if (!existsSync(dir)) continue;
-      for (const name of readdirSync(dir)) {
-        if (!name || name === '.gitkeep') continue;
-        const full = resolve(dir, name);
-        if (!full.startsWith(dir + sep)) continue;
-        try {
-          const st = statSync(full);
-          if (st.isFile()) faviconFiles.push({ path: full, size: st.size });
-        } catch {}
-      }
-    }
-
-    // 3. 收集所有仍被引用的文件名，防止误删有效附件（含回收站内未彻底删除笔记及站点设置图片）
-    const noteTexts = (dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>).map(
-      (r) => String(r.content || '')
-    );
-    const revTexts = (dbHelper.all('SELECT content FROM note_revisions') as Array<{ content?: string }>).map(
-      (r) => String(r.content || '')
-    );
-    const settingVals = (
-      dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{
-        value?: string;
-      }>
-    ).map((r) => String(r.value || ''));
-    const combinedRefs = [...noteTexts, ...revTexts, ...settingVals].join('\n');
-
-    const activeImgbedKeys = new Set<string>(
-      (dbHelper.all('SELECT storage_key FROM image_host_items') as Array<{ storage_key?: string }>)
-        .map((r) => String(r.storage_key || '').trim())
-        .filter(Boolean)
-    );
-    const activeClipboardKeys = new Set<string>(
-      (dbHelper.all('SELECT storage_key FROM clipboard_items') as Array<{ storage_key?: string }>)
-        .map((r) => String(r.storage_key || '').trim())
-        .filter(Boolean)
-    );
-
-    const scanBucket = (
-      dir: string,
-      isReferenced: (filename: string) => boolean
-    ): {
-      totalCount: number;
-      totalBytes: number;
-      orphans: Array<{ path: string; size: number }>;
-    } => {
-      let totalCount = 0;
-      let totalBytes = 0;
-      const orphans: Array<{ path: string; size: number }> = [];
-      if (!existsSync(dir)) return { totalCount, totalBytes, orphans };
-      for (const name of readdirSync(dir)) {
-        if (!name || name === '.gitkeep') continue;
-        const full = resolve(dir, name);
-        if (!full.startsWith(dir + sep)) continue;
-        try {
-          const st = statSync(full);
-          if (!st.isFile()) continue;
-          totalCount++;
-          totalBytes += st.size;
-          if (!isReferenced(name) && now - st.mtimeMs >= orphanMinAgeMs) {
-            orphans.push({ path: full, size: st.size });
-          }
-        } catch {}
-      }
-      return { totalCount, totalBytes, orphans };
-    };
-
-    const uploads = scanBucket(UPLOADS_DIR, (name) => combinedRefs.includes(name) || combinedRefs.includes(encodeURIComponent(name)));
-    const imgbed = scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name));
-    const clipboard = scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name));
-
-    const sumBytes = (arr: Array<{ size: number }>) => arr.reduce((acc, x) => acc + x.size, 0);
-
-    return {
-      dbBytes,
-      staleTmp: { count: staleTmpPaths.length, bytes: sumBytes(staleTmpPaths), files: staleTmpPaths },
-      favicons: { count: faviconFiles.length, bytes: sumBytes(faviconFiles), files: faviconFiles },
-      uploads: {
-        totalCount: uploads.totalCount,
-        totalBytes: uploads.totalBytes,
-        orphanCount: uploads.orphans.length,
-        orphanBytes: sumBytes(uploads.orphans),
-        orphans: uploads.orphans,
-      },
-      imgbed: {
-        totalCount: imgbed.totalCount,
-        totalBytes: imgbed.totalBytes,
-        orphanCount: imgbed.orphans.length,
-        orphanBytes: sumBytes(imgbed.orphans),
-        orphans: imgbed.orphans,
-      },
-      clipboard: {
-        totalCount: clipboard.totalCount,
-        totalBytes: clipboard.totalBytes,
-        orphanCount: clipboard.orphans.length,
-        orphanBytes: sumBytes(clipboard.orphans),
-        orphans: clipboard.orphans,
-      },
-    };
-  }
-
   fastify.get('/api/backup/storage-stats', { preHandler: [requireAuth] }, async () => {
     const s = scanStorageUsage(process.env.NODE_ENV === 'test' ? 0 : 60_000);
     const totalBytes =
@@ -1053,11 +1047,12 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       s.favicons.bytes +
       s.uploads.totalBytes +
       s.imgbed.totalBytes +
-      s.clipboard.totalBytes;
+      s.clipboard.totalBytes +
+      s.software.totalBytes;
     const reclaimableOrphanCount =
-      s.staleTmp.count + s.uploads.orphanCount + s.imgbed.orphanCount + s.clipboard.orphanCount;
+      s.staleTmp.count + s.uploads.orphanCount + s.imgbed.orphanCount + s.clipboard.orphanCount + s.software.orphanCount;
     const reclaimableOrphanBytes =
-      s.staleTmp.bytes + s.uploads.orphanBytes + s.imgbed.orphanBytes + s.clipboard.orphanBytes;
+      s.staleTmp.bytes + s.uploads.orphanBytes + s.imgbed.orphanBytes + s.clipboard.orphanBytes + s.software.orphanBytes;
 
     return {
       stats: {
@@ -1100,66 +1095,317 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         return reply.status(400).send({ error: '参数验证失败' });
       }
       const { cleanTmp, cleanOrphans, cleanFavicons } = parsed.data;
-      const s = scanStorageUsage(process.env.NODE_ENV === 'test' ? 0 : 60_000);
-
-      let removedCount = 0;
-      let freedBytes = 0;
-
-      const safeUnlinkList = (list: Array<{ path: string; size: number }>) => {
-        let count = 0;
-        let bytes = 0;
-        for (const item of list) {
-          try {
-            unlinkSync(item.path);
-            count++;
-            bytes += item.size;
-          } catch {}
-        }
-        return { count, bytes };
-      };
-
-      const detail = {
-        tmpRemoved: 0,
-        uploadsOrphansRemoved: 0,
-        imgbedOrphansRemoved: 0,
-        clipboardOrphansRemoved: 0,
-        faviconsRemoved: 0,
-      };
-
-      if (cleanTmp) {
-        const res = cleanupStaleDbTmpFiles(process.env.NODE_ENV === 'test' ? 0 : 5000);
-        detail.tmpRemoved = res.removedCount;
-        removedCount += res.removedCount;
-        freedBytes += res.freedBytes;
-      }
-
-      if (cleanOrphans) {
-        const u = safeUnlinkList(s.uploads.orphans);
-        const im = safeUnlinkList(s.imgbed.orphans);
-        const cl = safeUnlinkList(s.clipboard.orphans);
-        detail.uploadsOrphansRemoved = u.count;
-        detail.imgbedOrphansRemoved = im.count;
-        detail.clipboardOrphansRemoved = cl.count;
-        removedCount += u.count + im.count + cl.count;
-        freedBytes += u.bytes + im.bytes + cl.bytes;
-      }
-
-      if (cleanFavicons) {
-        const fav = safeUnlinkList(s.favicons.files);
-        detail.faviconsRemoved = fav.count;
-        removedCount += fav.count;
-        freedBytes += fav.bytes;
-      }
-
-      recordAuditLog({
-        action: 'storage_cleanup',
-        status: 'success',
+      const result = executeStorageCleanup({
+        cleanTmp,
+        cleanOrphans,
+        cleanFavicons,
+        orphanMinAgeMs: process.env.NODE_ENV === 'test' ? 0 : 60_000,
+        tmpMinAgeMs: process.env.NODE_ENV === 'test' ? 0 : 5000,
         actor: (request.user as any)?.username || 'admin',
         ip: request.ip || 'unknown',
-        detail: `清理磁盘文件 ${removedCount} 个，释放 ${(freedBytes / 1024).toFixed(1)} KB`,
       });
-
-      return { success: true, removedCount, freedBytes, detail };
+      return {
+        success: true,
+        removedCount: result.removedCount,
+        freedBytes: result.freedBytes,
+        detail: result.detail,
+      };
     }
   );
+}
+
+// ==========================================
+// 磁盘存储空间扫描 & 自动定时孤儿文件/临时文件清理调度
+// ==========================================
+function scanStorageUsage(orphanMinAgeMs = 60_000) {
+  const now = Date.now();
+  const dbBytes = existsSync(DB_PATH) ? statSync(DB_PATH).size : 0;
+
+  // 1. 统计遗留的 zenlink.db.*.tmp
+  const staleTmpPaths: Array<{ path: string; size: number }> = [];
+  if (existsSync(DATA_DIR)) {
+    for (const name of readdirSync(DATA_DIR)) {
+      if (!name.startsWith('zenlink.db.') || !name.endsWith('.tmp')) continue;
+      const full = resolve(DATA_DIR, name);
+      try {
+        const st = statSync(full);
+        if (st.isFile() && now - st.mtimeMs >= 5000) {
+          staleTmpPaths.push({ path: full, size: st.size });
+        }
+      } catch {}
+    }
+  }
+
+  // 2. 统计图标缓存 (favicons + favicons_private)
+  const faviconFiles: Array<{ path: string; size: number }> = [];
+  for (const dir of [FAVICONS_DIR, FAVICONS_PRIVATE_DIR]) {
+    if (!existsSync(dir)) continue;
+    for (const name of readdirSync(dir)) {
+      if (!name || name === '.gitkeep') continue;
+      const full = resolve(dir, name);
+      if (!full.startsWith(dir + sep)) continue;
+      try {
+        const st = statSync(full);
+        if (st.isFile()) faviconFiles.push({ path: full, size: st.size });
+      } catch {}
+    }
+  }
+
+  // 3. 收集所有仍被引用的文件名（含笔记、历史版本、AI 对话消息、站点设置、图床含回收站、闪传含回收站、软件推荐）
+  const noteTexts = (dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>).map(
+    (r) => String(r.content || '')
+  );
+  const revTexts = (dbHelper.all('SELECT content FROM note_revisions') as Array<{ content?: string }>).map(
+    (r) => String(r.content || '')
+  );
+  const aiMsgTexts = (dbHelper.all('SELECT content FROM ai_messages') as Array<{ content?: string }>).map(
+    (r) => String(r.content || '')
+  );
+  const settingVals = (
+    dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{
+      value?: string;
+    }>
+  ).map((r) => String(r.value || ''));
+  const combinedRefs = [...noteTexts, ...revTexts, ...aiMsgTexts, ...settingVals].join('\n');
+
+  const activeImgbedKeys = new Set<string>(
+    (dbHelper.all('SELECT storage_key FROM image_host_items') as Array<{ storage_key?: string }>)
+      .map((r) => String(r.storage_key || '').trim())
+      .filter(Boolean)
+  );
+  const activeClipboardKeys = new Set<string>();
+  for (const r of dbHelper.all('SELECT storage_key, attachments FROM clipboard_items') as Array<{
+    storage_key?: string;
+    attachments?: string;
+  }>) {
+    const sk = String(r.storage_key || '').trim();
+    if (sk) activeClipboardKeys.add(sk);
+    if (r.attachments) {
+      try {
+        const arr = JSON.parse(r.attachments);
+        if (Array.isArray(arr)) {
+          for (const a of arr) {
+            const ask = String(a?.storageKey || '').trim();
+            if (ask) activeClipboardKeys.add(ask);
+          }
+        }
+      } catch {}
+    }
+  }
+  const softwareRefs = (
+    dbHelper.all('SELECT icon, images FROM software_items') as Array<{ icon?: string; images?: string }>
+  )
+    .map((r) => `${String(r.icon || '')}\n${String(r.images || '')}`)
+    .join('\n');
+
+  const scanBucket = (
+    dir: string,
+    isReferenced: (filename: string) => boolean
+  ): {
+    totalCount: number;
+    totalBytes: number;
+    orphans: Array<{ path: string; size: number }>;
+  } => {
+    let totalCount = 0;
+    let totalBytes = 0;
+    const orphans: Array<{ path: string; size: number }> = [];
+    if (!existsSync(dir)) return { totalCount, totalBytes, orphans };
+    for (const name of readdirSync(dir)) {
+      if (!name || name === '.gitkeep') continue;
+      const full = resolve(dir, name);
+      if (!full.startsWith(dir + sep)) continue;
+      try {
+        const st = statSync(full);
+        if (!st.isFile()) continue;
+        totalCount++;
+        totalBytes += st.size;
+        if (!isReferenced(name) && now - st.mtimeMs >= orphanMinAgeMs) {
+          orphans.push({ path: full, size: st.size });
+        }
+      } catch {}
+    }
+    return { totalCount, totalBytes, orphans };
+  };
+
+  const uploads = scanBucket(UPLOADS_DIR, (name) => combinedRefs.includes(name) || combinedRefs.includes(encodeURIComponent(name)));
+  const imgbed = scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name));
+  const clipboard = scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name));
+  const software = scanBucket(SOFTWARE_DIR, (name) => softwareRefs.includes(name));
+
+  const sumBytes = (arr: Array<{ size: number }>) => arr.reduce((acc, x) => acc + x.size, 0);
+
+  return {
+    dbBytes,
+    staleTmp: { count: staleTmpPaths.length, bytes: sumBytes(staleTmpPaths), files: staleTmpPaths },
+    favicons: { count: faviconFiles.length, bytes: sumBytes(faviconFiles), files: faviconFiles },
+    uploads: {
+      totalCount: uploads.totalCount,
+      totalBytes: uploads.totalBytes,
+      orphanCount: uploads.orphans.length,
+      orphanBytes: sumBytes(uploads.orphans),
+      orphans: uploads.orphans,
+    },
+    imgbed: {
+      totalCount: imgbed.totalCount,
+      totalBytes: imgbed.totalBytes,
+      orphanCount: imgbed.orphans.length,
+      orphanBytes: sumBytes(imgbed.orphans),
+      orphans: imgbed.orphans,
+    },
+    clipboard: {
+      totalCount: clipboard.totalCount,
+      totalBytes: clipboard.totalBytes,
+      orphanCount: clipboard.orphans.length,
+      orphanBytes: sumBytes(clipboard.orphans),
+      orphans: clipboard.orphans,
+    },
+    software: {
+      totalCount: software.totalCount,
+      totalBytes: software.totalBytes,
+      orphanCount: software.orphans.length,
+      orphanBytes: sumBytes(software.orphans),
+      orphans: software.orphans,
+    },
+  };
+}
+
+export function executeStorageCleanup(opts: {
+  cleanTmp?: boolean;
+  cleanOrphans?: boolean;
+  cleanFavicons?: boolean;
+  orphanMinAgeMs?: number;
+  tmpMinAgeMs?: number;
+  actor?: string;
+  ip?: string;
+  onlyLogIfRemoved?: boolean;
+}) {
+  const {
+    cleanTmp = true,
+    cleanOrphans = true,
+    cleanFavicons = false,
+    orphanMinAgeMs = 60 * 60 * 1000,
+    tmpMinAgeMs = 5 * 60 * 1000,
+    actor = 'system',
+    ip = 'local',
+    onlyLogIfRemoved = false,
+  } = opts;
+
+  const s = scanStorageUsage(orphanMinAgeMs);
+
+  let removedCount = 0;
+  let freedBytes = 0;
+
+  const safeUnlinkList = (list: Array<{ path: string; size: number }>) => {
+    let count = 0;
+    let bytes = 0;
+    for (const item of list) {
+      try {
+        unlinkSync(item.path);
+        count++;
+        bytes += item.size;
+      } catch {}
+    }
+    return { count, bytes };
+  };
+
+  const detail = {
+    tmpRemoved: 0,
+    uploadsOrphansRemoved: 0,
+    imgbedOrphansRemoved: 0,
+    clipboardOrphansRemoved: 0,
+    softwareOrphansRemoved: 0,
+    faviconsRemoved: 0,
+  };
+
+  if (cleanTmp) {
+    const res = cleanupStaleDbTmpFiles(tmpMinAgeMs);
+    detail.tmpRemoved = res.removedCount;
+    removedCount += res.removedCount;
+    freedBytes += res.freedBytes;
+  }
+
+  if (cleanOrphans) {
+    const u = safeUnlinkList(s.uploads.orphans);
+    const im = safeUnlinkList(s.imgbed.orphans);
+    const cl = safeUnlinkList(s.clipboard.orphans);
+    const sw = safeUnlinkList(s.software.orphans);
+    detail.uploadsOrphansRemoved = u.count;
+    detail.imgbedOrphansRemoved = im.count;
+    detail.clipboardOrphansRemoved = cl.count;
+    detail.softwareOrphansRemoved = sw.count;
+    removedCount += u.count + im.count + cl.count + sw.count;
+    freedBytes += u.bytes + im.bytes + cl.bytes + sw.bytes;
+  }
+
+  if (cleanFavicons) {
+    const fav = safeUnlinkList(s.favicons.files);
+    detail.faviconsRemoved = fav.count;
+    removedCount += fav.count;
+    freedBytes += fav.bytes;
+  }
+
+  if (!onlyLogIfRemoved || removedCount > 0) {
+    recordAuditLog({
+      action: 'storage_cleanup',
+      status: 'success',
+      actor,
+      ip,
+      detail: `清理磁盘文件 ${removedCount} 个，释放 ${(freedBytes / 1024).toFixed(1)} KB`,
+    });
+  }
+
+  return { removedCount, freedBytes, detail };
+}
+
+let storageCleanupInitTimer: ReturnType<typeof setTimeout> | null = null;
+let storageCleanupInterval: ReturnType<typeof setInterval> | null = null;
+
+export function runScheduledStorageCleanup() {
+  try {
+    const res = executeStorageCleanup({
+      cleanTmp: true,
+      cleanOrphans: true,
+      cleanFavicons: false,
+      orphanMinAgeMs: 60 * 60 * 1000, // 仅清理超过 1 小时且无数据库引用的孤儿文件，避免误删正在编辑/上传中的临时文件
+      tmpMinAgeMs: 5 * 60 * 1000,
+      actor: 'scheduler',
+      ip: '127.0.0.1',
+      onlyLogIfRemoved: true,
+    });
+    if (res.removedCount > 0) {
+      console.log(
+        `🧹 [自动调度清理] 已回收 ${res.removedCount} 个临时/孤儿文件（释放 ${(res.freedBytes / 1024).toFixed(1)} KB）`
+      );
+    }
+    return res;
+  } catch (err) {
+    console.error('[自动调度清理] 执行异常:', err);
+    return null;
+  }
+}
+
+export function startStorageCleanupScheduler(): void {
+  stopStorageCleanupScheduler();
+  // 启动 2 分钟后执行首次自动扫描，之后每 6 小时自动巡检一次
+  storageCleanupInitTimer = setTimeout(() => {
+    storageCleanupInitTimer = null;
+    runScheduledStorageCleanup();
+  }, 2 * 60 * 1000);
+  if (storageCleanupInitTimer.unref) storageCleanupInitTimer.unref();
+
+  storageCleanupInterval = setInterval(() => {
+    runScheduledStorageCleanup();
+  }, 6 * 60 * 60 * 1000);
+  if (storageCleanupInterval.unref) storageCleanupInterval.unref();
+}
+
+export function stopStorageCleanupScheduler(): void {
+  if (storageCleanupInitTimer) {
+    clearTimeout(storageCleanupInitTimer);
+    storageCleanupInitTimer = null;
+  }
+  if (storageCleanupInterval) {
+    clearInterval(storageCleanupInterval);
+    storageCleanupInterval = null;
+  }
 }

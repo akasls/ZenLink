@@ -29,6 +29,7 @@ const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.
 const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
+const SoftwarePanel = defineAsyncComponent(() => import('@/components/SoftwarePanel.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
 
 const router = useRouter();
@@ -39,15 +40,16 @@ const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
+const currentView = ref<'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean }>({
+const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean; software: boolean }>({
   notes: currentView.value === 'notes',
   ai: currentView.value === 'ai',
   imgbed: currentView.value === 'imgbed',
   reminders: currentView.value === 'reminders',
   clipboard: currentView.value === 'clipboard',
+  software: currentView.value === 'software',
 });
 let skipNextScrollRestore = false;
 
@@ -65,6 +67,7 @@ async function onLoginSuccess(targetView?: string) {
 
 const viewScrollPositions: Record<string, number> = {
   home: 0,
+  software: 0,
   notes: 0,
   ai: 0,
   imgbed: 0,
@@ -74,7 +77,7 @@ const viewScrollPositions: Record<string, number> = {
 };
 
 function onChangeAppView(v: string) {
-  if (v !== 'home' && !authStore.token) {
+  if (v !== 'home' && v !== 'software' && !authStore.token) {
     onOpenLogin(v);
     return;
   }
@@ -86,10 +89,12 @@ function onChangeAppView(v: string) {
   if (v === 'imgbed') visitedViews.imgbed = true;
   if (v === 'reminders') visitedViews.reminders = true;
   if (v === 'clipboard') visitedViews.clipboard = true;
+  if (v === 'software') visitedViews.software = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
     home: '/',
+    software: '/software',
     admin: '/admin',
     notes: '/notes',
     ai: '/ai',
@@ -109,6 +114,7 @@ watch(currentView, (newView, oldView) => {
   if (newView === 'imgbed') visitedViews.imgbed = true;
   if (newView === 'reminders') visitedViews.reminders = true;
   if (newView === 'clipboard') visitedViews.clipboard = true;
+  if (newView === 'software') visitedViews.software = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
   }
@@ -149,6 +155,9 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
     } else if (e.key === '6' && siteStore.enableClipboard) {
       e.preventDefault();
       onChangeAppView('clipboard');
+    } else if (e.key === '7' && siteStore.enableSoftware) {
+      e.preventDefault();
+      onChangeAppView('software');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -156,11 +165,11 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
   }
 }
 
-// 监听路由同步视图状态 (若无登录 Token 则拦截并提示登录)
+// 监听路由同步视图状态 (若无登录 Token 则仅放行公开的 home 与 software 视图)
 watch(
   () => route.meta.view,
   (newView) => {
-    if (newView && newView !== 'home' && !authStore.token) {
+    if (newView && newView !== 'home' && newView !== 'software' && !authStore.token) {
       currentView.value = 'home';
       router.replace('/');
       onOpenLogin(newView as string);
@@ -187,6 +196,24 @@ const aiChatPanelRef = ref<any>(null);
 const imageHostPanelRef = ref<any>(null);
 const remindersPanelRef = ref<any>(null);
 const clipboardPanelRef = ref<any>(null);
+const softwarePanelRef = ref<any>(null);
+const softwareState = ref<{
+  categories: any[];
+  items: any[];
+  total: number;
+  selectedPlatform: string;
+  selectedCategoryId: string | number;
+  selectedItemId: number | null;
+  countsByPlatform: { all: number; pc: number; android: number; ios: number };
+}>({
+  categories: [],
+  items: [],
+  total: 0,
+  selectedPlatform: 'all',
+  selectedCategoryId: 'all',
+  selectedItemId: null,
+  countsByPlatform: { all: 0, pc: 0, android: 0, ios: 0 },
+});
 const clipboardData = ref<{
   total: number;
   textCount: number;
@@ -209,7 +236,7 @@ const reminderData = ref({
     completedCount: 0,
     monthlySpendCny: 0,
   },
-  activeFilter: 'all',
+  activeFilter: 'upcoming',
 });
 const imgbedData = ref<{
   categories: Array<{ id: number; name: string; count: number }>;
@@ -253,7 +280,7 @@ const aiData = ref<{
   isPrivateMode: false,
 });
 
-const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'>('bookmarks');
+const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'>('bookmarks');
 
 function onNotesStateChange(state: any) {
   notesData.value = state;
@@ -532,6 +559,7 @@ onUnmounted(() => {
       :reminder-stats="reminderData.stats"
       :selected-reminder-filter="reminderData.activeFilter"
       :clipboard-stats="clipboardData"
+      :software-state="softwareState"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
@@ -563,6 +591,11 @@ onUnmounted(() => {
       @select-clipboard-type="(t) => clipboardPanelRef?.selectType(t)"
       @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
       @upload-clipboard="clipboardPanelRef?.triggerUpload()"
+      @select-software-platform="(p) => softwarePanelRef?.setPlatformFilter(p)"
+      @select-software-category="(cid) => softwarePanelRef?.setCategoryFilter(cid)"
+      @select-software-item="(id, p) => softwarePanelRef?.openDetailById(id, p)"
+      @search-software="(q) => softwarePanelRef?.setSearchQuery(q)"
+      @create-software="softwarePanelRef?.openCreateDialog()"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -573,10 +606,10 @@ onUnmounted(() => {
       >
         <!-- 1. 网址导航功能主视图 -->
         <div v-show="currentView === 'home'" class="flex flex-col min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-background">
-            <!-- Bookmarks & Categories Container -->
+            <!-- Bookmarks & Categories Container (顶部首个分类标题高度与图床/待办/闪传/笔记的 3rem 顶栏对齐) -->
             <div
-              class="flex-1 p-3 sm:p-5 md:p-6 max-w-[1600px] w-full min-w-0 max-w-full overflow-x-hidden mx-auto box-border"
-              style="padding-top: max(1.5rem, calc(0.75rem + env(safe-area-inset-top, 0px)));"
+              class="flex-1 px-4 sm:px-6 pb-8 max-w-[1600px] w-full min-w-0 max-w-full overflow-x-hidden mx-auto box-border"
+              style="padding-top: calc(0.875rem + env(safe-area-inset-top, 0px));"
             >
               <div v-if="!loading">
                 <!-- 搜索状态结果 -->
@@ -707,7 +740,7 @@ onUnmounted(() => {
             :categories="categories"
             :active-tab="selectedAdminTab"
             @update:active-tab="(tab) => selectedAdminTab = tab"
-            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload()"
+            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload(); softwarePanelRef?.reload()"
           />
           <NotesPanel
             v-if="visitedViews.notes"
@@ -743,6 +776,13 @@ onUnmounted(() => {
             v-show="currentView === 'clipboard'"
             :active="currentView === 'clipboard'"
             @state-change="(s) => clipboardData = s"
+          />
+          <SoftwarePanel
+            v-if="visitedViews.software"
+            ref="softwarePanelRef"
+            v-show="currentView === 'software'"
+            :active="currentView === 'software'"
+            @state-change="(s) => softwareState = s"
           />
         </div>
       </SidebarInset>

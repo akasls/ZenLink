@@ -2,6 +2,7 @@
 import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
 import { noteApi, noteCategoryApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -88,6 +89,7 @@ import {
   History,
   RotateCcw,
   Link2,
+  Recycle,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -106,6 +108,7 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
 
@@ -1757,14 +1760,14 @@ watch(
     class="flex-1 flex flex-col w-full min-w-0 max-w-full bg-[#f8f9fa] dark:bg-background text-foreground"
     :class="selectedNote ? 'h-screen max-h-screen overflow-hidden' : 'min-h-screen overflow-x-hidden'"
   >
-      <!-- ==================== 1. 顶部控制栏 (高度对齐侧边栏h-11，分割线高度与颜色一致) ==================== -->
+      <!-- ==================== 1. 顶部控制栏 (与 AI/图床/待办/闪传统一：无分割线、统一高度与内边距) ==================== -->
       <div
-        class="pl-1 sm:pl-2.5 pr-2 sm:pr-4 flex items-center justify-between shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-transparent border-b border-sidebar-border"
-        style="min-height: calc(2.75rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+        class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
+        style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
       >
         <!-- 场景 A：列表视图顶部 (无标题，顶部横向自适应标签胶囊列表) -->
         <template v-if="!selectedNote">
-          <div class="flex-1 flex items-center gap-2 overflow-x-auto scrollbar-none py-1.5 w-full min-w-0 pl-1">
+          <div class="flex-1 flex items-center gap-2 overflow-x-auto scrollbar-none py-1.5 w-full min-w-0">
             <!-- 全部标签项 -->
             <button
               type="button"
@@ -1797,21 +1800,20 @@ watch(
               <span class="text-[10px] opacity-70 font-mono">({{ tag.count }})</span>
             </button>
           </div>
-          <!-- 右侧：30 天回收站入口 -->
+          <!-- 右侧：纯图标回收站入口 -->
           <div class="shrink-0 pl-2">
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
-                  size="sm"
-                  class="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1"
+                  size="icon"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                   @click="openNoteTrash"
                 >
-                  <Trash2 class="size-3.5" />
-                  <span class="hidden sm:inline">回收站</span>
+                  <Recycle class="size-4" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">30 天笔记回收站</TooltipContent>
+              <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天笔记回收站</TooltipContent>
             </Tooltip>
           </div>
         </template>
@@ -2071,7 +2073,7 @@ watch(
       <!-- ==================== 2. 主体工作区 ==================== -->
     <div class="flex-1 flex flex-col min-h-0">
       <!-- 场景 1：无选中笔记时的卡片网格列表 -->
-      <div v-if="!selectedNote" class="flex-1 p-3 sm:p-5 max-w-7xl w-full min-w-0 max-w-full mx-auto">
+      <div v-if="!selectedNote" class="flex-1 px-4 sm:px-6 pt-2 pb-10 max-w-[1600px] w-full min-w-0 mx-auto box-border">
         <div v-if="loading && notes.length === 0" class="py-20 text-center text-muted-foreground">
           <Loader2 class="h-7 w-7 animate-spin mx-auto mb-2 text-primary" />
           <p class="text-xs m-0">正在加载笔记列表...</p>
@@ -2839,7 +2841,7 @@ watch(
       <DialogContent class="sm:max-w-[560px]">
         <DialogHeader>
           <DialogTitle>笔记回收站</DialogTitle>
-          <DialogDescription>已删除的笔记保留 30 天，超期自动清理；可随时恢复或彻底删除</DialogDescription>
+          <DialogDescription>已删除的笔记保留 {{ siteStore.trashRetentionDays }} 天，超期自动清理；可随时恢复或彻底删除</DialogDescription>
         </DialogHeader>
         <div v-if="noteTrashLoading" class="py-10 text-center text-xs text-muted-foreground">
           <Loader2 class="size-5 animate-spin mx-auto mb-2" />

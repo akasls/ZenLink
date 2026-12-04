@@ -1,9 +1,9 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
-import { resolve, dirname, basename } from 'path';
+import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, writeFileSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'fs';
 import crypto from 'crypto';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -284,6 +284,103 @@ export async function deleteStorageFile(fileKey: string, storage: 'local' | 'r2'
       try {
         unlinkSync(localFilePath);
       } catch {}
+    }
+  }
+}
+
+/**
+ * 闪传附件按系统「附件存储驱动设置」落盘（Local: data/clipboard/<key> 或 Cloudflare R2: clipboard/<key>）
+ */
+export async function saveClipboardAsset(
+  storageKey: string,
+  buffer: Buffer,
+  mimeType: string,
+  localDir: string
+): Promise<'local' | 'r2'> {
+  const safeKey = basename(storageKey);
+  const config = getStorageSettings();
+  if (config.storage_type === 'r2' && config.r2_bucket_name) {
+    const client = getR2Client(config);
+    if (client) {
+      await client.send(
+        new PutObjectCommand({
+          Bucket: config.r2_bucket_name.trim(),
+          Key: `clipboard/${safeKey}`,
+          Body: buffer,
+          ContentType: mimeType || 'application/octet-stream',
+        })
+      );
+      return 'r2';
+    }
+  }
+
+  if (!existsSync(localDir)) {
+    mkdirSync(localDir, { recursive: true });
+  }
+  const targetPath = resolve(localDir, safeKey);
+  if (!targetPath.startsWith(localDir + sep)) {
+    throw new Error('文件路径非法');
+  }
+  writeFileSync(targetPath, buffer, { mode: 0o600 });
+  return 'local';
+}
+
+/**
+ * 读取闪传附件（优先检查本地历史文件，缺失时自动回源 Cloudflare R2，切换驱动后旧文件仍可无缝访问）
+ */
+export async function readClipboardAsset(storageKey: string, localDir: string): Promise<Buffer | null> {
+  const safeKey = basename(storageKey);
+  const localPath = resolve(localDir, safeKey);
+  if (localPath.startsWith(localDir + sep) && existsSync(localPath)) {
+    return readFileSync(localPath);
+  }
+
+  const config = getStorageSettings();
+  if (config.r2_bucket_name) {
+    const client = getR2Client(config);
+    if (client) {
+      try {
+        const res = await client.send(
+          new GetObjectCommand({
+            Bucket: config.r2_bucket_name.trim(),
+            Key: `clipboard/${safeKey}`,
+          })
+        );
+        if (res.Body) {
+          const bytes = await (res.Body as any).transformToByteArray();
+          return Buffer.from(bytes);
+        }
+      } catch {}
+    }
+  }
+  return null;
+}
+
+/**
+ * 同步清理本地并异步清理 R2 中的闪传附件
+ */
+export function deleteClipboardAsset(storageKey: string, localDir: string): void {
+  if (!storageKey) return;
+  const safeKey = basename(storageKey);
+  const localPath = resolve(localDir, safeKey);
+  if (localPath.startsWith(localDir + sep) && existsSync(localPath)) {
+    try {
+      unlinkSync(localPath);
+    } catch {}
+  }
+
+  const config = getStorageSettings();
+  if (config.r2_bucket_name) {
+    const client = getR2Client(config);
+    if (client) {
+      client
+        .send(
+          new DeleteObjectCommand({
+            Bucket: config.r2_bucket_name.trim(),
+            Key: `clipboard/${safeKey}`,
+          })
+        )
+        .catch(() => {});
     }
   }
 }

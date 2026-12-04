@@ -33,11 +33,14 @@ export default api;
 
 // ==================== Auth API ====================
 
+export type PreferredLoginMethod = 'password' | 'passkey' | 'telegram';
+
 export interface AuthSecuritySettings {
   tg_login_enabled: boolean;
   tg_bot_commands_enabled: boolean;
   login_alert_enabled: boolean;
   temp_session_minutes: number;
+  preferred_login_method: PreferredLoginMethod;
   tg_bot_configured: boolean;
   notify_any_configured: boolean;
 }
@@ -124,7 +127,13 @@ export const authApi = {
   getSecuritySettings() {
     return api.get<{ settings: AuthSecuritySettings }>('/auth/security-settings');
   },
-  saveSecuritySettings(data: { tg_login_enabled?: boolean; tg_bot_commands_enabled?: boolean; login_alert_enabled?: boolean; temp_session_minutes?: number }) {
+  saveSecuritySettings(data: {
+    tg_login_enabled?: boolean;
+    tg_bot_commands_enabled?: boolean;
+    login_alert_enabled?: boolean;
+    temp_session_minutes?: number;
+    preferred_login_method?: PreferredLoginMethod;
+  }) {
     return api.post<{ success: boolean; settings: AuthSecuritySettings }>('/auth/security-settings', data);
   },
   getAuditLogs(limit = 80) {
@@ -559,6 +568,18 @@ export const imgbedApi = {
   deleteItem(id: string) {
     return api.delete(`/imgbed/items/${encodeURIComponent(id)}`);
   },
+  getTrash() {
+    return api.get<{ items: (ImgbedItem & { deleted_at?: string })[]; retentionDays: number }>('/imgbed/trash');
+  },
+  restoreItem(id: string) {
+    return api.post(`/imgbed/items/${encodeURIComponent(id)}/restore`);
+  },
+  permanentDeleteItem(id: string) {
+    return api.delete(`/imgbed/items/${encodeURIComponent(id)}/permanent`);
+  },
+  emptyTrash() {
+    return api.delete<{ success: boolean; cleared: number }>('/imgbed/trash');
+  },
 };
 
 // ==================== 待办提醒与订阅续费 API ====================
@@ -679,6 +700,16 @@ export const remindersApi = {
   },
 };
 
+export interface ClipboardAttachment {
+  id: string;
+  filename: string;
+  storageKey: string;
+  mimeType: string;
+  size: number;
+  isImage: boolean;
+  url: string;
+}
+
 export interface ClipboardItem {
   id: string;
   type: 'text' | 'image' | 'file';
@@ -689,18 +720,36 @@ export interface ClipboardItem {
   size: number;
   isPinned: boolean;
   expiresAt: string | null;
+  deletedAt?: string | null;
   createdAt: string;
   fileUrl: string | null;
+  attachments?: ClipboardAttachment[];
+  shareCode?: string | null;
+  hasSharePassword?: boolean;
 }
 
 export const clipboardApi = {
   getAll(params?: { type?: 'all' | 'text' | 'image' | 'file'; search?: string }) {
     return api.get<{ items: ClipboardItem[] }>('/clipboard', { params });
   },
-  createText(data: { content: string; title?: string; ttlMinutes?: number; isPinned?: boolean }) {
+  createText(data: {
+    content?: string;
+    title?: string;
+    ttlMinutes?: number;
+    isPinned?: boolean;
+    attachments?: ClipboardAttachment[];
+  }) {
     return api.post<{ item: ClipboardItem }>('/clipboard', data);
   },
-  uploadFile(file: File, ttlMinutes = 1440, title = '') {
+  uploadAsset(file: File) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post<{ asset: ClipboardAttachment }>('/clipboard/upload-asset', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
+  },
+  uploadFile(file: File, ttlMinutes = 0, title = '') {
     const formData = new FormData();
     formData.append('file', file);
     return api.post<{ item: ClipboardItem }>('/clipboard/upload', formData, {
@@ -709,11 +758,60 @@ export const clipboardApi = {
       timeout: 60000,
     });
   },
-  update(id: string, data: { title?: string; isPinned?: boolean; ttlMinutes?: number | null }) {
+  aiOrganize(content: string) {
+    return api.post<{ source: 'ai' | 'fallback'; content: string }>(
+      '/clipboard/ai-organize',
+      { content },
+      { timeout: 30000 }
+    );
+  },
+  share(id: string, password = '') {
+    return api.post<{ shareCode: string; hasPassword: boolean }>(
+      `/clipboard/${encodeURIComponent(id)}/share`,
+      { password }
+    );
+  },
+  unshare(id: string) {
+    return api.delete<{ success: boolean }>(`/clipboard/${encodeURIComponent(id)}/share`);
+  },
+  getPublicShare(code: string) {
+    return api.get<{ needPassword: boolean; createdAt?: string; item?: ClipboardItem }>(
+      `/clipboard/public/${encodeURIComponent(code)}`
+    );
+  },
+  verifyPublicShare(code: string, password: string) {
+    return api.post<{ item: ClipboardItem }>(
+      `/clipboard/public/${encodeURIComponent(code)}/verify`,
+      { password }
+    );
+  },
+  update(
+    id: string,
+    data: {
+      title?: string;
+      content?: string;
+      isPinned?: boolean;
+      ttlMinutes?: number | null;
+      expiresAt?: string | null;
+      attachments?: ClipboardAttachment[];
+    }
+  ) {
     return api.put<{ item: ClipboardItem }>(`/clipboard/${encodeURIComponent(id)}`, data);
   },
   remove(id: string) {
     return api.delete<{ success: boolean }>(`/clipboard/${encodeURIComponent(id)}`);
+  },
+  getTrash() {
+    return api.get<{ items: ClipboardItem[]; retentionDays: number }>('/clipboard/trash');
+  },
+  restore(id: string) {
+    return api.post<{ success: boolean; item: ClipboardItem }>(`/clipboard/${encodeURIComponent(id)}/restore`);
+  },
+  permanentDelete(id: string) {
+    return api.delete<{ success: boolean }>(`/clipboard/${encodeURIComponent(id)}/permanent`);
+  },
+  emptyTrash() {
+    return api.delete<{ success: boolean; cleared: number }>('/clipboard/trash');
   },
   clearUnpinned() {
     return api.delete<{ success: boolean; cleared: number }>('/clipboard');
@@ -742,6 +840,127 @@ export interface StorageStats {
   reclaimableOrphanCount: number;
   reclaimableOrphanBytes: number;
 }
+
+export interface SoftwareCategory {
+  id: number;
+  name: string;
+  icon: string;
+  sort_order: number;
+  is_private: number;
+  parent_id?: number | null;
+  count?: number;
+}
+
+export interface SoftwareLink {
+  label: string;
+  url: string;
+}
+
+export type SoftwarePlatform = 'pc' | 'android' | 'ios';
+
+export interface SoftwareItem {
+  id: number;
+  name: string;
+  summary: string;
+  description: string;
+  platforms: SoftwarePlatform[];
+  category_id: number | null;
+  category_name?: string | null;
+  icon: string;
+  url: string;
+  links: SoftwareLink[];
+  images: string[];
+  tags: string[];
+  is_private: number;
+  sort_order: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const softwareApi = {
+  getCategories() {
+    return api.get<{ categories: SoftwareCategory[] }>('/software/categories');
+  },
+  createCategory(data: { name: string; icon?: string; isPrivate?: boolean; parentId?: number | null; sortOrder?: number }) {
+    return api.post<{ category: SoftwareCategory }>('/software/categories', data);
+  },
+  updateCategory(id: number, data: { name?: string; icon?: string; isPrivate?: boolean; parentId?: number | null; sortOrder?: number }) {
+    return api.put<{ category: SoftwareCategory }>(`/software/categories/${id}`, data);
+  },
+  deleteCategory(id: number) {
+    return api.delete(`/software/categories/${id}`);
+  },
+  reorderCategories(ids: number[]) {
+    return api.put('/software/categories/reorder', { ids });
+  },
+  getAll(params?: { platform?: string; categoryId?: string | number; q?: string }) {
+    return api.get<{ items: SoftwareItem[] }>('/software', { params });
+  },
+  getById(id: number) {
+    return api.get<{ item: SoftwareItem }>(`/software/${id}`);
+  },
+  create(data: {
+    name: string;
+    summary?: string;
+    description?: string;
+    platforms: SoftwarePlatform[];
+    categoryId?: number | null;
+    icon?: string;
+    url?: string;
+    links?: SoftwareLink[];
+    images?: string[];
+    tags?: string[];
+    isPrivate?: boolean;
+  }) {
+    return api.post<{ item: SoftwareItem }>('/software', data);
+  },
+  update(
+    id: number,
+    data: {
+      name?: string;
+      summary?: string;
+      description?: string;
+      platforms?: SoftwarePlatform[];
+      categoryId?: number | null;
+      icon?: string;
+      url?: string;
+      links?: SoftwareLink[];
+      images?: string[];
+      tags?: string[];
+      isPrivate?: boolean;
+    }
+  ) {
+    return api.put<{ item: SoftwareItem }>(`/software/${id}`, data);
+  },
+  delete(id: number) {
+    return api.delete(`/software/${id}`);
+  },
+  reorder(ids: number[]) {
+    return api.put('/software/reorder', { ids });
+  },
+  uploadImage(file: File) {
+    const fd = new FormData();
+    fd.append('file', file);
+    return api.post<{ url: string; filename: string; mimeType: string; size: number }>('/software/upload', fd, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  aiAnalyze(payload: { name?: string; url?: string }) {
+    return api.post<{
+      source: 'ai' | 'fallback';
+      result: {
+        name: string;
+        summary: string;
+        description: string;
+        categoryId: number | null;
+        categoryName: string | null;
+        platforms: SoftwarePlatform[];
+        tags: string[];
+        icon: string;
+      };
+    }>('/software/ai-analyze', payload, { timeout: 25000 });
+  },
+};
 
 export const backupApi = {
   exportFull() {

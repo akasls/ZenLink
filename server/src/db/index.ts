@@ -132,6 +132,49 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(id DESC);"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS note_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS software_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'AppWindow', sort_order INTEGER NOT NULL DEFAULT 0, is_private INTEGER NOT NULL DEFAULT 0, parent_id INTEGER DEFAULT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (parent_id) REFERENCES software_categories(id) ON DELETE SET NULL);"); } catch {}
+  try { db.run("ALTER TABLE software_categories ADD COLUMN parent_id INTEGER DEFAULT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_categories_sort ON software_categories(is_private, sort_order ASC, id ASC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_categories_parent ON software_categories(parent_id);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS software_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', platforms TEXT NOT NULL DEFAULT '[\"pc\"]', category_id INTEGER, icon TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '[]', images TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', is_private INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (category_id) REFERENCES software_categories(id) ON DELETE SET NULL);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_items_query ON software_items(is_private, category_id, sort_order ASC, created_at DESC);"); } catch {}
+  try { db.run("ALTER TABLE image_host_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_deleted ON image_host_items(deleted_at);"); } catch {}
+  try { db.run("ALTER TABLE clipboard_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE clipboard_items ADD COLUMN share_code TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE clipboard_items ADD COLUMN share_password TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE clipboard_items ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_deleted ON clipboard_items(deleted_at);"); } catch {}
+  try { db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_clipboard_share_code ON clipboard_items(share_code) WHERE share_code IS NOT NULL;"); } catch {}
+
+  // 首次初始化默认软件推荐分类（仅执行一次，用户删除后不会重复重建）
+  try {
+    const flagRes = db.exec("SELECT value FROM system_settings WHERE key = 'software_categories_seeded'");
+    const alreadySeeded = flagRes.length > 0 && flagRes[0].values.length > 0 && flagRes[0].values[0][0] === 'true';
+    const countRes = db.exec('SELECT COUNT(*) FROM software_categories');
+    const existingCount = countRes.length > 0 ? Number(countRes[0].values[0][0] || 0) : 0;
+    if (!alreadySeeded && existingCount === 0) {
+      const defaultSoftwareCats: Array<[string, string, number]> = [
+        ['效率办公', 'Briefcase', 1],
+        ['系统工具', 'Wrench', 2],
+        ['开发编程', 'Code', 3],
+        ['影音娱乐', 'PlayCircle', 4],
+        ['网络工具', 'Globe', 5],
+        ['设计创意', 'Palette', 6],
+        ['安全隐私', 'ShieldCheck', 7],
+        ['其他精选', 'Sparkles', 8],
+      ];
+      for (const [name, icon, sortOrder] of defaultSoftwareCats) {
+        db.run(
+          'INSERT INTO software_categories (name, icon, sort_order, is_private) VALUES (?, ?, ?, 0)',
+          [name, icon, sortOrder]
+        );
+      }
+      db.run(
+        "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('software_categories_seeded', 'true')"
+      );
+    }
+  } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);
@@ -234,6 +277,20 @@ export function flushAndCloseDatabase(): void {
  */
 export function getDb(): SqlJsDatabase {
   return db;
+}
+
+/**
+ * 读取系统常规设置中的回收站保留天数（1~365，默认 30 天），供书签/笔记/图床/剪贴板统一使用
+ */
+export function getTrashRetentionDays(): number {
+  try {
+    const row = dbHelper.get("SELECT value FROM system_settings WHERE key = 'trash_retention_days'") as
+      | { value?: string }
+      | undefined;
+    const n = Number(row?.value);
+    if (Number.isInteger(n) && n >= 1 && n <= 365) return n;
+  } catch {}
+  return 30;
 }
 
 /**

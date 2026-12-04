@@ -4,7 +4,7 @@ import { join, dirname, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, readdirSync, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
-import dbHelper, { saveDatabase } from '../db/index.js';
+import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
@@ -724,8 +724,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   // ==================== 书签 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
 
   function purgeExpiredBookmarkTrash(): number {
+    const days = getTrashRetentionDays();
     const res = dbHelper.run(
-      `DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-30 days')`
+      `DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
+      [days]
     );
     if (res.changes > 0) saveDatabase();
     return res.changes;

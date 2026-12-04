@@ -1,8 +1,8 @@
 import crypto from 'crypto';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { resolve, sep, extname } from 'path';
+import { resolve, extname } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
 import { bumpCacheVersion } from '../utils/cache.js';
+import { saveClipboardAsset } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText, fetchSiteMeta } from './meta-scraper.js';
 import {
   getRawNotifySettings,
@@ -108,12 +108,9 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
       const buf = await getBoundedResponseBuffer(binRes, MAX_TG_FILE_BYTES);
       const { mime, ext, isImage } = sniffSafeTgMedia(buf, origName);
 
-      if (!existsSync(CLIPBOARD_DIR)) mkdirSync(CLIPBOARD_DIR, { recursive: true });
       const id = crypto.randomUUID();
       const storageKey = `${id}${ext}`;
-      const fullPath = resolve(CLIPBOARD_DIR, storageKey);
-      if (!fullPath.startsWith(CLIPBOARD_DIR + sep)) return '❌ 存储路径非法';
-      writeFileSync(fullPath, buf, { mode: 0o600 });
+      await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
 
       const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
       dbHelper.run(
@@ -122,10 +119,10 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
         [id, isImage ? 'image' : 'file', rawText.slice(0, 100) || origName, origName, storageKey, mime, buf.length, expiresAt]
       );
       saveDatabase();
-      recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `存入云剪贴板文件 ${origName}` });
-      return `✅ 已同步至云剪贴板（24h 有效）：${origName}`;
+      recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `存入闪传文件 ${origName}` });
+      return `✅ 已同步至闪传（24h 有效）：${origName}`;
     } catch {
-      return '❌ 同步媒体至云剪贴板失败（文件过大或网络超时）';
+      return '❌ 同步媒体至闪传失败（文件过大或网络超时）';
     }
   }
 
@@ -172,8 +169,8 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
       [id, title, content, Buffer.byteLength(content, 'utf8'), expiresAt]
     );
     saveDatabase();
-    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入云剪贴板文本` });
-    return `📋 已同步至云剪贴板（24h 有效）：${title}`;
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入闪传文本` });
+    return `📋 已同步至闪传（24h 有效）：${title}`;
   }
 
   // 6. 直接发链接 或 /bm /bm-p 收藏书签

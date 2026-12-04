@@ -38,7 +38,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:open': [val: boolean];
-  navigate: [view: 'home' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard' | 'admin'];
+  navigate: [view: 'home' | 'software' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard' | 'admin'];
   openNote: [note: any];
   openAddBookmark: [];
 }>();
@@ -110,6 +110,18 @@ const quickActions = computed<CommandItem[]>(() => {
       },
     },
   ];
+  if (siteStore.enableSoftware) {
+    list.push({
+      id: 'act-software',
+      group: 'actions',
+      title: '前往软件推荐 (PC / 安卓 / iOS)',
+      subtitle: '快捷键 ⌘7 / Ctrl+7',
+      run: () => {
+        emit('navigate', 'software');
+        close();
+      },
+    });
+  }
   if (authStore.isLoggedIn) {
     list.push({
       id: 'act-add-bm',
@@ -173,7 +185,7 @@ const quickActions = computed<CommandItem[]>(() => {
       list.push({
         id: 'act-clipboard',
         group: 'actions',
-        title: '前往云剪贴板 / 临时闪传',
+        title: '前往闪传',
         subtitle: '快捷键 ⌘6 / Ctrl+6',
         run: () => {
           emit('navigate', 'clipboard');
@@ -294,13 +306,13 @@ const results = computed<CommandItem[]>(() => {
         id: `clip-${c.id}`,
         group: 'clipboard',
         title: c.title || (c.type === 'text' ? c.content.slice(0, 40) : c.filename),
-        subtitle: c.type === 'text' ? c.content.slice(0, 60) : '点击打开云剪贴板',
+        subtitle: c.type === 'text' ? c.content.slice(0, 60) : '点击打开闪传',
         badge: '闪传',
         run: async () => {
           if (c.type === 'text' && c.content) {
             try {
               await navigator.clipboard.writeText(c.content);
-              toast.success('已直接复制云剪贴板内容');
+              toast.success('已直接复制闪传内容');
             } catch {
               emit('navigate', 'clipboard');
             }
@@ -347,10 +359,10 @@ function handleKeydown(e: KeyboardEvent) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="w-[calc(100%-2rem)] max-w-[540px] p-0 gap-0 overflow-hidden">
+    <DialogContent hide-close class="w-[calc(100%-2rem)] max-w-[540px] p-0 gap-0 overflow-hidden">
       <DialogHeader class="sr-only">
         <DialogTitle>全局快速搜索与命令面板</DialogTitle>
-        <DialogDescription>跨模块搜索书签、笔记、待办、云剪贴板与快捷操作</DialogDescription>
+        <DialogDescription>跨模块搜索书签、笔记、待办、闪传与快捷操作</DialogDescription>
       </DialogHeader>
 
       <div class="flex items-center border-b border-border px-3.5 h-12 gap-2.5">
@@ -359,7 +371,7 @@ function handleKeydown(e: KeyboardEvent) {
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="搜索书签、笔记、待办、云剪贴板或输入命令..."
+          placeholder="搜索书签、笔记、待办、闪传或输入命令..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />

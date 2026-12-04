@@ -1,10 +1,13 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'fs';
-import { resolve, sep, extname } from 'path';
-import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import bcrypt from 'bcryptjs';
+import { existsSync, mkdirSync } from 'fs';
+import { resolve, extname } from 'path';
+import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+import { saveClipboardAsset, readClipboardAsset, deleteClipboardAsset } from '../utils/s3.js';
 
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
 if (!existsSync(CLIPBOARD_DIR)) {
@@ -13,8 +16,10 @@ if (!existsSync(CLIPBOARD_DIR)) {
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SAFE_STORAGE_KEY_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]{1,10})?$/i;
+const SHARE_CODE_RE = /^[a-zA-Z0-9]{6,24}$/;
 const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB
 const MAX_ACTIVE_ITEMS = 500;
+const CLIP_SHARE_COOKIE = 'clip_share_access';
 
 const SAFE_INLINE_IMAGE_MIMES = new Set([
   'image/png',
@@ -25,6 +30,16 @@ const SAFE_INLINE_IMAGE_MIMES = new Set([
   'image/bmp',
   'image/x-icon',
 ]);
+
+export interface ClipboardAttachment {
+  id: string;
+  filename: string;
+  storageKey: string;
+  mimeType: string;
+  size: number;
+  isImage: boolean;
+  url: string;
+}
 
 function sniffClipboardMime(buffer: Buffer, claimedMime: string, filename: string): { mime: string; isImage: boolean } {
   const ext = extname(filename || '').toLowerCase().replace(/^\./, '');
@@ -70,11 +85,35 @@ function sniffClipboardMime(buffer: Buffer, claimedMime: string, filename: strin
 
 function removePhysicalFile(storageKey: string): void {
   if (!storageKey || !SAFE_STORAGE_KEY_RE.test(storageKey)) return;
-  const full = resolve(CLIPBOARD_DIR, storageKey);
-  if (!full.startsWith(CLIPBOARD_DIR + sep)) return;
+  deleteClipboardAsset(storageKey, CLIPBOARD_DIR);
+}
+
+function parseAttachments(raw: unknown): ClipboardAttachment[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
   try {
-    if (existsSync(full)) unlinkSync(full);
-  } catch {}
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((a) => a && typeof a.storageKey === 'string' && SAFE_STORAGE_KEY_RE.test(a.storageKey))
+      .map((a) => ({
+        id: String(a.id || a.storageKey),
+        filename: String(a.filename || a.storageKey).slice(0, 160),
+        storageKey: String(a.storageKey),
+        mimeType: String(a.mimeType || 'application/octet-stream'),
+        size: Number(a.size || 0),
+        isImage: Boolean(a.isImage),
+        url: `/api/clipboard/asset/${a.storageKey}`,
+      }));
+  } catch {
+    return [];
+  }
+}
+
+function removeItemPhysicalFiles(row: { storage_key?: string; attachments?: string }): void {
+  if (row.storage_key) removePhysicalFile(row.storage_key);
+  for (const att of parseAttachments(row.attachments)) {
+    removePhysicalFile(att.storageKey);
+  }
 }
 
 function computeExpiresAt(ttlMinutes?: number | null): string | null {
@@ -83,40 +122,69 @@ function computeExpiresAt(ttlMinutes?: number | null): string | null {
   return new Date(Date.now() + clamped * 60 * 1000).toISOString();
 }
 
+function generateShareCode(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = crypto.randomBytes(8);
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    out += chars[bytes[i] % chars.length];
+  }
+  return out;
+}
+
 export function purgeExpiredClipboardItems(): number {
-  const rows = dbHelper.all(
-    'SELECT id, storage_key, expires_at FROM clipboard_items WHERE expires_at IS NOT NULL'
-  ) as Array<{ id: string; storage_key: string; expires_at: string }>;
   const now = Date.now();
   let removed = 0;
-  for (const r of rows) {
+
+  // 1. 清理到达 TTL 过期时间的条目
+  const expRows = dbHelper.all(
+    'SELECT id, storage_key, attachments, expires_at FROM clipboard_items WHERE expires_at IS NOT NULL'
+  ) as Array<{ id: string; storage_key: string; attachments?: string; expires_at: string }>;
+  for (const r of expRows) {
     const expMs = new Date(r.expires_at).getTime();
     if (Number.isFinite(expMs) && expMs <= now) {
-      if (r.storage_key) removePhysicalFile(r.storage_key);
+      removeItemPhysicalFiles(r);
       dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [r.id]);
       removed++;
     }
   }
+
+  // 2. 清理回收站内超过系统设定保留天数的条目
+  const days = getTrashRetentionDays();
+  const trashRows = dbHelper.all(
+    `SELECT id, storage_key, attachments FROM clipboard_items
+      WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
+    [days]
+  ) as Array<{ id: string; storage_key: string; attachments?: string }>;
+  for (const r of trashRows) {
+    removeItemPhysicalFiles(r);
+    dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [r.id]);
+    removed++;
+  }
+
   if (removed > 0) saveDatabase();
   return removed;
 }
 
 function enforceClipboardQuota(): void {
-  const cntRow = dbHelper.get('SELECT COUNT(*) as cnt FROM clipboard_items') as { cnt?: number } | undefined;
+  const cntRow = dbHelper.get('SELECT COUNT(*) as cnt FROM clipboard_items WHERE deleted_at IS NULL') as
+    | { cnt?: number }
+    | undefined;
   const total = Number(cntRow?.cnt || 0);
   if (total < MAX_ACTIVE_ITEMS) return;
   const overflow = total - MAX_ACTIVE_ITEMS + 1;
   const victims = dbHelper.all(
-    'SELECT id, storage_key FROM clipboard_items WHERE is_pinned = 0 ORDER BY created_at ASC LIMIT ?',
+    'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NULL AND is_pinned = 0 ORDER BY created_at ASC LIMIT ?',
     [overflow]
-  ) as Array<{ id: string; storage_key: string }>;
+  ) as Array<{ id: string; storage_key: string; attachments?: string }>;
   for (const v of victims) {
-    if (v.storage_key) removePhysicalFile(v.storage_key);
+    removeItemPhysicalFiles(v);
     dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [v.id]);
   }
 }
 
-function serializeClipboardRow(row: any) {
+function serializeClipboardRow(row: any, forPublic = false) {
+  const attachments = parseAttachments(row.attachments);
   return {
     id: String(row.id),
     type: row.type === 'image' || row.type === 'file' ? row.type : 'text',
@@ -127,26 +195,107 @@ function serializeClipboardRow(row: any) {
     size: Number(row.size || 0),
     isPinned: !!row.is_pinned,
     expiresAt: row.expires_at || null,
+    deletedAt: row.deleted_at || null,
     createdAt: row.created_at,
     fileUrl: row.storage_key ? `/api/clipboard/file/${row.id}` : null,
+    attachments,
+    shareCode: forPublic ? undefined : (row.share_code || null),
+    hasSharePassword: forPublic ? undefined : Boolean(row.share_password),
   };
 }
 
+const attachmentInputSchema = z.object({
+  id: z.string().max(80).optional(),
+  filename: z.string().min(1).max(160),
+  storageKey: z.string().regex(SAFE_STORAGE_KEY_RE, '非法附件标识'),
+  mimeType: z.string().max(100),
+  size: z.number().int().min(0).max(MAX_UPLOAD_BYTES),
+  isImage: z.boolean(),
+});
+
 const createTextSchema = z.object({
-  content: z.string().min(1, '内容不能为空').max(200_000, '单条剪贴板文本最多 200KB'),
+  content: z.string().max(200_000, '单条剪贴板文本最多 200KB').optional().default(''),
   title: z.string().trim().max(120).optional().default(''),
-  ttlMinutes: z.number().int().min(0).max(30 * 24 * 60).optional().default(1440),
+  ttlMinutes: z.number().int().min(0).max(30 * 24 * 60).optional().default(0), // 默认永不过期
   isPinned: z.boolean().optional().default(false),
+  attachments: z.array(attachmentInputSchema).max(12).optional().default([]),
 });
 
 const updateItemSchema = z.object({
   title: z.string().trim().max(120).optional(),
+  content: z.string().max(200_000).optional(),
   isPinned: z.boolean().optional(),
   ttlMinutes: z.number().int().min(0).max(30 * 24 * 60).nullable().optional(),
+  expiresAt: z.string().max(64).nullable().optional(),
+  attachments: z.array(attachmentInputSchema).max(12).optional(),
 });
 
+const shareConfigSchema = z.object({
+  password: z.string().max(64).optional().default(''),
+});
+
+// 分享密码防爆破 IP 限流
+const verifyAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
+
+function checkVerifyRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const entry = verifyAttemptsByIp.get(ip);
+  if (!entry || entry.resetAt <= now) {
+    verifyAttemptsByIp.set(ip, { count: 1, resetAt: now + 5 * 60 * 1000 });
+    return true;
+  }
+  if (entry.count >= 12) return false;
+  entry.count++;
+  return true;
+}
+
+let cachedClipShareHmacKey: Buffer | null = null;
+
+function getShareHmacKey(): Buffer {
+  if (cachedClipShareHmacKey) return cachedClipShareHmacKey;
+  const row = dbHelper.get("SELECT value FROM system_settings WHERE key = 'internal_clip_share_secret'") as
+    | { value?: string }
+    | undefined;
+  let secret = String(row?.value || '').trim();
+  if (secret.length < 32) {
+    secret = crypto.randomBytes(32).toString('hex');
+    dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('internal_clip_share_secret', ?)", [
+      secret,
+    ]);
+    saveDatabase();
+  }
+  cachedClipShareHmacKey = crypto.createHash('sha256').update(`zenlink-clip-share:${secret}`).digest();
+  return cachedClipShareHmacKey;
+}
+
+function signShareCookie(shareCode: string, ttlSeconds = 6 * 3600): string {
+  const exp = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const payload = `${shareCode}.${exp}`;
+  const sig = crypto.createHmac('sha256', getShareHmacKey()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function getAuthorizedShareCodeFromCookie(_fastify: FastifyInstance, request: FastifyRequest): string | null {
+  try {
+    const raw = (request.cookies as any)?.[CLIP_SHARE_COOKIE];
+    if (!raw || typeof raw !== 'string') return null;
+    const parts = raw.split('.');
+    if (parts.length !== 3) return null;
+    const [shareCode, expStr, sig] = parts;
+    if (!SHARE_CODE_RE.test(shareCode)) return null;
+    const exp = Number(expStr);
+    if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return null;
+    const expected = crypto.createHmac('sha256', getShareHmacKey()).update(`${shareCode}.${expStr}`).digest('base64url');
+    const a = Buffer.from(sig);
+    const b = Buffer.from(expected);
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+    return shareCode;
+  } catch {}
+  return null;
+}
+
 export default async function clipboardRoutes(fastify: FastifyInstance): Promise<void> {
-  // 后台每 5 分钟自动清理过期剪贴板条目与临时文件
+  // 后台每 5 分钟自动清理过期剪贴板条目与超期回收站
   if (process.env.NODE_ENV !== 'test') {
     const timer = setInterval(() => {
       try {
@@ -156,49 +305,82 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     if (timer.unref) timer.unref();
   }
 
-  // 1. 获取云剪贴板列表（自动先清理过期项）
+  // 1. 获取云剪贴板有效列表（自动先清理过期项）
   fastify.get('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
     purgeExpiredClipboardItems();
     const q = (request.query || {}) as { type?: string; search?: string };
     const rows = dbHelper.all(
-      'SELECT * FROM clipboard_items ORDER BY is_pinned DESC, created_at DESC'
+      'SELECT * FROM clipboard_items WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC'
     );
     const search = String(q.search || '').trim().toLowerCase();
     const typeFilter = q.type === 'text' || q.type === 'image' || q.type === 'file' ? q.type : 'all';
 
     const items = rows
-      .map(serializeClipboardRow)
+      .map((r) => serializeClipboardRow(r))
       .filter((item) => {
-        if (typeFilter !== 'all' && item.type !== typeFilter) return false;
+        if (typeFilter !== 'all') {
+          if (typeFilter === 'image') {
+            const hasImg = item.type === 'image' || item.attachments.some((a) => a.isImage);
+            if (!hasImg) return false;
+          } else if (typeFilter === 'file') {
+            const hasFile = item.type === 'file' || item.attachments.some((a) => !a.isImage);
+            if (!hasFile) return false;
+          } else if (item.type !== typeFilter) {
+            return false;
+          }
+        }
         if (!search) return true;
         return (
           item.title.toLowerCase().includes(search) ||
           item.content.toLowerCase().includes(search) ||
-          item.filename.toLowerCase().includes(search)
+          item.filename.toLowerCase().includes(search) ||
+          item.attachments.some((a) => a.filename.toLowerCase().includes(search))
         );
       });
 
     return { items };
   });
 
-  // 2. 新建文本 / 代码片段
+  // 1.5 回收站列表
+  fastify.get('/api/clipboard/trash', { preHandler: [requireAuth] }, async () => {
+    purgeExpiredClipboardItems();
+    const rows = dbHelper.all(
+      'SELECT * FROM clipboard_items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC'
+    );
+    return { items: rows.map((r) => serializeClipboardRow(r)), retentionDays: getTrashRetentionDays() };
+  });
+
+  // 2. 新建文本 / Markdown / 图文混排消息（默认永不过期）
   fastify.post('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = createTextSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
     }
+    const { content, title, ttlMinutes, isPinned, attachments } = parsed.data;
+    if (!content.trim() && attachments.length === 0) {
+      return reply.status(400).send({ error: '内容与附件不能同时为空' });
+    }
     purgeExpiredClipboardItems();
     enforceClipboardQuota();
 
-    const { content, title, ttlMinutes, isPinned } = parsed.data;
     const id = crypto.randomUUID();
     const expiresAt = computeExpiresAt(ttlMinutes);
-    const size = Buffer.byteLength(content, 'utf8');
+    const normalizedAttachments: ClipboardAttachment[] = attachments.map((a) => ({
+      id: a.id || a.storageKey,
+      filename: a.filename,
+      storageKey: a.storageKey,
+      mimeType: a.mimeType,
+      size: a.size,
+      isImage: a.isImage,
+      url: `/api/clipboard/asset/${a.storageKey}`,
+    }));
+    const size =
+      Buffer.byteLength(content, 'utf8') + normalizedAttachments.reduce((acc, a) => acc + a.size, 0);
 
     dbHelper.run(
-      `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
-       VALUES (?, 'text', ?, ?, '', '', 'text/plain', ?, ?, ?)`,
-      [id, title, content, size, isPinned ? 1 : 0, expiresAt]
+      `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments)
+       VALUES (?, 'text', ?, ?, '', '', 'text/markdown', ?, ?, ?, ?)`,
+      [id, title, content, size, isPinned ? 1 : 0, expiresAt, JSON.stringify(normalizedAttachments)]
     );
     saveDatabase();
 
@@ -206,7 +388,55 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     return reply.status(201).send({ item: serializeClipboardRow(row) });
   });
 
-  // 3. 上传临时图片 / 文件至云剪贴板
+  // 2.5 上传待附带图片/文件资源（供编辑框图文混排使用）
+  fastify.post(
+    '/api/clipboard/upload-asset',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const file = await (request as any).file();
+      if (!file) {
+        return reply.status(400).send({ error: '请选择要上传的图片或文件' });
+      }
+      const buf: Buffer = await file.toBuffer();
+      if (!buf || buf.length === 0) {
+        return reply.status(400).send({ error: '文件内容为空' });
+      }
+      if (buf.length > MAX_UPLOAD_BYTES) {
+        return reply.status(413).send({ error: '单个文件大小不能超过 20MB' });
+      }
+
+      const origName = String(file.filename || 'clipboard_file.bin').replace(/[\r\n\\/:*?"<>|]/g, '_').slice(0, 160);
+      const { mime, isImage } = sniffClipboardMime(buf, file.mimetype || '', origName);
+      const rawExt = extname(origName).toLowerCase().replace(/[^a-z0-9.]/g, '').slice(0, 10);
+      const safeExt =
+        isImage && rawExt
+          ? rawExt
+          : rawExt && !['.html', '.htm', '.xhtml', '.svg', '.svgz', '.js', '.mjs', '.cjs'].includes(rawExt)
+            ? rawExt
+            : '.bin';
+
+      const id = crypto.randomUUID();
+      const storageKey = `${id}${safeExt}`;
+      try {
+        await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
+      } catch (err: any) {
+        return reply.status(500).send({ error: err?.message || '保存附件失败' });
+      }
+
+      const asset: ClipboardAttachment = {
+        id,
+        filename: origName,
+        storageKey,
+        mimeType: mime,
+        size: buf.length,
+        isImage,
+        url: `/api/clipboard/asset/${storageKey}`,
+      };
+      return reply.status(201).send({ asset });
+    }
+  );
+
+  // 3. 直接上传独立图片 / 文件至云剪贴板（兼容旧调用与扩展，默认永不过期）
   fastify.post('/api/clipboard/upload', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const file = await (request as any).file();
     if (!file) {
@@ -224,7 +454,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     enforceClipboardQuota();
 
     const q = (request.query || {}) as { ttlMinutes?: string; title?: string };
-    const ttlNum = q.ttlMinutes !== undefined ? Number(q.ttlMinutes) : 1440;
+    const ttlNum = q.ttlMinutes !== undefined ? Number(q.ttlMinutes) : 0;
     const title = String(q.title || '').trim().slice(0, 120);
 
     const origName = String(file.filename || 'clipboard_file.bin').replace(/[\r\n\\/:*?"<>|]/g, '_').slice(0, 160);
@@ -234,22 +464,18 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       isImage && rawExt
         ? rawExt
         : rawExt && !['.html', '.htm', '.xhtml', '.svg', '.svgz', '.js', '.mjs', '.cjs'].includes(rawExt)
-        ? rawExt
-        : '.bin';
+          ? rawExt
+          : '.bin';
 
     const id = crypto.randomUUID();
     const storageKey = `${id}${safeExt}`;
-    const targetPath = resolve(CLIPBOARD_DIR, storageKey);
-    if (!targetPath.startsWith(CLIPBOARD_DIR + sep)) {
-      return reply.status(400).send({ error: '文件路径非法' });
+    try {
+      await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
+    } catch (err: any) {
+      return reply.status(500).send({ error: err?.message || '保存闪传文件失败' });
     }
 
-    if (!existsSync(CLIPBOARD_DIR)) {
-      mkdirSync(CLIPBOARD_DIR, { recursive: true });
-    }
-    writeFileSync(targetPath, buf, { mode: 0o600 });
-
-    const expiresAt = computeExpiresAt(Number.isFinite(ttlNum) ? ttlNum : 1440);
+    const expiresAt = computeExpiresAt(Number.isFinite(ttlNum) ? ttlNum : 0);
     dbHelper.run(
       `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
        VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?)`,
@@ -261,26 +487,126 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     return reply.status(201).send({ item: serializeClipboardRow(row) });
   });
 
-  // 4. 鉴权访问/下载闪传文件（严格隔离防 XSS）
-  fastify.get('/api/clipboard/file/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  // 3.5 AI 智能整理编辑框文本为清晰 Markdown
+  fastify.post(
+    '/api/clipboard/ai-organize',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const schema = z.object({ content: z.string().min(1, '请先输入要整理的文本').max(50_000) });
+      const parsed = schema.safeParse(request.body || {});
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
+      }
+      const raw = parsed.data.content.trim();
+      const fallbackOrganized = raw
+        .replace(/\r\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n')
+        .split('\n')
+        .map((line) => line.replace(/[ \t]+$/g, ''))
+        .join('\n')
+        .trim();
+
+      if (process.env.NODE_ENV === 'test') {
+        return { source: 'fallback', content: fallbackOrganized };
+      }
+
+      try {
+        const apiKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value?: string } | undefined;
+        if (!apiKeyRow?.value) {
+          return { source: 'fallback', content: fallbackOrganized };
+        }
+        const baseUrlRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'") as { value?: string } | undefined;
+        const writingModelRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'writing_model'") as { value?: string } | undefined;
+        const modelRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'model'") as { value?: string } | undefined;
+        const availableRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'available_models'") as { value?: string } | undefined;
+
+        let availableList: string[] = [];
+        try {
+          if (availableRow?.value) availableList = JSON.parse(availableRow.value);
+        } catch {}
+
+        const cleanBaseUrl = (baseUrlRow?.value || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
+        const chatUrl = cleanBaseUrl.endsWith('/chat/completions')
+          ? cleanBaseUrl
+          : cleanBaseUrl.endsWith('/v1')
+            ? `${cleanBaseUrl}/chat/completions`
+            : `${cleanBaseUrl}/v1/chat/completions`;
+        const model = writingModelRow?.value?.trim() || modelRow?.value?.trim() || availableList[0] || '';
+        if (!model || !isSafeUrl(chatUrl)) {
+          return { source: 'fallback', content: fallbackOrganized };
+        }
+
+        const aiRes = await safeFetch(
+          chatUrl,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${apiKeyRow.value}`,
+            },
+            body: JSON.stringify({
+              model,
+              messages: [
+                {
+                  role: 'system',
+                  content:
+                    '你是一个极简高效的 Markdown 文本整理助手。请将用户发来的杂乱剪贴板内容整理为清晰、易读、结构化的 Markdown（合理使用标题、无序列表、代码块），严格保留原文中的所有 URL、图片链接 ![...](...)、账号参数和关键数据，不要凭空编造内容，也不要输出多余寒暄，直接输出整理后的 Markdown 正文。',
+                },
+                { role: 'user', content: raw },
+              ],
+              temperature: 0.2,
+              max_tokens: 2048,
+            }),
+            signal: AbortSignal.timeout(20000),
+          },
+          0
+        );
+        if (!aiRes.ok) {
+          return { source: 'fallback', content: fallbackOrganized };
+        }
+        const text = await getBoundedResponseText(aiRes, 256 * 1024);
+        const json = JSON.parse(text);
+        const out = String(json?.choices?.[0]?.message?.content || '').trim();
+        if (!out) return { source: 'fallback', content: fallbackOrganized };
+        return { source: 'ai', content: out };
+      } catch {
+        return { source: 'fallback', content: fallbackOrganized };
+      }
+    }
+  );
+
+  // 4. 鉴权/分享访问独立闪传文件（严格隔离防 XSS）
+  fastify.get('/api/clipboard/file/:id', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const { download } = (request.query || {}) as { download?: string };
+    const isAuth = Boolean(request.user);
+
     if (!UUID_REGEX.test(id)) {
-      return reply.status(400).send({ error: '无效的文件 ID' });
+      return reply.status(isAuth ? 400 : 401).send({ error: isAuth ? '无效的文件 ID' : '未授权访问' });
     }
     purgeExpiredClipboardItems();
 
     const row = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ?', [id]);
     if (!row || !row.storage_key || !SAFE_STORAGE_KEY_RE.test(row.storage_key)) {
-      return reply.status(404).send({ error: '文件不存在或已过期销毁' });
+      return reply.status(isAuth ? 404 : 401).send({ error: isAuth ? '文件不存在或已过期销毁' : '未授权访问' });
     }
 
-    const fullPath = resolve(CLIPBOARD_DIR, row.storage_key);
-    if (!fullPath.startsWith(CLIPBOARD_DIR + sep) || !existsSync(fullPath)) {
-      return reply.status(404).send({ error: '本地文件不存在或已被清理' });
+    if (!isAuth) {
+      if (row.deleted_at || !row.share_code) {
+        return reply.status(401).send({ error: '未授权访问' });
+      }
+      if (row.share_password) {
+        const authedCode = getAuthorizedShareCodeFromCookie(fastify, request);
+        if (authedCode !== row.share_code) {
+          return reply.status(401).send({ error: '需要分享密码验证' });
+        }
+      }
     }
 
-    const data = readFileSync(fullPath);
+    const data = await readClipboardAsset(row.storage_key, CLIPBOARD_DIR);
+    if (!data) {
+      return reply.status(404).send({ error: '文件不存在或已被清理' });
+    }
     const isSafeImg = row.type === 'image' && SAFE_INLINE_IMAGE_MIMES.has(row.mime_type) && download !== '1';
     const safeDispName = String(row.filename || row.storage_key).replace(/[\r\n"]/g, '_');
     const asciiFallback = safeDispName.replace(/[^\x20-\x7E]/g, '_') || 'download';
@@ -303,7 +629,160 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       .send(data);
   });
 
-  // 5. 更新置顶状态、标题或有效期
+  // 4.5 访问图文混排内联附件资源（鉴权或有效公开分享可见，严格沙箱防 XSS）
+  fastify.get(
+    '/api/clipboard/asset/:storageKey',
+    { preHandler: [optionalAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { storageKey } = request.params as { storageKey: string };
+      const { download } = (request.query || {}) as { download?: string };
+      const isAuth = Boolean(request.user);
+
+      if (!SAFE_STORAGE_KEY_RE.test(storageKey)) {
+        return reply.status(isAuth ? 400 : 401).send({ error: isAuth ? '非法文件名' : '未授权访问' });
+      }
+
+      if (!isAuth) {
+        purgeExpiredClipboardItems();
+        const sharedRow = dbHelper.get(
+          `SELECT share_code, share_password FROM clipboard_items
+            WHERE deleted_at IS NULL AND share_code IS NOT NULL
+              AND (attachments LIKE ? OR content LIKE ?)
+            LIMIT 1`,
+          [`%${storageKey}%`, `%${storageKey}%`]
+        ) as { share_code?: string; share_password?: string | null } | undefined;
+
+        if (!sharedRow || !sharedRow.share_code) {
+          return reply.status(401).send({ error: '未授权访问' });
+        }
+        if (sharedRow.share_password) {
+          const authedCode = getAuthorizedShareCodeFromCookie(fastify, request);
+          if (authedCode !== sharedRow.share_code) {
+            return reply.status(401).send({ error: '需要分享密码验证' });
+          }
+        }
+      }
+
+      const data = await readClipboardAsset(storageKey, CLIPBOARD_DIR);
+      if (!data) {
+        return reply.status(404).send({ error: '附件不存在或已过期销毁' });
+      }
+      const { mime, isImage } = sniffClipboardMime(data, '', storageKey);
+      const isSafeImg = isImage && SAFE_INLINE_IMAGE_MIMES.has(mime) && download !== '1';
+
+      reply
+        .header('X-Content-Type-Options', 'nosniff')
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .header('Cache-Control', 'private, no-store');
+
+      if (isSafeImg) {
+        return reply.header('Content-Type', mime).send(data);
+      }
+      return reply
+        .header('Content-Type', 'application/octet-stream')
+        .header('Content-Disposition', `attachment; filename="${storageKey}"`)
+        .send(data);
+    }
+  );
+
+  // 5. 公开分享管理（生成/更新/取消，支持可选密码）
+  fastify.post(
+    '/api/clipboard/:id/share',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
+      const parsed = shareConfigSchema.safeParse(request.body || {});
+      if (!parsed.success) return reply.status(400).send({ error: '分享参数无效' });
+
+      const existing = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ? AND deleted_at IS NULL', [id]);
+      if (!existing) return reply.status(404).send({ error: '剪贴板条目不存在' });
+
+      const rawPwd = parsed.data.password.trim();
+      if (rawPwd && rawPwd.length < 4) {
+        return reply.status(400).send({ error: '分享访问密码长度至少 4 位' });
+      }
+
+      const shareCode = existing.share_code || generateShareCode();
+      const passwordHash = rawPwd ? bcrypt.hashSync(rawPwd, 10) : null;
+
+      dbHelper.run(
+        'UPDATE clipboard_items SET share_code = ?, share_password = ? WHERE id = ?',
+        [shareCode, passwordHash, id]
+      );
+      saveDatabase();
+
+      return { shareCode, hasPassword: Boolean(passwordHash) };
+    }
+  );
+
+  fastify.delete(
+    '/api/clipboard/:id/share',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
+      dbHelper.run('UPDATE clipboard_items SET share_code = NULL, share_password = NULL WHERE id = ?', [id]);
+      saveDatabase();
+      return { success: true };
+    }
+  );
+
+  // 5.5 匿名/公开查看云剪贴板分享（验密前绝不泄露内容）
+  fastify.get('/api/clipboard/public/:code', async (request: FastifyRequest, reply: FastifyReply) => {
+    const { code } = request.params as { code: string };
+    if (!SHARE_CODE_RE.test(code)) return reply.status(404).send({ error: '分享链接无效或已失效' });
+    purgeExpiredClipboardItems();
+
+    const row = dbHelper.get(
+      'SELECT * FROM clipboard_items WHERE share_code = ? AND deleted_at IS NULL',
+      [code]
+    );
+    if (!row) return reply.status(404).send({ error: '分享链接不存在或已取消' });
+
+    if (row.share_password) {
+      const authedCode = getAuthorizedShareCodeFromCookie(fastify, request);
+      if (authedCode !== code) {
+        return { needPassword: true, createdAt: row.created_at };
+      }
+    }
+
+    return { needPassword: false, item: serializeClipboardRow(row, true) };
+  });
+
+  fastify.post('/api/clipboard/public/:code/verify', async (request: FastifyRequest, reply: FastifyReply) => {
+    const { code } = request.params as { code: string };
+    if (!SHARE_CODE_RE.test(code)) return reply.status(404).send({ error: '分享链接无效' });
+    if (!checkVerifyRateLimit(request.ip || 'unknown')) {
+      return reply.status(429).send({ error: '密码尝试次数过多，请稍后再试' });
+    }
+    const schema = z.object({ password: z.string().min(1).max(64) });
+    const parsed = schema.safeParse(request.body || {});
+    if (!parsed.success) return reply.status(400).send({ error: '请输入访问密码' });
+
+    purgeExpiredClipboardItems();
+    const row = dbHelper.get(
+      'SELECT * FROM clipboard_items WHERE share_code = ? AND deleted_at IS NULL',
+      [code]
+    );
+    if (!row || !row.share_password) return reply.status(404).send({ error: '分享不存在或未设置密码' });
+
+    const ok = bcrypt.compareSync(parsed.data.password.trim(), String(row.share_password));
+    if (!ok) return reply.status(401).send({ error: '访问密码错误' });
+
+    const scopeToken = signShareCookie(code, 6 * 3600);
+    reply.setCookie(CLIP_SHARE_COOKIE, scopeToken, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: request.protocol === 'https',
+      path: '/',
+      maxAge: 6 * 3600,
+    });
+
+    return { item: serializeClipboardRow(row, true) };
+  });
+
+  // 6. 更新置顶状态、内容或有效期
   fastify.put('/api/clipboard/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
@@ -313,19 +792,56 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
     }
-    const existing = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ?', [id]);
+    const existing = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ? AND deleted_at IS NULL', [id]);
     if (!existing) {
       return reply.status(404).send({ error: '剪贴板条目不存在' });
     }
 
     const nextTitle = parsed.data.title !== undefined ? parsed.data.title : existing.title;
+    const nextContent = parsed.data.content !== undefined ? parsed.data.content : existing.content;
     const nextPinned = parsed.data.isPinned !== undefined ? (parsed.data.isPinned ? 1 : 0) : existing.is_pinned;
-    const nextExpires =
-      parsed.data.ttlMinutes !== undefined ? computeExpiresAt(parsed.data.ttlMinutes) : existing.expires_at;
+
+    let nextExpires: string | null = existing.expires_at;
+    if (parsed.data.expiresAt !== undefined) {
+      if (parsed.data.expiresAt === null || parsed.data.expiresAt.trim() === '') {
+        nextExpires = null;
+      } else {
+        const dt = new Date(parsed.data.expiresAt);
+        if (Number.isNaN(dt.getTime())) {
+          return reply.status(400).send({ error: '无效的到期时间格式' });
+        }
+        nextExpires = dt.toISOString();
+      }
+    } else if (parsed.data.ttlMinutes !== undefined) {
+      nextExpires = computeExpiresAt(parsed.data.ttlMinutes);
+    }
+
+    let nextAttachmentsJson: string = existing.attachments || '[]';
+    let nextSize: number = Number(existing.size || 0);
+    if (parsed.data.attachments !== undefined) {
+      const normalizedAttachments: ClipboardAttachment[] = parsed.data.attachments.map((a) => ({
+        id: a.id || a.storageKey,
+        filename: a.filename,
+        storageKey: a.storageKey,
+        mimeType: a.mimeType,
+        size: a.size,
+        isImage: a.isImage,
+        url: `/api/clipboard/asset/${a.storageKey}`,
+      }));
+      nextAttachmentsJson = JSON.stringify(normalizedAttachments);
+      nextSize =
+        Buffer.byteLength(nextContent, 'utf8') +
+        normalizedAttachments.reduce((acc, a) => acc + a.size, 0);
+    } else if (parsed.data.content !== undefined && existing.type === 'text') {
+      const existingAtts = parseAttachments(existing.attachments);
+      nextSize =
+        Buffer.byteLength(nextContent, 'utf8') +
+        existingAtts.reduce((acc, a) => acc + a.size, 0);
+    }
 
     dbHelper.run(
-      'UPDATE clipboard_items SET title = ?, is_pinned = ?, expires_at = ? WHERE id = ?',
-      [nextTitle, nextPinned, nextExpires, id]
+      'UPDATE clipboard_items SET title = ?, content = ?, is_pinned = ?, expires_at = ?, attachments = ?, size = ? WHERE id = ?',
+      [nextTitle, nextContent, nextPinned, nextExpires, nextAttachmentsJson, nextSize, id]
     );
     saveDatabase();
 
@@ -333,33 +849,75 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     return { item: serializeClipboardRow(updated) };
   });
 
-  // 6. 删除单条记录及文件
+  // 7. 软删除单条记录至回收站（立即吊销外链分享）
   fastify.delete('/api/clipboard/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的条目 ID' });
     }
-    const existing = dbHelper.get('SELECT id, storage_key FROM clipboard_items WHERE id = ?', [id]);
+    const existing = dbHelper.get('SELECT id FROM clipboard_items WHERE id = ? AND deleted_at IS NULL', [id]);
     if (!existing) {
       return reply.status(404).send({ error: '剪贴板条目不存在' });
     }
-    if (existing.storage_key) removePhysicalFile(existing.storage_key);
-    dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [id]);
+    dbHelper.run(
+      `UPDATE clipboard_items SET deleted_at = datetime('now'), share_code = NULL, share_password = NULL WHERE id = ?`,
+      [id]
+    );
     saveDatabase();
     return { success: true };
   });
 
-  // 7. 清空所有非置顶临时条目
-  fastify.delete('/api/clipboard', { preHandler: [requireAuth] }, async () => {
-    const rows = dbHelper.all('SELECT id, storage_key FROM clipboard_items WHERE is_pinned = 0') as Array<{
-      id: string;
-      storage_key: string;
-    }>;
-    for (const r of rows) {
-      if (r.storage_key) removePhysicalFile(r.storage_key);
+  // 7.5 回收站恢复 / 彻底删除 / 清空回收站
+  fastify.post(
+    '/api/clipboard/:id/restore',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
+      const existing = dbHelper.get('SELECT id FROM clipboard_items WHERE id = ? AND deleted_at IS NOT NULL', [id]);
+      if (!existing) return reply.status(404).send({ error: '回收站中未找到该条目' });
+      dbHelper.run('UPDATE clipboard_items SET deleted_at = NULL WHERE id = ?', [id]);
+      saveDatabase();
+      const row = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ?', [id]);
+      return { success: true, item: serializeClipboardRow(row) };
     }
-    dbHelper.run('DELETE FROM clipboard_items WHERE is_pinned = 0');
+  );
+
+  fastify.delete(
+    '/api/clipboard/:id/permanent',
+    { preHandler: [requireAuth] },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = request.params as { id: string };
+      if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
+      const existing = dbHelper.get('SELECT id, storage_key, attachments FROM clipboard_items WHERE id = ?', [id]);
+      if (!existing) return reply.status(404).send({ error: '条目不存在' });
+      removeItemPhysicalFiles(existing);
+      dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [id]);
+      saveDatabase();
+      return { success: true };
+    }
+  );
+
+  fastify.delete('/api/clipboard/trash', { preHandler: [requireAuth] }, async () => {
+    const rows = dbHelper.all(
+      'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NOT NULL'
+    ) as Array<{ id: string; storage_key: string; attachments?: string }>;
+    for (const r of rows) {
+      removeItemPhysicalFiles(r);
+    }
+    dbHelper.run('DELETE FROM clipboard_items WHERE deleted_at IS NOT NULL');
     saveDatabase();
     return { success: true, cleared: rows.length };
+  });
+
+  // 8. 清空所有非置顶条目（软删除移入回收站并吊销分享）
+  fastify.delete('/api/clipboard', { preHandler: [requireAuth] }, async () => {
+    const res = dbHelper.run(
+      `UPDATE clipboard_items
+          SET deleted_at = datetime('now'), share_code = NULL, share_password = NULL
+        WHERE deleted_at IS NULL AND is_pinned = 0`
+    );
+    saveDatabase();
+    return { success: true, cleared: res.changes };
   });
 }
