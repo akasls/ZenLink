@@ -62,17 +62,18 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
     return [
       '🤖 ZenLink 双向极速指令：',
       '• 直接发链接 → 自动收藏至网址导航（/bm-p <链接> 存为私有）',
+      '• /sw <链接或名称> [简介] → 快速收录至软件推荐',
       '• /note <内容> → 快速保存至我的笔记',
       '• /todo <内容> 或 /sub <内容> → 智能解析并创建待办/订阅',
-      '• /clip <内容> → 同步至云剪贴板（24 小时自动销毁）',
-      '• 直接发送图片/文件 → 自动存入云剪贴板跨设备取用',
+      '• /clip [1h|24h|7d] <内容> → 同步至闪传（默认永久，可选时长）',
+      '• 直接发送图片/文件 → 自动存入闪传跨设备取用',
     ].join('\n');
   }
 
-  // 2. 图片 / 文件同步至云剪贴板
+  // 2. 图片 / 文件同步至闪传
   if ((Array.isArray(msg.photo) && msg.photo.length > 0) || (msg.document && msg.document.file_id)) {
     if (process.env.NODE_ENV === 'test') {
-      return '✅ 已收到媒体附件并同步至云剪贴板';
+      return '✅ 已收到媒体附件并同步至闪传';
     }
     const cfg = getRawNotifySettings();
     const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
@@ -112,15 +113,14 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
       const storageKey = `${id}${ext}`;
       await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
 
-      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
       dbHelper.run(
         `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
-         VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?)`,
-        [id, isImage ? 'image' : 'file', rawText.slice(0, 100) || origName, origName, storageKey, mime, buf.length, expiresAt]
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, NULL)`,
+        [id, isImage ? 'image' : 'file', rawText.slice(0, 100) || origName, origName, storageKey, mime, buf.length]
       );
       saveDatabase();
       recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `存入闪传文件 ${origName}` });
-      return `✅ 已同步至闪传（24h 有效）：${origName}`;
+      return `✅ 已同步至闪传（永久有效）：${origName}`;
     } catch {
       return '❌ 同步媒体至闪传失败（文件过大或网络超时）';
     }
@@ -155,22 +155,106 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
     return `✅ 已创建${created.type === 'subscription' ? '订阅提醒' : '待办'}：${created.title}（${timeStr}）`;
   }
 
-  // 5. /clip 快速写入云剪贴板
+  // 5. /clip 快速写入闪传（默认永久，支持可选前缀如 /clip 1h 内容、/clip 24h 内容、/clip 7d 内容）
   const clipMatch = rawText.match(/^\/clip(?:@\w+)?\s+([\s\S]+)$/i);
   if (clipMatch) {
-    const content = clipMatch[1].trim().slice(0, 200_000);
+    let body = clipMatch[1].trim();
+    let expiresAt: string | null = null;
+    let ttlLabel = '永久有效';
+    const ttlPrefix = body.match(/^(\d{1,3})(m|h|d)\s+([\s\S]+)$/i);
+    if (ttlPrefix) {
+      const amount = Number(ttlPrefix[1]);
+      const unit = ttlPrefix[2].toLowerCase();
+      const minutes = unit === 'm' ? amount : unit === 'h' ? amount * 60 : amount * 1440;
+      if (minutes >= 5 && minutes <= 30 * 1440) {
+        expiresAt = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+        ttlLabel = `${amount}${unit} 后销毁`;
+        body = ttlPrefix[3].trim();
+      }
+    }
+    const content = body.slice(0, 200_000);
     if (!content) return '请提供要闪传的文本内容';
     const id = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + 24 * 3600 * 1000).toISOString();
     const title = content.split(/\r?\n/)[0].slice(0, 40) || 'Telegram 闪传';
     dbHelper.run(
       `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
-       VALUES (?, 'text', ?, ?, '', '', 'text/plain', ?, 0, ?)`,
+       VALUES (?, 'text', ?, ?, '', '', 'text/markdown', ?, 0, ?)`,
       [id, title, content, Buffer.byteLength(content, 'utf8'), expiresAt]
     );
     saveDatabase();
-    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入闪传文本` });
-    return `📋 已同步至闪传（24h 有效）：${title}`;
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入闪传文本 (${ttlLabel})` });
+    return `⚡ 已同步至闪传（${ttlLabel}）：${title}`;
+  }
+
+  // 5.5 /sw 快速收录软件推荐
+  const swMatch = rawText.match(/^\/sw(?:@\w+)?\s+([\s\S]+)$/i);
+  if (swMatch) {
+    const rest = swMatch[1].trim();
+    if (!rest) return '请提供软件链接或名称，例如：/sw https://www.voidtools.com/ 极速搜索工具';
+    const urlToken = rest.match(/^(https?:\/\/\S+)(?:\s+([\s\S]+))?$/i);
+    let swUrl = '';
+    let swName = '';
+    let swSummary = '';
+    if (urlToken) {
+      swUrl = urlToken[1].trim();
+      if (!isSafeUrl(swUrl)) {
+        return '❌ 拒绝收录不安全或内网地址';
+      }
+      swSummary = (urlToken[2] || '').trim().slice(0, 240);
+      if (process.env.NODE_ENV !== 'test') {
+        try {
+          const meta = await fetchSiteMeta(swUrl);
+          if (meta.title) swName = meta.title.split(/\s*[-|–—·:：_｜]\s*/)[0].trim().slice(0, 80);
+          if (!swSummary && meta.description) swSummary = meta.description.trim().slice(0, 240);
+        } catch {}
+      }
+      if (!swName) {
+        try {
+          const u = new URL(swUrl);
+          if (/^(?:www\.)?github\.com$/i.test(u.hostname)) {
+            const segs = u.pathname.split('/').filter(Boolean);
+            swName = segs[1] || u.hostname;
+          } else {
+            swName = u.hostname.replace(/^www\./i, '');
+          }
+        } catch {
+          swName = swUrl.slice(0, 40);
+        }
+      }
+    } else {
+      const firstSpace = rest.search(/\s+/);
+      if (firstSpace > 0) {
+        swName = rest.slice(0, firstSpace).trim().slice(0, 80);
+        swSummary = rest.slice(firstSpace).trim().slice(0, 240);
+      } else {
+        swName = rest.slice(0, 80);
+      }
+    }
+
+    const lowerAll = `${swUrl} ${swName} ${swSummary}`.toLowerCase();
+    const platforms: string[] = [];
+    if (/(chromewebstore|addons\.mozilla|microsoftedge|浏览器插件|扩展)/i.test(lowerAll)) platforms.push('extension');
+    if (/(apps\.apple\.com|\bios\b|iphone|ipad|app store)/i.test(lowerAll)) platforms.push('ios');
+    if (/(play\.google\.com|android|安卓|apk)/i.test(lowerAll)) platforms.push('android');
+    if (platforms.length === 0) platforms.push('pc');
+
+    const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM software_items');
+    const sortOrder = Number(maxSort?.max_sort || 0) + 1;
+    const res = dbHelper.run(
+      `INSERT INTO software_items (name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order)
+       VALUES (?, ?, '', ?, NULL, ?, ?, '[]', '[]', '[]', 0, ?)`,
+      [
+        swName,
+        swSummary,
+        JSON.stringify(platforms),
+        swUrl ? `/api/favicon?url=${encodeURIComponent(swUrl)}` : '',
+        swUrl.slice(0, 2048),
+        sortOrder,
+      ]
+    );
+    saveDatabase();
+    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `收录软件推荐 ${swName} (#${res.lastInsertRowid})` });
+    return `📦 已收录至软件推荐：${swName}${swSummary ? ` — ${swSummary.slice(0, 60)}` : ''}`;
   }
 
   // 6. 直接发链接 或 /bm /bm-p 收藏书签

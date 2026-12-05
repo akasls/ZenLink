@@ -82,6 +82,14 @@ function setupContextMenus() {
       }, () => {
         if (chrome.runtime.lastError) {}
       });
+
+      chrome.contextMenus.create({
+        id: 'zenlink_send_clipboard',
+        title: '发送选中内容到 ZenLink 闪传',
+        contexts: ['selection', 'link'],
+      }, () => {
+        if (chrome.runtime.lastError) {}
+      });
     });
   } catch (e) {
     console.error('注册右键菜单失败', e);
@@ -171,6 +179,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
 
+  if (info.menuItemId === 'zenlink_send_clipboard') {
+    const content = String(info.selectionText || info.linkUrl || '').trim();
+    await handleContextSendClipboard(content);
+    return;
+  }
+
   let targetUrl = '';
   let targetTitle = '';
   let targetFavicon = '';
@@ -254,6 +268,40 @@ function notify(title, message) {
     });
   } catch (e) {
     console.log(`[Notification] ${title}: ${message}`);
+  }
+}
+
+// 右键选中文字或链接直接静默发送到 ZenLink 闪传
+async function handleContextSendClipboard(rawContent) {
+  const content = String(rawContent || '').trim();
+  if (!content) {
+    notify('闪传失败', '未获取到选中的文字或链接');
+    return;
+  }
+  const stored = await chrome.storage.local.get(['serverUrl', 'authToken']);
+  const serverUrl = (stored.serverUrl || '').trim().replace(/\/+$/, '');
+  const token = stored.authToken || '';
+  if (!serverUrl || !token || !/^https?:\/\//i.test(serverUrl)) {
+    notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
+    return;
+  }
+  try {
+    const res = await fetch(`${serverUrl}/api/clipboard`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ content: content.slice(0, 200000), ttlMinutes: 0 }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    const preview = content.split(/\r?\n/)[0].trim().slice(0, 48);
+    notify('已发送到 ZenLink 闪传', preview || '已同步至跨设备闪传');
+  } catch (err) {
+    notify('发送到闪传失败', (err && err.message) || '请检查网络连接与登录状态');
   }
 }
 

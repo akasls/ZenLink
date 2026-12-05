@@ -216,6 +216,36 @@ export const bookmarkApi = {
   importData(data: { categories?: any[]; bookmarks: any[]; dedupe?: boolean }) {
     return api.post('/bookmarks/import', data);
   },
+  getDuplicates() {
+    return api.get<{
+      groups: Array<{
+        normalizedUrl: string;
+        count: number;
+        items: Array<{
+          id: number;
+          title: string;
+          url: string;
+          description: string;
+          category_id: number | null;
+          category_name: string | null;
+          is_private: number;
+          created_at: string;
+        }>;
+      }>;
+      totalDuplicateItems: number;
+    }>('/bookmarks/duplicates');
+  },
+  importHtml(data: { html: string; isPrivate?: boolean; dedupe?: boolean }) {
+    return api.post<{
+      success: boolean;
+      summary: {
+        parsed: number;
+        categoriesCreated: number;
+        bookmarksImported: number;
+        bookmarksDeduplicated: number;
+      };
+    }>('/bookmarks/import-html', data, { timeout: 60000 });
+  },
 };
 
 // ==================== Categories API ====================
@@ -303,6 +333,20 @@ export const noteApi = {
   },
   getShares(id: number) {
     return api.get(`/notes/${id}/shares`);
+  },
+  getAllShares() {
+    return api.get<{
+      shares: Array<{
+        id: string;
+        note_id: number;
+        note_title: string;
+        has_password: boolean;
+        expires_at: string | null;
+        burn_after_reading: boolean;
+        views_count: number;
+        created_at: string;
+      }>;
+    }>('/notes/shares/all');
   },
   deleteShare(code: string) {
     return api.delete(`/notes/shares/${code}`);
@@ -1072,5 +1116,62 @@ export const backupApi = {
         faviconsRemoved: number;
       };
     }>('/backup/cleanup', payload);
+  },
+  getAutoSettings() {
+    return api.get<{
+      settings: {
+        enabled: boolean;
+        intervalDays: number;
+        keepCount: number;
+        target: 'local' | 'r2' | 'both';
+        lastRunAt: string | null;
+      };
+      snapshots: Array<{ filename: string; size: number; createdAt: string }>;
+    }>('/backup/auto-settings');
+  },
+  saveAutoSettings(data: {
+    enabled?: boolean;
+    intervalDays?: number;
+    keepCount?: number;
+    target?: 'local' | 'r2' | 'both';
+  }) {
+    return api.post<{
+      success: boolean;
+      settings: {
+        enabled: boolean;
+        intervalDays: number;
+        keepCount: number;
+        target: 'local' | 'r2' | 'both';
+        lastRunAt: string | null;
+      };
+      snapshots: Array<{ filename: string; size: number; createdAt: string }>;
+    }>('/backup/auto-settings', data);
+  },
+  runAutoBackup() {
+    return api.post<{
+      success: boolean;
+      result: {
+        filename: string;
+        size: number;
+        savedLocal: boolean;
+        uploadedR2Key: string | null;
+        prunedLocal: number;
+        prunedR2: number;
+      };
+      settings: {
+        enabled: boolean;
+        intervalDays: number;
+        keepCount: number;
+        target: 'local' | 'r2' | 'both';
+        lastRunAt: string | null;
+      };
+      snapshots: Array<{ filename: string; size: number; createdAt: string }>;
+    }>('/backup/auto-run', {}, { timeout: 120000 });
+  },
+  deleteSnapshot(filename: string) {
+    return api.delete<{
+      success: boolean;
+      snapshots: Array<{ filename: string; size: number; createdAt: string }>;
+    }>(`/backup/snapshots/${encodeURIComponent(filename)}`);
   },
 };

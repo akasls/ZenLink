@@ -51,8 +51,8 @@ COPY --from=builder /app/server/src/db/schema.sql ./server/dist/db/schema.sql
 COPY --from=builder /app/server/src/db/schema.sql ./server/src/db/schema.sql
 
 # 创建数据存储、图标缓存与上传目录并赋予 node 用户权限
-RUN mkdir -p /app/server/data /app/server/data/favicons /app/server/data/favicons_private /app/server/data/uploads /app/server/data/imgbed /app/server/data/clipboard /app/server/data/software && \
-    chmod 700 /app/server/data/favicons_private && \
+RUN mkdir -p /app/server/data /app/server/data/favicons /app/server/data/favicons_private /app/server/data/uploads /app/server/data/imgbed /app/server/data/clipboard /app/server/data/software /app/server/data/backups && \
+    chmod 700 /app/server/data/favicons_private /app/server/data/backups && \
     chown -R node:node /app
 
 # 复制 entrypoint 启动脚本并赋权
@@ -65,9 +65,9 @@ VOLUME ["/app/server/data"]
 # 暴露统一应用端口
 EXPOSE 3000
 
-# 容器健康检查（使用 Node 22 原生 fetch 直连 127.0.0.1，避免 Alpine BusyBox wget 参数不兼容与 IPv6 localhost 问题）
+# 容器健康检查（使用 Node 22 原生 fetch 直连轻量无泄露探活端点 /api/health）
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/settings').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
 # 通过 entrypoint 自动修复挂载权限并降权至 node 用户启动
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

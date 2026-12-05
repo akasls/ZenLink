@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { noteApi, remindersApi, clipboardApi, softwareApi } from '@/api';
+import { noteApi, remindersApi, clipboardApi, softwareApi, imgbedApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 import { useSiteStore } from '@/stores/site';
@@ -25,7 +25,7 @@ import {
 
 interface CommandItem {
   id: string;
-  group: 'actions' | 'bookmarks' | 'software' | 'notes' | 'reminders' | 'clipboard';
+  group: 'actions' | 'bookmarks' | 'software' | 'notes' | 'reminders' | 'clipboard' | 'imgbed';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -57,6 +57,7 @@ const notesCache = ref<any[]>([]);
 const remindersCache = ref<any[]>([]);
 const clipboardCache = ref<any[]>([]);
 const softwareCache = ref<any[]>([]);
+const imgbedCache = ref<any[]>([]);
 const loadedRemote = ref(false);
 
 async function loadRemoteData() {
@@ -72,16 +73,20 @@ async function loadRemoteData() {
       return;
     }
 
-    const [notesRes, remRes, clipRes, swRes] = await Promise.all([
+    const [notesRes, remRes, clipRes, swRes, ibRes] = await Promise.all([
       noteApi.getAll().catch(() => ({ data: { notes: [] } })),
       remindersApi.getAll().catch(() => ({ data: { reminders: [] } })),
       clipboardApi.getAll().catch(() => ({ data: { items: [] } })),
       swPromise,
+      siteStore.enableImgbed
+        ? imgbedApi.getItems({ limit: 200 }).catch(() => ({ data: { items: [] } }))
+        : Promise.resolve({ data: { items: [] } }),
     ]);
     notesCache.value = notesRes.data?.notes || [];
     remindersCache.value = remRes.data?.reminders || [];
     clipboardCache.value = clipRes.data?.items || [];
     softwareCache.value = swRes.data?.items || [];
+    imgbedCache.value = ibRes.data?.items || [];
     loadedRemote.value = true;
   } catch {}
 }
@@ -368,6 +373,40 @@ const results = computed<CommandItem[]>(() => {
         },
       });
     }
+
+    // 4.5 我的图床图片匹配（回车直接复制容灾直链！）
+    if (siteStore.enableImgbed && q) {
+      const ibMatches = imgbedCache.value
+        .filter((img) => {
+          return (
+            String(img.filename || '').toLowerCase().includes(q) ||
+            String(img.category_name || '').toLowerCase().includes(q)
+          );
+        })
+        .slice(0, 5);
+      for (const img of ibMatches) {
+        const failoverPath = img.failover_url || (img.id ? `/api/imgbed/v/${img.id}` : img.url);
+        const fullUrl = /^https?:\/\//i.test(String(failoverPath || ''))
+          ? failoverPath
+          : `${window.location.origin}${failoverPath}`;
+        out.push({
+          id: `ib-${img.id}`,
+          group: 'imgbed',
+          title: img.filename || '图床图片',
+          subtitle: fullUrl,
+          badge: img.category_name || '图床',
+          run: async () => {
+            try {
+              await navigator.clipboard.writeText(fullUrl);
+              toast.success('已复制图床容灾直链');
+            } catch {
+              emit('navigate', 'imgbed');
+            }
+            close();
+          },
+        });
+      }
+    }
   }
 
   // 5. 快捷指令匹配
@@ -416,7 +455,7 @@ function handleKeydown(e: KeyboardEvent) {
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="搜索书签、软件推荐、笔记、待办、闪传或输入命令..."
+          placeholder="搜索书签、软件推荐、笔记、图床、待办、闪传或输入命令..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
@@ -445,6 +484,7 @@ function handleKeydown(e: KeyboardEvent) {
             <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <ImageIcon v-else-if="item.group === 'imgbed'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Sun v-else-if="item.id === 'act-theme' && themeStore.isDark" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Moon v-else-if="item.id === 'act-theme'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Plus v-else-if="item.id === 'act-add-bm'" class="h-4 w-4 text-muted-foreground shrink-0" />
@@ -463,7 +503,7 @@ function handleKeydown(e: KeyboardEvent) {
               {{ item.badge }}
             </span>
             <ExternalLink v-if="item.group === 'bookmarks'" class="h-3 w-3 text-muted-foreground" />
-            <Copy v-else-if="item.group === 'clipboard'" class="h-3 w-3 text-muted-foreground" />
+            <Copy v-else-if="item.group === 'clipboard' || item.group === 'imgbed'" class="h-3 w-3 text-muted-foreground" />
           </div>
         </button>
       </div>

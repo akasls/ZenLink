@@ -28,7 +28,12 @@ import settingsRoutes from './routes/settings.js';
 import shareRoutes from './routes/shares.js';
 import imgbedRoutes from './routes/imgbed.js';
 import reminderRoutes from './routes/reminders.js';
-import backupRoutes, { startStorageCleanupScheduler, stopStorageCleanupScheduler } from './routes/backup.js';
+import backupRoutes, {
+  startStorageCleanupScheduler,
+  stopStorageCleanupScheduler,
+  startAutoBackupScheduler,
+  stopAutoBackupScheduler,
+} from './routes/backup.js';
 import clipboardRoutes from './routes/clipboard.js';
 import softwareRoutes from './routes/software.js';
 import logsRoutes from './routes/logs.js';
@@ -228,6 +233,16 @@ await fastify.register(multipart, {
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
 });
 
+// 轻量健康检查接口（仅校验 DB 连通性，零版本/路径/配置暴露，供 Docker HEALTHCHECK 与外部探活使用）
+fastify.get('/api/health', async (_request, reply) => {
+  try {
+    dbHelper.get('SELECT 1 AS ok');
+    return reply.header('Cache-Control', 'no-store').send({ status: 'ok' });
+  } catch {
+    return reply.status(503).header('Cache-Control', 'no-store').send({ status: 'error' });
+  }
+});
+
 // 注册路由
 await fastify.register(authRoutes);
 await fastify.register(bookmarkRoutes);
@@ -380,6 +395,7 @@ const handleShutdown = () => {
   console.log('\n🛑 正在安全持久化数据库并关闭服务...');
   stopReminderScheduler();
   stopStorageCleanupScheduler();
+  stopAutoBackupScheduler();
   flushAndCloseDatabase();
   process.exit(0);
 };
@@ -405,6 +421,7 @@ if (process.env.NODE_ENV !== 'test') {
   try {
     startReminderScheduler();
     startStorageCleanupScheduler();
+    startAutoBackupScheduler();
     await fastify.listen({ port: PORT, host: HOST });
     recordSystemLog({
       category: 'runtime',

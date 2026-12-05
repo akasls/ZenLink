@@ -2677,6 +2677,62 @@ async function runSecurityAudit() {
     }
   });
 
+  await runSecTest('[AUTO-BACKUP & NEW-ROUTES] 自动备份快照路径穿越拦截、API Key 越权拒绝与新接口鉴权隔离', async () => {
+    // 1. 未鉴权访问全部新增敏感管理接口必须 401
+    for (const ep of [
+      { method: 'GET' as const, url: '/api/backup/auto-settings' },
+      { method: 'POST' as const, url: '/api/backup/auto-run' },
+      { method: 'GET' as const, url: '/api/backup/snapshots/zenlink-auto-20261205-000000-abcd.json' },
+      { method: 'GET' as const, url: '/api/bookmarks/duplicates' },
+      { method: 'POST' as const, url: '/api/bookmarks/import-html' },
+      { method: 'GET' as const, url: '/api/notes/shares/all' },
+    ]) {
+      const r = await fastify.inject({ method: ep.method, url: ep.url });
+      assertEqual(r.statusCode, 401, `未鉴权访问 ${ep.method} ${ep.url} 必须返回 401`);
+    }
+
+    const tok = await getReminderSecToken();
+    // 2. 自动备份快照下载/删除严格拒绝路径穿越与非法文件名
+    const badSnap = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/snapshots/..%2Fzenlink.db',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(badSnap.statusCode, 400, '快照路径穿越必须返回 400');
+
+    const badSnapName = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/backup/snapshots/not-a-valid-snapshot.json',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(badSnapName.statusCode, 400, '非法快照文件名删除必须返回 400');
+
+    // 3. 拥有全业务权限的 API Key 仍严禁访问自动备份接口（403）
+    const kRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'auto-backup-guard-key', scopes: ['bookmarks:read', 'bookmarks:write', 'notes:read'] },
+    });
+    const { key, plainKey } = JSON.parse(kRes.body);
+    try {
+      const b1 = await fastify.inject({
+        method: 'GET',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      assertEqual(b1.statusCode, 403, 'API Key 读取自动备份配置必须返回 403');
+      const b2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/auto-run',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      assertEqual(b2.statusCode, 403, 'API Key 触发自动备份必须返回 403');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${key.id}`, headers: { authorization: `Bearer ${tok}` } });
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

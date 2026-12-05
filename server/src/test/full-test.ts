@@ -3503,6 +3503,189 @@ async function runTests() {
     }
   });
 
+  suite('22. 健康检查 / 定时自动备份 / 书签查重与 HTML 导入 / 笔记外链总览 / TG /sw 指令');
+
+  await test('GET /api/health 返回极简健康状态且不泄露任何配置或版本信息', async () => {
+    const res = await fastify.inject({ method: 'GET', url: '/api/health' });
+    assertEqual(res.statusCode, 200, '/api/health 应返回 200');
+    const body = JSON.parse(res.body);
+    assertEqual(body.status, 'ok', '应返回 status=ok');
+    assertEqual(Object.keys(body).length, 1, '/api/health 仅允许返回 status 字段，零冗余暴露');
+    assert(String(res.headers['cache-control'] || '').includes('no-store'), '应设置 Cache-Control: no-store');
+  });
+
+  await test('定时自动全站备份配置、本地滚动快照生成、下载与删除闭环', async () => {
+    const saveRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/auto-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: true, intervalDays: 7, keepCount: 3, target: 'local' },
+    });
+    assertEqual(saveRes.statusCode, 200, '保存自动备份配置应返回 200');
+    assertEqual(JSON.parse(saveRes.body).settings.intervalDays, 7, 'intervalDays 应持久化为 7');
+
+    const runRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/auto-run',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(runRes.statusCode, 200, '立即生成本地备份快照应返回 200');
+    const snapName = JSON.parse(runRes.body).result.filename as string;
+    assert(snapName.startsWith('zenlink-auto-') && snapName.endsWith('.json'), '快照文件名应符合安全规范');
+
+    try {
+      const dlRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/backup/snapshots/${encodeURIComponent(snapName)}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(dlRes.statusCode, 200, '下载本地快照应返回 200');
+      const parsed = JSON.parse(dlRes.body);
+      assertEqual(parsed.format, 'zenlink-full-backup', '快照应为标准 zenlink-full-backup 格式');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/backup/snapshots/${encodeURIComponent(snapName)}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: false },
+      });
+    }
+  });
+
+  await test('Chrome/Edge HTML 书签导入与重复书签扫描 (/api/bookmarks/import-html & /duplicates)', async () => {
+    const uniq = `dup-test-${Date.now()}`;
+    const sampleHtml = `<!DOCTYPE NETSCAPE-Bookmark-file-1>
+      <DL><p>
+        <DT><H3>书签栏</H3>
+        <DL><p>
+          <DT><H3>${uniq}-父目录</H3>
+          <DL><p>
+            <DT><H3>${uniq}-子目录</H3>
+            <DL><p>
+              <DT><A HREF="https://${uniq}.example.com/">测试站点A</A>
+              <DT><A HREF="javascript:alert(1)">危险XSS链接</A>
+            </DL><p>
+          </DL><p>
+        </DL><p>
+      </DL><p>`;
+
+    const impRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/import-html',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { html: sampleHtml, dedupe: true },
+    });
+    assertEqual(impRes.statusCode, 200, 'HTML 书签导入应返回 200');
+    const summary = JSON.parse(impRes.body).summary;
+    assertEqual(summary.bookmarksImported, 1, '应仅导入 1 条安全 http/https 书签并过滤 javascript: 协议');
+    assertEqual(summary.categoriesCreated, 2, '应自动创建 1 级与 2 级共 2 个分类并跳过通用根书签栏');
+
+    // 手动再加一条归一化后相同的重复书签（带 www 与 utm_source）
+    const bm2Res = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '测试站点A重复', url: `http://www.${uniq}.example.com?utm_source=test` },
+    });
+    assertEqual(bm2Res.statusCode, 201, '创建重复测试书签应返回 201');
+    const bm2Id = JSON.parse(bm2Res.body).bookmark.id;
+
+    try {
+      const dupRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks/duplicates',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(dupRes.statusCode, 200, '重复书签扫描应返回 200');
+      const groups = JSON.parse(dupRes.body).groups as any[];
+      const matched = groups.find((g) => g.normalizedUrl === `${uniq}.example.com`);
+      assert(Boolean(matched) && matched.count === 2, '归一化查重应识别 www / http / utm_source 变体为同一组重复');
+    } finally {
+      const allBms = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: `/api/bookmarks?search=${uniq}`, headers: { authorization: `Bearer ${adminToken}` } })).body
+      ).bookmarks;
+      for (const b of allBms) {
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${b.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${b.id}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (bm2Id) {
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bm2Id}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      const allCats = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: '/api/categories', headers: { authorization: `Bearer ${adminToken}` } })).body
+      ).categories;
+      for (const c of allCats.filter((x: any) => String(x.name || '').startsWith(uniq))) {
+        await fastify.inject({ method: 'DELETE', url: `/api/categories/${c.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
+  await test('笔记全站公开分享总览 (/api/notes/shares/all) 与 TG /sw 软件收录及 /clip 默认永久', async () => {
+    const { handleTelegramInboundMessage } = await import('../services/tg-bot-commands.js');
+    const nRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '全站分享总览测试笔记', content: '测试正文' },
+    });
+    const noteId = JSON.parse(nRes.body).note.id;
+    let shareCode = '';
+    try {
+      const shRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: 'SharePass888' },
+      });
+      shareCode = JSON.parse(shRes.body).share.id;
+
+      const allShRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/notes/shares/all',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(allShRes.statusCode, 200, '获取全站笔记分享总览应返回 200');
+      const found = (JSON.parse(allShRes.body).shares as any[]).find((s) => s.id === shareCode);
+      assert(Boolean(found) && found.note_title === '全站分享总览测试笔记' && found.has_password === true, '总览应返回标题与加密标识');
+      assert(!allShRes.body.includes('SharePass888'), '总览绝不可泄露分享明文密码');
+
+      // 测试 TG 双向指令：开启开关 -> /clip 默认永久 + /sw 收录 + /sw 拦截内网 SSRF
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { tg_bot_commands_enabled: true },
+      });
+      const clipReply = await handleTelegramInboundMessage({ text: '/clip TG默认永久闪传测试' });
+      assert(String(clipReply || '').includes('永久有效'), '/clip 默认应同步为永久有效闪传');
+
+      const swReply = await handleTelegramInboundMessage({ text: '/sw https://www.voidtools.com/ Everything 极速搜索' });
+      assert(String(swReply || '').includes('已收录至软件推荐'), '/sw 应成功收录软件推荐');
+
+      const ssrfSw = await handleTelegramInboundMessage({ text: '/sw http://127.0.0.1:3000/ 内网探针' });
+      assert(String(ssrfSw || '').includes('拒绝收录'), '/sw 必须拦截内网 SSRF 地址');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/security-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { tg_bot_commands_enabled: false },
+      });
+      if (shareCode) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/shares/${shareCode}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      dbHelper.run("DELETE FROM clipboard_items WHERE content = 'TG默认永久闪传测试'");
+      dbHelper.run("DELETE FROM software_items WHERE url = 'https://www.voidtools.com/' AND summary LIKE 'Everything 极速搜索%'");
+    }
+  });
+
   // ==========================================
   // 打印全量测试报告
   // ==========================================

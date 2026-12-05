@@ -1,5 +1,6 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import * as cheerio from 'cheerio';
 import { join, dirname, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, readdirSync, promises as fsPromises } from 'fs';
@@ -1461,6 +1462,262 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     } catch {}
     return fallback;
   }
+
+  function normalizeBookmarkUrlForDedup(rawUrl: string): string {
+    try {
+      const u = new URL(String(rawUrl || '').trim());
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      const host = u.hostname.toLowerCase().replace(/^www\./, '');
+      const port = (u.port && u.port !== '80' && u.port !== '443') ? `:${u.port}` : '';
+      const path = u.pathname.replace(/\/+$/, '');
+      const keepParams = new URLSearchParams();
+      for (const [k, v] of u.searchParams.entries()) {
+        if (!/^(?:utm_.*|spm|ref|fbclid|gclid)$/i.test(k)) {
+          keepParams.append(k, v);
+        }
+      }
+      keepParams.sort();
+      const qs = keepParams.toString();
+      return `${host}${port}${path}${qs ? `?${qs}` : ''}`.toLowerCase();
+    } catch {
+      return String(rawUrl || '').trim().toLowerCase().replace(/\/+$/, '');
+    }
+  }
+
+  // 重复书签扫描（按归一化 URL 分组，忽略末尾斜杠、www、http/https 与常见追踪参数）
+  fastify.get('/api/bookmarks/duplicates', { preHandler: [requireAuth] }, async () => {
+    const rows = dbHelper.all(
+      `SELECT b.id, b.title, b.url, b.description, b.category_id, b.is_private, b.created_at,
+              c.name AS category_name
+         FROM bookmarks b
+         LEFT JOIN categories c ON b.category_id = c.id
+        WHERE b.deleted_at IS NULL
+        ORDER BY b.created_at ASC, b.id ASC`
+    );
+    const groupMap = new Map<string, any[]>();
+    for (const row of rows) {
+      const key = normalizeBookmarkUrlForDedup(row.url);
+      if (!key) continue;
+      const arr = groupMap.get(key) || [];
+      arr.push(row);
+      groupMap.set(key, arr);
+    }
+    const groups: Array<{ normalizedUrl: string; count: number; items: any[] }> = [];
+    let totalDuplicateItems = 0;
+    for (const [normalizedUrl, items] of groupMap.entries()) {
+      if (items.length >= 2) {
+        groups.push({ normalizedUrl, count: items.length, items });
+        totalDuplicateItems += items.length - 1;
+      }
+    }
+    groups.sort((a, b) => b.count - a.count);
+    return { groups, totalDuplicateItems };
+  });
+
+  // 导入 Chrome / Edge / Firefox 导出的 Netscape 标准 HTML 书签文件（保留一/二级文件夹结构 + 自动去重）
+  const htmlImportSchema = z.object({
+    html: z.string().min(1, '请上传有效的书签 HTML 文件').max(5 * 1024 * 1024, 'HTML 书签文件不能超过 5MB'),
+    isPrivate: z.boolean().optional().default(false),
+    dedupe: z.boolean().optional().default(true),
+  });
+
+  const GENERIC_BROWSER_ROOT_FOLDERS = new Set([
+    'bookmarks',
+    'bookmarks bar',
+    'bookmarks menu',
+    'bookmarks toolbar',
+    'other bookmarks',
+    'mobile bookmarks',
+    'favorites',
+    'favorites bar',
+    'other favorites',
+    '书签栏',
+    '书签菜单',
+    '书签工具栏',
+    '其他书签',
+    '移动设备书签',
+    '收藏夹栏',
+    '其他收藏夹',
+    '我的收藏',
+  ]);
+
+  fastify.post(
+    '/api/bookmarks/import-html',
+    { preHandler: [requireAuth], bodyLimit: 6 * 1024 * 1024 },
+    async (request, reply) => {
+      const parsed = htmlImportSchema.safeParse(request.body || {});
+      if (!parsed.success) {
+        return reply.status(400).send({ error: parsed.error.issues[0]?.message || 'HTML 书签参数无效' });
+      }
+      const { html, isPrivate, dedupe } = parsed.data;
+      const $ = cheerio.load(html);
+
+      interface ParsedHtmlBm {
+        title: string;
+        url: string;
+        topFolder: string | null;
+        subFolder: string | null;
+      }
+      const collected: ParsedHtmlBm[] = [];
+
+      function walkDl($dl: cheerio.Cheerio<any>, folderStack: string[]) {
+        if (collected.length >= 5000) return;
+        $dl.children().each((_, child) => {
+          if (collected.length >= 5000) return;
+          const tag = (child as any).tagName?.toLowerCase();
+          const $child = $(child);
+          if (tag === 'dt') {
+            const $h3 = $child.children('h3').first();
+            const $a = $child.children('a').first();
+            if ($h3.length > 0) {
+              const folderName = $h3.text().trim().slice(0, 50);
+              const nextStack =
+                folderName && !GENERIC_BROWSER_ROOT_FOLDERS.has(folderName.toLowerCase())
+                  ? [...folderStack, folderName]
+                  : folderStack;
+              const $nestedDl = $child.children('dl').first();
+              if ($nestedDl.length > 0) {
+                walkDl($nestedDl, nextStack);
+              }
+            } else if ($a.length > 0) {
+              const rawHref = String($a.attr('href') || '').trim();
+              if (!/^https?:\/\//i.test(rawHref)) return;
+              try {
+                const u = new URL(rawHref);
+                if (u.protocol !== 'http:' && u.protocol !== 'https:') return;
+              } catch {
+                return;
+              }
+              const title = ($a.text().trim() || rawHref).slice(0, 200);
+              collected.push({
+                title,
+                url: rawHref.slice(0, 2048),
+                topFolder: folderStack[0] || null,
+                subFolder: folderStack[1] || null,
+              });
+            }
+          } else if (tag === 'dl') {
+            walkDl($child, folderStack);
+          }
+        });
+      }
+
+      const rootDls = $('dl').filter((_, el) => $(el).parents('dl').length === 0);
+      if (rootDls.length > 0) {
+        rootDls.each((_, el) => walkDl($(el), []));
+      } else {
+        // 兜底提取所有直接 <a> 标签
+        $('a[href]').each((_, el) => {
+          if (collected.length >= 5000) return;
+          const rawHref = String($(el).attr('href') || '').trim();
+          if (!/^https?:\/\//i.test(rawHref)) return;
+          collected.push({
+            title: ($(el).text().trim() || rawHref).slice(0, 200),
+            url: rawHref.slice(0, 2048),
+            topFolder: null,
+            subFolder: null,
+          });
+        });
+      }
+
+      if (collected.length === 0) {
+        return reply.status(400).send({ error: '未在 HTML 文件中解析到有效的 http/https 书签链接' });
+      }
+
+      let categoriesCreated = 0;
+      let bookmarksImported = 0;
+      let bookmarksDeduplicated = 0;
+
+      dbHelper.transaction(() => {
+        const existingCats = dbHelper.all('SELECT id, name, parent_id FROM categories');
+        const topByName = new Map<string, number>();
+        const subByKey = new Map<string, number>();
+        for (const c of existingCats) {
+          if (c.parent_id == null) {
+            topByName.set(String(c.name).trim(), Number(c.id));
+          } else {
+            subByKey.set(`${c.parent_id}::${String(c.name).trim()}`, Number(c.id));
+          }
+        }
+        let nextCatSort = Number(dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) AS m FROM categories')?.m || 0);
+        let nextBmSort = Number(dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) AS m FROM bookmarks')?.m || 0);
+
+        const existingUrlKeys = new Set<string>();
+        if (dedupe) {
+          for (const row of dbHelper.all('SELECT url FROM bookmarks WHERE deleted_at IS NULL')) {
+            const k = normalizeBookmarkUrlForDedup(row.url);
+            if (k) existingUrlKeys.add(k);
+          }
+        }
+
+        const ensureTop = (name: string): number => {
+          const clean = name.trim().slice(0, 50);
+          const hit = topByName.get(clean);
+          if (hit) return hit;
+          nextCatSort += 1;
+          const r = dbHelper.run(
+            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, NULL, ?)',
+            [clean, 'Folder', isPrivate ? 1 : 0, nextCatSort]
+          );
+          const id = Number(r.lastInsertRowid);
+          topByName.set(clean, id);
+          categoriesCreated += 1;
+          return id;
+        };
+
+        const ensureSub = (parentId: number, name: string): number => {
+          const clean = name.trim().slice(0, 50);
+          const key = `${parentId}::${clean}`;
+          const hit = subByKey.get(key);
+          if (hit) return hit;
+          nextCatSort += 1;
+          const r = dbHelper.run(
+            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)',
+            [clean, 'Folder', isPrivate ? 1 : 0, parentId, nextCatSort]
+          );
+          const id = Number(r.lastInsertRowid);
+          subByKey.set(key, id);
+          categoriesCreated += 1;
+          return id;
+        };
+
+        for (const item of collected) {
+          const normKey = normalizeBookmarkUrlForDedup(item.url);
+          if (dedupe && normKey && existingUrlKeys.has(normKey)) {
+            bookmarksDeduplicated += 1;
+            continue;
+          }
+          let catId: number | null = null;
+          if (item.topFolder) {
+            const topId = ensureTop(item.topFolder);
+            catId = item.subFolder ? ensureSub(topId, item.subFolder) : topId;
+          }
+          nextBmSort += 1;
+          dbHelper.run(
+            `INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order)
+             VALUES (?, '', ?, NULL, ?, ?, ?, ?)`,
+            [item.title, item.url, `/api/favicon?url=${encodeURIComponent(item.url)}`, catId, isPrivate ? 1 : 0, nextBmSort]
+          );
+          if (normKey) existingUrlKeys.add(normKey);
+          bookmarksImported += 1;
+        }
+      });
+
+      bumpCacheVersion('categories');
+      bumpCacheVersion('bookmarks');
+      saveDatabase();
+
+      return {
+        success: true,
+        summary: {
+          parsed: collected.length,
+          categoriesCreated,
+          bookmarksImported,
+          bookmarksDeduplicated,
+        },
+      };
+    }
+  );
 
   const fetchMetaSchema = z.object({
     url: z.string().url('请输入有效的 URL'),

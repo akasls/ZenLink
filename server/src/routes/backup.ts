@@ -6,17 +6,20 @@ import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } fro
 import { requireAuth } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
-import { validateR2Settings } from '../utils/s3.js';
+import { validateR2Settings, uploadBackupSnapshotToR2 } from '../utils/s3.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
+import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 
 const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
 const SOFTWARE_DIR = resolve(DATA_DIR, 'software');
+const BACKUPS_DIR = resolve(DATA_DIR, 'backups');
 const FAVICONS_DIR = resolve(DATA_DIR, 'favicons');
 const FAVICONS_PRIVATE_DIR = resolve(DATA_DIR, 'favicons_private');
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,180}$/;
+const AUTO_SNAPSHOT_FILENAME_RE = /^zenlink-auto-\d{8}-\d{6}(?:-[0-9a-f]{4})?\.json$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 const FORBIDDEN_RESTORE_EXTS = new Set(['html', 'htm', 'xhtml', 'mhtml', 'js', 'mjs', 'cjs']);
 const FORBIDDEN_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
@@ -46,6 +49,10 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'preferred_login_method',
   'deadlink_check_enabled',
   'deadlink_check_interval_days',
+  'auto_backup_enabled',
+  'auto_backup_interval_days',
+  'auto_backup_keep_count',
+  'auto_backup_target',
 ]);
 const ALLOWED_STORAGE_KEYS = new Set([
   'storage_type',
@@ -299,87 +306,223 @@ const fullBackupImportSchema = z.object({
     .default({ uploads: [], imgbed: [], software: [], clipboard: [] }),
 });
 
+function buildFullBackupPayload() {
+  const warnings: string[] = [];
+  const budget = { bytes: MAX_TOTAL_FILES_BYTES };
+
+  const notifyRows = (
+    dbHelper.all('SELECT key, value, updated_at FROM reminder_notify_settings') as Array<{
+      key: string;
+      value: string;
+      updated_at?: string;
+    }>
+  ).filter((r) => !String(r.key || '').startsWith('internal_'));
+
+  return {
+    format: 'zenlink-full-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    data: {
+      system_settings: dbHelper.all("SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%'"),
+      storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
+      categories: dbHelper.all(
+        'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+      ),
+      bookmarks: dbHelper.all(
+        'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, created_at, updated_at FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC, id DESC'
+      ),
+      note_categories: dbHelper.all(
+        'SELECT id, name, icon, sort_order, created_at FROM note_categories ORDER BY sort_order ASC, id ASC'
+      ),
+      notes: dbHelper.all(
+        'SELECT id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, sort_order ASC, id ASC'
+      ),
+      note_shares: dbHelper.all(
+        'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares'
+      ),
+      ai_projects: dbHelper.all(
+        'SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY created_at ASC'
+      ),
+      ai_conversations: dbHelper.all(
+        'SELECT id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at FROM ai_conversations ORDER BY updated_at DESC'
+      ),
+      ai_messages: dbHelper.all(
+        'SELECT id, conversation_id, role, content, created_at FROM ai_messages ORDER BY id ASC'
+      ),
+      ai_settings: dbHelper.all('SELECT key, value FROM ai_settings'),
+      image_host_profiles: dbHelper.all(
+        'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
+      ),
+      image_host_categories: dbHelper.all(
+        'SELECT id, name, sort_order, created_at FROM image_host_categories ORDER BY sort_order ASC, id ASC'
+      ),
+      image_host_items: dbHelper.all(
+        'SELECT id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at FROM image_host_items WHERE deleted_at IS NULL ORDER BY created_at DESC'
+      ),
+      reminders: dbHelper.all(
+        'SELECT id, type, title, notes, status, priority, due_at, remind_at, advance_days, billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at FROM reminders ORDER BY created_at ASC'
+      ),
+      reminder_notify_settings: notifyRows,
+      software_categories: dbHelper.all(
+        'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM software_categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+      ),
+      software_items: dbHelper.all(
+        'SELECT id, name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at FROM software_items ORDER BY sort_order ASC, created_at DESC, id DESC'
+      ),
+      clipboard_items: dbHelper.all(
+        `SELECT id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
+           FROM clipboard_items
+          WHERE deleted_at IS NULL
+            AND (expires_at IS NULL OR expires_at > datetime('now'))
+          ORDER BY is_pinned DESC, created_at DESC`
+      ),
+    },
+    files: {
+      uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
+      imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
+      software: collectDirectoryFiles(SOFTWARE_DIR, budget, warnings, 'software'),
+      clipboard: collectDirectoryFiles(CLIPBOARD_DIR, budget, warnings, 'clipboard'),
+    },
+    warnings,
+  };
+}
+
+export interface AutoBackupSettings {
+  enabled: boolean;
+  intervalDays: number;
+  keepCount: number;
+  target: 'local' | 'r2' | 'both';
+  lastRunAt: string | null;
+}
+
+export function getAutoBackupSettings(): AutoBackupSettings {
+  const rows = dbHelper.all(
+    `SELECT key, value FROM system_settings
+      WHERE key IN ('auto_backup_enabled','auto_backup_interval_days','auto_backup_keep_count','auto_backup_target','auto_backup_last_run_at')`
+  ) as Array<{ key: string; value: string }>;
+  const map: Record<string, string> = {};
+  for (const r of rows) map[r.key] = r.value;
+  const intervalDays = Math.min(30, Math.max(1, Number(map.auto_backup_interval_days) || 7));
+  const keepCount = Math.min(30, Math.max(1, Number(map.auto_backup_keep_count) || 5));
+  const rawTarget = map.auto_backup_target;
+  const target: 'local' | 'r2' | 'both' = rawTarget === 'r2' || rawTarget === 'both' ? rawTarget : 'local';
+  return {
+    enabled: map.auto_backup_enabled === 'true',
+    intervalDays,
+    keepCount,
+    target,
+    lastRunAt: map.auto_backup_last_run_at || null,
+  };
+}
+
+function listLocalBackupSnapshots(): Array<{ filename: string; size: number; createdAt: string }> {
+  if (!existsSync(BACKUPS_DIR)) return [];
+  const list: Array<{ filename: string; size: number; createdAt: string }> = [];
+  for (const name of readdirSync(BACKUPS_DIR)) {
+    if (!AUTO_SNAPSHOT_FILENAME_RE.test(name)) continue;
+    const full = resolve(BACKUPS_DIR, name);
+    if (!full.startsWith(BACKUPS_DIR + sep)) continue;
+    try {
+      const st = statSync(full);
+      if (!st.isFile()) continue;
+      list.push({
+        filename: name,
+        size: st.size,
+        createdAt: st.mtime.toISOString(),
+      });
+    } catch {}
+  }
+  return list.sort((a, b) => b.filename.localeCompare(a.filename));
+}
+
+function formatBackupTimestamp(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
+}
+
+export async function executeAutoBackup(opts: {
+  actor?: string;
+  ip?: string;
+  targetOverride?: 'local' | 'r2' | 'both';
+}): Promise<{
+  filename: string;
+  size: number;
+  savedLocal: boolean;
+  uploadedR2Key: string | null;
+  prunedLocal: number;
+  prunedR2: number;
+}> {
+  const settings = getAutoBackupSettings();
+  const target = opts.targetOverride || settings.target;
+  const payload = buildFullBackupPayload();
+  const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf-8');
+  const suffix = Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
+  const filename = `zenlink-auto-${formatBackupTimestamp(new Date())}-${suffix}.json`;
+
+  let savedLocal = false;
+  let prunedLocal = 0;
+  let uploadedR2Key: string | null = null;
+  let prunedR2 = 0;
+
+  if (target === 'local' || target === 'both') {
+    if (!existsSync(BACKUPS_DIR)) {
+      mkdirSync(BACKUPS_DIR, { recursive: true, mode: 0o700 });
+    }
+    const targetPath = resolve(BACKUPS_DIR, filename);
+    if (!targetPath.startsWith(BACKUPS_DIR + sep)) {
+      throw new Error('备份快照路径非法');
+    }
+    writeFileSync(targetPath, jsonBuf, { mode: 0o600 });
+    savedLocal = true;
+
+    const existing = listLocalBackupSnapshots();
+    for (const victim of existing.slice(settings.keepCount)) {
+      const victimPath = resolve(BACKUPS_DIR, victim.filename);
+      if (victimPath.startsWith(BACKUPS_DIR + sep) && existsSync(victimPath)) {
+        try {
+          unlinkSync(victimPath);
+          prunedLocal++;
+        } catch {}
+      }
+    }
+  }
+
+  if (target === 'r2' || target === 'both') {
+    const r2Res = await uploadBackupSnapshotToR2(filename, jsonBuf, settings.keepCount);
+    uploadedR2Key = r2Res.uploadedKey;
+    prunedR2 = r2Res.pruned;
+  }
+
+  const nowIso = new Date().toISOString();
+  dbHelper.run(
+    "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_last_run_at', ?)",
+    [nowIso]
+  );
+  saveDatabase();
+
+  const detail = `快照 ${filename}（${(jsonBuf.length / 1024).toFixed(1)} KB）· 本地=${savedLocal ? '是' : '否'}${uploadedR2Key ? ` · R2=${uploadedR2Key}` : ''}`;
+  recordAuditLog({
+    action: 'auto_backup',
+    status: 'success',
+    actor: opts.actor || 'scheduler',
+    ip: opts.ip || '127.0.0.1',
+    detail,
+  });
+  recordSystemLog({
+    category: 'runtime',
+    level: 'info',
+    action: 'auto_backup',
+    title: '全站自动备份完成',
+    detail,
+  });
+
+  return { filename, size: jsonBuf.length, savedLocal, uploadedR2Key, prunedLocal, prunedR2 };
+}
+
 export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
   // 1. 导出当前项目完整备份（全库业务数据 + 配置 + 本地上传/图床文件，排除登录认证凭据与内部密钥）
   fastify.get('/api/backup/export', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
-    const warnings: string[] = [];
-    const budget = { bytes: MAX_TOTAL_FILES_BYTES };
-
-    const notifyRows = (
-      dbHelper.all('SELECT key, value, updated_at FROM reminder_notify_settings') as Array<{
-        key: string;
-        value: string;
-        updated_at?: string;
-      }>
-    ).filter((r) => !String(r.key || '').startsWith('internal_'));
-
-    const payload = {
-      format: 'zenlink-full-backup',
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      data: {
-        system_settings: dbHelper.all("SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%'"),
-        storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
-        categories: dbHelper.all(
-          'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
-        ),
-        bookmarks: dbHelper.all(
-          'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, created_at, updated_at FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC, id DESC'
-        ),
-        note_categories: dbHelper.all(
-          'SELECT id, name, icon, sort_order, created_at FROM note_categories ORDER BY sort_order ASC, id ASC'
-        ),
-        notes: dbHelper.all(
-          'SELECT id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, sort_order ASC, id ASC'
-        ),
-        note_shares: dbHelper.all(
-          'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares'
-        ),
-        ai_projects: dbHelper.all(
-          'SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY created_at ASC'
-        ),
-        ai_conversations: dbHelper.all(
-          'SELECT id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at FROM ai_conversations ORDER BY updated_at DESC'
-        ),
-        ai_messages: dbHelper.all(
-          'SELECT id, conversation_id, role, content, created_at FROM ai_messages ORDER BY id ASC'
-        ),
-        ai_settings: dbHelper.all('SELECT key, value FROM ai_settings'),
-        image_host_profiles: dbHelper.all(
-          'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
-        ),
-        image_host_categories: dbHelper.all(
-          'SELECT id, name, sort_order, created_at FROM image_host_categories ORDER BY sort_order ASC, id ASC'
-        ),
-        image_host_items: dbHelper.all(
-          'SELECT id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, created_at FROM image_host_items WHERE deleted_at IS NULL ORDER BY created_at DESC'
-        ),
-        reminders: dbHelper.all(
-          'SELECT id, type, title, notes, status, priority, due_at, remind_at, advance_days, billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at FROM reminders ORDER BY created_at ASC'
-        ),
-        reminder_notify_settings: notifyRows,
-        software_categories: dbHelper.all(
-          'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM software_categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
-        ),
-        software_items: dbHelper.all(
-          'SELECT id, name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at FROM software_items ORDER BY sort_order ASC, created_at DESC, id DESC'
-        ),
-        clipboard_items: dbHelper.all(
-          `SELECT id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
-             FROM clipboard_items
-            WHERE deleted_at IS NULL
-              AND (expires_at IS NULL OR expires_at > datetime('now'))
-            ORDER BY is_pinned DESC, created_at DESC`
-        ),
-      },
-      files: {
-        uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
-        imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
-        software: collectDirectoryFiles(SOFTWARE_DIR, budget, warnings, 'software'),
-        clipboard: collectDirectoryFiles(CLIPBOARD_DIR, budget, warnings, 'clipboard'),
-      },
-      warnings,
-    };
+    const payload = buildFullBackupPayload();
 
     const exportDetail = `导出全站完整备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、闪传 ${payload.data.clipboard_items.length}）`;
     recordAuditLog({
@@ -398,6 +541,103 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     });
 
     return payload;
+  });
+
+  // 1.5 定时自动备份设置与本地滚动快照管理（严格管理员会话鉴权，API Key 已被 /api/backup/* 黑名单拦截）
+  const autoBackupSettingsSchema = z.object({
+    enabled: z.boolean().optional(),
+    intervalDays: z.number().int().min(1).max(30).optional(),
+    keepCount: z.number().int().min(1).max(30).optional(),
+    target: z.enum(['local', 'r2', 'both']).optional(),
+  });
+
+  fastify.get('/api/backup/auto-settings', { preHandler: [requireAuth] }, async () => {
+    return {
+      settings: getAutoBackupSettings(),
+      snapshots: listLocalBackupSnapshots(),
+    };
+  });
+
+  fastify.post('/api/backup/auto-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = autoBackupSettingsSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '自动备份参数不合法' });
+    }
+    const d = parsed.data;
+    if (d.enabled !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_enabled', ?)", [String(d.enabled)]);
+    }
+    if (d.intervalDays !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_interval_days', ?)", [String(d.intervalDays)]);
+    }
+    if (d.keepCount !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_keep_count', ?)", [String(d.keepCount)]);
+    }
+    if (d.target !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_target', ?)", [d.target]);
+    }
+    saveDatabase();
+    return {
+      success: true,
+      settings: getAutoBackupSettings(),
+      snapshots: listLocalBackupSnapshots(),
+    };
+  });
+
+  fastify.post('/api/backup/auto-run', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    try {
+      const result = await executeAutoBackup({
+        actor: (request.user as any)?.username || 'admin',
+        ip: request.ip || 'unknown',
+      });
+      return {
+        success: true,
+        result,
+        settings: getAutoBackupSettings(),
+        snapshots: listLocalBackupSnapshots(),
+      };
+    } catch (err: any) {
+      const msg = err?.message || '自动备份执行失败';
+      recordSystemLog({
+        category: 'runtime',
+        level: 'error',
+        action: 'auto_backup',
+        title: '全站自动备份失败',
+        detail: msg,
+      });
+      return reply.status(400).send({ error: msg });
+    }
+  });
+
+  fastify.get('/api/backup/snapshots/:filename', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { filename } = request.params as { filename: string };
+    if (!AUTO_SNAPSHOT_FILENAME_RE.test(filename)) {
+      return reply.status(400).send({ error: '无效的快照文件名' });
+    }
+    const full = resolve(BACKUPS_DIR, filename);
+    if (!full.startsWith(BACKUPS_DIR + sep) || !existsSync(full)) {
+      return reply.status(404).send({ error: '备份快照不存在' });
+    }
+    const buf = readFileSync(full);
+    return reply
+      .header('Content-Type', 'application/json; charset=utf-8')
+      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .header('Cache-Control', 'private, no-store')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(buf);
+  });
+
+  fastify.delete('/api/backup/snapshots/:filename', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { filename } = request.params as { filename: string };
+    if (!AUTO_SNAPSHOT_FILENAME_RE.test(filename)) {
+      return reply.status(400).send({ error: '无效的快照文件名' });
+    }
+    const full = resolve(BACKUPS_DIR, filename);
+    if (!full.startsWith(BACKUPS_DIR + sep) || !existsSync(full)) {
+      return reply.status(404).send({ error: '备份快照不存在' });
+    }
+    unlinkSync(full);
+    return { success: true, snapshots: listLocalBackupSnapshots() };
   });
 
   // 2. 还原完整项目备份（事务内原子覆盖业务数据与系统配置，当前管理员登录账号与认证凭据保持不变）
@@ -459,6 +699,24 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         }
         if (r.key === 'preferred_login_method' && val.trim() !== '' && !['password', 'passkey', 'telegram'].includes(val.trim())) {
           return reply.status(400).send({ error: '系统设置 preferred_login_method 不在允许范围内' });
+        }
+        if (r.key === 'auto_backup_enabled' && val.trim() !== '' && !['true', 'false'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 auto_backup_enabled 格式不合法' });
+        }
+        if (r.key === 'auto_backup_interval_days' && val.trim() !== '') {
+          const days = Number(val.trim());
+          if (!Number.isInteger(days) || days < 1 || days > 30) {
+            return reply.status(400).send({ error: '系统设置 auto_backup_interval_days 超出合法范围 (1~30)' });
+          }
+        }
+        if (r.key === 'auto_backup_keep_count' && val.trim() !== '') {
+          const cnt = Number(val.trim());
+          if (!Number.isInteger(cnt) || cnt < 1 || cnt > 30) {
+            return reply.status(400).send({ error: '系统设置 auto_backup_keep_count 超出合法范围 (1~30)' });
+          }
+        }
+        if (r.key === 'auto_backup_target' && val.trim() !== '' && !['local', 'r2', 'both'].includes(val.trim())) {
+          return reply.status(400).send({ error: '系统设置 auto_backup_target 不在允许范围内' });
         }
         cleanSystemSettings.push({ key: r.key, value: val });
       }
@@ -1496,5 +1754,64 @@ export function stopStorageCleanupScheduler(): void {
   if (storageCleanupInterval) {
     clearInterval(storageCleanupInterval);
     storageCleanupInterval = null;
+  }
+}
+
+let autoBackupInitTimer: ReturnType<typeof setTimeout> | null = null;
+let autoBackupInterval: ReturnType<typeof setInterval> | null = null;
+
+async function checkAndRunScheduledAutoBackup(): Promise<void> {
+  try {
+    const cfg = getAutoBackupSettings();
+    if (!cfg.enabled) return;
+    const intervalMs = cfg.intervalDays * 24 * 60 * 60 * 1000;
+    const lastMs = cfg.lastRunAt ? new Date(cfg.lastRunAt).getTime() : 0;
+    if (Number.isFinite(lastMs) && lastMs > 0 && Date.now() - lastMs < intervalMs) {
+      return;
+    }
+    await executeAutoBackup({ actor: 'scheduler', ip: '127.0.0.1' });
+  } catch (err: any) {
+    const msg = err?.message || String(err);
+    recordSystemLog({
+      category: 'runtime',
+      level: 'error',
+      action: 'auto_backup',
+      title: '定时自动备份失败',
+      detail: msg,
+    });
+    try {
+      const notify = getRawNotifySettings();
+      if (notify.tg_enabled) {
+        await sendTelegramPush('ZenLink 定时自动备份失败', `错误详情：${msg}`).catch(() => {});
+      }
+      if (notify.bark_enabled) {
+        await sendBarkPush('ZenLink 定时自动备份失败', msg).catch(() => {});
+      }
+    } catch {}
+  }
+}
+
+export function startAutoBackupScheduler(): void {
+  stopAutoBackupScheduler();
+  autoBackupInitTimer = setTimeout(() => {
+    autoBackupInitTimer = null;
+    checkAndRunScheduledAutoBackup().catch(() => {});
+  }, 5 * 60 * 1000);
+  if (autoBackupInitTimer.unref) autoBackupInitTimer.unref();
+
+  autoBackupInterval = setInterval(() => {
+    checkAndRunScheduledAutoBackup().catch(() => {});
+  }, 6 * 60 * 60 * 1000);
+  if (autoBackupInterval.unref) autoBackupInterval.unref();
+}
+
+export function stopAutoBackupScheduler(): void {
+  if (autoBackupInitTimer) {
+    clearTimeout(autoBackupInitTimer);
+    autoBackupInitTimer = null;
+  }
+  if (autoBackupInterval) {
+    clearInterval(autoBackupInterval);
+    autoBackupInterval = null;
   }
 }

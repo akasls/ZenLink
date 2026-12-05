@@ -32,6 +32,7 @@ server/data/imgbed/
 server/data/clipboard/
 server/data/software/
 server/data/software_media/
+server/data/backups/
 server/data/uploads/*
 !server/data/uploads/.gitkeep
 zenlink_data/

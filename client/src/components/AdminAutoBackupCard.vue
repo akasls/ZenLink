@@ -1,0 +1,244 @@
+<script setup lang="ts">
+import { ref, onMounted } from 'vue';
+import { backupApi } from '@/api';
+import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
+import { Button } from '@/components/ui/button';
+import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Clock, Download, Trash2, Play, Loader2, HardDrive } from 'lucide-vue-next';
+
+interface SnapshotItem {
+  filename: string;
+  size: number;
+  createdAt: string;
+}
+
+const loading = ref(false);
+const saving = ref(false);
+const running = ref(false);
+
+const enabled = ref(false);
+const intervalDays = ref('7');
+const keepCount = ref('5');
+const target = ref<'local' | 'r2' | 'both'>('local');
+const lastRunAt = ref<string | null>(null);
+const snapshots = ref<SnapshotItem[]>([]);
+
+function formatSize(bytes: number): string {
+  if (!bytes || bytes < 1024) return `${bytes || 0} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function formatTime(iso: string | null): string {
+  if (!iso) return '尚未执行';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+async function loadAutoBackup() {
+  loading.value = true;
+  try {
+    const { data } = await backupApi.getAutoSettings();
+    if (data?.settings) {
+      enabled.value = Boolean(data.settings.enabled);
+      intervalDays.value = String(data.settings.intervalDays || 7);
+      keepCount.value = String(data.settings.keepCount || 5);
+      target.value = data.settings.target || 'local';
+      lastRunAt.value = data.settings.lastRunAt || null;
+    }
+    snapshots.value = data?.snapshots || [];
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '加载自动备份配置失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function saveAutoBackup(overrides?: Partial<{ enabled: boolean; intervalDays: number; keepCount: number; target: 'local' | 'r2' | 'both' }>) {
+  saving.value = true;
+  try {
+    const payload = {
+      enabled: overrides?.enabled ?? enabled.value,
+      intervalDays: overrides?.intervalDays ?? (Number(intervalDays.value) || 7),
+      keepCount: overrides?.keepCount ?? (Number(keepCount.value) || 5),
+      target: overrides?.target ?? target.value,
+    };
+    const { data } = await backupApi.saveAutoSettings(payload);
+    if (data?.settings) {
+      enabled.value = Boolean(data.settings.enabled);
+      intervalDays.value = String(data.settings.intervalDays);
+      keepCount.value = String(data.settings.keepCount);
+      target.value = data.settings.target;
+      lastRunAt.value = data.settings.lastRunAt;
+    }
+    snapshots.value = data?.snapshots || snapshots.value;
+    toast.success('自动备份策略已保存');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存自动备份策略失败');
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function handleRunNow() {
+  running.value = true;
+  try {
+    const { data } = await backupApi.runAutoBackup();
+    if (data?.settings) lastRunAt.value = data.settings.lastRunAt;
+    snapshots.value = data?.snapshots || [];
+    const r = data?.result;
+    const dest = [r?.savedLocal ? '本机' : '', r?.uploadedR2Key ? 'R2' : ''].filter(Boolean).join(' + ');
+    toast.success(`快照已生成 (${formatSize(r?.size || 0)} · ${dest || '完成'})`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '立即备份失败');
+  } finally {
+    running.value = false;
+  }
+}
+
+function downloadSnapshot(filename: string) {
+  window.open(`/api/backup/snapshots/${encodeURIComponent(filename)}`, '_blank', 'noopener,noreferrer');
+}
+
+async function handleDeleteSnapshot(filename: string) {
+  try {
+    await confirmBox(`确定删除本地快照「${filename}」吗？`, '删除备份快照', {
+      confirmText: '确认删除',
+      danger: true,
+    });
+  } catch {
+    return;
+  }
+  try {
+    const { data } = await backupApi.deleteSnapshot(filename);
+    snapshots.value = data?.snapshots || snapshots.value.filter((s) => s.filename !== filename);
+    toast.success('已删除备份快照');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '删除失败');
+  }
+}
+
+onMounted(loadAutoBackup);
+</script>
+
+<template>
+  <div class="rounded-xl border border-border/80 bg-muted/20 p-4 space-y-3.5">
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+      <div class="space-y-0.5 min-w-0">
+        <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
+          <Clock class="size-3.5 text-primary shrink-0" />
+          <span>定时自动全站备份</span>
+          <span class="text-[11px] font-normal text-muted-foreground">· 最近执行：{{ formatTime(lastRunAt) }}</span>
+        </div>
+        <p class="text-[11px] text-muted-foreground m-0">
+          按周期自动生成完整备份快照并滚动淘汰旧档，执行记录同步写入「系统日志」，失败时自动通过 TG/Bark 告警。
+        </p>
+      </div>
+      <div class="flex items-center gap-2.5 shrink-0">
+        <Button
+          size="sm"
+          variant="outline"
+          class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+          :disabled="running || loading"
+          @click="handleRunNow"
+        >
+          <Loader2 v-if="running" class="size-3 animate-spin" />
+          <Play v-else class="size-3" />
+          <span>{{ running ? '备份中...' : '立即生成快照' }}</span>
+        </Button>
+        <Switch
+          :checked="enabled"
+          :disabled="saving || loading"
+          @update:checked="(v: boolean) => { enabled = Boolean(v); saveAutoBackup({ enabled: Boolean(v) }); }"
+        />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+      <div class="space-y-1">
+        <label class="text-[11px] text-muted-foreground font-medium">备份周期</label>
+        <Select :model-value="intervalDays" @update:model-value="(v) => { intervalDays = String(v); saveAutoBackup({ intervalDays: Number(v) }); }">
+          <SelectTrigger class="h-8 text-xs bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="1">每 1 天</SelectItem>
+            <SelectItem value="3">每 3 天</SelectItem>
+            <SelectItem value="7">每 7 天（推荐）</SelectItem>
+            <SelectItem value="14">每 14 天</SelectItem>
+            <SelectItem value="30">每 30 天</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] text-muted-foreground font-medium">滚动保留份数</label>
+        <Select :model-value="keepCount" @update:model-value="(v) => { keepCount = String(v); saveAutoBackup({ keepCount: Number(v) }); }">
+          <SelectTrigger class="h-8 text-xs bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="3">保留最近 3 份</SelectItem>
+            <SelectItem value="5">保留最近 5 份</SelectItem>
+            <SelectItem value="7">保留最近 7 份</SelectItem>
+            <SelectItem value="14">保留最近 14 份</SelectItem>
+            <SelectItem value="30">保留最近 30 份</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] text-muted-foreground font-medium">存储目标</label>
+        <Select :model-value="target" @update:model-value="(v) => { const next = v as 'local' | 'r2' | 'both'; target = next; saveAutoBackup({ target: next }); }">
+          <SelectTrigger class="h-8 text-xs bg-background">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="local">仅本机数据卷 (data/backups)</SelectItem>
+            <SelectItem value="r2">仅 Cloudflare R2 (backups/)</SelectItem>
+            <SelectItem value="both">本机 + Cloudflare R2 双备份</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+    </div>
+
+    <!-- 本地滚动快照列表 -->
+    <div v-if="snapshots.length > 0" class="rounded-lg border border-border/70 bg-background divide-y divide-border/60">
+      <div
+        v-for="snap in snapshots"
+        :key="snap.filename"
+        class="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <HardDrive class="size-3.5 text-muted-foreground shrink-0" />
+          <span class="font-mono text-[11px] text-foreground truncate">{{ snap.filename }}</span>
+          <span class="text-[10.5px] text-muted-foreground shrink-0">{{ formatSize(snap.size) }}</span>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+            title="下载快照"
+            @click="downloadSnapshot(snap.filename)"
+          >
+            <Download class="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+            title="删除快照"
+            @click="handleDeleteSnapshot(snap.filename)"
+          >
+            <Trash2 class="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

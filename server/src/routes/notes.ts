@@ -607,6 +607,36 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { shares };
   });
 
+  // 获取全站所有生效中的笔记公开分享总览（供笔记顶栏「公开分享管理」弹窗使用）
+  fastify.get('/api/notes/shares/all', { preHandler: [authenticate] }, async () => {
+    const rawShares = dbHelper.all(
+      `SELECT s.id, s.note_id, s.password, s.expires_at, s.burn_after_reading, s.views_count, s.created_at,
+              n.title AS note_title
+         FROM note_shares s
+         JOIN notes n ON s.note_id = n.id
+        WHERE n.deleted_at IS NULL
+        ORDER BY s.created_at DESC`
+    );
+    const now = Date.now();
+    const shares = rawShares
+      .filter((s: any) => {
+        if (!s.expires_at) return true;
+        const ts = new Date(String(s.expires_at).endsWith('Z') ? s.expires_at : `${s.expires_at}Z`).getTime();
+        return Number.isFinite(ts) && ts > now;
+      })
+      .map((s: any) => ({
+        id: String(s.id),
+        note_id: Number(s.note_id),
+        note_title: String(s.note_title || '未命名笔记'),
+        has_password: !!(s.password && String(s.password).trim()),
+        expires_at: s.expires_at || null,
+        burn_after_reading: !!s.burn_after_reading,
+        views_count: Number(s.views_count || 0),
+        created_at: s.created_at,
+      }));
+    return { shares };
+  });
+
   // 撤销笔记分享
   fastify.delete('/api/notes/shares/:code', { preHandler: [authenticate] }, async (request, reply) => {
     const { code } = request.params as { code: string };

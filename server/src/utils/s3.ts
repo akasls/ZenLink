@@ -384,3 +384,55 @@ export function deleteClipboardAsset(storageKey: string, localDir: string): void
     }
   }
 }
+
+/**
+ * 将全站自动备份快照上传至 Cloudflare R2 的 backups/ 前缀，并按 keepCount 滚动淘汰旧快照
+ */
+export async function uploadBackupSnapshotToR2(
+  filename: string,
+  jsonBuffer: Buffer,
+  keepCount: number
+): Promise<{ uploadedKey: string; pruned: number }> {
+  const safeName = basename(filename);
+  const config = getStorageSettings();
+  if (!config.r2_bucket_name || !config.r2_account_id || !config.r2_access_key_id || !config.r2_secret_access_key) {
+    throw new Error('未配置完整的 Cloudflare R2 存储参数，请先在「附件存储」中配置 R2');
+  }
+  const client = getR2Client(config);
+  if (!client) {
+    throw new Error('Cloudflare R2 客户端初始化失败');
+  }
+
+  const bucket = config.r2_bucket_name.trim();
+  const key = `backups/${safeName}`;
+  await client.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: jsonBuffer,
+      ContentType: 'application/json; charset=utf-8',
+    })
+  );
+
+  let pruned = 0;
+  try {
+    const listRes = await client.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        Prefix: 'backups/zenlink-auto-',
+      })
+    );
+    const items = (listRes.Contents || [])
+      .filter((o) => o.Key && /^backups\/zenlink-auto-[0-9A-Za-z_-]+\.json$/.test(o.Key))
+      .sort((a, b) => String(b.Key || '').localeCompare(String(a.Key || '')));
+
+    const limit = Math.max(1, Math.min(30, keepCount));
+    for (const victim of items.slice(limit)) {
+      if (!victim.Key) continue;
+      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: victim.Key }));
+      pruned++;
+    }
+  } catch {}
+
+  return { uploadedKey: key, pruned };
+}

@@ -2,6 +2,8 @@
 
 ZenLink 提供基于细粒度权限控制的开放 RESTful API，支持使用独立 **API Key** 对 **书签、云笔记、待办订阅、图床、闪传、软件推荐** 六大模块执行读取、新增、修改与删除操作，适用于 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流集成。
 
+> **OpenAPI 3.0 规范文件**：可直接导入 Postman / Apifox / Insomnia 或 AI Agent 工具调用 → [`docs/openapi.json`](./openapi.json)
+
 ---
 
 ## 1. 生成与管理 API Key

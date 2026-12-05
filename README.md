@@ -31,8 +31,8 @@
 | ⏰ **待办与订阅提醒** | 默认「**近期待办**」聚焦 14 天内待处理事项与续费、定制日历选择器、30 种常用币种、月均支出统计、订阅一键续费顺延、**iCalendar (`.ics`) 系统日历只读订阅**；支持 **Telegram Bot**（一键完成按钮 + **双向随手记/随手存指令**）与 **Bark iOS** 推送 |
 | ⚡ **跨设备闪传** | 卡片网格流设计（支持 Markdown 与图文/文件混排、**AI 智能整理**、自定义/修改到期时间、Local/R2 统一附件存储驱动、**公开/密码短链分享 `/c/:code` 与分享管理弹窗**、**软删回收站**） |
 | 🛡️ **生产级安全与开放 API** | SQL 参数化、SSRF 与 DNS Rebinding 防护、严格 CSP/CORS、TOTP 2FA、Passkey、**Telegram 纯数字匹配审批**、**优先登录方式**、**细粒度权限开放 API Key（SHA-256 存储 + 限流 + 完整 [API 文档](docs/API.md)）**与**系统日志中心（推送 / 运行 / 安全日志）** |
-| 🔧 **轻量高可控运维** | Vue 3 + TypeScript + Tailwind + Fastify + sql.js，全站完整备份还原（覆盖书签/笔记/图床/待办/闪传/软件推荐与附件）、**侧边栏功能模块显隐开关与拖拽排序**、**全局回收站保留天数（1~365 天）**、**后台全自动定时清理 `.tmp` 与磁盘孤儿文件**、首屏异步拆包与 PWA 安装 |
-| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（**v1.4.0**），覆盖 **导航 · AI · 笔记 · 图床 · 待办 · 闪传**，支持 **`Tab` 键循环切页**、**统一风格自定义下拉组件**、书签默认直达首分类且顶部全局搜索、图床整页拖拽上传与点击改分类、闪传图文/多附件合并发送与图片缩略图预览/编辑改到期/公开分享 |
+| 🔧 **轻量高可控运维** | Vue 3 + TypeScript + Tailwind + Fastify + sql.js，全站完整备份还原与**定时自动滚动快照（本机 / R2 双目标 + 失败告警）**、**书签查重清理与 Chrome/Edge HTML 导入**、**极简无泄露健康检查 `/api/health`**、**侧边栏显隐与排序**、**后台自动清理 `.tmp` 与孤儿文件**、前端重型页签异步拆包与 PWA 安装 |
+| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（**v1.4.1**），覆盖 **导航 · AI · 笔记 · 图床 · 待办 · 闪传**，支持 **`Tab` 键循环切页**、**统一风格自定义下拉组件**、**右键选中文字/链接一键静默发送到闪传**、书签默认直达首分类且顶部全局搜索、图床整页拖拽上传与点击改分类、闪传图文/多附件合并发送与缩略图预览/编辑/公开分享 |
 
 ---
 
@@ -40,7 +40,7 @@
 
 ZenLink 内置细粒度权限控制的开放 RESTful API，可在不暴露管理员登录会话的前提下，将 **书签、云笔记、待办订阅、图床、闪传、软件推荐** 六大模块安全接入 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流：
 
-- **完整接口文档与多语言示例**：👉 [**阅读 docs/API.md**](docs/API.md)
+- **完整接口文档与多语言示例**：👉 [**阅读 docs/API.md**](docs/API.md) · [**OpenAPI 3.0 规范 (docs/openapi.json)**](docs/openapi.json)
 - **快速创建密钥**：登录管理员后台 → **系统管理 → 开放 API** → 点击「生成 API Key」，按最小权限勾选所需模块的 `:read` / `:write` 权限与有效期（明文 `zlk_...` 仅展示一次，服务端仅保存不可逆 SHA-256 哈希）。
 - **鉴权方式**：通过请求头传递 `Authorization: Bearer zlk_...` 或 `X-API-Key: zlk_...`（严禁 URL Query 传参）。
 - **纵深安全边界**：无论 API Key 勾选何种业务权限，均强制阻断访问 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/bookmarks/check-settings*` 等管理与凭据接口（统一返回 `403`），并内置单 Key 120 次/分钟与非法探测单 IP 限流保护。
@@ -99,7 +99,7 @@ services:
     volumes:
       - /opt/zenlink/data:/app/server/data
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/settings').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 5s
       start_period: 10s
@@ -266,13 +266,28 @@ tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 npm install          # 安装全部 workspace 依赖
 npm run dev          # 同时启动前端 (5173) 与后端 (3000)
 npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
-npm test             # 运行全量功能测试 (105 项) 与黑盒安全攻防测试 (126 项)
+npm test             # 运行全量功能测试 (109 项) 与黑盒安全攻防测试 (127 项)
 npm run test:smoke   # 运行骨干链路冒烟测试 (17 项)
 ```
 
 ---
 
 ## 📋 更新日志
+
+### v1.5.2 (2026-12-05)
+
+- **CI 门禁、健康检查与定时自动全站备份**：
+  - GitHub Actions 镜像构建流水线新增前置 `verify` 质量门禁（全量构建 + 功能/黑盒安全/冒烟测试全过后再推 `latest`）；新增极简无泄露健康探活接口 `GET /api/health` 并接入 Dockerfile / Compose 健康检查。
+  - 新增「定时自动全站备份」调度器与后台面板：支持按 1~30 天周期自动生成全站完整快照（本机 `data/backups` / Cloudflare R2 `backups/` / 双目标），滚动保留最近 N 份自动淘汰旧档，执行记录写入系统日志并在异常时触发 TG/Bark 告警。
+- **开放 API 工具链、Telegram 双向指令与全局搜索闭环**：
+  - API Key 生成弹窗新增按实际勾选权限自动生成的 `curl` 验通命令一键复制；提供标准 OpenAPI 3.0 规范文件 [docs/openapi.json](docs/openapi.json) 供 Postman / Apifox / AI Agent 直接导入。
+  - Telegram 双向指令统一「闪传」文案，`/clip` 默认永久有效（支持 `/clip 1h|24h|7d <内容>` 自定义时长），并新增 `/sw <链接或名称>` 快速收录软件推荐（含 SSRF 防护）；`⌘K` 全局命令面板补齐图床图片按文件名检索并回车复制容灾直链 `/api/imgbed/v/:id`。
+- **书签治理、笔记外链总览、前端拆包与扩展 v1.4.1**：
+  - 书签管理新增「重复书签扫描与一键移入回收站」（归一化忽略 `www.`、末尾斜杠、`http/https` 与 `utm_*` 追踪参数）及 Chrome/Edge 标准 Netscape HTML 书签导入（自动保留一/二级目录并过滤危险协议）。
+  - 云笔记顶栏新增「公开分享管理」总览弹窗（一键复制或撤销全站生效中的笔记外链，并针对普通分享与阅后即焚分别加固 Cookie 绑定）；将 `AdminPanel` 内 AI 模型配置、自动备份与书签工具进一步按需异步拆包。
+  - 浏览器扩展升级至 **v1.4.1**：新增右键菜单「发送选中内容到 ZenLink 闪传」（支持划选文字与链接一键静默同步）。
+- **测试与安全基线**：
+  - 全量功能测试 **109 项**、全景黑盒安全攻防测试 **127 项**、冒烟测试 **17 项** 100% 通过，`npm audit` **0 漏洞**。
 
 ### v1.5.1 (2026-12-05)
 

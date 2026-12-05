@@ -1,0 +1,354 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "ZenLink Open API",
+    "version": "1.5.2",
+    "description": "ZenLink 开放 RESTful API：通过细粒度权限 API Key 安全操作书签、云笔记、待办订阅、图床、闪传与软件推荐六大模块。"
+  },
+  "servers": [
+    {
+      "url": "https://nav.example.com",
+      "description": "替换为你的自建 ZenLink 实例域名"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerApiKey": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "zlk_<48-hex>",
+        "description": "Authorization: Bearer zlk_..."
+      },
+      "HeaderApiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-Key",
+        "description": "X-API-Key: zlk_..."
+      }
+    }
+  },
+  "security": [
+    { "BearerApiKey": [] },
+    { "HeaderApiKey": [] }
+  ],
+  "paths": {
+    "/api/health": {
+      "get": {
+        "tags": ["System"],
+        "summary": "轻量健康检查（无需鉴权）",
+        "security": [],
+        "responses": {
+          "200": { "description": "服务与数据库健康" },
+          "503": { "description": "数据库异常" }
+        }
+      }
+    },
+    "/api/bookmarks": {
+      "get": {
+        "tags": ["Bookmarks"],
+        "summary": "获取书签列表 (bookmarks:read)",
+        "parameters": [
+          { "name": "categoryId", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "书签列表" } }
+      },
+      "post": {
+        "tags": ["Bookmarks"],
+        "summary": "新增书签 (bookmarks:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title", "url"],
+                "properties": {
+                  "title": { "type": "string" },
+                  "url": { "type": "string", "format": "uri" },
+                  "description": { "type": "string" },
+                  "categoryId": { "type": "integer", "nullable": true },
+                  "backupUrl": { "type": "string" },
+                  "favicon": { "type": "string" },
+                  "isPrivate": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/bookmarks/{id}": {
+      "put": {
+        "tags": ["Bookmarks"],
+        "summary": "修改书签 (bookmarks:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Bookmarks"],
+        "summary": "软删除书签至回收站 (bookmarks:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "已移入回收站" } }
+      }
+    },
+    "/api/categories": {
+      "get": {
+        "tags": ["Bookmarks"],
+        "summary": "获取书签分类树 (bookmarks:read)",
+        "responses": { "200": { "description": "分类列表" } }
+      }
+    },
+    "/api/notes": {
+      "get": {
+        "tags": ["Notes"],
+        "summary": "获取云笔记列表 (notes:read)",
+        "parameters": [
+          { "name": "categoryId", "in": "query", "schema": { "type": "string" } },
+          { "name": "tag", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "笔记列表" } }
+      },
+      "post": {
+        "tags": ["Notes"],
+        "summary": "新建 Markdown 笔记 (notes:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string" },
+                  "content": { "type": "string" },
+                  "categoryId": { "type": "integer", "nullable": true },
+                  "tags": { "type": "array", "items": { "type": "string" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "创建成功" } }
+      }
+    },
+    "/api/notes/{id}": {
+      "get": {
+        "tags": ["Notes"],
+        "summary": "读取单篇笔记 (notes:read)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "笔记详情" } }
+      },
+      "put": {
+        "tags": ["Notes"],
+        "summary": "修改笔记并留存历史快照 (notes:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Notes"],
+        "summary": "软删除笔记 (notes:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "已移入回收站" } }
+      }
+    },
+    "/api/reminders": {
+      "get": {
+        "tags": ["Reminders"],
+        "summary": "获取待办与订阅提醒列表 (reminders:read)",
+        "parameters": [
+          { "name": "filter", "in": "query", "schema": { "type": "string", "enum": ["upcoming", "todo", "subscription", "completed", "all"] } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "待办与统计数据" } }
+      },
+      "post": {
+        "tags": ["Reminders"],
+        "summary": "新增待办或订阅提醒 (reminders:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                  "type": { "type": "string", "enum": ["todo", "subscription"] },
+                  "title": { "type": "string" },
+                  "notes": { "type": "string" },
+                  "priority": { "type": "string", "enum": ["low", "medium", "high"] },
+                  "due_at": { "type": "string", "format": "date-time", "nullable": true },
+                  "advance_days": { "type": "integer" },
+                  "billing_cycle": { "type": "string", "enum": ["once", "weekly", "monthly", "quarterly", "yearly"] },
+                  "price": { "type": "number", "nullable": true },
+                  "currency": { "type": "string" },
+                  "notify_channels": { "type": "array", "items": { "type": "string", "enum": ["telegram", "bark"] } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/reminders/{id}": {
+      "put": {
+        "tags": ["Reminders"],
+        "summary": "修改待办或状态 (reminders:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Reminders"],
+        "summary": "删除待办 (reminders:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "已删除" } }
+      }
+    },
+    "/api/imgbed/items": {
+      "get": {
+        "tags": ["Imgbed"],
+        "summary": "获取图床图片列表 (imgbed:read)",
+        "parameters": [
+          { "name": "categoryId", "in": "query", "schema": { "type": "string" } },
+          { "name": "search", "in": "query", "schema": { "type": "string" } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "default": 50 } },
+          { "name": "offset", "in": "query", "schema": { "type": "integer", "default": 0 } }
+        ],
+        "responses": { "200": { "description": "图片列表" } }
+      }
+    },
+    "/api/imgbed/upload": {
+      "post": {
+        "tags": ["Imgbed"],
+        "summary": "上传图片/视频到已启用渠道 (imgbed:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" },
+                  "categoryId": { "type": "integer" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "上传成功" } }
+      }
+    },
+    "/api/imgbed/items/{id}": {
+      "put": {
+        "tags": ["Imgbed"],
+        "summary": "修改图片所属分类 (imgbed:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Imgbed"],
+        "summary": "软删除图片至回收站 (imgbed:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "已移入回收站" } }
+      }
+    },
+    "/api/clipboard": {
+      "get": {
+        "tags": ["Clipboard"],
+        "summary": "获取活跃闪传列表 (clipboard:read)",
+        "parameters": [{ "name": "search", "in": "query", "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "闪传列表" } }
+      },
+      "post": {
+        "tags": ["Clipboard"],
+        "summary": "发送文本/图文混排闪传 (clipboard:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "content": { "type": "string" },
+                  "ttlMinutes": { "type": "integer", "default": 0 },
+                  "isPinned": { "type": "boolean" },
+                  "attachments": { "type": "array", "items": { "type": "object" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "发送成功" } }
+      }
+    },
+    "/api/clipboard/{id}": {
+      "put": {
+        "tags": ["Clipboard"],
+        "summary": "编辑闪传内容或到期日 (clipboard:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Clipboard"],
+        "summary": "软删除闪传 (clipboard:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "已移入回收站" } }
+      }
+    },
+    "/api/software": {
+      "get": {
+        "tags": ["Software"],
+        "summary": "获取软件推荐列表 (software:read)",
+        "parameters": [
+          { "name": "platform", "in": "query", "schema": { "type": "string", "enum": ["pc", "ios", "android", "extension"] } },
+          { "name": "categoryId", "in": "query", "schema": { "type": "string" } },
+          { "name": "q", "in": "query", "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "软件列表" } }
+      },
+      "post": {
+        "tags": ["Software"],
+        "summary": "添加软件推荐 (software:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "platforms"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "summary": { "type": "string" },
+                  "description": { "type": "string" },
+                  "platforms": { "type": "array", "items": { "type": "string", "enum": ["pc", "ios", "android", "extension"] } },
+                  "categoryId": { "type": "integer", "nullable": true },
+                  "url": { "type": "string", "format": "uri" },
+                  "tags": { "type": "array", "items": { "type": "string" } },
+                  "isPrivate": { "type": "boolean" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/software/{id}": {
+      "put": {
+        "tags": ["Software"],
+        "summary": "修改软件推荐 (software:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "更新成功" } }
+      },
+      "delete": {
+        "tags": ["Software"],
+        "summary": "删除软件推荐 (software:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
+        "responses": { "200": { "description": "已删除" } }
+      }
+    }
+  }
+}

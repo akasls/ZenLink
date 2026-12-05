@@ -75,8 +75,41 @@ const formScopes = ref<ApiKeyScope[]>([]);
 const formExpiryDays = ref<string>('0');
 
 const createdPlainKey = ref('');
+const createdKeyScopes = ref<ApiKeyScope[]>([]);
 const showCreatedDialog = ref(false);
 const copiedKey = ref(false);
+const copiedCurl = ref(false);
+
+const createdQuickCurl = computed(() => {
+  const origin = currentOrigin.value;
+  const key = createdPlainKey.value || 'zlk_YOUR_API_KEY';
+  const sc = createdKeyScopes.value;
+  if (sc.includes('bookmarks:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/bookmarks"`;
+  }
+  if (sc.includes('notes:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/notes"`;
+  }
+  if (sc.includes('reminders:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/reminders"`;
+  }
+  if (sc.includes('imgbed:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/imgbed/items"`;
+  }
+  if (sc.includes('clipboard:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/clipboard"`;
+  }
+  if (sc.includes('software:read')) {
+    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/software"`;
+  }
+  if (sc.includes('clipboard:write')) {
+    return `curl -X POST -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" -d '{"content":"API 连通测试"}' "${origin}/api/clipboard"`;
+  }
+  if (sc.includes('bookmarks:write')) {
+    return `curl -X POST -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" -d '{"title":"示例站点","url":"https://example.com"}' "${origin}/api/bookmarks"`;
+  }
+  return `curl -H "Authorization: Bearer ${key}" "${origin}/api/bookmarks"`;
+});
 
 const currentOrigin = computed(() =>
   typeof window !== 'undefined' && window.location?.origin ? window.location.origin : 'https://your-zenlink.com'
@@ -173,7 +206,9 @@ async function handleSaveForm() {
       });
       showFormDialog.value = false;
       createdPlainKey.value = data.plainKey;
+      createdKeyScopes.value = [...formScopes.value];
       copiedKey.value = false;
+      copiedCurl.value = false;
       showCreatedDialog.value = true;
       toast.success('API Key 已生成，请立即妥善保存');
     }
@@ -432,8 +467,8 @@ onMounted(loadKeys);
     </Dialog>
 
     <!-- 一次性展示明文 API Key 弹窗 -->
-    <Dialog :open="showCreatedDialog" @update:open="(v) => { if (!v) { showCreatedDialog = false; createdPlainKey = ''; } }">
-      <DialogContent class="sm:max-w-[480px]">
+    <Dialog :open="showCreatedDialog" @update:open="(v) => { if (!v) { showCreatedDialog = false; createdPlainKey = ''; createdKeyScopes = []; } }">
+      <DialogContent class="sm:max-w-[540px]">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <ShieldAlert class="size-4 text-amber-500" />
@@ -443,7 +478,7 @@ onMounted(loadKeys);
             出于安全策略，服务端仅保留该密钥的不可逆 SHA-256 哈希，关闭本窗口后将无法再次查看完整明文。
           </DialogDescription>
         </DialogHeader>
-        <div class="space-y-2.5 py-2">
+        <div class="space-y-3 py-2">
           <div class="flex items-center gap-2">
             <Input :model-value="createdPlainKey" readonly class="h-9 text-xs font-mono flex-1 select-all" />
             <Button size="sm" class="h-9 px-3 text-xs gap-1.5 shrink-0 cursor-pointer" @click="copyText(createdPlainKey, true)">
@@ -452,9 +487,28 @@ onMounted(loadKeys);
               <span>{{ copiedKey ? '已复制' : '复制' }}</span>
             </Button>
           </div>
+          <div class="rounded-lg border border-border/80 bg-muted/40 p-3 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-medium text-foreground/85 flex items-center gap-1.5">
+                <Terminal class="size-3 text-muted-foreground" />
+                按所选权限生成的验通命令
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                @click="copyText(createdQuickCurl); copiedCurl = true"
+              >
+                <Check v-if="copiedCurl" class="size-3" />
+                <Copy v-else class="size-3" />
+                <span>{{ copiedCurl ? '已复制' : '复制命令' }}</span>
+              </Button>
+            </div>
+            <pre class="text-[10.5px] font-mono text-muted-foreground overflow-x-auto m-0 leading-relaxed whitespace-pre-wrap break-all">{{ createdQuickCurl }}</pre>
+          </div>
         </div>
         <DialogFooter>
-          <Button size="sm" class="h-8 text-xs cursor-pointer" @click="showCreatedDialog = false; createdPlainKey = ''">我已妥善保存</Button>
+          <Button size="sm" class="h-8 text-xs cursor-pointer" @click="showCreatedDialog = false; createdPlainKey = ''; createdKeyScopes = []">我已妥善保存</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
