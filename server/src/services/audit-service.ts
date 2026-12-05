@@ -2,6 +2,18 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 
 const MAX_AUDIT_LOGS = 200;
 
+/**
+ * 敏感凭据脱敏：在日志落库前彻底擦除 Telegram Bot Token、ZenLink API Key、Bearer/sk- 令牌与 Bark Device Key
+ */
+export function redactSensitiveSecrets(input: string): string {
+  return String(input || '')
+    .replace(/(\b|\/)bot\d+:[A-Za-z0-9_-]{10,}/gi, '$1bot[REDACTED]')
+    .replace(/\bzlk_[a-f0-9]{16,}\b/gi, 'zlk_[REDACTED]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bsk-[A-Za-z0-9_-]{12,}/g, 'sk-[REDACTED]')
+    .replace(/(https?:\/\/api\.day\.app\/)([^/\s?#]{6,})/gi, '$1[REDACTED]');
+}
+
 export type AuditStatus = 'success' | 'failed' | 'blocked';
 
 export interface AuditLogInput {
@@ -35,7 +47,7 @@ export function recordAuditLog(input: AuditLogInput): void {
         String(input.actor || '').slice(0, 64),
         String(input.ip || '').slice(0, 64),
         String(input.deviceName || '').slice(0, 80),
-        String(input.detail || '').slice(0, 300),
+        redactSensitiveSecrets(input.detail || '').slice(0, 300),
       ]
     );
 

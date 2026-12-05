@@ -761,8 +761,9 @@ function getWebAuthnContext(request: any) {
 
   fastify.post('/api/auth/logout', async (request, reply) => {
     // 登出时仅吊销当前设备独立会话（旧版无 sid 令牌回退为递增 token_version），避免退出单台电脑时踢掉手机等其他设备
+    // 纵深防御：API Key 绝不可触发管理员会话吊销
     const authed = await verifyToken(request);
-    if (authed) {
+    if (authed && !authed.isApiKey) {
       if (authed.sid) {
         dbHelper.run(
           `UPDATE user_sessions SET revoked_at = datetime('now') WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,

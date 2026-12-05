@@ -12,7 +12,12 @@ server/data/.initial_admin_password
 server/data/favicons/*
 server/data/favicons_private
 server/data/imgbed/
+server/data/clipboard/
+server/data/software/
+server/data/software_media/
 server/data/uploads/*
+*.bak
+*.tmp
 client/dist
 server/dist
 *.md

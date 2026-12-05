@@ -123,17 +123,19 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     }
     saveDatabase();
 
-    // 下发短期签名 HttpOnly Cookie 供该分享页面加载笔记内嵌图片/附件（兼顾阅后即焚场景）
+    // 下发短期签名 HttpOnly Cookie 供该分享页面加载笔记内嵌图片/附件（阅后即焚缩短至 5 分钟，普通分享绑定 shareCode 随撤销即刻失效）
     const shareAccessToken = fastify.jwt.sign(
-      { shareNoteId: note.id, scope: 'share_attachment' } as any,
-      { expiresIn: '2h' }
+      isBurned
+        ? ({ shareNoteId: note.id, scope: 'share_attachment', burned: true } as any)
+        : ({ shareNoteId: note.id, shareCode: code, scope: 'share_attachment' } as any),
+      { expiresIn: isBurned ? '5m' : '2h' }
     );
     reply.setCookie('share_access', shareAccessToken, {
       path: '/api/notes/',
       httpOnly: true,
       sameSite: 'lax',
       secure: request.protocol === 'https',
-      maxAge: 2 * 3600,
+      maxAge: isBurned ? 300 : 2 * 3600,
     });
 
     let parsedTags: string[] = [];
@@ -235,17 +237,19 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     }
     saveDatabase();
 
-    // 下发短期签名 HttpOnly Cookie 供已验密用户安全加载该笔记内嵌图片/附件
+    // 下发短期签名 HttpOnly Cookie 供已验密用户安全加载该笔记内嵌图片/附件（阅后即焚缩短至 5 分钟，普通分享绑定 shareCode 随撤销即刻失效）
     const shareAccessToken = fastify.jwt.sign(
-      { shareNoteId: note.id, scope: 'share_attachment' } as any,
-      { expiresIn: '2h' }
+      isBurned
+        ? ({ shareNoteId: note.id, scope: 'share_attachment', burned: true } as any)
+        : ({ shareNoteId: note.id, shareCode: code, scope: 'share_attachment' } as any),
+      { expiresIn: isBurned ? '5m' : '2h' }
     );
     reply.setCookie('share_access', shareAccessToken, {
       path: '/api/notes/',
       httpOnly: true,
       sameSite: 'lax',
       secure: request.protocol === 'https',
-      maxAge: 2 * 3600,
+      maxAge: isBurned ? 300 : 2 * 3600,
     });
 
     let parsedTags: string[] = [];

@@ -13,7 +13,7 @@
 [![Node](https://img.shields.io/badge/Node.js-22%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/License-MIT-52525b?style=flat-square)](LICENSE)
 
-[核心特性](#-核心特性) · [开放 API 文档](docs/API.md) · [Docker 部署](#-docker-快速部署) · [浏览器扩展](#-浏览器扩展chrome--edge) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
+[核心特性](#-核心特性) · [开放 API](#-开放-api-与外部接入) · [Docker 部署](#-docker-快速部署) · [浏览器扩展](#-浏览器扩展chrome--edge) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
 
 </div>
 
@@ -33,6 +33,25 @@
 | 🛡️ **生产级安全与开放 API** | SQL 参数化、SSRF 与 DNS Rebinding 防护、严格 CSP/CORS、TOTP 2FA、Passkey、**Telegram 纯数字匹配审批**、**优先登录方式**、**细粒度权限开放 API Key（SHA-256 存储 + 限流 + 完整 [API 文档](docs/API.md)）**与**系统日志中心（推送 / 运行 / 安全日志）** |
 | 🔧 **轻量高可控运维** | Vue 3 + TypeScript + Tailwind + Fastify + sql.js，全站完整备份还原（覆盖书签/笔记/图床/待办/闪传/软件推荐与附件）、**侧边栏功能模块显隐开关与拖拽排序**、**全局回收站保留天数（1~365 天）**、**后台全自动定时清理 `.tmp` 与磁盘孤儿文件**、首屏异步拆包与 PWA 安装 |
 | 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（**v1.4.0**），覆盖 **导航 · AI · 笔记 · 图床 · 待办 · 闪传**，支持 **`Tab` 键循环切页**、**统一风格自定义下拉组件**、书签默认直达首分类且顶部全局搜索、图床整页拖拽上传与点击改分类、闪传图文/多附件合并发送与图片缩略图预览/编辑改到期/公开分享 |
+
+---
+
+## 🔌 开放 API 与外部接入
+
+ZenLink 内置细粒度权限控制的开放 RESTful API，可在不暴露管理员登录会话的前提下，将 **书签、云笔记、待办订阅、图床、闪传、软件推荐** 六大模块安全接入 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流：
+
+- **完整接口文档与多语言示例**：👉 [**阅读 docs/API.md**](docs/API.md)
+- **快速创建密钥**：登录管理员后台 → **系统管理 → 开放 API** → 点击「生成 API Key」，按最小权限勾选所需模块的 `:read` / `:write` 权限与有效期（明文 `zlk_...` 仅展示一次，服务端仅保存不可逆 SHA-256 哈希）。
+- **鉴权方式**：通过请求头传递 `Authorization: Bearer zlk_...` 或 `X-API-Key: zlk_...`（严禁 URL Query 传参）。
+- **纵深安全边界**：无论 API Key 勾选何种业务权限，均强制阻断访问 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/bookmarks/check-settings*` 等管理与凭据接口（统一返回 `403`），并内置单 Key 120 次/分钟与非法探测单 IP 限流保护。
+
+```bash
+# 快速示例：通过 API Key 新增书签或发送闪传（更多接口见 docs/API.md）
+curl -X POST "https://nav.yourdomain.com/api/clipboard" \
+  -H "Authorization: Bearer zlk_你的API密钥" \
+  -H "Content-Type: application/json" \
+  -d '{"content": "来自脚本的跨设备闪传", "ttlMinutes": 60}'
+```
 
 ---
 
@@ -247,7 +266,7 @@ tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 npm install          # 安装全部 workspace 依赖
 npm run dev          # 同时启动前端 (5173) 与后端 (3000)
 npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
-npm test             # 运行全量功能测试 (105 项) 与黑盒安全攻防测试 (124 项)
+npm test             # 运行全量功能测试 (105 项) 与黑盒安全攻防测试 (126 项)
 npm run test:smoke   # 运行骨干链路冒烟测试 (17 项)
 ```
 
@@ -269,8 +288,12 @@ npm run test:smoke   # 运行骨干链路冒烟测试 (17 项)
 - **浏览器扩展 v1.4.0 体验升级**：
   - 闪传支持多附件/粘贴截图暂存与文本合并发送、自动 5 秒静默刷新（移除右上角手动刷新按钮）、卡片内图片缩略图预览、编辑修改到期日与公开/密码短链分享；图床移除占位上传卡片改为整页拖拽遮罩上传，并支持点击图片卡片直接修改分类。
   - 书签移除「全部」胶囊默认直达首分类且顶部跨分类全局搜索；主界面支持 `Tab` / `Shift+Tab` 循环切换功能模块；全量原生 `<select>` 升级为与扩展风格统一的自定义下拉组件。
+- **深度安全审计与加固**：
+  - 强化 API Key 权限解析对 URL 百分号编码与大小写的双重规范化校验，阻断 API Key 访问 `/api/bookmarks/check-settings` 等系统配置接口并确保 `POST /api/auth/logout` 绝不可被 API Key 触发会话吊销。
+  - 为系统日志与安全审计日志增加落库前敏感凭据自动脱敏（擦除 Telegram Bot Token、ZenLink API Key、`Bearer`/`sk-` 令牌与 Bark Device Key），杜绝异常堆栈或网络报错回显泄漏密钥。
+  - 收紧笔记加密分享附件 Cookie 鉴权：撤销分享或软删笔记后，既有 `share_access` Cookie 立即失效。
 - **测试与安全基线**：
-  - 全量功能测试 **105 项**、全景黑盒安全攻防测试 **124 项**、冒烟测试 **17 项** 100% 通过，`npm audit` **0 漏洞**。
+  - 全量功能测试 **105 项**、全景黑盒安全攻防测试 **126 项**、冒烟测试 **17 项** 100% 通过，`npm audit` **0 漏洞**。
 
 ### v1.5.0 (2026-12-04)
 

@@ -29,7 +29,7 @@ X-API-Key: zlk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > **安全约定**
 > - **严禁**通过 URL 查询参数（如 `?token=...` 或 `?api_key=...`）传递密钥，服务端不会接受 query 鉴权。
-> - API Key **严格禁止访问高危管理与凭据接口**：包括 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`，无论勾选何种权限均返回 `403 Forbidden`。
+> - API Key **严格禁止访问高危管理与凭据接口**：包括 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/bookmarks/check-settings*`，无论勾选何种权限均返回 `403 Forbidden`。
 
 ---
 

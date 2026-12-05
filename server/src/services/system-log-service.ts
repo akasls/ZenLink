@@ -1,5 +1,7 @@
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { listAuditLogs, clearAuditLogs } from './audit-service.js';
+import { listAuditLogs, clearAuditLogs, redactSensitiveSecrets } from './audit-service.js';
+
+export { redactSensitiveSecrets };
 
 export type SystemLogCategory = 'push' | 'runtime' | 'security';
 export type SystemLogLevel = 'info' | 'warn' | 'error';
@@ -40,8 +42,8 @@ export function recordSystemLog(input: RecordSystemLogInput): void {
         category,
         level,
         String(input.action || 'event').slice(0, 64),
-        String(input.title || '').slice(0, 160),
-        String(input.detail || '').slice(0, 1000),
+        redactSensitiveSecrets(input.title || '').slice(0, 160),
+        redactSensitiveSecrets(input.detail || '').slice(0, 1000),
       ]
     );
 

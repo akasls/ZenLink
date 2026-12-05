@@ -697,25 +697,47 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       if (isPublicSetting) return { allowed: true, isAuthed: false };
     } catch {}
 
-    // 检查是否持有已通过密码校验的分享签名 Cookie（解决加密分享内嵌图片 401 裂图）
+    // 检查是否持有已通过密码校验的分享签名 Cookie（解决加密/阅后即焚分享内嵌图片 401 裂图；普通分享强绑定 shareCode 且必须生效中，笔记未被移入回收站）
     try {
       const shareCookie = (request as any).cookies?.share_access;
       if (shareCookie && typeof shareCookie === 'string') {
-        const decoded = request.server.jwt.verify<{ shareNoteId?: number; scope?: string }>(shareCookie, { algorithms: ['HS256'] } as any);
+        const decoded = request.server.jwt.verify<{
+          shareNoteId?: number;
+          shareCode?: string;
+          burned?: boolean;
+          scope?: string;
+        }>(shareCookie, { algorithms: ['HS256'] } as any);
         if (decoded?.scope === 'share_attachment' && typeof decoded.shareNoteId === 'number') {
-          const matchedNote = dbHelper.get(
-            'SELECT 1 FROM notes WHERE id = ? AND (instr(content, ?) > 0 OR instr(content, ?) > 0)',
-            [decoded.shareNoteId, rawPathRef, downloadPathRef]
-          );
-          if (matchedNote) return { allowed: true, isAuthed: false };
+          if (decoded.burned === true) {
+            const matchedNote = dbHelper.get(
+              'SELECT 1 FROM notes WHERE id = ? AND deleted_at IS NULL AND (instr(content, ?) > 0 OR instr(content, ?) > 0)',
+              [decoded.shareNoteId, rawPathRef, downloadPathRef]
+            );
+            if (matchedNote) return { allowed: true, isAuthed: false };
+          } else {
+            const boundCode = typeof decoded.shareCode === 'string' && decoded.shareCode ? decoded.shareCode : null;
+            const activeShares = dbHelper.all(
+              `SELECT s.expires_at
+                 FROM note_shares s
+                 JOIN notes n ON s.note_id = n.id
+                WHERE n.id = ?
+                  AND n.deleted_at IS NULL
+                  AND (? IS NULL OR s.id = ?)
+                  AND (instr(n.content, ?) > 0 OR instr(n.content, ?) > 0)`,
+              [decoded.shareNoteId, boundCode, boundCode, rawPathRef, downloadPathRef]
+            );
+            if (activeShares.some((s: any) => isShareActive(s.expires_at))) {
+              return { allowed: true, isAuthed: false };
+            }
+          }
         }
       }
     } catch {}
 
-    // 检查是否属于当前生效中的无密码公开笔记分享（精确匹配附件引用路径，JS 层严格比对 ISO 过期时间戳）
+    // 检查是否属于当前生效中的无密码公开笔记分享（精确匹配附件引用路径，排除已入回收站笔记，JS 层严格比对 ISO 过期时间戳）
     try {
       const shares = dbHelper.all(
-        "SELECT s.expires_at FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE (instr(n.content, ?) > 0 OR instr(n.content, ?) > 0) AND (s.password IS NULL OR s.password = '')",
+        "SELECT s.expires_at FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE n.deleted_at IS NULL AND (instr(n.content, ?) > 0 OR instr(n.content, ?) > 0) AND (s.password IS NULL OR s.password = '')",
         [rawPathRef, downloadPathRef]
       );
       if (shares.some((s: any) => isShareActive(s.expires_at))) {

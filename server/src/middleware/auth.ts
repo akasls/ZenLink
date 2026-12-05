@@ -86,28 +86,47 @@ export function extractApiKey(request: FastifyRequest): string | null {
   return null;
 }
 
-/**
- * 将请求路径与 HTTP Method 映射为所需的最小 API Key 权限 Scope；
- * 返回 null 表示该路径属于高危管理/凭据接口，严禁任何 API Key 访问。
- */
-export function resolveRequiredApiKeyScope(method: string, rawUrl: string): ApiKeyScope | null {
-  const pathname = (rawUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
-  const upperMethod = (method || 'GET').toUpperCase();
-  const isRead = upperMethod === 'GET' || upperMethod === 'HEAD';
+function normalizeScopePath(rawPath: string): string | null {
+  const pathOnly = String(rawPath || '').split('?')[0];
+  let decoded = pathOnly;
+  try {
+    decoded = decodeURIComponent(pathOnly);
+  } catch {
+    return null;
+  }
+  const normalized = decoded.toLowerCase().replace(/\/+$/, '') || '/';
+  return normalized;
+}
 
-  // 严格阻断所有系统安全/密钥/备份/通知配置/日志接口
-  if (
-    pathname.startsWith('/api/auth') ||
-    pathname.startsWith('/api/api-keys') ||
-    pathname.startsWith('/api/backup') ||
-    pathname.startsWith('/api/ai') ||
-    pathname.startsWith('/api/storage') ||
-    pathname.startsWith('/api/settings') ||
-    pathname.startsWith('/api/system-logs') ||
-    pathname.startsWith('/api/reminders/notify-settings') ||
-    pathname.startsWith('/api/reminders/ics-token') ||
-    pathname.startsWith('/api/imgbed/profiles')
-  ) {
+function isForbiddenApiKeyPath(pathname: string): boolean {
+  return (
+    pathname === '/api/auth' ||
+    pathname.startsWith('/api/auth/') ||
+    pathname === '/api/api-keys' ||
+    pathname.startsWith('/api/api-keys/') ||
+    pathname === '/api/backup' ||
+    pathname.startsWith('/api/backup/') ||
+    pathname === '/api/ai' ||
+    pathname.startsWith('/api/ai/') ||
+    pathname === '/api/storage' ||
+    pathname.startsWith('/api/storage/') ||
+    pathname === '/api/settings' ||
+    pathname.startsWith('/api/settings/') ||
+    pathname === '/api/system-logs' ||
+    pathname.startsWith('/api/system-logs/') ||
+    pathname === '/api/reminders/notify-settings' ||
+    pathname.startsWith('/api/reminders/notify-settings/') ||
+    pathname === '/api/reminders/ics-token' ||
+    pathname.startsWith('/api/reminders/ics-token/') ||
+    pathname === '/api/imgbed/profiles' ||
+    pathname.startsWith('/api/imgbed/profiles/') ||
+    pathname === '/api/bookmarks/check-settings' ||
+    pathname.startsWith('/api/bookmarks/check-settings/')
+  );
+}
+
+function mapPathToScope(pathname: string, isRead: boolean): ApiKeyScope | null {
+  if (isForbiddenApiKeyPath(pathname)) {
     return null;
   }
 
@@ -150,6 +169,37 @@ export function resolveRequiredApiKeyScope(method: string, rawUrl: string): ApiK
   }
 
   return null;
+}
+
+/**
+ * 将请求路径与 HTTP Method 映射为所需的最小 API Key 权限 Scope；
+ * 同时对原始解码路径与 Fastify 规范匹配路由做双重校验，防止大小写或百分号编码绕过管理接口黑名单；
+ * 返回 null 表示该路径属于高危管理/凭据接口，严禁任何 API Key 访问。
+ */
+export function resolveRequiredApiKeyScope(
+  method: string,
+  rawUrl: string,
+  matchedRoute?: string
+): ApiKeyScope | null {
+  const pathname = normalizeScopePath(rawUrl);
+  if (!pathname) return null;
+
+  const upperMethod = (method || 'GET').toUpperCase();
+  const isRead = upperMethod === 'GET' || upperMethod === 'HEAD';
+
+  const rawScope = mapPathToScope(pathname, isRead);
+  if (!rawScope) return null;
+
+  if (matchedRoute) {
+    const normalizedRoute = normalizeScopePath(matchedRoute);
+    if (!normalizedRoute) return null;
+    const routeScope = mapPathToScope(normalizedRoute, isRead);
+    if (!routeScope || routeScope !== rawScope) {
+      return null;
+    }
+  }
+
+  return rawScope;
 }
 
 /**
@@ -239,7 +289,14 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
       }
     } catch {}
 
-    const requiredScope = resolveRequiredApiKeyScope(request.method, request.raw.url || request.url);
+    const matchedRoute = typeof (request as any).routeOptions?.url === 'string'
+      ? String((request as any).routeOptions.url)
+      : undefined;
+    const requiredScope = resolveRequiredApiKeyScope(
+      request.method,
+      request.raw.url || request.url,
+      matchedRoute
+    );
     if (!requiredScope) {
       (request as any).apiKeyAuthError = {
         status: 403,

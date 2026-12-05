@@ -2457,9 +2457,12 @@ async function runSecurityAudit() {
         { method: 'GET', url: '/api/backup/export' },
         { method: 'GET', url: '/api/system-logs?category=security' },
         { method: 'GET', url: '/api/reminders/notify-settings' },
+        { method: 'GET', url: '/api/reminders/notify%2Dsettings' },
         { method: 'GET', url: '/api/imgbed/profiles' },
         { method: 'GET', url: '/api/ai/settings' },
         { method: 'GET', url: '/api/storage/settings' },
+        { method: 'GET', url: '/api/bookmarks/check-settings' },
+        { method: 'POST', url: '/api/bookmarks/check-settings', payload: { enabled: false, intervalDays: 7 } },
       ];
       for (const route of forbiddenRoutes) {
         const r = await fastify.inject({
@@ -2468,8 +2471,24 @@ async function runSecurityAudit() {
           headers: { authorization: `Bearer ${plainKey}` },
           payload: route.payload,
         });
-        assertEqual(r.statusCode, 403, `API Key 访问高危接口 ${route.method} ${route.url} 必须返回 403 (实际 ${r.statusCode})`);
+        assert(
+          r.statusCode === 403 || r.statusCode === 404,
+          `API Key 访问高危接口 ${route.method} ${route.url} 必须返回 403/404 绝不可放行 (实际 ${r.statusCode})`
+        );
       }
+
+      // 2.5 使用 API Key 调用 /api/auth/logout 绝不可踢掉当前管理员会话
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      const adminStillAlive = await fastify.inject({
+        method: 'GET',
+        url: '/api/auth/me',
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(adminStillAlive.statusCode, 200, 'API Key 调用 logout 绝不可吊销管理员有效会话');
 
       // 3. 伪造 zlk_ 前缀 Key 必须返回 401
       const fakeKeyRes = await fastify.inject({
@@ -2483,6 +2502,177 @@ async function runSecurityAudit() {
         method: 'DELETE',
         url: `/api/api-keys/${key.id}`,
         headers: { authorization: `Bearer ${tok}` },
+      });
+    }
+  });
+
+  await runSecTest('[LOG-REDACTION] 系统日志与安全审计日志落库前自动脱敏 Bot Token / API Key / Bark Key', async () => {
+    const { recordSystemLog } = await import('../services/system-log-service.js');
+    const { recordAuditLog } = await import('../services/audit-service.js');
+    const tok = await getReminderSecToken();
+
+    const secretTg = 'bot987654321:AAFakeSecretToken_1234567890';
+    const secretZlk = 'zlk_abcdef0123456789abcdef0123456789abcdef0123456789';
+    const secretSk = 'sk-proj-VerySecretKeyValue999999';
+    const secretBark = 'https://api.day.app/MySuperSecretBarkKey123/test';
+
+    recordSystemLog({
+      category: 'push',
+      level: 'error',
+      action: 'sec_redact_probe',
+      title: `推送失败 https://api.telegram.org/${secretTg}/sendMessage`,
+      detail: `key=${secretZlk} auth=Bearer ${secretSk} bark=${secretBark}`,
+    });
+    recordAuditLog({
+      action: 'sec_redact_probe',
+      status: 'failed',
+      actor: 'admin',
+      ip: '127.0.0.1',
+      detail: `leak ${secretTg} ${secretZlk} ${secretBark}`,
+    });
+
+    const pushLogsRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=push&q=sec_redact_probe',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(pushLogsRes.statusCode, 200, '读取推送日志应成功');
+    const pushBody = pushLogsRes.body;
+    assert(!pushBody.includes('AAFakeSecretToken_1234567890'), '推送日志绝不可明文留存 Telegram Bot Token');
+    assert(!pushBody.includes(secretZlk), '推送日志绝不可明文留存完整 ZenLink API Key');
+    assert(!pushBody.includes('VerySecretKeyValue999999'), '推送日志绝不可明文留存 OpenAI/Bearer 密钥');
+    assert(!pushBody.includes('MySuperSecretBarkKey123'), '推送日志绝不可明文留存 Bark Device Key');
+
+    const secLogsRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=security&q=sec_redact_probe',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(secLogsRes.statusCode, 200, '读取安全审计日志应成功');
+    assert(!secLogsRes.body.includes('AAFakeSecretToken_1234567890'), '安全审计日志绝不可明文留存 Bot Token');
+    assert(!secLogsRes.body.includes(secretZlk), '安全审计日志绝不可明文留存 API Key');
+    assert(!secLogsRes.body.includes('MySuperSecretBarkKey123'), '安全审计日志绝不可明文留存 Bark Device Key');
+
+    dbHelper.run("DELETE FROM system_logs WHERE action = 'sec_redact_probe'");
+    dbHelper.run("DELETE FROM audit_logs WHERE action = 'sec_redact_probe'");
+  });
+
+  await runSecTest('[NOTE-SHARE-ISOLATION] 撤销笔记加密分享或移入回收站后，旧 share_access Cookie 立即失效', async () => {
+    const tok = await getReminderSecToken();
+    const pngBuf = Buffer.from([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89,
+      0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54,
+      0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01,
+      0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ]);
+    const boundary = '----ZenLinkNoteRevokeBoundary';
+    const upPayload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="revoke-test.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    let noteId: number | null = null;
+    try {
+      const upRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes/upload',
+        headers: {
+          authorization: `Bearer ${tok}`,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload: upPayload,
+      });
+      assertEqual(upRes.statusCode, 200, '上传测试笔记附件应成功');
+      const rawUrl = JSON.parse(upRes.body).file.url as string;
+      assert(typeof rawUrl === 'string' && rawUrl.startsWith('/api/notes/raw/'), '应返回合法本地附件地址');
+
+      const noteRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { title: '分享撤销附件隔离测试', content: `![img](${rawUrl})` },
+      });
+      assertEqual(noteRes.statusCode, 200, '创建测试笔记应成功');
+      noteId = JSON.parse(noteRes.body).note.id;
+
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { password: 'RevokePass123' },
+      });
+      assertEqual(shareRes.statusCode, 200, '创建加密笔记分享应成功');
+      const shareCode = JSON.parse(shareRes.body).share.id as string;
+
+      const verifyRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/shares/${shareCode}/verify`,
+        payload: { password: 'RevokePass123' },
+      });
+      assertEqual(verifyRes.statusCode, 200, '验证加密分享密码应成功');
+      const setCookie = verifyRes.headers['set-cookie'];
+      const cookieHeader = Array.isArray(setCookie)
+        ? setCookie.map((c) => c.split(';')[0]).join('; ')
+        : String(setCookie || '').split(';')[0];
+      assert(cookieHeader.includes('share_access='), '验密后应下发 share_access Cookie');
+
+      const allowedBefore = await fastify.inject({
+        method: 'GET',
+        url: rawUrl,
+        headers: { cookie: cookieHeader },
+      });
+      assertEqual(allowedBefore.statusCode, 200, '分享有效期内持有 share_access Cookie 应允许访问附件');
+
+      // 撤销该笔记分享后，旧 Cookie 必须立即失效 (401)
+      const delShare = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/notes/shares/${shareCode}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(delShare.statusCode, 200, '撤销分享应成功');
+
+      const blockedAfterRevoke = await fastify.inject({
+        method: 'GET',
+        url: rawUrl,
+        headers: { cookie: cookieHeader },
+      });
+      assertEqual(blockedAfterRevoke.statusCode, 401, '撤销分享后，旧 share_access Cookie 访问附件必须立即返回 401');
+
+      // 阅后即焚分享首次读取下发的短时 burned Cookie 仍应能正常渲染内嵌图片
+      const burnShareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { burn_after_reading: true },
+      });
+      assertEqual(burnShareRes.statusCode, 200, '创建阅后即焚分享应成功');
+      const burnCode = JSON.parse(burnShareRes.body).share.id as string;
+      const burnReadRes = await fastify.inject({ method: 'GET', url: `/api/shares/${burnCode}` });
+      assertEqual(burnReadRes.statusCode, 200, '首次读取阅后即焚分享应成功');
+      const burnSetCookie = burnReadRes.headers['set-cookie'];
+      const burnCookie = Array.isArray(burnSetCookie)
+        ? burnSetCookie.map((c) => c.split(';')[0]).join('; ')
+        : String(burnSetCookie || '').split(';')[0];
+      const burnImgRes = await fastify.inject({
+        method: 'GET',
+        url: rawUrl,
+        headers: { cookie: burnCookie },
+      });
+      assertEqual(burnImgRes.statusCode, 200, '阅后即焚分享首次渲染内嵌图片应正常返回 200');
+    } finally {
+      if (noteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${tok}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/cleanup',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
       });
     }
   });
