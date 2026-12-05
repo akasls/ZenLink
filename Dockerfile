@@ -22,7 +22,16 @@ COPY server/ ./server/
 RUN npm run build
 
 # ==========================================
-# 阶段 2: 生产运行环境 (Production Runner)
+# 阶段 2: 原生架构安装后端生产依赖 (server 全量纯 JS/WASM 依赖，零 QEMU 模拟开销，彻底根治 arm64 SIGILL 132)
+# ==========================================
+FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
+
+WORKDIR /app/server
+COPY server/package.json ./
+RUN npm install --omit=dev && npm cache clean --force
+
+# ==========================================
+# 阶段 3: 生产运行环境 (Production Runner)
 # ==========================================
 FROM node:22-alpine AS runner
 
@@ -35,14 +44,9 @@ ENV NODE_ENV=production
 ENV PORT=3000
 ENV HOST=0.0.0.0
 
-# 复制生产所需的 package.json
+# 复制后端生产依赖与 package.json（零原生二进制，跨 amd64 / arm64 通用）
 COPY server/package.json ./server/
-
-# 在 server 目录安装生产依赖
-WORKDIR /app/server
-RUN npm install --omit=dev && npm cache clean --force
-
-WORKDIR /app
+COPY --from=prod-deps /app/server/node_modules ./server/node_modules
 
 # 复制编译产物和数据库 Schema
 COPY --from=builder /app/client/dist ./client/dist
