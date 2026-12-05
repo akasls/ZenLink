@@ -31,6 +31,9 @@ import reminderRoutes from './routes/reminders.js';
 import backupRoutes, { startStorageCleanupScheduler, stopStorageCleanupScheduler } from './routes/backup.js';
 import clipboardRoutes from './routes/clipboard.js';
 import softwareRoutes from './routes/software.js';
+import logsRoutes from './routes/logs.js';
+import apiKeysRoutes from './routes/api-keys.js';
+import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -140,7 +143,7 @@ function parseHostHeader(rawHost: string | undefined): { host: string; hostname:
 
 const CORS_COMMON_OPTIONS = {
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-API-Key'],
   maxAge: 86400,
 };
 
@@ -238,6 +241,8 @@ await fastify.register(reminderRoutes);
 await fastify.register(backupRoutes);
 await fastify.register(clipboardRoutes);
 await fastify.register(softwareRoutes);
+await fastify.register(logsRoutes);
+await fastify.register(apiKeysRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')
@@ -401,6 +406,13 @@ if (process.env.NODE_ENV !== 'test') {
     startReminderScheduler();
     startStorageCleanupScheduler();
     await fastify.listen({ port: PORT, host: HOST });
+    recordSystemLog({
+      category: 'runtime',
+      level: 'info',
+      action: 'server_start',
+      title: `服务已启动 (${HOST}:${PORT})`,
+      detail: `数据库位置: ${DATA_DIR}/zenlink.db`,
+    });
     console.log(`\n🚀 ZenLink Server 运行在 http://localhost:${PORT}`);
     console.log(`📁 数据库位置: ${DATA_DIR}/zenlink.db`);
     if (seedResult.initialAdminPassword) {

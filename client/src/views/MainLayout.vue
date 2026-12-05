@@ -280,7 +280,7 @@ const aiData = ref<{
   isPrivateMode: false,
 });
 
-const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'>('bookmarks');
+const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'>('bookmarks');
 
 function onNotesStateChange(state: any) {
   notesData.value = state;
@@ -592,7 +592,8 @@ onUnmounted(() => {
       @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
       @upload-clipboard="clipboardPanelRef?.triggerUpload()"
       @select-software-platform="(p) => softwarePanelRef?.setPlatformFilter(p)"
-      @select-software-category="(cid) => softwarePanelRef?.setCategoryFilter(cid)"
+      @select-software-category="(cid) => softwarePanelRef?.scrollToSoftwareCategory(cid)"
+      @select-software-sub-category="(topId, subId) => softwarePanelRef?.scrollToSoftwareCategory(topId, subId)"
       @select-software-item="(id, p) => softwarePanelRef?.openDetailById(id, p)"
       @search-software="(q) => softwarePanelRef?.setSearchQuery(q)"
       @create-software="softwarePanelRef?.openCreateDialog()"
@@ -796,6 +797,7 @@ onUnmounted(() => {
         :bookmarks="bookmarks"
         @navigate="(v) => onChangeAppView(v)"
         @open-note="(n) => notesPanelRef?.selectNote(n)"
+        @open-software="(id) => softwarePanelRef?.openDetailById(id)"
         @open-add-bookmark="showAddDialog = true"
       />
   </SidebarProvider>

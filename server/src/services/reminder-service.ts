@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
+import { recordSystemLog } from './system-log-service.js';
 
 export type ReminderType = 'todo' | 'subscription';
 export type ReminderStatus = 'pending' | 'completed';
@@ -480,6 +481,27 @@ export function completeOrRenewReminderById(
   };
 }
 
+export function formatTelegramErrorMessage(rawDesc: string): string {
+  const raw = String(rawDesc || '').trim();
+  const lower = raw.toLowerCase();
+  if (lower.includes("bot can't initiate conversation with a user")) {
+    return `Telegram 推送失败：Bot 无法主动向未对话过的用户发起私聊（请先在 Telegram 中打开该 Bot 并点击「Start / 发送 /start」，然后再重试；若推送到群组/频道请填 -100 开头的 ID 并将 Bot 设为成员/管理员） [原始错误: ${raw}]`;
+  }
+  if (lower.includes('chat not found')) {
+    return `Telegram 推送失败：找不到目标会话（请核对 Chat ID 是否正确，并确认已给 Bot 发送过 /start 或已将 Bot 加入目标群组/频道） [原始错误: ${raw}]`;
+  }
+  if (lower.includes('bot was blocked by the user')) {
+    return `Telegram 推送失败：Bot 已被用户在 Telegram 中停用/屏蔽，请先解除屏蔽并发送 /start [原始错误: ${raw}]`;
+  }
+  if (lower.includes('unauthorized')) {
+    return `Telegram 推送失败：Bot Token 无效或已被吊销，请核对 @BotFather 生成的 Token [原始错误: ${raw}]`;
+  }
+  if (lower.includes('not enough rights') || lower.includes('need administrator rights')) {
+    return `Telegram 推送失败：Bot 在目标群组/频道没有发言权限，请将 Bot 设为管理员并授予发消息权限 [原始错误: ${raw}]`;
+  }
+  return `Telegram 推送失败: ${raw || '未知错误'}`;
+}
+
 export async function sendTelegramPush(
   title: string,
   body: string,
@@ -488,11 +510,15 @@ export async function sendTelegramPush(
 ): Promise<void> {
   const cfg = settings || getRawNotifySettings();
   if (!cfg.tg_bot_token || !cfg.tg_chat_id) {
-    throw new Error('请先配置 Telegram Bot Token 与 Chat ID');
+    const msg = '请先配置 Telegram Bot Token 与 Chat ID';
+    recordSystemLog({ category: 'push', level: 'warn', action: 'tg_push', title, detail: msg });
+    throw new Error(msg);
   }
   const apiBase = (cfg.tg_api_base || 'https://api.telegram.org').replace(/\/+$/, '');
   if (!isSafeUrl(apiBase)) {
-    throw new Error('Telegram API 地址不合法');
+    const msg = 'Telegram API 地址不合法';
+    recordSystemLog({ category: 'push', level: 'error', action: 'tg_push', title, detail: msg });
+    throw new Error(msg);
   }
   const text = `<b>${escapeHtml(title)}</b>\n${escapeHtml(body)}`;
   const reqBody: Record<string, any> = {
@@ -511,23 +537,52 @@ export async function sendTelegramPush(
     };
   }
 
-  const res = await safeFetch(
-    `${apiBase}/bot${cfg.tg_bot_token}/sendMessage`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(reqBody),
-      signal: AbortSignal.timeout(15000),
-    },
-    0
-  );
-  const respText = await getBoundedResponseText(res, 64 * 1024);
-  let json: any = null;
   try {
-    json = JSON.parse(respText);
-  } catch {}
-  if (!res.ok || !json?.ok) {
-    throw new Error(`Telegram 推送失败: ${json?.description || `HTTP ${res.status}`}`);
+    const res = await safeFetch(
+      `${apiBase}/bot${cfg.tg_bot_token}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqBody),
+        signal: AbortSignal.timeout(15000),
+      },
+      0
+    );
+    const respText = await getBoundedResponseText(res, 64 * 1024);
+    let json: any = null;
+    try {
+      json = JSON.parse(respText);
+    } catch {}
+    if (!res.ok || !json?.ok) {
+      const friendly = formatTelegramErrorMessage(json?.description || `HTTP ${res.status}`);
+      recordSystemLog({
+        category: 'push',
+        level: 'error',
+        action: 'tg_push',
+        title,
+        detail: `Chat ID: ${cfg.tg_chat_id} | ${friendly}`,
+      });
+      throw new Error(friendly);
+    }
+    recordSystemLog({
+      category: 'push',
+      level: 'info',
+      action: 'tg_push',
+      title,
+      detail: `Telegram 推送成功 (Chat ID: ${cfg.tg_chat_id})`,
+    });
+  } catch (err: any) {
+    const msg = err?.message || 'Telegram 网络请求异常';
+    if (!msg.startsWith('Telegram 推送失败')) {
+      recordSystemLog({
+        category: 'push',
+        level: 'error',
+        action: 'tg_push',
+        title,
+        detail: `Chat ID: ${cfg.tg_chat_id} | ${msg}`,
+      });
+    }
+    throw err;
   }
 }
 
@@ -539,11 +594,15 @@ export async function sendBarkPush(
 ): Promise<void> {
   const cfg = settings || getRawNotifySettings();
   if (!cfg.bark_url) {
-    throw new Error('请先配置 Bark 推送地址');
+    const msg = '请先配置 Bark 推送地址';
+    recordSystemLog({ category: 'push', level: 'warn', action: 'bark_push', title, detail: msg });
+    throw new Error(msg);
   }
   const barkUrl = cfg.bark_url.trim().replace(/\/+$/, '');
   if (!isSafeUrl(barkUrl)) {
-    throw new Error('Bark 推送地址不合法');
+    const msg = 'Bark 推送地址不合法';
+    recordSystemLog({ category: 'push', level: 'error', action: 'bark_push', title, detail: msg });
+    throw new Error(msg);
   }
 
   const payload: Record<string, string> = {
@@ -558,19 +617,36 @@ export async function sendBarkPush(
     payload.url = actionUrl;
   }
 
-  const res = await safeFetch(
-    barkUrl,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(15000),
-    },
-    1
-  );
-  const respText = await getBoundedResponseText(res, 32 * 1024);
-  if (!res.ok) {
-    throw new Error(`Bark 推送失败 (HTTP ${res.status}): ${respText.slice(0, 120)}`);
+  try {
+    const res = await safeFetch(
+      barkUrl,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(15000),
+      },
+      1
+    );
+    const respText = await getBoundedResponseText(res, 32 * 1024);
+    if (!res.ok) {
+      const msg = `Bark 推送失败 (HTTP ${res.status}): ${respText.slice(0, 120)}`;
+      recordSystemLog({ category: 'push', level: 'error', action: 'bark_push', title, detail: msg });
+      throw new Error(msg);
+    }
+    recordSystemLog({
+      category: 'push',
+      level: 'info',
+      action: 'bark_push',
+      title,
+      detail: `Bark 推送成功 (分组: ${cfg.bark_group || 'ZenLink'})`,
+    });
+  } catch (err: any) {
+    const msg = err?.message || 'Bark 网络请求异常';
+    if (!msg.startsWith('Bark 推送失败')) {
+      recordSystemLog({ category: 'push', level: 'error', action: 'bark_push', title, detail: msg });
+    }
+    throw err;
   }
 }
 
@@ -936,8 +1012,15 @@ export async function runReminderScanOnce(): Promise<number> {
     if (rows.length > 0) {
       saveDatabase();
     }
-  } catch (err) {
+    } catch (err: any) {
     console.error('[ReminderScheduler] 巡检异常:', err);
+    recordSystemLog({
+      category: 'runtime',
+      level: 'error',
+      action: 'reminder_scan',
+      title: '待办定时巡检异常',
+      detail: err?.message || String(err),
+    });
   } finally {
     isScanning = false;
   }

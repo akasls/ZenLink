@@ -2196,32 +2196,69 @@ input:checked + .slider:before {
 .clipboard-composer {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-color);
+}
+.clipboard-composer-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
 }
-.clipboard-composer textarea {
+.clipboard-composer-box:focus-within {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  background: var(--bg-app);
+}
+.clipboard-composer-box textarea {
   width: 100%;
   box-sizing: border-box;
-  border: 1px solid var(--border-color);
-  border-radius: 8px;
-  background: var(--bg-subtle);
+  border: none;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
   color: var(--text-main);
-  padding: 7px 9px;
+  padding: 8px 10px 4px;
   font-size: 12px;
   font-family: inherit;
   resize: none;
   outline: none;
+  box-shadow: none;
 }
-.clipboard-composer textarea:focus {
-  border-color: var(--primary);
-  background: var(--bg-card);
+.clipboard-composer-box textarea:focus {
+  border: none;
+  box-shadow: none;
+  background: transparent;
 }
 .clipboard-composer-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
+  padding: 4px 8px 6px;
+}
+.clipboard-composer-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.clip-tool-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+  flex-shrink: 0;
+}
+.clip-tool-icon-btn:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
 }
 .clipboard-ttl-select {
   height: 24px;
@@ -2264,10 +2301,11 @@ input:checked + .slider:before {
 .clipboard-card-meta {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   font-size: 11px;
   color: var(--text-muted);
+  flex-wrap: wrap;
 }
 .clipboard-card-title {
   font-weight: 600;
@@ -2275,12 +2313,47 @@ input:checked + .slider:before {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  max-width: 145px;
+}
+.clipboard-share-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 500;
+  background: var(--success-bg);
+  color: var(--success-color);
 }
 .clipboard-card-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex-shrink: 0;
+}
+.clip-card-icon-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+.clip-card-icon-btn:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+}
+.clip-card-icon-btn.is-shared {
+  color: var(--success-color);
+}
+.clip-card-icon-btn.is-danger:hover {
+  color: var(--danger-color);
+  background: var(--danger-bg);
 }
 .clipboard-card-body {
   margin: 0;
@@ -2302,4 +2375,415 @@ input:checked + .slider:before {
   object-fit: contain;
   align-self: flex-start;
   border: 1px solid var(--border-color);
+}
+
+/* ==================== 扩展内置浮层弹窗 (闪传编辑/公开分享) ==================== */
+.ext-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  background: rgba(9, 9, 11, 0.52);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+.ext-modal-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--bg-app);
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  display: flex;
+  flex-direction: column;
+  max-height: 90%;
+  overflow: visible;
+}
+.ext-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-color);
+}
+.ext-modal-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+.ext-modal-body {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.ext-modal-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.ext-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border-color);
+}
+.ext-modal-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.clip-share-link-box {
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.clip-share-link-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+.clip-share-link-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.clip-share-link-row input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-app);
+  color: var(--text-main);
+  font-size: 11px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  outline: none;
+}
+
+/* ==================== 统一风格自定义下拉组件 (.zen-select) ==================== */
+select.zen-native-select-hidden {
+  position: absolute !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+.zen-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  font-size: 12px;
+}
+.zen-select-trigger {
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 26px 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  position: relative;
+  transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+  outline: none;
+}
+.zen-select-trigger:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-card-hover);
+}
+.zen-select.open .zen-select-trigger,
+.zen-select-trigger:focus-visible {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+  background: var(--bg-app);
+}
+.zen-select-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+}
+.zen-select-chevron {
+  position: absolute;
+  right: 8px;
+  width: 12px;
+  height: 12px;
+  fill: var(--text-muted);
+  transition: transform 0.15s ease;
+  pointer-events: none;
+}
+.zen-select.open .zen-select-chevron {
+  transform: rotate(180deg);
+}
+
+/* 紧凑型下拉（闪传输入框左下角到期时间） */
+.zen-select.zen-select-compact {
+  width: auto;
+  min-width: 72px;
+}
+.zen-select.zen-select-compact .zen-select-trigger {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 22px 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.zen-select.zen-select-compact .zen-select-trigger:hover,
+.zen-select.zen-select-compact.open .zen-select-trigger {
+  background: var(--bg-card-hover);
+  border-color: var(--border-color);
+  color: var(--text-main);
+  box-shadow: none;
+}
+.zen-select.zen-select-compact .zen-select-chevron {
+  right: 5px;
+  width: 11px;
+  height: 11px;
+}
+
+/* 无边框型下拉（AI 聊天底部模型选择） */
+.zen-select.zen-select-borderless {
+  width: auto;
+  max-width: 175px;
+}
+.zen-select.zen-select-borderless .zen-select-trigger {
+  min-height: 24px;
+  height: 24px;
+  padding: 0 20px 0 7px;
+  border-radius: 6px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+.zen-select.zen-select-borderless .zen-select-trigger:hover,
+.zen-select.zen-select-borderless.open .zen-select-trigger {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+  border-color: transparent;
+  box-shadow: none;
+}
+.zen-select.zen-select-borderless .zen-select-chevron {
+  right: 4px;
+  width: 11px;
+  height: 11px;
+}
+
+/* 浮层菜单（挂在 body 上避免被父容器 overflow:hidden 裁切） */
+.zen-select-portal-menu {
+  position: fixed;
+  z-index: 1200;
+  min-width: 112px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: var(--bg-app);
+  border: 1px solid var(--border-color);
+  border-radius: 9px;
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.zen-select-option {
+  width: 100%;
+  border: none;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 11.5px;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: background-color 0.12s ease;
+}
+.zen-select-option:hover {
+  background: var(--bg-card-hover);
+}
+.zen-select-option.selected {
+  background: var(--brand-primary-light);
+  color: var(--brand-primary);
+  font-weight: 600;
+}
+.zen-select-option-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.zen-select-check {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+  flex-shrink: 0;
+  opacity: 0;
+}
+.zen-select-option.selected .zen-select-check {
+  opacity: 1;
+}
+
+/* ==================== 图床整区拖拽遮罩与卡片分类标签 ==================== */
+#pane-imgbed {
+  position: relative;
+}
+.imgbed-drag-overlay {
+  position: absolute;
+  inset: 8px;
+  z-index: 50;
+  border: 2px dashed var(--brand-primary);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-app) 90%, transparent);
+  backdrop-filter: blur(4px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  pointer-events: none;
+  text-align: center;
+  padding: 16px;
+}
+.imgbed-card-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+}
+.imgbed-cat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 5px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background-color 0.15s;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.imgbed-cat-chip:hover {
+  border-color: var(--border-hover);
+  color: var(--text-main);
+  background: var(--bg-card-hover);
+}
+
+/* ==================== 闪传待发送附件暂存条与卡片附件芯片 ==================== */
+.clip-pending-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 2px 8px 4px;
+}
+.clip-pending-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-card);
+  color: var(--text-main);
+  font-size: 10.5px;
+}
+.clip-pending-chip-name {
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.clip-pending-chip-remove {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0 2px;
+}
+.clip-pending-chip-remove:hover {
+  color: var(--danger-color);
+}
+.clip-card-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.clip-card-att-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  background: var(--bg-subtle);
+  color: var(--text-main);
+  font-size: 10.5px;
+  cursor: pointer;
+}
+.clip-card-att-chip:hover {
+  border-color: var(--border-hover);
+  background: var(--bg-card-hover);
+}
+.clip-card-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.clip-card-thumb-btn {
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  overflow: hidden;
+  cursor: pointer;
+  line-height: 0;
+  max-width: 100%;
+}
+.clip-card-thumb-btn img {
+  display: block;
+  max-height: 84px;
+  max-width: 140px;
+  object-fit: cover;
 }

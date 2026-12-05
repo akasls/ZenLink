@@ -295,14 +295,35 @@ const elements = {
   loginAlert: document.getElementById('login-alert'),
   btnLogin: document.getElementById('btn-login'),
 
-  // 云剪贴板面板
+  // 闪传面板与编辑/分享浮层
   clipboardInput: document.getElementById('clipboard-input'),
+  clipboardPendingAttachments: document.getElementById('clipboard-pending-attachments'),
   clipboardTtlSelect: document.getElementById('clipboard-ttl-select'),
   btnClipboardFile: document.getElementById('btn-clipboard-file'),
   clipboardFileInput: document.getElementById('clipboard-file-input'),
   btnClipboardSend: document.getElementById('btn-clipboard-send'),
   clipboardList: document.getElementById('clipboard-list'),
   clipboardEmptyState: document.getElementById('clipboard-empty-state'),
+  clipboardEditModal: document.getElementById('clipboard-edit-modal'),
+  btnCloseClipEdit: document.getElementById('btn-close-clip-edit'),
+  btnCancelClipEdit: document.getElementById('btn-cancel-clip-edit'),
+  btnSaveClipEdit: document.getElementById('btn-save-clip-edit'),
+  clipEditContentGroup: document.getElementById('clip-edit-content-group'),
+  clipEditContent: document.getElementById('clip-edit-content'),
+  clipEditExpiryMode: document.getElementById('clip-edit-expiry-mode'),
+  clipEditCustomGroup: document.getElementById('clip-edit-custom-group'),
+  clipEditCustomDt: document.getElementById('clip-edit-custom-dt'),
+  clipEditCurrentExp: document.getElementById('clip-edit-current-exp'),
+  clipboardShareModal: document.getElementById('clipboard-share-modal'),
+  btnCloseClipShare: document.getElementById('btn-close-clip-share'),
+  btnCancelClipShare: document.getElementById('btn-cancel-clip-share'),
+  btnSaveClipShare: document.getElementById('btn-save-clip-share'),
+  btnRevokeClipShare: document.getElementById('btn-revoke-clip-share'),
+  clipShareLinkBox: document.getElementById('clip-share-link-box'),
+  clipShareUrlInput: document.getElementById('clip-share-url-input'),
+  btnCopyClipShareUrl: document.getElementById('btn-copy-clip-share-url'),
+  clipSharePassword: document.getElementById('clip-share-password'),
+  clipShareStatusHint: document.getElementById('clip-share-status-hint'),
 
   siteTitle: document.getElementById('display-site-name'),
   btnMainAction: document.getElementById('btn-main-action'),
@@ -399,10 +420,8 @@ const elements = {
 
   // 图床面板
   imgbedCategorySelect: document.getElementById('imgbed-category-select'),
-  imgbedDropzone: document.getElementById('imgbed-dropzone'),
+  imgbedDragOverlay: document.getElementById('imgbed-drag-overlay'),
   imgbedFileInput: document.getElementById('imgbed-file-input'),
-  imgbedDropzoneText: document.getElementById('imgbed-dropzone-text'),
-  imgbedDropzoneSub: document.getElementById('imgbed-dropzone-sub'),
   imgbedLatestBar: document.getElementById('imgbed-latest-bar'),
   imgbedLatestUrl: document.getElementById('imgbed-latest-url'),
   btnImgbedCopyUrl: document.getElementById('btn-imgbed-copy-url'),
@@ -410,6 +429,12 @@ const elements = {
   btnImgbedCopyHtml: document.getElementById('btn-imgbed-copy-html'),
   imgbedList: document.getElementById('imgbed-list'),
   imgbedEmptyState: document.getElementById('imgbed-empty-state'),
+  imgbedCategoryModal: document.getElementById('imgbed-category-modal'),
+  btnCloseIbCat: document.getElementById('btn-close-ib-cat'),
+  btnCancelIbCat: document.getElementById('btn-cancel-ib-cat'),
+  btnSaveIbCat: document.getElementById('btn-save-ib-cat'),
+  ibCatItemName: document.getElementById('ib-cat-item-name'),
+  ibEditCategorySelect: document.getElementById('ib-edit-category-select'),
 
   // 待办面板与编辑表单
   remindersSearchInput: document.getElementById('reminders-search-input'),
@@ -676,10 +701,11 @@ async function init() {
   state.reminderStats = stored.cachedReminderStats || null;
   state.selectedReminderFilter = stored.selectedReminderFilter || 'all';
 
-  // 绑定拖拽
+  // 绑定拖拽与自定义下拉组件
   enableSmoothDragAndWheel(elements.categoryPills);
   enableSmoothDragAndWheel(elements.subcategoryPills);
   enableSmoothDragAndWheel(elements.noteCategoryPills);
+  initCustomSelects();
   bindEvents();
 
   // 2. 读取已保存草稿（防止弹窗失焦关闭后输入内容丢失）
@@ -853,6 +879,7 @@ function switchModule(modName) {
   } else if (modName === 'clipboard' && state.serverUrl && state.token) {
     loadClipboardData(true);
   }
+  syncClipboardAutoRefreshTimer();
 }
 
 // 左上角标题
@@ -874,8 +901,8 @@ function updateHeaderTitle() {
     elements.siteTitle.textContent = '我的待办';
     elements.siteTitle.title = '我的待办';
   } else if (state.activeModule === 'clipboard') {
-    elements.siteTitle.textContent = '云剪贴板';
-    elements.siteTitle.title = '云剪贴板';
+    elements.siteTitle.textContent = '闪传';
+    elements.siteTitle.title = '闪传';
   }
 }
 
@@ -918,10 +945,8 @@ function updateMainActionButton() {
     elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
     elements.btnMainAction.classList.remove('hidden');
   } else if (state.activeModule === 'clipboard') {
-    elements.txtMainAction.textContent = '刷新闪传';
-    elements.btnMainAction.title = '刷新云剪贴板列表';
-    elements.iconMainAction.innerHTML = '<path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>';
-    elements.btnMainAction.classList.remove('hidden');
+    // 闪传改为自动刷新，右上角不再显示「刷新闪传」按钮
+    elements.btnMainAction.classList.add('hidden');
   }
 }
 
@@ -1339,13 +1364,25 @@ function renderCategoryPills() {
   if (!elements.categoryPills) return;
 
   const topCats = getTopCategories();
-  const totalBookmarksCount = state.bookmarks.length;
+  if (topCats.length === 0) {
+    state.selectedTopCatId = 'all';
+    state.selectedSubCatId = 'all';
+    elements.categoryPills.innerHTML = '';
+    return;
+  }
 
-  let html = `<button class="pill ${state.selectedTopCatId === 'all' ? 'active' : ''}" data-id="all">
-    <span>全部</span>
-    <span class="text-[10px] opacity-75">(${totalBookmarksCount})</span>
-  </button>`;
+  // 不显示「全部」按钮：若未选中或原选中分类不存在，默认自动选中第一个一级分类
+  const hasSelected = topCats.some((c) => String(c.id) === String(state.selectedTopCatId));
+  if (!hasSelected || state.selectedTopCatId === 'all') {
+    state.selectedTopCatId = topCats[0].id;
+    state.selectedSubCatId = 'all';
+    chrome.storage.local.set({
+      selectedTopCatId: state.selectedTopCatId,
+      selectedSubCatId: state.selectedSubCatId,
+    });
+  }
 
+  let html = '';
   topCats.forEach((cat) => {
     const familyIds = getCategoryFamilyIds(cat.id);
     const count = state.bookmarks.filter((b) => b.category_id && familyIds.has(b.category_id)).length;
@@ -1362,7 +1399,7 @@ function renderCategoryPills() {
   elements.categoryPills.querySelectorAll('.pill').forEach((btn) => {
     btn.addEventListener('click', () => {
       const catId = btn.dataset.id;
-      state.selectedTopCatId = catId === 'all' ? 'all' : Number(catId);
+      state.selectedTopCatId = Number(catId);
       state.selectedSubCatId = 'all';
 
       chrome.storage.local.set({
@@ -1435,8 +1472,9 @@ function renderBookmarks() {
 
   const query = state.searchQuery.trim().toLowerCase();
 
+  // 有搜索词时全局搜索所有分类书签；无搜索词时展示当前选中分类
   let allowedCatIds = null;
-  if (state.selectedTopCatId !== 'all') {
+  if (!query && state.selectedTopCatId !== 'all') {
     if (state.selectedSubCatId !== 'all') {
       allowedCatIds = new Set([Number(state.selectedSubCatId)]);
     } else {
@@ -2836,6 +2874,9 @@ function renderImgbedItems() {
   if (elements.imgbedEmptyState) elements.imgbedEmptyState.classList.add('hidden');
 
   let html = '';
+  const ibCatNameMap = new Map();
+  (state.imgbedCategories || []).forEach((c) => ibCatNameMap.set(Number(c.id), c.name));
+
   state.imgbedItems.forEach((item) => {
     const candidates = getImgbedCandidateUrls(item);
     const firstUrl = candidates[0] || resolveImgbedFullUrl(item.url);
@@ -2844,6 +2885,9 @@ function renderImgbedItems() {
     const mediaHtml = isVid
       ? `<video class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" muted preload="metadata"></video>`
       : `<img class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" loading="lazy" alt="" />`;
+    const catName = item.category_id && ibCatNameMap.has(Number(item.category_id))
+      ? ibCatNameMap.get(Number(item.category_id))
+      : '未分类';
 
     html += `
       <div class="imgbed-card" data-item-id="${escapeHtml(item.id)}">
@@ -2851,7 +2895,10 @@ function renderImgbedItems() {
           ${mediaHtml}
         </div>
         <div class="imgbed-card-body">
-          <div class="imgbed-card-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+          <div class="imgbed-card-meta-row">
+            <div class="imgbed-card-name" title="${escapeHtml(item.filename)}">${escapeHtml(item.filename)}</div>
+            <button type="button" class="imgbed-cat-chip btn-ib-cat" data-id="${escapeHtml(item.id)}" title="点击修改图片分类">${escapeHtml(catName)}</button>
+          </div>
           <div class="imgbed-card-actions">
             <button type="button" class="btn btn-xs btn-primary btn-ib-copy-url" data-id="${escapeHtml(item.id)}">URL</button>
             <button type="button" class="btn btn-xs btn-secondary btn-ib-copy-md" data-id="${escapeHtml(item.id)}">MD</button>
@@ -2885,6 +2932,14 @@ function renderImgbedItems() {
     wrap.addEventListener('click', () => {
       const url = wrap.dataset.openUrl;
       if (isSafeHttpUrl(url)) chrome.tabs.create({ url });
+    });
+  });
+
+  elements.imgbedList.querySelectorAll('.btn-ib-cat').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const item = state.imgbedItems.find((x) => x.id === btn.dataset.id);
+      if (item) openImgbedCategoryModal(item);
     });
   });
 
@@ -3744,24 +3799,40 @@ function bindEvents() {
       loadImgbedData(true);
     });
   }
-  if (elements.imgbedDropzone) {
-    elements.imgbedDropzone.addEventListener('click', () => {
-      if (elements.imgbedFileInput) elements.imgbedFileInput.click();
-    });
-    elements.imgbedDropzone.addEventListener('dragover', (e) => {
+  // 图床整页拖拽上传（无独立上传卡片，拖动图片到图床区域即自动上传）
+  if (elements.panes.imgbed) {
+    let ibDragCounter = 0;
+    elements.panes.imgbed.addEventListener('dragenter', (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes('Files')) return;
       e.preventDefault();
-      elements.imgbedDropzone.classList.add('dragging');
+      ibDragCounter++;
+      if (elements.imgbedDragOverlay) elements.imgbedDragOverlay.classList.remove('hidden');
     });
-    elements.imgbedDropzone.addEventListener('dragleave', (e) => {
+    elements.panes.imgbed.addEventListener('dragover', (e) => {
       e.preventDefault();
-      elements.imgbedDropzone.classList.remove('dragging');
     });
-    elements.imgbedDropzone.addEventListener('drop', (e) => {
+    elements.panes.imgbed.addEventListener('dragleave', (e) => {
       e.preventDefault();
-      elements.imgbedDropzone.classList.remove('dragging');
+      ibDragCounter = Math.max(0, ibDragCounter - 1);
+      if (ibDragCounter === 0 && elements.imgbedDragOverlay) {
+        elements.imgbedDragOverlay.classList.add('hidden');
+      }
+    });
+    elements.panes.imgbed.addEventListener('drop', (e) => {
+      e.preventDefault();
+      ibDragCounter = 0;
+      if (elements.imgbedDragOverlay) elements.imgbedDragOverlay.classList.add('hidden');
       if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length > 0) {
         uploadImgbedFiles(e.dataTransfer.files);
       }
+    });
+  }
+  if (elements.btnCloseIbCat) elements.btnCloseIbCat.addEventListener('click', closeImgbedCategoryModal);
+  if (elements.btnCancelIbCat) elements.btnCancelIbCat.addEventListener('click', closeImgbedCategoryModal);
+  if (elements.btnSaveIbCat) elements.btnSaveIbCat.addEventListener('click', handleSaveImgbedItemCategory);
+  if (elements.imgbedCategoryModal) {
+    elements.imgbedCategoryModal.addEventListener('click', (e) => {
+      if (e.target === elements.imgbedCategoryModal) closeImgbedCategoryModal();
     });
   }
   if (elements.imgbedFileInput) {
@@ -3869,7 +3940,7 @@ function bindEvents() {
     elements.btnTgCancel.addEventListener('click', () => cancelExtTgLogin(false));
   }
 
-  // 11.7 云剪贴板 / 临时闪传事件
+  // 11.7 闪传事件（发送、传文件、编辑、公开分享）
   if (elements.btnClipboardSend) {
     elements.btnClipboardSend.addEventListener('click', handleSendClipboardText);
   }
@@ -3883,25 +3954,93 @@ function bindEvents() {
   }
   if (elements.btnClipboardFile && elements.clipboardFileInput) {
     elements.btnClipboardFile.addEventListener('click', () => elements.clipboardFileInput.click());
-    elements.clipboardFileInput.addEventListener('change', (e) => {
-      const f = e.target.files && e.target.files[0];
-      if (f) handleUploadClipboardFile(f);
+    elements.clipboardFileInput.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
       e.target.value = '';
+      for (const f of files) {
+        await stageClipboardAttachment(f);
+      }
     });
   }
+  if (elements.btnCloseClipEdit) elements.btnCloseClipEdit.addEventListener('click', closeClipboardEditModal);
+  if (elements.btnCancelClipEdit) elements.btnCancelClipEdit.addEventListener('click', closeClipboardEditModal);
+  if (elements.btnSaveClipEdit) elements.btnSaveClipEdit.addEventListener('click', handleSaveClipboardEdit);
+  if (elements.clipboardEditModal) {
+    elements.clipboardEditModal.addEventListener('click', (e) => {
+      if (e.target === elements.clipboardEditModal) closeClipboardEditModal();
+    });
+  }
+  if (elements.clipEditExpiryMode) {
+    elements.clipEditExpiryMode.addEventListener('change', () => {
+      const isCustom = elements.clipEditExpiryMode.value === 'custom';
+      if (elements.clipEditCustomGroup) {
+        elements.clipEditCustomGroup.classList.toggle('hidden', !isCustom);
+      }
+    });
+  }
+  if (elements.btnCloseClipShare) elements.btnCloseClipShare.addEventListener('click', closeClipboardShareModal);
+  if (elements.btnCancelClipShare) elements.btnCancelClipShare.addEventListener('click', closeClipboardShareModal);
+  if (elements.btnSaveClipShare) elements.btnSaveClipShare.addEventListener('click', handleSaveClipboardShare);
+  if (elements.btnRevokeClipShare) elements.btnRevokeClipShare.addEventListener('click', handleRevokeClipboardShare);
+  if (elements.btnCopyClipShareUrl) {
+    elements.btnCopyClipShareUrl.addEventListener('click', async () => {
+      const val = elements.clipShareUrlInput ? elements.clipShareUrlInput.value : '';
+      if (!val) return;
+      try {
+        await navigator.clipboard.writeText(val);
+        showToast('分享链接已复制');
+      } catch {
+        showToast('复制失败');
+      }
+    });
+  }
+  if (elements.clipboardShareModal) {
+    elements.clipboardShareModal.addEventListener('click', (e) => {
+      if (e.target === elements.clipboardShareModal) closeClipboardShareModal();
+    });
+  }
+
+  // 11.8 全局 Tab 键自动切换功能模块（主视图且无弹窗打开时生效）
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (state.currentView !== 'main') return;
+    if (elements.clipboardEditModal && !elements.clipboardEditModal.classList.contains('hidden')) return;
+    if (elements.clipboardShareModal && !elements.clipboardShareModal.classList.contains('hidden')) return;
+    if (elements.imgbedCategoryModal && !elements.imgbedCategoryModal.classList.contains('hidden')) return;
+    if (elements.aiHistoryDrawer && !elements.aiHistoryDrawer.classList.contains('hidden')) return;
+    if (activeZenSelectMenu) return;
+
+    e.preventDefault();
+    const order = ['nav', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'];
+    const idx = order.indexOf(state.activeModule);
+    const step = e.shiftKey ? -1 : 1;
+    const nextMod = order[(idx + step + order.length) % order.length];
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+    switchModule(nextMod);
+  });
+
   document.addEventListener('paste', (e) => {
     if (state.currentView !== 'main' || state.activeModule !== 'clipboard') return;
+    if (elements.clipboardEditModal && !elements.clipboardEditModal.classList.contains('hidden')) return;
+    if (elements.clipboardShareModal && !elements.clipboardShareModal.classList.contains('hidden')) return;
     const cd = e.clipboardData;
     if (!cd) return;
+    const pastedFiles = [];
     for (const item of Array.from(cd.items || [])) {
       if (item.kind === 'file') {
         const f = item.getAsFile();
-        if (f) {
-          e.preventDefault();
-          handleUploadClipboardFile(f);
-          return;
-        }
+        if (f) pastedFiles.push(f);
       }
+    }
+    if (pastedFiles.length > 0) {
+      e.preventDefault();
+      (async () => {
+        for (const f of pastedFiles) {
+          await stageClipboardAttachment(f);
+        }
+      })();
     }
   });
 
@@ -3909,13 +4048,325 @@ function bindEvents() {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       flushDraftSave();
+      stopClipboardAutoRefreshTimer();
+    } else {
+      syncClipboardAutoRefreshTimer();
     }
   });
   window.addEventListener('pagehide', flushDraftSave);
   window.addEventListener('blur', flushDraftSave);
 }
 
-// ==================== 云剪贴板 / 临时闪传模块 ====================
+// ==================== 统一风格自定义下拉组件引擎 ====================
+
+let activeZenSelectMenu = null;
+let activeZenSelectWrapper = null;
+const zenSelectSyncMap = new Map();
+
+function closeActiveZenSelect() {
+  if (activeZenSelectMenu) {
+    activeZenSelectMenu.remove();
+    activeZenSelectMenu = null;
+  }
+  if (activeZenSelectWrapper) {
+    activeZenSelectWrapper.classList.remove('open');
+    activeZenSelectWrapper = null;
+  }
+}
+
+function syncCustomSelect(selectEl) {
+  const fn = zenSelectSyncMap.get(selectEl);
+  if (typeof fn === 'function') fn();
+}
+
+function refreshAllCustomSelects() {
+  zenSelectSyncMap.forEach((fn) => fn());
+}
+
+function enhanceSingleSelect(selectEl) {
+  if (!selectEl || selectEl.dataset.zenEnhanced === '1') return;
+  selectEl.dataset.zenEnhanced = '1';
+
+  const variant = selectEl.dataset.selectVariant
+    || (selectEl.classList.contains('ai-model-borderless-select') ? 'borderless' : '')
+    || (selectEl.classList.contains('clipboard-ttl-select') ? 'compact' : '');
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'zen-select' + (variant ? ` zen-select-${variant}` : '');
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = 'zen-select-trigger';
+  if (selectEl.title) trigger.title = selectEl.title;
+
+  const labelSpan = document.createElement('span');
+  labelSpan.className = 'zen-select-label';
+
+  const chevron = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chevron.setAttribute('class', 'zen-select-chevron');
+  chevron.setAttribute('viewBox', '0 0 24 24');
+  chevron.innerHTML = '<path d="M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41z"/>';
+
+  trigger.appendChild(labelSpan);
+  trigger.appendChild(chevron);
+
+  selectEl.classList.add('zen-native-select-hidden');
+  selectEl.tabIndex = -1;
+  selectEl.parentNode.insertBefore(wrapper, selectEl);
+  wrapper.appendChild(selectEl);
+  wrapper.appendChild(trigger);
+
+  const updateLabel = () => {
+    const opt = selectEl.options[selectEl.selectedIndex] || selectEl.options[0];
+    labelSpan.textContent = opt ? opt.textContent.trim() : '请选择';
+  };
+  zenSelectSyncMap.set(selectEl, updateLabel);
+  updateLabel();
+
+  selectEl.addEventListener('change', updateLabel);
+
+  // 监听 option 动态更新（如 AI 模型列表、图床/书签/笔记分类加载）
+  const mo = new MutationObserver(() => {
+    updateLabel();
+  });
+  mo.observe(selectEl, { childList: true, subtree: true, characterData: true, attributes: true });
+
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isSameOpen = activeZenSelectWrapper === wrapper;
+    closeActiveZenSelect();
+    if (isSameOpen) return;
+
+    const menu = document.createElement('div');
+    menu.className = 'zen-select-portal-menu';
+
+    Array.from(selectEl.options).forEach((opt) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'zen-select-option' + (opt.value === selectEl.value ? ' selected' : '');
+      btn.innerHTML = `<span class="zen-select-option-label">${escapeHtml(opt.textContent.trim())}</span>
+        <svg class="zen-select-check" viewBox="0 0 24 24"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/></svg>`;
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (selectEl.value !== opt.value) {
+          selectEl.value = opt.value;
+          selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        updateLabel();
+        closeActiveZenSelect();
+      });
+      menu.appendChild(btn);
+    });
+
+    document.body.appendChild(menu);
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = Math.max(rect.width, variant === 'compact' ? 108 : 136);
+    menu.style.width = `${Math.min(menuWidth, window.innerWidth - 16)}px`;
+
+    const menuHeight = Math.min(menu.scrollHeight || 180, 220);
+    const spaceBelow = window.innerHeight - rect.bottom - 8;
+    const spaceAbove = rect.top - 8;
+    const openUp = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+
+    let left = rect.left;
+    if (left + menuWidth > window.innerWidth - 8) {
+      left = Math.max(8, window.innerWidth - menuWidth - 8);
+    }
+    menu.style.left = `${left}px`;
+    if (openUp) {
+      menu.style.bottom = `${window.innerHeight - rect.top + 4}px`;
+      menu.style.top = 'auto';
+    } else {
+      menu.style.top = `${rect.bottom + 4}px`;
+      menu.style.bottom = 'auto';
+    }
+
+    wrapper.classList.add('open');
+    activeZenSelectMenu = menu;
+    activeZenSelectWrapper = wrapper;
+
+    const selectedItem = menu.querySelector('.zen-select-option.selected');
+    if (selectedItem && typeof selectedItem.scrollIntoView === 'function') {
+      selectedItem.scrollIntoView({ block: 'nearest' });
+    }
+  });
+}
+
+function initCustomSelects() {
+  document.querySelectorAll('select').forEach((sel) => enhanceSingleSelect(sel));
+
+  // 劫持 HTMLSelectElement.prototype.value setter，确保任意脚本修改 select.value 时自动同步自定义标签
+  if (!window.__zenSelectValueHooked) {
+    window.__zenSelectValueHooked = true;
+    const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+    if (desc && desc.get && desc.set) {
+      Object.defineProperty(HTMLSelectElement.prototype, 'value', {
+        configurable: true,
+        get() {
+          return desc.get.call(this);
+        },
+        set(v) {
+          desc.set.call(this, v);
+          syncCustomSelect(this);
+        },
+      });
+    }
+    document.addEventListener('click', () => closeActiveZenSelect());
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && activeZenSelectMenu) {
+        e.stopPropagation();
+        closeActiveZenSelect();
+      }
+    });
+    window.addEventListener('resize', () => closeActiveZenSelect());
+  }
+}
+
+// ==================== 图床图片分类修改浮层 ====================
+
+let editingImgbedItemId = null;
+
+function openImgbedCategoryModal(item) {
+  editingImgbedItemId = item.id;
+  if (elements.ibCatItemName) {
+    elements.ibCatItemName.textContent = `图片：${item.filename || item.id}`;
+  }
+  if (elements.ibEditCategorySelect) {
+    let opts = '<option value="">未分类</option>';
+    (state.imgbedCategories || []).forEach((c) => {
+      opts += `<option value="${escapeHtml(String(c.id))}">${escapeHtml(c.name)}</option>`;
+    });
+    elements.ibEditCategorySelect.innerHTML = opts;
+    elements.ibEditCategorySelect.value = item.category_id ? String(item.category_id) : '';
+  }
+  if (elements.imgbedCategoryModal) {
+    elements.imgbedCategoryModal.classList.remove('hidden');
+  }
+}
+
+function closeImgbedCategoryModal() {
+  editingImgbedItemId = null;
+  if (elements.imgbedCategoryModal) {
+    elements.imgbedCategoryModal.classList.add('hidden');
+  }
+}
+
+async function handleSaveImgbedItemCategory() {
+  if (!editingImgbedItemId || !elements.ibEditCategorySelect) return;
+  const rawVal = elements.ibEditCategorySelect.value;
+  const categoryId = rawVal ? Number(rawVal) : null;
+  try {
+    await request(`/api/imgbed/items/${encodeURIComponent(editingImgbedItemId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ categoryId }),
+    });
+    closeImgbedCategoryModal();
+    await loadImgbedData(true);
+    showToast('图片分类已更新');
+  } catch (err) {
+    showToast(err.message || '修改图片分类失败');
+  }
+}
+
+// ==================== 闪传模块（支持图文/多附件合并发送、自动刷新、编辑、修改到期日与公开分享） ====================
+
+let editingClipboardId = null;
+let sharingClipboardId = null;
+let pendingClipboardAttachments = [];
+let clipboardAutoRefreshTimer = null;
+const clipboardBlobUrlCache = new Map();
+
+async function hydrateClipboardThumbnails() {
+  if (!elements.clipboardList || !state.serverUrl || !state.token) return;
+  const imgs = elements.clipboardList.querySelectorAll('img[data-clip-img-path]');
+  for (const img of Array.from(imgs)) {
+    const relPath = img.dataset.clipImgPath;
+    if (!relPath || !relPath.startsWith('/api/clipboard/')) continue;
+    if (clipboardBlobUrlCache.has(relPath)) {
+      img.src = clipboardBlobUrlCache.get(relPath);
+      continue;
+    }
+    try {
+      const resp = await fetch(`${state.serverUrl}${relPath}`, {
+        headers: { Authorization: `Bearer ${state.token}` },
+      });
+      if (!resp.ok) continue;
+      const blob = await resp.blob();
+      const url = URL.createObjectURL(blob);
+      clipboardBlobUrlCache.set(relPath, url);
+      if (clipboardBlobUrlCache.size > 80) {
+        const firstKey = clipboardBlobUrlCache.keys().next().value;
+        if (firstKey) {
+          URL.revokeObjectURL(clipboardBlobUrlCache.get(firstKey));
+          clipboardBlobUrlCache.delete(firstKey);
+        }
+      }
+      img.src = url;
+    } catch {}
+  }
+}
+
+function stopClipboardAutoRefreshTimer() {
+  if (clipboardAutoRefreshTimer) {
+    clearInterval(clipboardAutoRefreshTimer);
+    clipboardAutoRefreshTimer = null;
+  }
+}
+
+function syncClipboardAutoRefreshTimer() {
+  stopClipboardAutoRefreshTimer();
+  if (
+    state.currentView === 'main' &&
+    state.activeModule === 'clipboard' &&
+    state.serverUrl &&
+    state.token &&
+    document.visibilityState !== 'hidden'
+  ) {
+    clipboardAutoRefreshTimer = setInterval(() => {
+      if (
+        state.currentView !== 'main' ||
+        state.activeModule !== 'clipboard' ||
+        document.visibilityState === 'hidden'
+      ) {
+        stopClipboardAutoRefreshTimer();
+        return;
+      }
+      if (elements.clipboardEditModal && !elements.clipboardEditModal.classList.contains('hidden')) return;
+      if (elements.clipboardShareModal && !elements.clipboardShareModal.classList.contains('hidden')) return;
+      loadClipboardData(true);
+    }, 5000);
+  }
+}
+
+function renderPendingClipboardAttachments() {
+  if (!elements.clipboardPendingAttachments) return;
+  if (!pendingClipboardAttachments.length) {
+    elements.clipboardPendingAttachments.innerHTML = '';
+    elements.clipboardPendingAttachments.classList.add('hidden');
+    return;
+  }
+  elements.clipboardPendingAttachments.classList.remove('hidden');
+  elements.clipboardPendingAttachments.innerHTML = pendingClipboardAttachments
+    .map(
+      (att, idx) => `
+      <span class="clip-pending-chip" title="${escapeHtml(att.filename)}">
+        <span>${att.isImage ? '🖼' : '📎'}</span>
+        <span class="clip-pending-chip-name">${escapeHtml(att.filename)}</span>
+        <button type="button" class="clip-pending-chip-remove" data-idx="${idx}" title="移除附件">&times;</button>
+      </span>`
+    )
+    .join('');
+
+  elements.clipboardPendingAttachments.querySelectorAll('.clip-pending-chip-remove').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.idx);
+      if (Number.isInteger(idx) && idx >= 0) {
+        pendingClipboardAttachments.splice(idx, 1);
+        renderPendingClipboardAttachments();
+      }
+    });
+  });
+}
 
 async function loadClipboardData(silent = false) {
   if (!state.serverUrl || !state.token) return;
@@ -3924,9 +4375,9 @@ async function loadClipboardData(silent = false) {
     state.clipboardItems = (res && Array.isArray(res.items)) ? res.items : [];
     renderClipboardItems();
     updateFooterStat();
-    if (!silent) showToast('已刷新云剪贴板');
+    if (!silent) showToast('已刷新闪传');
   } catch (err) {
-    if (!silent) showToast(err.message || '加载云剪贴板失败');
+    if (!silent) showToast(err.message || '加载闪传失败');
   }
 }
 
@@ -3934,9 +4385,17 @@ function formatClipboardExpiry(expiresAt) {
   if (!expiresAt) return '永久';
   const diffMin = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 60000);
   if (diffMin <= 0) return '即将过期';
-  if (diffMin < 60) return `${diffMin}分后销毁`;
-  if (diffMin < 1440) return `${Math.ceil(diffMin / 60)}时后销毁`;
-  return `${Math.ceil(diffMin / 1440)}天后销毁`;
+  if (diffMin < 60) return `${diffMin}分后到期`;
+  if (diffMin < 1440) return `${Math.ceil(diffMin / 60)}时后到期`;
+  return `${Math.ceil(diffMin / 1440)}天后到期`;
+}
+
+function toLocalDateTimeInput(isoStr) {
+  if (!isoStr) return '';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function renderClipboardItems() {
@@ -3951,14 +4410,43 @@ function renderClipboardItems() {
 
   let html = '';
   list.forEach((item) => {
-    const title = item.title || (item.type === 'text' ? '文本片段' : item.filename || '闪传文件');
     const expLabel = formatClipboardExpiry(item.expiresAt);
     const fullFileUrl = item.fileUrl ? `${state.serverUrl}${item.fileUrl}` : '';
+    const isShared = Boolean(item.shareCode);
+    const shareBadge = isShared
+      ? `<span class="clipboard-share-pill">${item.hasSharePassword ? '加密分享' : '已分享'}</span>`
+      : '';
+    const atts = Array.isArray(item.attachments) ? item.attachments : [];
+    const titleText =
+      item.type === 'text'
+        ? (item.content || '').split('\n')[0].trim().slice(0, 28) || (atts.length ? `${atts[0].filename}${atts.length > 1 ? ` 等${atts.length}个附件` : ''}` : '闪传文本')
+        : item.filename || '闪传文件';
+
     let bodyHtml = '';
     if (item.type === 'text') {
-      bodyHtml = `<pre class="clipboard-card-body">${escapeHtml(item.content || '')}</pre>`;
-    } else if (item.type === 'image' && fullFileUrl) {
-      bodyHtml = `<div class="clipboard-card-body">🖼 ${escapeHtml(item.filename || '图片')}（点击「打开」查看原图）</div>`;
+      if ((item.content || '').trim()) {
+        bodyHtml += `<pre class="clipboard-card-body">${escapeHtml(item.content || '')}</pre>`;
+      }
+      const imgAtts = atts.filter((a) => a.isImage && a.url);
+      const fileAtts = atts.filter((a) => !a.isImage);
+      if (imgAtts.length > 0) {
+        bodyHtml += `<div class="clip-card-thumbs">${imgAtts
+          .map(
+            (a) =>
+              `<button type="button" class="clip-card-thumb-btn btn-clip-open-web" title="${escapeHtml(a.filename)}"><img data-clip-img-path="${escapeHtml(a.url)}" alt="${escapeHtml(a.filename)}" /></button>`
+          )
+          .join('')}</div>`;
+      }
+      if (fileAtts.length > 0) {
+        bodyHtml += `<div class="clip-card-attachments">${fileAtts
+          .map(
+            (a) =>
+              `<button type="button" class="clip-card-att-chip btn-clip-open-web" title="${escapeHtml(a.filename)}">📎 <span>${escapeHtml(a.filename)}</span></button>`
+          )
+          .join('')}</div>`;
+      }
+    } else if (item.type === 'image' && item.fileUrl) {
+      bodyHtml = `<div class="clip-card-thumbs"><button type="button" class="clip-card-thumb-btn btn-clip-open-web" title="${escapeHtml(item.filename || '图片')}"><img data-clip-img-path="${escapeHtml(item.fileUrl)}" alt="${escapeHtml(item.filename || '图片')}" /></button></div>`;
     } else {
       bodyHtml = `<div class="clipboard-card-body">📎 ${escapeHtml(item.filename || '文件')}</div>`;
     }
@@ -3967,12 +4455,23 @@ function renderClipboardItems() {
       <div class="clipboard-card" data-clip-id="${escapeHtml(item.id)}">
         <div class="clipboard-card-head">
           <div class="clipboard-card-meta">
-            <span class="clipboard-card-title">${escapeHtml(title)}</span>
+            <span class="clipboard-card-title">${escapeHtml(titleText)}</span>
             <span>· ${escapeHtml(expLabel)}</span>
+            ${shareBadge}
           </div>
           <div class="clipboard-card-actions">
-            <button type="button" class="btn btn-xs btn-secondary btn-clip-copy" data-id="${escapeHtml(item.id)}">${item.type === 'text' ? '复制' : '打开'}</button>
-            <button type="button" class="btn btn-xs btn-ghost text-danger btn-clip-del" data-id="${escapeHtml(item.id)}">删除</button>
+            <button type="button" class="clip-card-icon-btn btn-clip-copy" data-id="${escapeHtml(item.id)}" title="${item.type === 'text' ? '复制内容' : '在网页端查看'}">
+              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+            </button>
+            <button type="button" class="clip-card-icon-btn btn-clip-edit" data-id="${escapeHtml(item.id)}" title="编辑与修改到期日">
+              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
+            </button>
+            <button type="button" class="clip-card-icon-btn btn-clip-share ${isShared ? 'is-shared' : ''}" data-id="${escapeHtml(item.id)}" title="${isShared ? '管理公开分享' : '公开分享'}">
+              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M18 16.08c-.76 0-1.44.3-1.96.77L8.91 12.7c.05-.23.09-.46.09-.7s-.04-.47-.09-.7l7.05-4.11c.54.5 1.25.81 2.04.81 1.66 0 3-1.34 3-3s-1.34-3-3-3-3 1.34-3 3c0 .24.04.47.09.7L8.04 9.81C7.5 9.31 6.79 9 6 9c-1.66 0-3 1.34-3 3s1.34 3 3 3c.79 0 1.5-.31 2.04-.81l7.12 4.16c-.05.21-.08.43-.08.65 0 1.61 1.31 2.92 2.92 2.92s2.92-1.31 2.92-2.92-1.31-2.92-2.92-2.92z"/></svg>
+            </button>
+            <button type="button" class="clip-card-icon-btn is-danger btn-clip-del" data-id="${escapeHtml(item.id)}" title="移入回收站">
+              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+            </button>
           </div>
         </div>
         ${bodyHtml}
@@ -3981,6 +4480,13 @@ function renderClipboardItems() {
   });
 
   elements.clipboardList.innerHTML = html;
+  hydrateClipboardThumbnails();
+
+  elements.clipboardList.querySelectorAll('.btn-clip-open-web').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      chrome.tabs.create({ url: `${state.serverUrl}/clipboard` });
+    });
+  });
 
   elements.clipboardList.querySelectorAll('.btn-clip-copy').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -4000,6 +4506,20 @@ function renderClipboardItems() {
     });
   });
 
+  elements.clipboardList.querySelectorAll('.btn-clip-edit').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = state.clipboardItems.find((i) => i.id === btn.dataset.id);
+      if (target) openClipboardEditModal(target);
+    });
+  });
+
+  elements.clipboardList.querySelectorAll('.btn-clip-share').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const target = state.clipboardItems.find((i) => i.id === btn.dataset.id);
+      if (target) openClipboardShareModal(target);
+    });
+  });
+
   elements.clipboardList.querySelectorAll('.btn-clip-del').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
@@ -4008,7 +4528,7 @@ function renderClipboardItems() {
         state.clipboardItems = state.clipboardItems.filter((i) => i.id !== id);
         renderClipboardItems();
         updateFooterStat();
-        showToast('已删除');
+        showToast('已移入回收站');
       } catch (err) {
         showToast(err.message || '删除失败');
       }
@@ -4016,57 +4536,242 @@ function renderClipboardItems() {
   });
 }
 
+function openClipboardEditModal(item) {
+  editingClipboardId = item.id;
+  if (elements.clipEditContentGroup) {
+    elements.clipEditContentGroup.classList.toggle('hidden', item.type !== 'text');
+  }
+  if (elements.clipEditContent) {
+    elements.clipEditContent.value = item.content || '';
+  }
+  if (elements.clipEditExpiryMode) {
+    elements.clipEditExpiryMode.value = 'keep';
+  }
+  if (elements.clipEditCustomGroup) {
+    elements.clipEditCustomGroup.classList.add('hidden');
+  }
+  if (elements.clipEditCustomDt) {
+    elements.clipEditCustomDt.value = item.expiresAt
+      ? toLocalDateTimeInput(item.expiresAt)
+      : toLocalDateTimeInput(new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString());
+  }
+  if (elements.clipEditCurrentExp) {
+    elements.clipEditCurrentExp.textContent = item.expiresAt
+      ? `当前到期：${new Date(item.expiresAt).toLocaleString('zh-CN', { hour12: false })}`
+      : '当前状态：永久有效（永不过期）';
+  }
+  if (elements.clipboardEditModal) {
+    elements.clipboardEditModal.classList.remove('hidden');
+  }
+}
+
+function closeClipboardEditModal() {
+  editingClipboardId = null;
+  if (elements.clipboardEditModal) {
+    elements.clipboardEditModal.classList.add('hidden');
+  }
+}
+
+async function handleSaveClipboardEdit() {
+  if (!editingClipboardId) return;
+  const target = state.clipboardItems.find((i) => i.id === editingClipboardId);
+  if (!target) return;
+
+  const payload = {};
+  if (target.type === 'text' && elements.clipEditContent) {
+    const nextContent = elements.clipEditContent.value;
+    if (!nextContent.trim() && (!target.attachments || target.attachments.length === 0)) {
+      showToast('闪传内容不能为空');
+      return;
+    }
+    payload.content = nextContent;
+  }
+
+  const mode = elements.clipEditExpiryMode ? elements.clipEditExpiryMode.value : 'keep';
+  if (mode === '0') {
+    payload.expiresAt = null;
+  } else if (mode === 'custom') {
+    const rawDt = elements.clipEditCustomDt ? elements.clipEditCustomDt.value : '';
+    const dt = rawDt ? new Date(rawDt) : null;
+    if (!dt || Number.isNaN(dt.getTime()) || dt.getTime() <= Date.now()) {
+      showToast('请选择晚于当前时间的有效到期时间');
+      return;
+    }
+    payload.expiresAt = dt.toISOString();
+  } else if (mode !== 'keep') {
+    const mins = Number(mode);
+    if (Number.isFinite(mins) && mins > 0) {
+      payload.ttlMinutes = mins;
+    }
+  }
+
+  try {
+    const res = await request(`/api/clipboard/${encodeURIComponent(editingClipboardId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+    if (res && res.item) {
+      const idx = state.clipboardItems.findIndex((i) => i.id === editingClipboardId);
+      if (idx >= 0) state.clipboardItems[idx] = res.item;
+      renderClipboardItems();
+      closeClipboardEditModal();
+      showToast('闪传已更新');
+    }
+  } catch (err) {
+    showToast(err.message || '保存闪传失败');
+  }
+}
+
+function openClipboardShareModal(item) {
+  sharingClipboardId = item.id;
+  const hasShare = Boolean(item.shareCode);
+  const shareUrl = hasShare ? `${state.serverUrl}/c/${item.shareCode}` : '';
+  if (elements.clipShareLinkBox) {
+    elements.clipShareLinkBox.classList.toggle('hidden', !hasShare);
+  }
+  if (elements.clipShareUrlInput) {
+    elements.clipShareUrlInput.value = shareUrl;
+  }
+  if (elements.clipSharePassword) {
+    elements.clipSharePassword.value = '';
+    elements.clipSharePassword.placeholder = item.hasSharePassword
+      ? '当前已设密码，留空保存将取消密码，输入新密码可修改'
+      : '留空表示免密公开访问';
+  }
+  if (elements.btnRevokeClipShare) {
+    elements.btnRevokeClipShare.classList.toggle('hidden', !hasShare);
+  }
+  if (elements.btnSaveClipShare) {
+    elements.btnSaveClipShare.textContent = hasShare ? '更新分享设置' : '生成分享链接';
+  }
+  if (elements.clipShareStatusHint) {
+    elements.clipShareStatusHint.textContent = hasShare
+      ? (item.hasSharePassword ? '状态：已开启加密公开分享' : '状态：已开启免密公开分享')
+      : '开启后任何拥有链接的人均可查看该条闪传内容';
+  }
+  if (elements.clipboardShareModal) {
+    elements.clipboardShareModal.classList.remove('hidden');
+  }
+}
+
+function closeClipboardShareModal() {
+  sharingClipboardId = null;
+  if (elements.clipboardShareModal) {
+    elements.clipboardShareModal.classList.add('hidden');
+  }
+}
+
+async function handleSaveClipboardShare() {
+  if (!sharingClipboardId) return;
+  const password = elements.clipSharePassword ? elements.clipSharePassword.value.trim() : '';
+  if (password && password.length < 4) {
+    showToast('分享密码长度至少 4 位');
+    return;
+  }
+  try {
+    const res = await request(`/api/clipboard/${encodeURIComponent(sharingClipboardId)}/share`, {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    });
+    if (res && res.shareCode) {
+      const target = state.clipboardItems.find((i) => i.id === sharingClipboardId);
+      if (target) {
+        target.shareCode = res.shareCode;
+        target.hasSharePassword = Boolean(res.hasPassword);
+      }
+      renderClipboardItems();
+      openClipboardShareModal(target || { id: sharingClipboardId, shareCode: res.shareCode, hasSharePassword: Boolean(res.hasPassword) });
+      const fullUrl = `${state.serverUrl}/c/${res.shareCode}`;
+      try {
+        await navigator.clipboard.writeText(fullUrl);
+        showToast('分享链接已生成并复制');
+      } catch {
+        showToast('分享链接已更新');
+      }
+    }
+  } catch (err) {
+    showToast(err.message || '设置分享失败');
+  }
+}
+
+async function handleRevokeClipboardShare() {
+  if (!sharingClipboardId) return;
+  try {
+    await request(`/api/clipboard/${encodeURIComponent(sharingClipboardId)}/share`, {
+      method: 'DELETE',
+    });
+    const target = state.clipboardItems.find((i) => i.id === sharingClipboardId);
+    if (target) {
+      target.shareCode = null;
+      target.hasSharePassword = false;
+    }
+    renderClipboardItems();
+    closeClipboardShareModal();
+    showToast('已取消公开分享');
+  } catch (err) {
+    showToast(err.message || '取消分享失败');
+  }
+}
+
 async function handleSendClipboardText() {
   if (!elements.clipboardInput) return;
   const content = elements.clipboardInput.value.trim();
-  if (!content) {
-    showToast('请输入或粘贴要同步的文本');
+  if (!content && pendingClipboardAttachments.length === 0) {
+    showToast('请输入文本或添加附件后再发送');
     return;
   }
-  const ttlMinutes = elements.clipboardTtlSelect ? Number(elements.clipboardTtlSelect.value) : 1440;
+  const ttlMinutes = elements.clipboardTtlSelect ? Number(elements.clipboardTtlSelect.value) : 0;
   try {
     const res = await request('/api/clipboard', {
       method: 'POST',
-      body: JSON.stringify({ content, ttlMinutes }),
+      body: JSON.stringify({
+        content,
+        ttlMinutes,
+        attachments: pendingClipboardAttachments,
+      }),
     });
     if (res && res.item) {
       elements.clipboardInput.value = '';
+      pendingClipboardAttachments = [];
+      renderPendingClipboardAttachments();
       state.clipboardItems.unshift(res.item);
       renderClipboardItems();
       updateFooterStat();
-      showToast('已发送到云剪贴板');
+      showToast('已发送到闪传');
     }
   } catch (err) {
     showToast(err.message || '发送失败');
   }
 }
 
-async function handleUploadClipboardFile(file) {
+async function stageClipboardAttachment(file) {
   if (!state.serverUrl || !state.token || !file) return;
+  if (pendingClipboardAttachments.length >= 12) {
+    showToast('单条闪传最多附带 12 个附件');
+    return;
+  }
   if (file.size > 20 * 1024 * 1024) {
     showToast('单个文件不能超过 20MB');
     return;
   }
-  const ttlMinutes = elements.clipboardTtlSelect ? Number(elements.clipboardTtlSelect.value) : 1440;
   const formData = new FormData();
   formData.append('file', file);
-  showToast('正在上传至云剪贴板...');
+  showToast(`正在添加附件 ${file.name}...`);
   try {
-    const resp = await fetch(`${state.serverUrl}/api/clipboard/upload?ttlMinutes=${encodeURIComponent(ttlMinutes)}`, {
+    const resp = await fetch(`${state.serverUrl}/api/clipboard/upload-asset`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${state.token}` },
       body: formData,
     });
     const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) throw new Error(data.error || '上传失败');
-    if (data.item) {
-      state.clipboardItems.unshift(data.item);
-      renderClipboardItems();
-      updateFooterStat();
-      showToast('文件已上传至云剪贴板');
+    if (!resp.ok) throw new Error(data.error || '添加附件失败');
+    if (data.asset) {
+      pendingClipboardAttachments.push(data.asset);
+      renderPendingClipboardAttachments();
+      showToast('附件已添加，可继续输入文字或点击发送');
     }
   } catch (err) {
-    showToast(err.message || '上传失败');
+    showToast(err.message || '添加附件失败');
   }
 }
 

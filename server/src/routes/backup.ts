@@ -8,6 +8,7 @@ import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { validateR2Settings } from '../utils/s3.js';
 import { recordAuditLog } from '../services/audit-service.js';
+import { recordSystemLog } from '../services/system-log-service.js';
 
 const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
@@ -35,6 +36,7 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'enable_clipboard',
   'enable_software',
   'software_categories_seeded',
+  'software_categories_seeded_v2',
   'sidebar_module_order',
   'trash_retention_days',
   'tg_login_enabled',
@@ -284,15 +286,17 @@ const fullBackupImportSchema = z.object({
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
     software_categories: z.array(z.record(z.string(), z.any())).max(500).optional().default([]),
     software_items: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
+    clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
   }),
   files: z
     .object({
       uploads: z.array(fileEntrySchema).max(2000).optional().default([]),
       imgbed: z.array(fileEntrySchema).max(2000).optional().default([]),
       software: z.array(fileEntrySchema).max(2000).optional().default([]),
+      clipboard: z.array(fileEntrySchema).max(2000).optional().default([]),
     })
     .optional()
-    .default({ uploads: [], imgbed: [], software: [] }),
+    .default({ uploads: [], imgbed: [], software: [], clipboard: [] }),
 });
 
 export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
@@ -360,21 +364,37 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         software_items: dbHelper.all(
           'SELECT id, name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at FROM software_items ORDER BY sort_order ASC, created_at DESC, id DESC'
         ),
+        clipboard_items: dbHelper.all(
+          `SELECT id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
+             FROM clipboard_items
+            WHERE deleted_at IS NULL
+              AND (expires_at IS NULL OR expires_at > datetime('now'))
+            ORDER BY is_pinned DESC, created_at DESC`
+        ),
       },
       files: {
         uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
         imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
         software: collectDirectoryFiles(SOFTWARE_DIR, budget, warnings, 'software'),
+        clipboard: collectDirectoryFiles(CLIPBOARD_DIR, budget, warnings, 'clipboard'),
       },
       warnings,
     };
 
+    const exportDetail = `导出全站完整备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、闪传 ${payload.data.clipboard_items.length}）`;
     recordAuditLog({
       action: 'backup_export',
       status: 'success',
       actor: (request.user as any)?.username || 'admin',
       ip: request.ip || 'unknown',
-      detail: `导出全站完整备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}）`,
+      detail: exportDetail,
+    });
+    recordSystemLog({
+      category: 'runtime',
+      level: 'info',
+      action: 'backup_export',
+      title: '导出全站完整备份',
+      detail: exportDetail,
     });
 
     return payload;
@@ -561,6 +581,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM reminders');
         dbHelper.run('DELETE FROM software_items');
         dbHelper.run('DELETE FROM software_categories');
+        dbHelper.run('DELETE FROM clipboard_items');
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
         dbHelper.run('DELETE FROM ai_settings');
@@ -960,7 +981,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
             rawPlatforms = typeof sw.platforms === 'string' ? JSON.parse(sw.platforms) : Array.isArray(sw.platforms) ? sw.platforms : ['pc'];
           } catch {}
           const cleanPlatforms = Array.from(
-            new Set(rawPlatforms.filter((p) => p === 'pc' || p === 'android' || p === 'ios'))
+            new Set(rawPlatforms.filter((p) => p === 'pc' || p === 'android' || p === 'ios' || p === 'extension'))
           );
           if (cleanPlatforms.length === 0) cleanPlatforms.push('pc');
 
@@ -1015,24 +1036,79 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
             ]
           );
         }
+
+        // 闪传活跃条目还原（重置公开分享外链，防止迁移后意外暴露）
+        const safeClipKeyRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]{1,10})?$/i;
+        for (const cl of data.clipboard_items) {
+          const cid = typeof cl.id === 'string' && /^[0-9a-f-]{36}$/i.test(cl.id) ? cl.id : crypto.randomUUID();
+          const ctype = cl.type === 'image' || cl.type === 'file' ? cl.type : 'text';
+          const storageKey = typeof cl.storage_key === 'string' && safeClipKeyRe.test(cl.storage_key) ? cl.storage_key : '';
+          let rawAtts: any[] = [];
+          try {
+            rawAtts = typeof cl.attachments === 'string' ? JSON.parse(cl.attachments) : Array.isArray(cl.attachments) ? cl.attachments : [];
+          } catch {}
+          const cleanAtts = rawAtts
+            .filter((a) => a && typeof a.storageKey === 'string' && safeClipKeyRe.test(a.storageKey))
+            .slice(0, 12)
+            .map((a) => ({
+              id: String(a.id || a.storageKey).slice(0, 80),
+              filename: String(a.filename || a.storageKey).slice(0, 160),
+              storageKey: String(a.storageKey),
+              mimeType: String(a.mimeType || 'application/octet-stream').slice(0, 100),
+              size: Number.isFinite(Number(a.size)) ? Math.max(0, Number(a.size)) : 0,
+              isImage: Boolean(a.isImage),
+              url: `/api/clipboard/asset/${a.storageKey}`,
+            }));
+          const expiresAt = typeof cl.expires_at === 'string' && !Number.isNaN(new Date(cl.expires_at).getTime())
+            ? new Date(cl.expires_at).toISOString()
+            : null;
+          dbHelper.run(
+            `INSERT INTO clipboard_items (
+               id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`,
+            [
+              cid,
+              ctype,
+              String(cl.title || '').slice(0, 120),
+              String(cl.content || '').slice(0, 200_000),
+              String(cl.filename || '').slice(0, 160),
+              storageKey,
+              String(cl.mime_type || 'text/markdown').slice(0, 100),
+              Number.isFinite(Number(cl.size)) ? Math.max(0, Number(cl.size)) : 0,
+              cl.is_pinned ? 1 : 0,
+              expiresAt,
+              JSON.stringify(cleanAtts),
+              cl.created_at || null,
+            ]
+          );
+        }
       });
 
-      // 恢复本机附件与图床文件（图床及软件图片目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
+      // 恢复本机附件、图床、软件截图与闪传本地附件（图床与软件目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
       summary.filesRestored += restoreDirectoryFiles(UPLOADS_DIR, files.uploads || [], warnings, 'uploads', false);
       summary.filesRestored += restoreDirectoryFiles(IMGBED_DIR, files.imgbed || [], warnings, 'imgbed', true);
       summary.filesRestored += restoreDirectoryFiles(SOFTWARE_DIR, files.software || [], warnings, 'software', true);
+      summary.filesRestored += restoreDirectoryFiles(CLIPBOARD_DIR, files.clipboard || [], warnings, 'clipboard', false);
 
       bumpCacheVersion('settings');
       bumpCacheVersion('categories');
       bumpCacheVersion('bookmarks');
       saveDatabase(true);
 
+      const importDetail = `还原全站完整备份（书签 ${summary.bookmarks}、笔记 ${summary.notes}、文件 ${summary.filesRestored}）`;
       recordAuditLog({
         action: 'backup_import',
         status: 'success',
         actor: (request.user as any)?.username || 'admin',
         ip: request.ip || 'unknown',
-        detail: `还原全站完整备份（书签 ${summary.bookmarks}、笔记 ${summary.notes}、文件 ${summary.filesRestored}）`,
+        detail: importDetail,
+      });
+      recordSystemLog({
+        category: 'runtime',
+        level: 'info',
+        action: 'backup_import',
+        title: '还原全站完整备份',
+        detail: importDetail,
       });
 
       return { success: true, summary, warnings };
@@ -1373,13 +1449,26 @@ export function runScheduledStorageCleanup() {
       onlyLogIfRemoved: true,
     });
     if (res.removedCount > 0) {
-      console.log(
-        `🧹 [自动调度清理] 已回收 ${res.removedCount} 个临时/孤儿文件（释放 ${(res.freedBytes / 1024).toFixed(1)} KB）`
-      );
+      const msg = `已回收 ${res.removedCount} 个临时/孤儿文件（释放 ${(res.freedBytes / 1024).toFixed(1)} KB）`;
+      console.log(`🧹 [自动调度清理] ${msg}`);
+      recordSystemLog({
+        category: 'runtime',
+        level: 'info',
+        action: 'storage_cleanup',
+        title: '后台自动磁盘清理完成',
+        detail: msg,
+      });
     }
     return res;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[自动调度清理] 执行异常:', err);
+    recordSystemLog({
+      category: 'runtime',
+      level: 'error',
+      action: 'storage_cleanup',
+      title: '后台自动磁盘清理异常',
+      detail: err?.message || String(err),
+    });
     return null;
   }
 }

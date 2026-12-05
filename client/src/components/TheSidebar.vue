@@ -67,9 +67,8 @@ import {
   CheckCircle2,
   Clipboard,
   AppWindow,
-  Monitor,
-  Smartphone,
-  Tablet,
+  ScrollText,
+  KeyRound,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -164,12 +163,12 @@ const props = withDefaults(
       activeType: 'all' | 'text' | 'image' | 'file';
     };
     softwareState?: {
-      categories: Array<{ id: number; name: string; icon?: string; is_private?: number; count?: number }>;
+      categories: Array<{ id: number; name: string; icon?: string; is_private?: number; parent_id?: number | null; sort_order?: number; count?: number }>;
       items: Array<{
         id: number;
         name: string;
         icon?: string;
-        platforms: Array<'pc' | 'android' | 'ios'>;
+        platforms: Array<'pc' | 'android' | 'ios' | 'extension'>;
         category_id: number | null;
         category_name?: string | null;
         is_private: number;
@@ -262,9 +261,10 @@ const emit = defineEmits<{
   selectClipboardType: [type: 'all' | 'text' | 'image' | 'file'];
   searchClipboard: [query: string];
   uploadClipboard: [];
-  selectSoftwarePlatform: [platform: 'all' | 'pc' | 'android' | 'ios'];
-  selectSoftwareCategory: [catId: string | number];
-  selectSoftwareItem: [id: number, platform: 'pc' | 'android' | 'ios'];
+  selectSoftwarePlatform: [platform: 'all' | 'pc' | 'android' | 'ios' | 'extension'];
+  selectSoftwareCategory: [catId: number];
+  selectSoftwareSubCategory: [topId: number, subId: number];
+  selectSoftwareItem: [id: number, platform: 'pc' | 'android' | 'ios' | 'extension'];
   searchSoftware: [query: string];
   createSoftware: [];
 }>();
@@ -619,6 +619,8 @@ const adminTabs = [
   { value: 'notify', label: '通知提醒', icon: Bell },
   { value: 'ai', label: 'AI 模型配置', icon: Cpu },
   { value: 'security', label: '安全与认证', icon: ShieldCheck },
+  { value: 'api', label: '开放 API', icon: KeyRound },
+  { value: 'logs', label: '系统日志', icon: ScrollText },
   { value: 'site', label: '系统常规设置', icon: Settings },
 ];
 
@@ -676,28 +678,52 @@ function handleUploadImgbed() {
   if (isMobile.value) setOpen(false);
 }
 
-// ===================== 软件推荐树：PC / 安卓 / iOS 一级菜单，软件推荐二级菜单 =====================
-const expandedSoftwarePlatforms = ref<Record<'pc' | 'android' | 'ios', boolean>>({
-  pc: true,
-  android: true,
-  ios: true,
+// ===================== 软件推荐树：与导航书签一致的一级/二级分类树 =====================
+const expandedSoftwareCatIds = ref<Set<number>>(new Set());
+
+function toggleSoftwareSubCats(catId: number) {
+  const next = new Set(expandedSoftwareCatIds.value);
+  if (next.has(catId)) next.delete(catId);
+  else next.add(catId);
+  expandedSoftwareCatIds.value = next;
+}
+
+const softwareTopCats = computed(() =>
+  (props.softwareState.categories || [])
+    .filter((c: any) => c && !c.parent_id)
+    .sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0))
+);
+
+const softwareSubCatsByParentMap = computed(() => {
+  const map = new Map<number, any[]>();
+  for (const c of props.softwareState.categories || []) {
+    if (c && c.parent_id) {
+      let arr = map.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        map.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  for (const arr of map.values()) {
+    arr.sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0));
+  }
+  return map;
 });
 
-function toggleSoftwarePlatformMenu(plat: 'pc' | 'android' | 'ios') {
-  expandedSoftwarePlatforms.value[plat] = !expandedSoftwarePlatforms.value[plat];
+function getSoftwareSubCats(parentId: number): any[] {
+  return softwareSubCatsByParentMap.value.get(parentId) || [];
 }
 
-function handleClickSoftwarePlatform(plat: 'pc' | 'android' | 'ios') {
-  if (props.softwareState.selectedPlatform === plat) {
-    expandedSoftwarePlatforms.value[plat] = !expandedSoftwarePlatforms.value[plat];
-  } else {
-    expandedSoftwarePlatforms.value[plat] = true;
-    emit('selectSoftwarePlatform', plat);
-  }
+function handleSelectSoftwareCategory(topId: number) {
+  emit('selectSoftwareCategory', topId);
+  if (isMobile.value) setOpen(false);
 }
 
-function getSoftwareItemsByPlatform(plat: 'pc' | 'android' | 'ios') {
-  return (props.softwareState.items || []).filter((it) => Array.isArray(it.platforms) && it.platforms.includes(plat));
+function handleSelectSoftwareSubCategory(topId: number, subId: number) {
+  emit('selectSoftwareSubCategory', topId, subId);
+  if (isMobile.value) setOpen(false);
 }
 </script>
 
@@ -1501,103 +1527,68 @@ function getSoftwareItemsByPlatform(plat: 'pc' | 'android' | 'ios') {
           </button>
         </SidebarGroup>
 
-        <!-- 4.7 软件推荐模式：PC / 安卓 / iOS 为一级菜单，二级菜单直接展示软件推荐 -->
+        <!-- 4.7 软件推荐模式：与导航书签一致的一级/二级分类树（不显示「全部软件推荐」） -->
         <SidebarGroup v-else-if="currentView === 'software'" class="p-1.5 space-y-1">
-          <!-- 全部软件总览 -->
-          <button
-            type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer text-left select-none"
-            :class="
-              softwareState.selectedPlatform === 'all' && softwareState.selectedCategoryId === 'all'
-                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
-                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-            "
-            @click="emit('selectSoftwarePlatform', 'all'); emit('selectSoftwareCategory', 'all'); if (isMobile) setOpen(false);"
-          >
-            <div class="flex items-center gap-2 min-w-0">
-              <AppWindow class="size-3.5 shrink-0" />
-              <span class="truncate">全部软件推荐</span>
-            </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-              {{ softwareState.countsByPlatform.all }}
-            </span>
-          </button>
-
-          <!-- 一级菜单：PC / 安卓 / iOS -->
           <div
-            v-for="plat in ([
-              { key: 'pc', label: 'PC', count: softwareState.countsByPlatform.pc },
-              { key: 'android', label: '安卓', count: softwareState.countsByPlatform.android },
-              { key: 'ios', label: 'iOS', count: softwareState.countsByPlatform.ios },
-            ] as const)"
-            :key="plat.key"
-            class="space-y-0.5"
+            v-for="cat in softwareTopCats"
+            :key="cat.id"
+            class="space-y-1"
           >
+            <!-- 一级分类条目 -->
             <div
-              class="flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors select-none"
+              class="group/swcat flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors"
               :class="
-                softwareState.selectedPlatform === plat.key
+                Number(softwareState.selectedCategoryId) === cat.id
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
-                  : 'text-foreground/85 hover:bg-sidebar-accent/50'
+                  : 'text-foreground/80 hover:bg-sidebar-accent/60 hover:text-foreground'
               "
-              @click="handleClickSoftwarePlatform(plat.key)"
+              @click="handleSelectSoftwareCategory(cat.id)"
             >
-              <div class="flex items-center gap-2 min-w-0">
-                <ChevronRight
-                  class="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150"
-                  :class="expandedSoftwarePlatforms[plat.key] ? 'rotate-90' : ''"
-                  @click.stop="toggleSoftwarePlatformMenu(plat.key)"
-                />
-                <Monitor v-if="plat.key === 'pc'" class="size-3.5 shrink-0 text-muted-foreground" />
-                <Smartphone v-else-if="plat.key === 'android'" class="size-3.5 shrink-0 text-muted-foreground" />
-                <Tablet v-else class="size-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{{ plat.label }}</span>
+              <div class="flex items-center gap-2 min-w-0 flex-1">
+                <span v-if="isEmoji(cat.icon)" class="text-sm shrink-0 leading-none">{{ cat.icon }}</span>
+                <component v-else :is="mapIcon(cat.icon || 'AppWindow')" class="size-4 shrink-0 text-muted-foreground" />
+                <span class="truncate">{{ cat.name }}</span>
+                <Lock v-if="cat.is_private === 1" class="h-3 w-3 shrink-0 text-amber-500" />
               </div>
-              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
-                {{ plat.count }}
-              </span>
+              <button
+                type="button"
+                class="p-0.5 rounded text-muted-foreground hover:text-foreground transition-transform"
+                :class="expandedSoftwareCatIds.has(cat.id) && getSoftwareSubCats(cat.id).length ? 'rotate-90' : ''"
+                @click.stop="toggleSoftwareSubCats(cat.id)"
+              >
+                <ChevronRight class="h-3.5 w-3.5" />
+              </button>
             </div>
 
-            <!-- 二级菜单：该平台下的软件推荐列表 -->
+            <!-- 二级子分类列表 -->
             <div
-              v-show="expandedSoftwarePlatforms[plat.key]"
-              class="pl-5 pr-1 py-0.5 space-y-0.5 border-l border-sidebar-border/70 ml-4"
+              v-if="expandedSoftwareCatIds.has(cat.id) && getSoftwareSubCats(cat.id).length"
+              class="pl-6 pr-1 space-y-1 border-l border-sidebar-border/40 ml-3.5 my-1"
             >
-              <button
-                v-for="sw in getSoftwareItemsByPlatform(plat.key)"
-                :key="`${plat.key}-${sw.id}`"
-                type="button"
-                class="w-full flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md text-xs transition-colors cursor-pointer text-left select-none"
+              <div
+                v-for="sub in getSoftwareSubCats(cat.id)"
+                :key="sub.id"
+                class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] cursor-pointer transition-colors"
                 :class="
-                  softwareState.selectedItemId === sw.id
-                    ? 'bg-sidebar-accent/90 text-sidebar-accent-foreground font-medium'
+                  Number(softwareState.selectedCategoryId) === sub.id
+                    ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                     : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
                 "
-                @click="emit('selectSoftwareItem', sw.id, plat.key); if (isMobile) setOpen(false);"
+                @click="handleSelectSoftwareSubCategory(cat.id, sub.id)"
               >
-                <div class="flex items-center gap-1.5 min-w-0">
-                  <img
-                    v-if="sw.icon"
-                    :src="sw.icon"
-                    :alt="sw.name"
-                    class="size-3.5 rounded-xs object-contain shrink-0"
-                  />
-                  <span
-                    v-else
-                    class="size-1.5 rounded-full bg-muted-foreground/50 shrink-0 ml-1 mr-0.5"
-                  />
-                  <span class="truncate">{{ sw.name }}</span>
-                </div>
-                <Lock v-if="sw.is_private === 1" class="size-3 text-amber-500 shrink-0" title="私有软件" />
-              </button>
-
-              <div
-                v-if="getSoftwareItemsByPlatform(plat.key).length === 0"
-                class="px-2 py-1 text-[11px] text-muted-foreground/60 select-none"
-              >
-                暂无软件推荐
+                <span v-if="isEmoji(sub.icon)" class="text-xs shrink-0 leading-none">{{ sub.icon }}</span>
+                <component v-else :is="mapIcon(sub.icon || cat.icon || 'AppWindow')" class="size-3.5 shrink-0 text-muted-foreground" />
+                <span class="truncate">{{ sub.name }}</span>
+                <Lock v-if="sub.is_private === 1" class="h-2.5 w-2.5 shrink-0 text-amber-500 ml-auto" />
               </div>
             </div>
+          </div>
+
+          <div
+            v-if="!softwareTopCats.length"
+            class="py-10 text-center text-xs text-muted-foreground"
+          >
+            暂无推荐分类
           </div>
         </SidebarGroup>
 

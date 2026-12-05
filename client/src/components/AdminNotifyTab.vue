@@ -135,6 +135,9 @@ onMounted(loadSettings);
           <span>发送 TG 测试</span>
         </Button>
       </div>
+      <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+        提示：Telegram 规定 Bot 无法主动发起私聊。个人推送前请先在 Telegram 中打开你的 Bot 并发送 <code class="px-1 py-0.5 rounded bg-muted text-foreground">/start</code> 建立会话；若推送至群组/频道，请填写 <code class="px-1 py-0.5 rounded bg-muted text-foreground">-100</code> 开头的 ID 并将 Bot 设为成员/管理员。推送失败详情可在「系统日志 → 推送日志」查看。
+      </p>
     </div>
 
     <!-- 2. Bark 推送通知配置 (iOS) -->

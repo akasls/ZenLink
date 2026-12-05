@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from './reminder-service.js';
+import { getRawNotifySettings, sendTelegramPush, sendBarkPush, formatTelegramErrorMessage } from './reminder-service.js';
+import { recordSystemLog } from './system-log-service.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
 import { recordAuditLog } from './audit-service.js';
 import { bumpCacheVersion } from '../utils/cache.js';
@@ -316,23 +317,53 @@ async function sendTelegramApprovalPrompt(rec: TgLoginRequestRecord, tempMinutes
     ],
   ];
 
-  await safeFetch(
-    `${apiBase}/bot${cfg.tg_bot_token.trim()}/sendMessage`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        chat_id: cfg.tg_chat_id.trim(),
-        text,
-        disable_web_page_preview: true,
-        reply_markup: { inline_keyboard: inlineKeyboard },
-      }),
-      signal: AbortSignal.timeout(12000),
-    },
-    0
-  )
-    .then((res) => getBoundedResponseText(res, 64 * 1024).catch(() => ''))
-    .catch(() => {});
+  try {
+    const res = await safeFetch(
+      `${apiBase}/bot${cfg.tg_bot_token.trim()}/sendMessage`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          chat_id: cfg.tg_chat_id.trim(),
+          text,
+          disable_web_page_preview: true,
+          reply_markup: { inline_keyboard: inlineKeyboard },
+        }),
+        signal: AbortSignal.timeout(12000),
+      },
+      0
+    );
+    const respText = await getBoundedResponseText(res, 64 * 1024).catch(() => '');
+    let json: any = null;
+    try {
+      json = JSON.parse(respText);
+    } catch {}
+    if (!res.ok || !json?.ok) {
+      recordSystemLog({
+        category: 'push',
+        level: 'error',
+        action: 'tg_login_approval',
+        title: `TG 登录审批推送失败 (${rec.username})`,
+        detail: formatTelegramErrorMessage(json?.description || `HTTP ${res.status}`),
+      });
+    } else {
+      recordSystemLog({
+        category: 'push',
+        level: 'info',
+        action: 'tg_login_approval',
+        title: `TG 登录审批推送已发送 (${rec.username})`,
+        detail: `来源 IP: ${rec.ip} | 设备: ${rec.deviceName}`,
+      });
+    }
+  } catch (err: any) {
+    recordSystemLog({
+      category: 'push',
+      level: 'error',
+      action: 'tg_login_approval',
+      title: `TG 登录审批推送异常 (${rec.username})`,
+      detail: err?.message || '网络请求异常',
+    });
+  }
 }
 
 export async function createTelegramLoginRequest(params: {

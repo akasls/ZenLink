@@ -88,6 +88,8 @@ const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgb
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
 const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
 const AdminSoftwareTab = defineAsyncComponent(() => import('@/components/AdminSoftwareTab.vue'));
+const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
+const AdminApiTab = defineAsyncComponent(() => import('@/components/AdminApiTab.vue'));
 
 let sortableLibPromise: Promise<typeof Sortable> | null = null;
 function loadSortable(): Promise<typeof Sortable> {
@@ -103,7 +105,7 @@ const siteStore = useSiteStore();
 const props = withDefaults(
   defineProps<{
     categories: any[];
-    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site';
+    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site';
   }>(),
   {
     activeTab: 'bookmarks',
@@ -111,7 +113,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   refresh: [];
-  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'site'];
+  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'];
 }>();
 
 const rowImgErrors = ref<Record<number, boolean>>({});
@@ -137,7 +139,7 @@ onUnmounted(() => {
   moduleOrderSortable = null;
 });
 
-const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'ai' | 'notify' | 'security' | 'site'>(props.activeTab || 'bookmarks');
+const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'ai' | 'notify' | 'security' | 'api' | 'logs' | 'site'>(props.activeTab || 'bookmarks');
 watch(() => props.activeTab, (val) => {
   if (val) activeTab.value = val;
 });
@@ -155,6 +157,8 @@ const activeTabTitle = computed(() => {
     case 'ai': return 'AI 模型配置';
     case 'notify': return '通知推送配置 (TG / Bark)';
     case 'security': return '安全与认证';
+    case 'api': return '开放 API 与密钥';
+    case 'logs': return '系统日志';
     case 'site': return '系统常规设置';
     default: return '系统管理';
   }
@@ -2659,6 +2663,16 @@ onMounted(() => {
             @go-notify-tab="activeTab = 'notify'"
             @session-revoked-current="emit('refresh')"
           />
+        </TabsContent>
+
+        <!-- Tab 4.8：开放 API 与密钥 -->
+        <TabsContent value="api" class="space-y-4 mt-0">
+          <AdminApiTab v-if="activeTab === 'api'" />
+        </TabsContent>
+
+        <!-- Tab 4.9：系统日志（推送日志 / 运行日志 / 安全日志） -->
+        <TabsContent value="logs" class="space-y-4 mt-0">
+          <AdminLogsTab v-if="activeTab === 'logs'" />
         </TabsContent>
 
         <!-- Tab 5：站点设置 -->

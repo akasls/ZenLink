@@ -9,6 +9,7 @@ import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
+import { recordSystemLog } from '../services/system-log-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
@@ -1582,6 +1583,16 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       saveDatabase();
 
       const offlineItems = results.filter((r) => r.status === 'offline');
+      recordSystemLog({
+        category: 'runtime',
+        level: offlineItems.length > 0 ? 'warn' : 'info',
+        action: 'deadlink_check',
+        title: `书签连通性巡检完成（共 ${results.length} 条，失效 ${offlineItems.length} 条）`,
+        detail:
+          offlineItems.length > 0
+            ? `失效书签示例：${offlineItems.slice(0, 6).map((x) => x.title).join('、')}`
+            : '全部书签均可正常访问',
+      });
       if (notifyOnOffline && offlineItems.length > 0 && process.env.NODE_ENV !== 'test') {
         const cfg = getRawNotifySettings();
         const preview = offlineItems

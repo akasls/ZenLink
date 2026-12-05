@@ -1,5 +1,27 @@
 import { FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
+
+export const API_KEY_PREFIX = 'zlk_';
+
+export const ALL_API_SCOPES = [
+  'bookmarks:read',
+  'bookmarks:write',
+  'notes:read',
+  'notes:write',
+  'reminders:read',
+  'reminders:write',
+  'imgbed:read',
+  'imgbed:write',
+  'clipboard:read',
+  'clipboard:write',
+  'software:read',
+  'software:write',
+] as const;
+
+export type ApiKeyScope = (typeof ALL_API_SCOPES)[number];
+
+export const VALID_API_SCOPE_SET = new Set<string>(ALL_API_SCOPES);
 
 export interface JwtPayload {
   userId: number;
@@ -7,18 +29,137 @@ export interface JwtPayload {
   tokenVersion?: number;
   sid?: string;
   isTemporary?: boolean;
+  isApiKey?: boolean;
+  apiKeyId?: string;
+  apiKeyScopes?: ApiKeyScope[];
 }
 
 const sessionTouchCache = new Map<string, number>();
+const apiKeyTouchCache = new Map<string, number>();
+const apiKeyRateWindow = new Map<string, { count: number; resetAt: number }>();
+const apiKeyFailRateByIp = new Map<string, { count: number; resetAt: number }>();
+
+const API_KEY_RATE_LIMIT_PER_MIN = 120;
+const API_KEY_FAIL_LIMIT_PER_MIN = 30;
+
+function checkWindowRate(
+  store: Map<string, { count: number; resetAt: number }>,
+  key: string,
+  limit: number,
+  windowMs = 60_000
+): boolean {
+  const now = Date.now();
+  if (store.size > 2000) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
+    if (store.size > 2000) store.clear();
+  }
+  const rec = store.get(key);
+  if (!rec || rec.resetAt <= now) {
+    store.set(key, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (rec.count >= limit) return false;
+  rec.count++;
+  return true;
+}
+
+export function hashApiKey(rawKey: string): string {
+  return crypto.createHash('sha256').update(rawKey, 'utf8').digest('hex');
+}
 
 /**
- * 从请求中提取 Token（仅允许 Authorization 标头或 HttpOnly Cookie，禁止通过 URL Query 传参泄漏令牌）
+ * 从请求头提取 API Key（仅支持 Authorization: Bearer zlk_... 或 X-API-Key: zlk_...，严禁 URL Query 传参）
+ */
+export function extractApiKey(request: FastifyRequest): string | null {
+  const xApiKey = request.headers['x-api-key'];
+  if (typeof xApiKey === 'string') {
+    const trimmed = xApiKey.trim();
+    if (trimmed.startsWith(API_KEY_PREFIX)) return trimmed;
+  }
+  const authHeader = request.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    const raw = authHeader.slice(7).trim();
+    if (raw.startsWith(API_KEY_PREFIX)) return raw;
+  }
+  return null;
+}
+
+/**
+ * 将请求路径与 HTTP Method 映射为所需的最小 API Key 权限 Scope；
+ * 返回 null 表示该路径属于高危管理/凭据接口，严禁任何 API Key 访问。
+ */
+export function resolveRequiredApiKeyScope(method: string, rawUrl: string): ApiKeyScope | null {
+  const pathname = (rawUrl || '').split('?')[0].replace(/\/+$/, '') || '/';
+  const upperMethod = (method || 'GET').toUpperCase();
+  const isRead = upperMethod === 'GET' || upperMethod === 'HEAD';
+
+  // 严格阻断所有系统安全/密钥/备份/通知配置/日志接口
+  if (
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/api-keys') ||
+    pathname.startsWith('/api/backup') ||
+    pathname.startsWith('/api/ai') ||
+    pathname.startsWith('/api/storage') ||
+    pathname.startsWith('/api/settings') ||
+    pathname.startsWith('/api/system-logs') ||
+    pathname.startsWith('/api/reminders/notify-settings') ||
+    pathname.startsWith('/api/reminders/ics-token') ||
+    pathname.startsWith('/api/imgbed/profiles')
+  ) {
+    return null;
+  }
+
+  if (
+    pathname === '/api/bookmarks' ||
+    pathname.startsWith('/api/bookmarks/') ||
+    pathname === '/api/categories' ||
+    pathname.startsWith('/api/categories/') ||
+    pathname === '/api/favicon' ||
+    pathname.startsWith('/api/favicon/')
+  ) {
+    return isRead ? 'bookmarks:read' : 'bookmarks:write';
+  }
+
+  if (
+    pathname === '/api/notes' ||
+    pathname.startsWith('/api/notes/') ||
+    pathname === '/api/note-categories' ||
+    pathname.startsWith('/api/note-categories/') ||
+    pathname === '/api/shares' ||
+    pathname.startsWith('/api/shares/')
+  ) {
+    return isRead ? 'notes:read' : 'notes:write';
+  }
+
+  if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) {
+    return isRead ? 'reminders:read' : 'reminders:write';
+  }
+
+  if (pathname === '/api/imgbed' || pathname.startsWith('/api/imgbed/')) {
+    return isRead ? 'imgbed:read' : 'imgbed:write';
+  }
+
+  if (pathname === '/api/clipboard' || pathname.startsWith('/api/clipboard/')) {
+    return isRead ? 'clipboard:read' : 'clipboard:write';
+  }
+
+  if (pathname === '/api/software' || pathname.startsWith('/api/software/')) {
+    return isRead ? 'software:read' : 'software:write';
+  }
+
+  return null;
+}
+
+/**
+ * 从请求中提取 JWT Token（仅允许 Authorization 标头或 HttpOnly Cookie，禁止通过 URL Query 传参泄漏令牌）
  */
 export function extractToken(request: FastifyRequest): string | null {
   const authHeader = request.headers.authorization;
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const raw = authHeader.slice(7).trim();
-    if (raw) return raw;
+    if (raw && !raw.startsWith(API_KEY_PREFIX)) return raw;
   }
   const cookies = (request as any).cookies;
   if (cookies && cookies.token && typeof cookies.token === 'string') {
@@ -28,9 +169,119 @@ export function extractToken(request: FastifyRequest): string | null {
 }
 
 /**
- * 校验 Token 有效性并验证与数据库活跃版本及设备会话一致性
+ * 校验 API Key 或 JWT Token 有效性，并对 API Key 执行细粒度 Scope 强制拦截
  */
 export async function verifyToken(request: FastifyRequest): Promise<JwtPayload | null> {
+  // 优先识别开放 API Key (zlk_...)
+  const rawApiKey = extractApiKey(request);
+  if (rawApiKey) {
+    delete (request as any).apiKeyAuthError;
+    const reqIp = String(request.ip || 'unknown').slice(0, 64);
+
+    // 防止针对无效 API Key 的高频撞库探测
+    const ipFailRec = apiKeyFailRateByIp.get(reqIp);
+    if (ipFailRec && ipFailRec.resetAt > Date.now() && ipFailRec.count >= API_KEY_FAIL_LIMIT_PER_MIN) {
+      (request as any).apiKeyAuthError = { status: 429, message: 'API Key 鉴权失败过于频繁，请 1 分钟后再试' };
+      return null;
+    }
+
+    if (rawApiKey.length < 24 || rawApiKey.length > 128) {
+      checkWindowRate(apiKeyFailRateByIp, reqIp, API_KEY_FAIL_LIMIT_PER_MIN);
+      (request as any).apiKeyAuthError = { status: 401, message: '无效的 API Key' };
+      return null;
+    }
+
+    const keyHash = hashApiKey(rawApiKey);
+    const row = dbHelper.get(
+      `SELECT k.id, k.user_id, k.name, k.scopes, k.is_active, k.expires_at, u.username
+         FROM api_keys k
+         INNER JOIN users u ON k.user_id = u.id
+        WHERE k.key_hash = ?`,
+      [keyHash]
+    ) as
+      | {
+          id: string;
+          user_id: number;
+          name: string;
+          scopes: string;
+          is_active: number;
+          expires_at: string | null;
+          username: string;
+        }
+      | undefined;
+
+    if (!row || Number(row.is_active) !== 1) {
+      checkWindowRate(apiKeyFailRateByIp, reqIp, API_KEY_FAIL_LIMIT_PER_MIN);
+      (request as any).apiKeyAuthError = { status: 401, message: 'API Key 无效或已被禁用' };
+      return null;
+    }
+
+    if (row.expires_at) {
+      const expMs = new Date(row.expires_at).getTime();
+      if (!Number.isFinite(expMs) || expMs <= Date.now()) {
+        checkWindowRate(apiKeyFailRateByIp, reqIp, API_KEY_FAIL_LIMIT_PER_MIN);
+        (request as any).apiKeyAuthError = { status: 401, message: 'API Key 已过期' };
+        return null;
+      }
+    }
+
+    // 单 Key 每分钟 120 次请求限流，防止外部脚本死循环打满单容器资源
+    if (!checkWindowRate(apiKeyRateWindow, row.id, API_KEY_RATE_LIMIT_PER_MIN)) {
+      (request as any).apiKeyAuthError = { status: 429, message: 'API Key 请求过于频繁（上限 120 次/分钟），请稍后重试' };
+      return null;
+    }
+
+    let scopes: ApiKeyScope[] = [];
+    try {
+      const parsed = JSON.parse(row.scopes || '[]');
+      if (Array.isArray(parsed)) {
+        scopes = parsed.filter((s): s is ApiKeyScope => typeof s === 'string' && VALID_API_SCOPE_SET.has(s));
+      }
+    } catch {}
+
+    const requiredScope = resolveRequiredApiKeyScope(request.method, request.raw.url || request.url);
+    if (!requiredScope) {
+      (request as any).apiKeyAuthError = {
+        status: 403,
+        message: '该系统管理接口禁止通过 API Key 访问，请使用管理员会话登录',
+      };
+      return null;
+    }
+    if (!scopes.includes(requiredScope)) {
+      (request as any).apiKeyAuthError = {
+        status: 403,
+        message: `当前 API Key 缺少所需权限：${requiredScope}`,
+      };
+      return null;
+    }
+
+    // 节流刷新 API Key 最近使用时间与来源 IP（每 60 秒最多落盘一次）
+    const now = Date.now();
+    const lastTouched = apiKeyTouchCache.get(row.id) || 0;
+    if (now - lastTouched > 60_000) {
+      apiKeyTouchCache.set(row.id, now);
+      if (apiKeyTouchCache.size > 1000) apiKeyTouchCache.clear();
+      try {
+        dbHelper.run(
+          `UPDATE api_keys SET last_used_at = datetime('now'), last_used_ip = ? WHERE id = ?`,
+          [String(request.ip || '').slice(0, 64), row.id]
+        );
+        saveDatabase();
+      } catch {}
+    }
+
+    const payload: JwtPayload = {
+      userId: Number(row.user_id),
+      username: String(row.username),
+      isApiKey: true,
+      apiKeyId: row.id,
+      apiKeyScopes: scopes,
+    };
+    (request as any).user = payload;
+    (request as any).apiKey = { id: row.id, name: row.name, scopes };
+    return payload;
+  }
+
   const token = extractToken(request);
   if (!token) return null;
   try {
@@ -92,18 +343,26 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
 }
 
 /**
- * 严格认证中间件：验证 JWT Token，支持修改密码后吊销旧会话
+ * 严格认证中间件：验证 JWT Token 或带有效 Scope 的开放 API Key
  */
 export async function requireAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   const payload = await verifyToken(request);
   if (!payload) {
+    const apiErr = (request as any).apiKeyAuthError as { status: number; message: string } | undefined;
+    if (apiErr) {
+      return reply.status(apiErr.status).send({ error: apiErr.message });
+    }
     return reply.status(401).send({ error: '未授权，请先登录' });
   }
 }
 
 /**
- * 可选认证：不强制要求登录，但如果有 token 则解析用户信息并验证有效性
+ * 可选认证：不强制要求登录；但若显式传入了无效或越权的 API Key，则明确拒绝
  */
 export async function optionalAuth(request: FastifyRequest, reply: FastifyReply): Promise<void> {
   await verifyToken(request);
+  const apiErr = (request as any).apiKeyAuthError as { status: number; message: string } | undefined;
+  if (apiErr) {
+    return reply.status(apiErr.status).send({ error: apiErr.message });
+  }
 }

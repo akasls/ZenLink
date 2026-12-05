@@ -11,6 +11,7 @@ import {
   safeFetch,
   getBoundedResponseText,
 } from '../services/meta-scraper.js';
+import { recordSystemLog } from '../services/system-log-service.js';
 
 const SOFTWARE_DIR = resolve(DATA_DIR, 'software');
 if (!existsSync(SOFTWARE_DIR)) {
@@ -76,7 +77,7 @@ function mimeFromExt(filename: string): string {
   return 'application/octet-stream';
 }
 
-const platformEnum = z.enum(['pc', 'android', 'ios']);
+const platformEnum = z.enum(['pc', 'android', 'ios', 'extension']);
 
 const categoryCreateSchema = z.object({
   name: z.string().trim().min(1, '分类名称不能为空').max(40, '分类名称不能超过 40 字'),
@@ -106,7 +107,7 @@ const softwareCreateSchema = z.object({
   platforms: z
     .array(platformEnum)
     .min(1, '请至少选择一个支持平台')
-    .max(3)
+    .max(4)
     .transform((arr) => Array.from(new Set(arr))),
   categoryId: z.number().int().positive().nullable().optional(),
   icon: z.string().trim().max(2048).refine(isSafeMediaOrHttpUrl, '图标链接格式不合法').optional().default(''),
@@ -140,7 +141,7 @@ function safeJsonParse<T>(raw: unknown, fallback: T): T {
 
 function hydrateSoftwareRow(row: any) {
   const platforms = safeJsonParse<string[]>(row.platforms, ['pc']).filter((p) =>
-    p === 'pc' || p === 'android' || p === 'ios'
+    p === 'pc' || p === 'android' || p === 'ios' || p === 'extension'
   );
   const links = safeJsonParse<Array<{ label: string; url: string }>>(row.links, []).filter(
     (l) => l && typeof l.label === 'string' && typeof l.url === 'string' && isSafeHttpUrl(l.url)
@@ -454,7 +455,7 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
     let items = rows.map(hydrateSoftwareRow);
 
     const plat = (query.platform || '').trim().toLowerCase();
-    if (plat === 'pc' || plat === 'android' || plat === 'ios') {
+    if (plat === 'pc' || plat === 'android' || plat === 'ios' || plat === 'extension') {
       items = items.filter((item) => item.platforms.includes(plat));
     }
 
@@ -656,9 +657,185 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
     url: z.string().trim().max(2048).optional().default(''),
   });
 
-  function inferPlatformsHeuristic(text: string, rawUrl: string): Array<'pc' | 'android' | 'ios'> {
+  function extractCleanSoftwareName(inputName: string, metaTitle: string, rawUrl: string): string {
+    if (inputName.trim()) return inputName.trim().slice(0, 60);
+    // 优先识别 GitHub 仓库链接：https://github.com/owner/repo
+    if (rawUrl) {
+      try {
+        const u = new URL(rawUrl);
+        if (/^(?:www\.)?github\.com$/i.test(u.hostname)) {
+          const segs = u.pathname.split('/').filter(Boolean);
+          if (segs.length >= 2) {
+            return segs[1].replace(/[-_]+/g, ' ').trim().slice(0, 60);
+          }
+        }
+      } catch {}
+    }
+    if (metaTitle.trim()) {
+      let cleaned = metaTitle.trim();
+      // 去除 GitHub 前缀 "GitHub - owner/repo: desc"
+      const ghMatch = cleaned.match(/^GitHub\s*[-–—:]\s*[^/\s]+\/([^:\s–—-]+)(?:[:：\-–—]|$)/i);
+      if (ghMatch && ghMatch[1]) {
+        return ghMatch[1].trim().slice(0, 60);
+      }
+      // 拆分标题主段并过滤泛化站点前缀
+      const parts = cleaned
+        .split(/\s*[-|–—·:：_｜]\s*/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      const genericPrefix = /^(github|gitee|gitlab|home|首页|官网|下载|app store|google play|microsoft store)$/i;
+      const picked = parts.find((p) => !genericPrefix.test(p) && p.length >= 2) || parts[0] || cleaned;
+      cleaned = picked.replace(/(?:官方网站|官网|官方下载|最新版下载|免费下载|下载中心|App\s*Store)$/i, '').trim();
+      if (cleaned) return cleaned.slice(0, 60);
+    }
+    if (rawUrl) {
+      try {
+        const host = new URL(rawUrl).hostname.replace(/^www\./i, '');
+        const primary = host.split('.')[0];
+        if (primary && primary.length >= 2) {
+          return primary.charAt(0).toUpperCase() + primary.slice(1);
+        }
+        return host;
+      } catch {}
+    }
+    return '未命名软件';
+  }
+
+  async function fetchRichPageContext(rawUrl: string): Promise<{
+    title: string;
+    description: string;
+    excerpt: string;
+  }> {
+    let title = '';
+    let description = '';
+    let excerpt = '';
+    try {
+      const meta = await fetchSiteMeta(rawUrl);
+      title = (meta.title || '').trim();
+      description = (meta.description || '').trim();
+    } catch {}
+
+    // 补充抓取正文首段/H1/og:description，弥补纯 meta description 缺失或过短的问题
+    try {
+      const res = await safeFetch(
+        rawUrl,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          },
+          signal: AbortSignal.timeout(8000),
+        },
+        3
+      );
+      if (res.ok) {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html') || ct.includes('application/xhtml')) {
+          const html = await getBoundedResponseText(res, 128 * 1024);
+          const ogTitle = html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']{1,200})["']/i)?.[1]
+            || html.match(/<meta[^>]+content=["']([^"']{1,200})["'][^>]+property=["']og:title["']/i)?.[1];
+          const ogDesc = html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']{1,500})["']/i)?.[1]
+            || html.match(/<meta[^>]+content=["']([^"']{1,500})["'][^>]+property=["']og:description["']/i)?.[1];
+          if (!title && ogTitle) title = ogTitle.trim();
+          if (ogDesc && ogDesc.trim().length > description.length) description = ogDesc.trim();
+
+          const h1s = Array.from(html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi))
+            .map((m) => m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+            .filter((s) => s.length >= 2 && s.length <= 120)
+            .slice(0, 2);
+
+          const bodyOnly = html
+            .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+            .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+            .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+            .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+            .replace(/<nav[\s\S]*?<\/nav>/gi, ' ')
+            .replace(/<footer[\s\S]*?<\/footer>/gi, ' ')
+            .replace(/<[^>]+>/g, ' ')
+            .replace(/&nbsp;/gi, ' ')
+            .replace(/&amp;/gi, '&')
+            .replace(/&lt;/gi, '<')
+            .replace(/&gt;/gi, '>')
+            .replace(/\s+/g, ' ')
+            .trim();
+
+          const pieces: string[] = [];
+          if (h1s.length) pieces.push(`页面主标题: ${h1s.join(' / ')}`);
+          if (bodyOnly) pieces.push(bodyOnly.slice(0, 700));
+          excerpt = pieces.join('\n').slice(0, 850);
+        } else {
+          try { await res.body?.cancel(); } catch {}
+        }
+      } else {
+        try { await res.body?.cancel(); } catch {}
+      }
+    } catch {}
+
+    return { title, description, excerpt };
+  }
+
+  function parseLlmJsonSafely(rawContent: string): Record<string, any> | null {
+    let text = String(rawContent || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/i, '')
+      .trim();
+
+    const firstBrace = text.indexOf('{');
+    const lastBrace = text.lastIndexOf('}');
+    if (firstBrace < 0 || lastBrace <= firstBrace) return null;
+    text = text.slice(firstBrace, lastBrace + 1);
+
+    try {
+      return JSON.parse(text);
+    } catch {}
+
+    // 修复 LLM 在 JSON 字符串值内直接输出裸换行符或尾部逗号导致的解析失败
+    let repaired = '';
+    let inString = false;
+    let escaped = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (escaped) {
+        repaired += ch;
+        escaped = false;
+        continue;
+      }
+      if (ch === '\\') {
+        repaired += ch;
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') {
+        inString = !inString;
+        repaired += ch;
+        continue;
+      }
+      if (inString && ch === '\n') {
+        repaired += '\\n';
+        continue;
+      }
+      if (inString && ch === '\r') {
+        continue;
+      }
+      repaired += ch;
+    }
+    repaired = repaired.replace(/,\s*([}\]])/g, '$1');
+    try {
+      return JSON.parse(repaired);
+    } catch {
+      return null;
+    }
+  }
+
+  function inferPlatformsHeuristic(text: string, rawUrl: string): Array<'pc' | 'android' | 'ios' | 'extension'> {
     const hay = `${text} ${rawUrl}`.toLowerCase();
-    const out: Array<'pc' | 'android' | 'ios'> = [];
+    const out: Array<'pc' | 'android' | 'ios' | 'extension'> = [];
+    if (/(chromewebstore\.google\.com|chrome\.google\.com\/webstore|addons\.mozilla\.org|microsoftedge\.microsoft\.com\/addons|浏览器插件|浏览器扩展|chrome\s*extension|userscript)/i.test(hay)) {
+      out.push('extension');
+    }
     if (/(windows|macos|mac\b|linux|desktop|pc|exe|dmg|appimage|桌面|电脑)/i.test(hay)) {
       out.push('pc');
     }
@@ -669,7 +846,8 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
       out.push('ios');
     }
     if (out.length === 0) {
-      if (/apps\.apple\.com/i.test(rawUrl)) out.push('ios');
+      if (/chromewebstore\.google\.com|addons\.mozilla\.org/i.test(rawUrl)) out.push('extension');
+      else if (/apps\.apple\.com/i.test(rawUrl)) out.push('ios');
       else if (/play\.google\.com/i.test(rawUrl)) out.push('android');
       else out.push('pc');
     }
@@ -678,29 +856,35 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
 
   function matchCategoryHeuristic(
     text: string,
-    cats: Array<{ id: number; name: string }>
-  ): { id: number; name: string } | null {
+    cats: Array<{ id: number; name: string; parent_id: number | null; fullPath: string }>
+  ): { id: number; name: string; fullPath: string } | null {
     if (!cats.length) return null;
-    const hay = text.toLowerCase();
+    // 剔除通用托管平台域名（如 github.com / gitee.com），避免任何开源软件因包含 "git" 被误判为开发编程
+    const hay = text
+      .replace(/https?:\/\/(?:www\.)?(?:github|gitlab|gitee|sourceforge)\.[a-z.]+\//gi, ' ')
+      .toLowerCase();
+    // 优先匹配二级分类，再回退一级分类
+    const sorted = [...cats].sort((a, b) => (b.parent_id ? 1 : 0) - (a.parent_id ? 1 : 0));
+
     const rules: Array<{ keywords: RegExp; catMatch: RegExp }> = [
-      { keywords: /(vscode|code|git|docker|ide|terminal|ssh|api|postman|cursor|python|node|dev|编程|开发|代码|终端)/i, catMatch: /(开发|编程)/ },
-      { keywords: /(clash|v2ray|sing-box|shadowrocket|loon|surge|quantumult|vpn|proxy|tailscale|zerotier|代理|网络|抓包|测速)/i, catMatch: /(网络|代理)/ },
-      { keywords: /(vlc|potplayer|iina|mpv|spotify|music|plex|emby|jellyfin|video|audio|影音|播放|音乐|视频|漫画|阅读)/i, catMatch: /(影音|娱乐|媒体)/ },
-      { keywords: /(figma|photoshop|blender|canva|illustrator|snipaste|pixpin|design|draw|设计|修图|截图|绘图|创意)/i, catMatch: /(设计|创意)/ },
-      { keywords: /(bitwarden|1password|keepass|veracrypt|auth|2fa|gpg|privacy|security|密码|安全|加密|隐私|杀毒)/i, catMatch: /(安全|隐私)/ },
-      { keywords: /(notion|obsidian|raycast|alfred|typora|wps|office|todo|calendar|mail|办公|笔记|效率|文档|日程|待办)/i, catMatch: /(效率|办公)/ },
-      { keywords: /(everything|7-zip|7zip|listary|powertoys|bandizip|uninstall|clean|disk|sync|工具|压缩|清理|磁盘|系统)/i, catMatch: /(系统|工具)/ },
+      { keywords: /(clash|v2ray|sing-box|shadowrocket|loon|surge|quantumult|mihomo|flclash|\bvpn\b|proxy|tailscale|zerotier|代理|翻墙|科学上网|抓包|测速)/i, catMatch: /(网络|代理|科学|VPN|抓包)/i },
+      { keywords: /(vlc|potplayer|iina|\bmpv\b|spotify|music|plex|emby|jellyfin|video|audio|影音|播放|音乐|视频|漫画|阅读|听歌|追剧)/i, catMatch: /(影音|娱乐|媒体|播放|音乐|视频|阅读)/i },
+      { keywords: /(figma|photoshop|blender|canva|illustrator|snipaste|pixpin|design|draw|设计|修图|截图|绘图|创意|图片|剪辑)/i, catMatch: /(设计|创意|截图|图片|影音)/i },
+      { keywords: /(bitwarden|1password|keepass|veracrypt|\b2fa\b|\bgpg\b|privacy|security|密码|安全|加密|隐私|杀毒|认证)/i, catMatch: /(安全|隐私|密码)/i },
+      { keywords: /(notion|obsidian|raycast|alfred|typora|\bwps\b|office|todo|calendar|mail|办公|笔记|效率|文档|日程|待办|翻译|输入法)/i, catMatch: /(效率|办公|笔记|文档)/i },
+      { keywords: /(everything|7-zip|7zip|listary|powertoys|bandizip|uninstall|clean|disk|sync|download|aria2|\bidm\b|motrix|工具|压缩|清理|磁盘|系统|下载|文件)/i, catMatch: /(系统|工具|下载|实用)/i },
+      { keywords: /(ollama|cherry studio|chatbox|chatgpt|claude|gemini|deepseek|\bllm\b|大模型|人工智能)/i, catMatch: /(AI|智能|效率)/i },
+      { keywords: /(vscode|visual studio|\bgit\b|docker|\bide\b|terminal|\bssh\b|postman|cursor|python|nodejs|编程|开发|代码|终端|数据库|调试)/i, catMatch: /(开发|编程|代码|终端)/i },
     ];
     for (const rule of rules) {
       if (rule.keywords.test(hay)) {
-        const hit = cats.find((c) => rule.catMatch.test(c.name));
+        const hit = sorted.find((c) => rule.catMatch.test(c.name) || rule.catMatch.test(c.fullPath));
         if (hit) return hit;
       }
     }
-    // 兜底尝试按分类名直接包含匹配，最后回退到「其他精选」或首个分类
-    const direct = cats.find((c) => c.name && hay.includes(c.name.toLowerCase()));
+    const direct = sorted.find((c) => c.name && hay.includes(c.name.toLowerCase()));
     if (direct) return direct;
-    return cats.find((c) => /其他|精选/.test(c.name)) || cats[0];
+    return sorted.find((c) => /其他|精选|常用|工具/.test(c.name)) || sorted[0];
   }
 
   fastify.post(
@@ -720,66 +904,68 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
         return reply.status(400).send({ error: '链接不合法或指向受保护的内网地址' });
       }
 
-      const categories = dbHelper.all(
-        'SELECT id, name FROM software_categories ORDER BY sort_order ASC, id ASC'
-      ) as Array<{ id: number; name: string }>;
+      const rawCategories = dbHelper.all(
+        'SELECT id, name, parent_id FROM software_categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+      ) as Array<{ id: number; name: string; parent_id: number | null }>;
+
+      const parentNameMap = new Map<number, string>();
+      for (const c of rawCategories) {
+        if (!c.parent_id) parentNameMap.set(c.id, c.name);
+      }
+      const categories = rawCategories.map((c) => ({
+        ...c,
+        fullPath: c.parent_id && parentNameMap.has(c.parent_id)
+          ? `${parentNameMap.get(c.parent_id)} / ${c.name}`
+          : c.name,
+      }));
 
       let metaTitle = '';
       let metaDesc = '';
+      let pageExcerpt = '';
       let suggestedIcon = '';
       if (inputUrl) {
         suggestedIcon = `/api/favicon?url=${encodeURIComponent(inputUrl)}`;
         if (process.env.NODE_ENV !== 'test') {
-          try {
-            const meta = await fetchSiteMeta(inputUrl);
-            metaTitle = (meta.title || '').trim();
-            metaDesc = (meta.description || '').trim();
-          } catch {
-            // 抓取失败不影响 AI/规则分析
-          }
+          const ctx = await fetchRichPageContext(inputUrl);
+          metaTitle = ctx.title;
+          metaDesc = ctx.description;
+          pageExcerpt = ctx.excerpt;
         }
       }
 
-      const resolvedName =
-        inputName ||
-        metaTitle.split(/[-|–—·:：]/)[0].trim().slice(0, 60) ||
-        (() => {
-          try {
-            return new URL(inputUrl).hostname.replace(/^www\./i, '');
-          } catch {
-            return '未命名软件';
-          }
-        })();
-
-      const combinedContext = `${resolvedName} ${metaTitle} ${metaDesc} ${inputUrl}`;
+      const resolvedName = extractCleanSoftwareName(inputName, metaTitle, inputUrl);
+      const combinedContext = `${resolvedName} ${metaTitle} ${metaDesc} ${pageExcerpt.slice(0, 300)} ${inputUrl}`;
       const heuristicCat = matchCategoryHeuristic(combinedContext, categories);
       const heuristicPlatforms = inferPlatformsHeuristic(combinedContext, inputUrl);
 
       const fallbackResult = {
         name: resolvedName,
-        summary: (metaDesc || `${resolvedName} —— 实用精选软件推荐`).slice(0, 80),
+        summary: (metaDesc || `${resolvedName} — 实用精选软件工具`).slice(0, 90),
         description: metaDesc
-          ? `### 软件简介\n${metaDesc}\n\n### 推荐亮点\n- 界面简洁易用，适合日常高频使用\n- 建议前往官网获取最新稳定版本`
-          : `### 软件简介\n**${resolvedName}** 是一款实用高效的软件工具。\n\n### 推荐亮点\n- 核心功能聚焦，上手成本低\n- 可在详情页补充自定义使用技巧与截图`,
+          ? `### 核心用途\n${metaDesc}\n\n### 主要亮点\n- 功能聚焦、界面直观，适合日常高频使用\n- 建议前往官网获取最新稳定版本`
+          : `### 核心用途\n**${resolvedName}** 是一款实用高效的软件工具。\n\n### 主要亮点\n- 上手简单，可满足对应场景下的日常需求\n- 建议在详情页补充自定义使用技巧与截图`,
         categoryId: heuristicCat ? heuristicCat.id : null,
-        categoryName: heuristicCat ? heuristicCat.name : null,
+        categoryName: heuristicCat ? heuristicCat.fullPath : null,
         platforms: heuristicPlatforms,
         tags: heuristicCat ? [heuristicCat.name.slice(0, 8), '精选'] : ['精选'],
         icon: suggestedIcon,
       };
 
-      // 测试环境或未配置 AI Key 时直接返回确定性智能兜底结果
+      // 测试环境直接返回确定性智能兜底结果
       if (process.env.NODE_ENV === 'test') {
         return { source: 'fallback', result: fallbackResult };
       }
 
+      let fallbackReason = '';
       try {
         const apiKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value?: string } | undefined;
         if (!apiKeyRow?.value) {
-          return { source: 'fallback', result: fallbackResult };
+          fallbackReason = '未配置 AI API Key';
+          return { source: 'fallback', fallbackReason, result: fallbackResult };
         }
         const baseUrlRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'") as { value?: string } | undefined;
         const bookmarkModelRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'bookmark_model'") as { value?: string } | undefined;
+        const writingModelRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'writing_model'") as { value?: string } | undefined;
         const modelRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'model'") as { value?: string } | undefined;
         const availableModelsRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'available_models'") as { value?: string } | undefined;
 
@@ -794,28 +980,50 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
           : cleanBaseUrl.endsWith('/v1')
             ? `${cleanBaseUrl}/chat/completions`
             : `${cleanBaseUrl}/v1/chat/completions`;
-        const model = bookmarkModelRow?.value?.trim() || modelRow?.value?.trim() || availableList[0] || '';
+        const model =
+          bookmarkModelRow?.value?.trim() ||
+          writingModelRow?.value?.trim() ||
+          modelRow?.value?.trim() ||
+          availableList[0] ||
+          '';
         if (!model || !isSafeUrl(chatUrl)) {
-          return { source: 'fallback', result: fallbackResult };
+          fallbackReason = !model ? '未选择可用 AI 模型' : 'AI API 地址不合法';
+          return { source: 'fallback', fallbackReason, result: fallbackResult };
         }
 
-        const catListText = categories.map((c) => `${c.id}: ${c.name}`).join('\n') || '（暂无分类）';
-        const prompt = [
-          '你是资深软件评测编辑。请根据用户提供的软件名称、官网链接及抓取到的页面元信息，生成中文软件推荐资料，并从给定的分类列表中挑选最匹配的一个分类。',
-          '请严格输出合法的 JSON 对象（不要用 markdown 代码块包裹，不要输出多余说明），字段如下：',
-          '{',
-          '  "name": "规范简洁的软件名称（若已提供名称则保留或微调）",',
-          '  "summary": "一句话亮点简介，15~45字，客观精炼",',
-          '  "description": "Markdown 格式详细介绍，包含核心特点与适用场景，100~280字",',
-          '  "categoryId": 分类数字ID（必须从下方列表选择，无合适则为 null）,',
-          '  "platforms": ["pc" / "android" / "ios" 中该软件实际支持的平台，至少1个],',
-          '  "tags": ["2~4个简短中文标签，如开源、免费、效率"]',
-          '}',
+        const catListText =
+          categories
+            .map((c) => `ID=${c.id} | ${c.fullPath}${c.parent_id ? ' [二级分类]' : ' [一级分类]'}`)
+            .join('\n') || '（暂无分类）';
+
+        const systemPrompt = [
+          '你是资深软件评测编辑与产品顾问。你的任务是根据用户提供的软件名称、官网/GitHub 链接及页面内容，提炼出让普通用户「一眼看懂这个软件是干啥的」的高质量纯简体中文软件推荐信息，并精准匹配最合适的分类。',
+          '',
+          '【严格要求】',
+          '1. 所有文本字段（summary、description、tags）必须使用流畅地道的【纯简体中文】（专有名词如 Windows/macOS/Docker/Markdown 可保留英文）。若原始页面是英文或抓取内容不全，请结合你的软件知识库准确识别并中文介绍！',
+          '2. name（软件名称）：给出最准确、简洁的官方产品名（如 "Clash Verge Rev"、"Raycast"、"PotPlayer"、"Everything"），严禁包含 "GitHub -"、"官网"、"官方下载"、"首页" 等冗余词。',
+          '3. summary（一句话核心用途，22~55字）：必须直白清晰地说出「这是什么软件 + 解决什么问题 + 最大亮点」，不要写空洞套话（例如写“Windows 下极速本地文件搜索引擎，毫秒级实时检索全盘文件”，而不是“一款实用高效的软件工具”）。',
+          '4. description（Markdown 详细介绍，150~350字）：必须用换行符 \\n 分段，结构清晰包含：### 核心用途、### 主要亮点（3~4条具体功能点）、### 适用场景。',
+          '5. categoryId（所属分类数字 ID）：必须严格从给定的「可选分类列表」中挑选最精准的一项！若存在匹配的 [二级分类]，优先选择更具体的 [二级分类] 而不是笼统的一级分类；同时输出对应的 categoryName。',
+          '6. platforms：准确判断该软件实际支持的平台数组，仅限 "pc" (Windows/桌面端) / "ios" / "android" / "extension" (浏览器插件)，至少 1 项。',
+          '7. 仅输出合法 JSON 对象，禁止包裹 markdown 代码块，禁止输出任何思考过程或额外文字。',
+        ].join('\n');
+
+        const userPrompt = [
+          '请输出严格 JSON：',
+          '{"name":"软件本名","summary":"22~55字直白说明核心用途的一句话介绍","description":"### 核心用途\\n...\\n\\n### 主要亮点\\n- ...\\n- ...\\n\\n### 适用场景\\n...","categoryId":123,"categoryName":"匹配分类名","platforms":["pc"],"tags":["开源","免费","效率"]}',
           '',
           `可选分类列表：\n${catListText}`,
           '',
-          `输入信息：\n- 软件名称: ${inputName || '（未填，请根据链接与元信息推断）'}\n- 链接: ${inputUrl || '（未填）'}\n- 页面标题: ${metaTitle || '无'}\n- 页面描述: ${metaDesc || '无'}`,
-        ].join('\n');
+          '待分析软件信息：',
+          `- 用户输入名称: ${inputName || '（未填，请根据链接和页面内容准确识别软件官方名）'}`,
+          `- 官网/项目链接: ${inputUrl || '（未填）'}`,
+          `- 抓取页面标题: ${metaTitle || '无'}`,
+          `- 抓取页面描述: ${metaDesc || '无'}`,
+          pageExcerpt ? `- 页面正文摘录: ${pageExcerpt}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
 
         const aiRes = await safeFetch(
           chatUrl,
@@ -827,43 +1035,73 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
             },
             body: JSON.stringify({
               model,
-              messages: [{ role: 'user', content: prompt }],
-              temperature: 0.3,
-              max_tokens: 700,
+              messages: [
+                { role: 'system', content: systemPrompt },
+                { role: 'user', content: userPrompt },
+              ],
+              temperature: 0.2,
+              max_tokens: 1500,
             }),
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(25000),
           },
           0
         );
 
         if (!aiRes.ok) {
-          return { source: 'fallback', result: fallbackResult };
+          const errSnippet = await getBoundedResponseText(aiRes, 2048).catch(() => '');
+          fallbackReason = `AI 接口返回 HTTP ${aiRes.status}`;
+          recordSystemLog({
+            category: 'runtime',
+            level: 'warn',
+            action: 'software_ai_analyze',
+            title: `软件 AI 分析降级 (${resolvedName})`,
+            detail: `${fallbackReason} | 模型: ${model} | ${errSnippet.slice(0, 200)}`,
+          });
+          return { source: 'fallback', fallbackReason, result: fallbackResult };
         }
 
-        const rawText = await getBoundedResponseText(aiRes, 128 * 1024);
+        const rawText = await getBoundedResponseText(aiRes, 256 * 1024);
         const aiJson = JSON.parse(rawText);
-        let content: string = aiJson?.choices?.[0]?.message?.content || '';
-        content = content.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
-        const jsonMatch = content.match(/\{[\s\S]*\}/);
-        if (!jsonMatch) {
-          return { source: 'fallback', result: fallbackResult };
+        const content: string = aiJson?.choices?.[0]?.message?.content || '';
+        const parsedAi = parseLlmJsonSafely(content);
+        if (!parsedAi) {
+          fallbackReason = 'AI 返回格式非标准 JSON';
+          recordSystemLog({
+            category: 'runtime',
+            level: 'warn',
+            action: 'software_ai_analyze',
+            title: `软件 AI 分析解析失败 (${resolvedName})`,
+            detail: `模型: ${model} | 原始片段: ${content.slice(0, 240)}`,
+          });
+          return { source: 'fallback', fallbackReason, result: fallbackResult };
         }
-        const parsedAi = JSON.parse(jsonMatch[0]);
 
         const validCatIds = new Set(categories.map((c) => c.id));
         let finalCatId: number | null = null;
-        if (parsedAi.categoryId !== undefined && parsedAi.categoryId !== null) {
+        if (parsedAi.categoryId !== undefined && parsedAi.categoryId !== null && parsedAi.categoryId !== '') {
           const cid = Number(parsedAi.categoryId);
           if (Number.isInteger(cid) && validCatIds.has(cid)) {
             finalCatId = cid;
           }
         }
-        if (finalCatId === null && typeof parsedAi.categoryName === 'string') {
-          const byName = categories.find((c) => c.name === parsedAi.categoryName.trim());
-          if (byName) finalCatId = byName.id;
+        if (finalCatId === null && typeof parsedAi.categoryName === 'string' && parsedAi.categoryName.trim()) {
+          const rawCatName = parsedAi.categoryName.trim().toLowerCase();
+          const leafName = rawCatName.split(/[/>｜|]/).pop()?.trim() || rawCatName;
+          const byExact =
+            categories.find((c) => c.fullPath.toLowerCase() === rawCatName) ||
+            categories.find((c) => c.name.toLowerCase() === leafName) ||
+            categories.find(
+              (c) =>
+                c.name.toLowerCase().includes(leafName) ||
+                leafName.includes(c.name.toLowerCase())
+            );
+          if (byExact) finalCatId = byExact.id;
         }
         if (finalCatId === null) {
-          finalCatId = fallbackResult.categoryId;
+          // 结合 AI 新生成的名称与简介再次跑启发式匹配，大幅提高无 ID 时的命中率
+          const aiContext = `${parsedAi.name || ''} ${parsedAi.summary || ''} ${parsedAi.description || ''} ${(parsedAi.tags || []).join(' ')}`;
+          const secondHeuristic = matchCategoryHeuristic(aiContext, categories);
+          finalCatId = secondHeuristic ? secondHeuristic.id : fallbackResult.categoryId;
         }
         const finalCat = categories.find((c) => c.id === finalCatId) || null;
 
@@ -872,8 +1110,8 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
               new Set(
                 parsedAi.platforms
                   .map((p: unknown) => String(p || '').toLowerCase().trim())
-                  .filter((p: string): p is 'pc' | 'android' | 'ios' =>
-                    p === 'pc' || p === 'android' || p === 'ios'
+                  .filter((p: string): p is 'pc' | 'android' | 'ios' | 'extension' =>
+                    p === 'pc' || p === 'android' || p === 'ios' || p === 'extension'
                   )
               )
             )
@@ -883,30 +1121,48 @@ export default async function softwareRoutes(fastify: FastifyInstance): Promise<
           ? Array.from(
               new Set(
                 parsedAi.tags
-                  .map((t: unknown) => String(t || '').trim().slice(0, 20))
+                  .map((t: unknown) => String(t || '').trim().replace(/^#/, '').slice(0, 20))
                   .filter(Boolean)
               )
             ).slice(0, 6)
           : fallbackResult.tags;
 
+        const aiName =
+          typeof parsedAi.name === 'string' && parsedAi.name.trim()
+            ? parsedAi.name.trim().slice(0, 80)
+            : fallbackResult.name;
+        const aiSummary =
+          typeof parsedAi.summary === 'string' && parsedAi.summary.trim()
+            ? parsedAi.summary.trim().slice(0, 240)
+            : fallbackResult.summary;
+        const aiDescription =
+          typeof parsedAi.description === 'string' && parsedAi.description.trim()
+            ? parsedAi.description.replace(/\\n/g, '\n').trim().slice(0, 10000)
+            : fallbackResult.description;
+
         return {
           source: 'ai',
           result: {
-            name: typeof parsedAi.name === 'string' && parsedAi.name.trim() ? parsedAi.name.trim().slice(0, 80) : fallbackResult.name,
-            summary: typeof parsedAi.summary === 'string' && parsedAi.summary.trim() ? parsedAi.summary.trim().slice(0, 240) : fallbackResult.summary,
-            description:
-              typeof parsedAi.description === 'string' && parsedAi.description.trim()
-                ? parsedAi.description.trim().slice(0, 10000)
-                : fallbackResult.description,
+            name: aiName,
+            summary: aiSummary,
+            description: aiDescription,
             categoryId: finalCat ? finalCat.id : null,
-            categoryName: finalCat ? finalCat.name : null,
+            categoryName: finalCat ? finalCat.fullPath : null,
             platforms: aiPlatforms.length > 0 ? aiPlatforms : fallbackResult.platforms,
             tags: aiTags.length > 0 ? aiTags : fallbackResult.tags,
             icon: suggestedIcon,
           },
         };
-      } catch {
-        return { source: 'fallback', result: fallbackResult };
+      } catch (err: any) {
+        fallbackReason = err?.message || 'AI 请求超时或网络异常';
+        recordSystemLog({
+          category: 'runtime',
+          level: 'warn',
+          action: 'software_ai_analyze',
+          title: `软件 AI 分析异常 (${resolvedName})`,
+          detail: fallbackReason,
+        });
+        return { source: 'fallback', fallbackReason, result: fallbackResult };
       }
     }
   );

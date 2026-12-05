@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed } from 'vue';
-import { ChevronRight, Lock } from 'lucide-vue-next';
+import { ChevronRight } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 
 export interface Bookmark {
@@ -102,7 +102,6 @@ const tooltipText = computed(() => {
         <span class="text-xs sm:text-[13px] font-semibold text-foreground/90 truncate group-hover:text-primary transition-colors leading-tight">
           {{ bookmark.title }}
         </span>
-        <Lock v-if="bookmark.is_private" class="size-2.5 sm:size-3 text-amber-500 shrink-0" />
       </div>
       <div class="text-[10px] sm:text-[11px] text-muted-foreground/75 truncate leading-tight mt-0.5 sm:mt-1">
         {{ bookmark.description || bookmark.url }}

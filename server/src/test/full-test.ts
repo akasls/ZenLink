@@ -3313,6 +3313,196 @@ async function runTests() {
     }
   });
 
+  await test('系统日志：推送/运行/安全三大类查询、筛选与清空闭环', async () => {
+    const { recordSystemLog } = await import('../services/system-log-service.js');
+    const { formatTelegramErrorMessage } = await import('../services/reminder-service.js');
+
+    const tgHint = formatTelegramErrorMessage("Forbidden: bot can't initiate conversation with a user");
+    assert(tgHint.includes('/start'), 'TG 无法发起私聊报错应翻译为包含 /start 指引的中文说明');
+
+    recordSystemLog({
+      category: 'push',
+      level: 'error',
+      action: 'tg_push',
+      title: '测试 TG 推送失败记录',
+      detail: tgHint,
+    });
+    recordSystemLog({
+      category: 'runtime',
+      level: 'info',
+      action: 'test_runtime',
+      title: '测试运行事件记录',
+      detail: 'runtime ok',
+    });
+
+    const pushRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=push&level=error&q=start',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(pushRes.statusCode, 200, '查询推送日志应返回 200');
+    const pushBody = JSON.parse(pushRes.body);
+    assert(Array.isArray(pushBody.logs) && pushBody.logs.some((l: any) => l.title === '测试 TG 推送失败记录'), '应命中推送失败日志');
+    assert(pushBody.counts && pushBody.counts.push >= 1 && pushBody.counts.runtime >= 1, '应返回三类日志计数');
+
+    const runRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=runtime',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(runRes.statusCode, 200, '查询运行日志应返回 200');
+    assert(JSON.parse(runRes.body).logs.some((l: any) => l.action === 'test_runtime'), '应命中运行日志');
+
+    const secRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=security',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(secRes.statusCode, 200, '查询安全日志应返回 200');
+
+    const clrPush = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/system-logs?category=push',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(clrPush.statusCode, 200, '清空推送日志应返回 200');
+
+    const clrRun = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/system-logs?category=runtime',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(clrRun.statusCode, 200, '清空运行日志应返回 200');
+  });
+
+  await test('软件推荐 AI 分析：默认四平台二级分类树与 GitHub 链接智能提取匹配', async () => {
+    const catListRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/software/categories',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(catListRes.statusCode, 200, '读取默认软件分类树应返回 200');
+    const allCats = JSON.parse(catListRes.body).categories as Array<{ id: number; name: string; parent_id: number | null }>;
+    const topNames = allCats.filter((c) => !c.parent_id).map((c) => c.name);
+    for (const expectedTop of ['Windows', 'iOS', '安卓', '浏览器插件']) {
+      assert(topNames.includes(expectedTop), `默认一级软件分类应包含「${expectedTop}」`);
+    }
+
+    const aiRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/software/ai-analyze',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { url: 'https://github.com/clash-verge-rev/clash-verge-rev' },
+    });
+    assertEqual(aiRes.statusCode, 200, 'GitHub 链接分析应返回 200');
+    const r = JSON.parse(aiRes.body).result;
+    assert(r.name.toLowerCase().includes('clash verge'), `应从 GitHub 链接提取仓库名而非 GitHub，实际得到: ${r.name}`);
+    const matchedCat = allCats.find((c) => c.id === r.categoryId);
+    assert(Boolean(matchedCat && matchedCat.parent_id !== null), `应优先命中二级子分类，实际命中: ${JSON.stringify(matchedCat)}`);
+    assert(matchedCat!.name.includes('网络') || matchedCat!.name.includes('代理'), `应命中网络代理子分类，实际命中: ${matchedCat!.name}`);
+  });
+
+  await test('开放 API Key：细粒度模块权限读写闭环（书签/笔记/待办/闪传/软件推荐）', async () => {
+    // 1. 生成仅含 bookmarks:read + clipboard:write + software:read 权限的 Key
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: '自动化测试密钥',
+        scopes: ['bookmarks:read', 'clipboard:read', 'clipboard:write', 'software:read'],
+        expiresInDays: 7,
+      },
+    });
+    assertEqual(createRes.statusCode, 201, '创建 API Key 应返回 201');
+    const created = JSON.parse(createRes.body);
+    const keyId = created.key.id;
+    const plainKey = created.plainKey as string;
+    assert(plainKey.startsWith('zlk_') && plainKey.length >= 40, '应返回 zlk_ 前缀高熵明文密钥');
+
+    let clipId: string | null = null;
+    try {
+      // 2. 列表接口绝不返回明文或哈希
+      const listRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/api-keys',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(listRes.statusCode, 200, '查询 API Key 列表应返回 200');
+      assert(!listRes.body.includes(plainKey), '列表响应严禁泄露明文 API Key');
+
+      // 3. 授权读权限通过 Bearer 与 X-API-Key 均可正常读取
+      const bmRead = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      assertEqual(bmRead.statusCode, 200, '携带 bookmarks:read 应可正常读取书签');
+
+      const swRead = await fastify.inject({
+        method: 'GET',
+        url: '/api/software/categories',
+        headers: { 'x-api-key': plainKey },
+      });
+      assertEqual(swRead.statusCode, 200, '携带 X-API-Key + software:read 应可正常读取软件分类');
+
+      // 4. 授权写权限可创建并修改闪传
+      const clipCreate = await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard',
+        headers: { 'x-api-key': plainKey },
+        payload: { content: 'API Key 写入测试内容', ttlMinutes: 60 },
+      });
+      assertEqual(clipCreate.statusCode, 201, '携带 clipboard:write 应可创建闪传');
+      clipId = JSON.parse(clipCreate.body).item.id;
+
+      // 5. 未勾选权限（bookmarks:write / notes:read）必须严格返回 403
+      const bmWriteDenied = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookmarks',
+        headers: { authorization: `Bearer ${plainKey}` },
+        payload: { title: '越权书签', url: 'https://example.com' },
+      });
+      assertEqual(bmWriteDenied.statusCode, 403, '缺少 bookmarks:write 必须返回 403');
+
+      const notesReadDenied = await fastify.inject({
+        method: 'GET',
+        url: '/api/notes',
+        headers: { 'x-api-key': plainKey },
+      });
+      assertEqual(notesReadDenied.statusCode, 403, '缺少 notes:read 必须返回 403');
+
+      // 6. 禁用 API Key 后立即返回 401
+      const disableRes = await fastify.inject({
+        method: 'PUT',
+        url: `/api/api-keys/${keyId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { isActive: false },
+      });
+      assertEqual(disableRes.statusCode, 200, '禁用 API Key 应返回 200');
+
+      const disabledCall = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      assertEqual(disabledCall.statusCode, 401, '禁用后的 API Key 必须返回 401');
+    } finally {
+      if (clipId) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/clipboard/${clipId}/permanent`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/api-keys/${keyId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
   // ==========================================
   // 打印全量测试报告
   // ==========================================

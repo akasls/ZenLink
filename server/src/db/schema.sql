@@ -283,6 +283,19 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 
 CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(id DESC);
 
+-- 系统日志表（推送日志 push / 运行日志 runtime，每类自动保留最近 300 条）
+CREATE TABLE IF NOT EXISTS system_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  category TEXT NOT NULL DEFAULT 'runtime',
+  level TEXT NOT NULL DEFAULT 'info',
+  action TEXT NOT NULL DEFAULT '',
+  title TEXT NOT NULL DEFAULT '',
+  detail TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_system_logs_cat_id ON system_logs(category, id DESC);
+
 -- 笔记历史版本快照表（每篇笔记自动保留最近 10 个快照）
 CREATE TABLE IF NOT EXISTS note_revisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -331,6 +344,25 @@ CREATE TABLE IF NOT EXISTS software_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_software_items_query ON software_items(is_private, category_id, sort_order ASC, created_at DESC);
+
+-- 开放 API Key 密钥表（仅存 SHA-256 哈希，支持细粒度模块读写权限）
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  key_prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  scopes TEXT NOT NULL DEFAULT '[]',
+  is_active INTEGER NOT NULL DEFAULT 1,
+  expires_at TEXT DEFAULT NULL,
+  last_used_at TEXT DEFAULT NULL,
+  last_used_ip TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_api_keys_hash ON api_keys(key_hash);
 
 
 

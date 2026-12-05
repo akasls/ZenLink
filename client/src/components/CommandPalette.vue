@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { noteApi, remindersApi, clipboardApi } from '@/api';
+import { noteApi, remindersApi, clipboardApi, softwareApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
 import { useSiteStore } from '@/stores/site';
@@ -20,11 +20,12 @@ import {
   Plus,
   ExternalLink,
   Copy,
+  AppWindow,
 } from 'lucide-vue-next';
 
 interface CommandItem {
   id: string;
-  group: 'actions' | 'bookmarks' | 'notes' | 'reminders' | 'clipboard';
+  group: 'actions' | 'bookmarks' | 'software' | 'notes' | 'reminders' | 'clipboard';
   title: string;
   subtitle?: string;
   badge?: string;
@@ -40,6 +41,7 @@ const emit = defineEmits<{
   'update:open': [val: boolean];
   navigate: [view: 'home' | 'software' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard' | 'admin'];
   openNote: [note: any];
+  openSoftware: [id: number];
   openAddBookmark: [];
 }>();
 
@@ -54,19 +56,32 @@ const inputRef = ref<HTMLInputElement | null>(null);
 const notesCache = ref<any[]>([]);
 const remindersCache = ref<any[]>([]);
 const clipboardCache = ref<any[]>([]);
+const softwareCache = ref<any[]>([]);
 const loadedRemote = ref(false);
 
 async function loadRemoteData() {
-  if (!authStore.isLoggedIn) return;
   try {
-    const [notesRes, remRes, clipRes] = await Promise.all([
+    const swPromise = siteStore.enableSoftware
+      ? softwareApi.getAll().catch(() => ({ data: { items: [] } }))
+      : Promise.resolve({ data: { items: [] } });
+
+    if (!authStore.isLoggedIn) {
+      const swRes = await swPromise;
+      softwareCache.value = swRes.data?.items || [];
+      loadedRemote.value = true;
+      return;
+    }
+
+    const [notesRes, remRes, clipRes, swRes] = await Promise.all([
       noteApi.getAll().catch(() => ({ data: { notes: [] } })),
       remindersApi.getAll().catch(() => ({ data: { reminders: [] } })),
       clipboardApi.getAll().catch(() => ({ data: { items: [] } })),
+      swPromise,
     ]);
     notesCache.value = notesRes.data?.notes || [];
     remindersCache.value = remRes.data?.reminders || [];
     clipboardCache.value = clipRes.data?.items || [];
+    softwareCache.value = swRes.data?.items || [];
     loadedRemote.value = true;
   } catch {}
 }
@@ -114,7 +129,7 @@ const quickActions = computed<CommandItem[]>(() => {
     list.push({
       id: 'act-software',
       group: 'actions',
-      title: '前往软件推荐 (PC / 安卓 / iOS)',
+      title: '前往软件推荐 (Windows / iOS / 安卓 / 插件)',
       subtitle: '快捷键 ⌘7 / Ctrl+7',
       run: () => {
         emit('navigate', 'software');
@@ -236,6 +251,36 @@ const results = computed<CommandItem[]>(() => {
         close();
       },
     });
+  }
+
+  // 1.5 软件推荐匹配（公开与登录态均支持）
+  if (siteStore.enableSoftware && q) {
+    const swMatches = softwareCache.value
+      .filter((s) => {
+        const tagsStr = Array.isArray(s.tags) ? s.tags.join(' ') : '';
+        return (
+          String(s.name || '').toLowerCase().includes(q) ||
+          String(s.summary || '').toLowerCase().includes(q) ||
+          String(s.description || '').toLowerCase().includes(q) ||
+          String(s.category_name || '').toLowerCase().includes(q) ||
+          tagsStr.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 6);
+    for (const s of swMatches) {
+      out.push({
+        id: `sw-${s.id}`,
+        group: 'software',
+        title: s.name,
+        subtitle: s.summary || s.category_name || s.url || '软件推荐',
+        badge: s.category_name || '软件',
+        run: () => {
+          emit('navigate', 'software');
+          setTimeout(() => emit('openSoftware', s.id), 120);
+          close();
+        },
+      });
+    }
   }
 
   // 2. 笔记匹配
@@ -371,7 +416,7 @@ function handleKeydown(e: KeyboardEvent) {
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="搜索书签、笔记、待办、闪传或输入命令..."
+          placeholder="搜索书签、软件推荐、笔记、待办、闪传或输入命令..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
@@ -396,6 +441,7 @@ function handleKeydown(e: KeyboardEvent) {
         >
           <div class="flex items-center gap-2.5 min-w-0">
             <Bookmark v-if="item.group === 'bookmarks'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <AppWindow v-else-if="item.group === 'software'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />

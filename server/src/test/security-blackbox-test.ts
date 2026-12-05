@@ -2406,6 +2406,87 @@ async function runSecurityAudit() {
     }
   });
 
+  await runSecTest('[SYSTEM-LOGS] 未鉴权访问或清空系统日志必须返回 401', async () => {
+    for (const cat of ['push', 'runtime', 'security']) {
+      const g = await fastify.inject({ method: 'GET', url: `/api/system-logs?category=${cat}` });
+      assertEqual(g.statusCode, 401, `未鉴权读取 ${cat} 日志必须返回 401`);
+      const d = await fastify.inject({ method: 'DELETE', url: `/api/system-logs?category=${cat}` });
+      assertEqual(d.statusCode, 401, `未鉴权清空 ${cat} 日志必须返回 401`);
+    }
+  });
+
+  await runSecTest('[API-KEYS] 开放 API Key 严禁越权访问高危管理接口、禁止提权与 URL Query 传参', async () => {
+    // 未鉴权访问 /api/api-keys 必须 401
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/api-keys' })).statusCode, 401, '未鉴权读取 API Keys 必须 401');
+
+    const tok = await getReminderSecToken();
+    const fullKeyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: '全业务权限安全攻防测试 Key',
+        scopes: [
+          'bookmarks:read', 'bookmarks:write',
+          'notes:read', 'notes:write',
+          'reminders:read', 'reminders:write',
+          'imgbed:read', 'imgbed:write',
+          'clipboard:read', 'clipboard:write',
+          'software:read', 'software:write',
+        ],
+        expiresInDays: 1,
+      },
+    });
+    assertEqual(fullKeyRes.statusCode, 201, '创建测试 API Key 应成功');
+    const { key, plainKey } = JSON.parse(fullKeyRes.body);
+
+    try {
+      // 1. 严禁通过 URL Query 传递 API Key
+      const queryAttempt = await fastify.inject({
+        method: 'GET',
+        url: `/api/notes?token=${encodeURIComponent(plainKey)}&api_key=${encodeURIComponent(plainKey)}`,
+      });
+      assertEqual(queryAttempt.statusCode, 401, '禁止通过 URL Query 传递 API Key');
+
+      // 2. 即使拥有全部 12 项业务权限，仍严禁访问任何管理/安全/凭据/备份/密钥接口（全部 403）
+      const forbiddenRoutes: Array<{ method: 'GET' | 'POST'; url: string; payload?: any }> = [
+        { method: 'GET', url: '/api/auth/me' },
+        { method: 'GET', url: '/api/auth/security-settings' },
+        { method: 'GET', url: '/api/api-keys' },
+        { method: 'POST', url: '/api/api-keys', payload: { name: 'self-escalate', scopes: ['bookmarks:read'] } },
+        { method: 'GET', url: '/api/backup/export' },
+        { method: 'GET', url: '/api/system-logs?category=security' },
+        { method: 'GET', url: '/api/reminders/notify-settings' },
+        { method: 'GET', url: '/api/imgbed/profiles' },
+        { method: 'GET', url: '/api/ai/settings' },
+        { method: 'GET', url: '/api/storage/settings' },
+      ];
+      for (const route of forbiddenRoutes) {
+        const r = await fastify.inject({
+          method: route.method,
+          url: route.url,
+          headers: { authorization: `Bearer ${plainKey}` },
+          payload: route.payload,
+        });
+        assertEqual(r.statusCode, 403, `API Key 访问高危接口 ${route.method} ${route.url} 必须返回 403 (实际 ${r.statusCode})`);
+      }
+
+      // 3. 伪造 zlk_ 前缀 Key 必须返回 401
+      const fakeKeyRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks',
+        headers: { 'x-api-key': 'zlk_000000000000000000000000000000000000000000000000' },
+      });
+      assertEqual(fakeKeyRes.statusCode, 401, '伪造 zlk_ API Key 访问公开接口也必须显式返回 401');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/api-keys/${key.id}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

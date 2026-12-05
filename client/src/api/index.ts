@@ -856,7 +856,7 @@ export interface SoftwareLink {
   url: string;
 }
 
-export type SoftwarePlatform = 'pc' | 'android' | 'ios';
+export type SoftwarePlatform = 'pc' | 'android' | 'ios' | 'extension';
 
 export interface SoftwareItem {
   id: number;
@@ -958,7 +958,80 @@ export const softwareApi = {
         tags: string[];
         icon: string;
       };
-    }>('/software/ai-analyze', payload, { timeout: 25000 });
+    }>('/software/ai-analyze', payload, { timeout: 30000 });
+  },
+};
+
+export type SystemLogCategory = 'push' | 'runtime' | 'security';
+export type SystemLogLevel = 'info' | 'warn' | 'error';
+
+export interface SystemLogEntry {
+  id: number;
+  category: SystemLogCategory;
+  level: SystemLogLevel;
+  action: string;
+  title: string;
+  detail: string;
+  actor?: string;
+  ip_address?: string;
+  device_name?: string;
+  status?: string;
+  created_at: string;
+}
+
+export const systemLogsApi = {
+  list(params: { category: SystemLogCategory; level?: 'all' | SystemLogLevel; q?: string; limit?: number }) {
+    return api.get<{
+      logs: SystemLogEntry[];
+      counts: { push: number; runtime: number; security: number };
+    }>('/system-logs', { params });
+  },
+  clear(category: SystemLogCategory) {
+    return api.delete<{ success: boolean; category: SystemLogCategory }>('/system-logs', {
+      params: { category },
+    });
+  },
+};
+
+export type ApiKeyScope =
+  | 'bookmarks:read'
+  | 'bookmarks:write'
+  | 'notes:read'
+  | 'notes:write'
+  | 'reminders:read'
+  | 'reminders:write'
+  | 'imgbed:read'
+  | 'imgbed:write'
+  | 'clipboard:read'
+  | 'clipboard:write'
+  | 'software:read'
+  | 'software:write';
+
+export interface ApiKeyItem {
+  id: string;
+  name: string;
+  keyPrefix: string;
+  scopes: ApiKeyScope[];
+  isActive: boolean;
+  expiresAt: string | null;
+  lastUsedAt: string | null;
+  lastUsedIp: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const apiKeysApi = {
+  list() {
+    return api.get<{ keys: ApiKeyItem[]; availableScopes: ApiKeyScope[] }>('/api-keys');
+  },
+  create(data: { name: string; scopes: ApiKeyScope[]; expiresInDays?: number | null }) {
+    return api.post<{ key: ApiKeyItem; plainKey: string }>('/api-keys', data);
+  },
+  update(id: string, data: { name?: string; scopes?: ApiKeyScope[]; isActive?: boolean; expiresInDays?: number | null }) {
+    return api.put<{ key: ApiKeyItem }>(`/api-keys/${encodeURIComponent(id)}`, data);
+  },
+  remove(id: string) {
+    return api.delete<{ success: boolean }>(`/api-keys/${encodeURIComponent(id)}`);
   },
 };
 

@@ -143,10 +143,10 @@
             <button id="btn-clear-search" class="clear-btn hidden" title="清除搜索">&times;</button>
           </div>
 
-          <!-- 一级分类胶囊栏 (支持鼠标滚轮与平移拖拽) -->
+          <!-- 一级分类胶囊栏 (支持鼠标滚轮与平移拖拽，默认展示第一个分类) -->
           <div class="category-scroll-container">
             <div id="category-pills" class="category-pills scrollbar-none">
-              <button class="pill active" data-id="all">全部</button>
+              <!-- 动态渲染一级分类 -->
             </div>
           </div>
 
@@ -242,23 +242,23 @@
 
         <!-- ===== Tab Pane 4: 我的图床 ===== -->
         <div id="pane-imgbed" class="tab-pane hidden">
+          <input
+            type="file"
+            id="imgbed-file-input"
+            class="hidden"
+            multiple
+            accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/png,video/mp4,video/webm,video/quicktime"
+          />
+          <div id="imgbed-drag-overlay" class="imgbed-drag-overlay hidden">
+            <svg class="imgbed-upload-icon" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
+            <div class="imgbed-dropzone-text">松开鼠标即可上传至图床</div>
+            <div class="imgbed-dropzone-sub">支持拖拽多张图片/视频或 Ctrl+V 粘贴上传</div>
+          </div>
+
           <div class="imgbed-toolbar">
             <select id="imgbed-category-select" class="imgbed-select" title="图片分类筛选">
               <option value="all">全部图片</option>
             </select>
-          </div>
-
-          <div id="imgbed-dropzone" class="imgbed-dropzone" tabindex="0">
-            <input
-              type="file"
-              id="imgbed-file-input"
-              class="hidden"
-              multiple
-              accept="image/png,image/jpeg,image/gif,image/webp,image/avif,image/bmp,image/x-icon,video/png,video/mp4,video/webm,video/quicktime"
-            />
-            <svg class="imgbed-upload-icon" viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/></svg>
-            <div id="imgbed-dropzone-text" class="imgbed-dropzone-text">点击选图、拖入文件，或 Ctrl+V 粘贴上传</div>
-            <div id="imgbed-dropzone-sub" class="imgbed-dropzone-sub">支持拖拽或剪贴板直接上传图片与视频</div>
           </div>
 
           <div id="imgbed-latest-bar" class="imgbed-latest-bar hidden">
@@ -276,7 +276,7 @@
 
           <div id="imgbed-empty-state" class="empty-state hidden">
             <svg class="empty-icon" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
-            <p class="empty-text">暂无图床记录，点击上方区域或粘贴图片上传</p>
+            <p class="empty-text">暂无图床记录，点击右上角「上传图片」、拖入图片或 Ctrl+V 粘贴上传</p>
           </div>
         </div>
 
@@ -309,28 +309,36 @@
           </div>
         </div>
 
-        <!-- ===== Tab Pane 6: 云剪贴板 / 临时闪传 ===== -->
+        <!-- ===== Tab Pane 6: 闪传 ===== -->
         <div id="pane-clipboard" class="tab-pane hidden">
           <div class="clipboard-composer">
-            <textarea id="clipboard-input" rows="2" placeholder="输入/粘贴文本或直接 Ctrl+V 粘贴截图跨设备闪传..."></textarea>
-            <div class="clipboard-composer-bar">
-              <select id="clipboard-ttl-select" class="clipboard-ttl-select">
-                <option value="60">1 小时</option>
-                <option value="360">6 小时</option>
-                <option value="1440" selected>24 小时</option>
-                <option value="10080">7 天</option>
-                <option value="0">永久</option>
-              </select>
-              <div class="clipboard-composer-actions">
-                <button type="button" id="btn-clipboard-file" class="btn btn-xs btn-secondary">传文件</button>
-                <input type="file" id="clipboard-file-input" class="hidden" />
-                <button type="button" id="btn-clipboard-send" class="btn btn-xs btn-primary">发送闪传</button>
+            <div class="clipboard-composer-box">
+              <textarea id="clipboard-input" rows="2" placeholder="输入/粘贴文本或直接 Ctrl+V 粘贴截图，可与附件一起发送..."></textarea>
+              <div id="clipboard-pending-attachments" class="clip-pending-attachments hidden"></div>
+              <div class="clipboard-composer-bar">
+                <div class="clipboard-composer-left">
+                  <button type="button" id="btn-clipboard-file" class="clip-tool-icon-btn" title="添加图片或文件附件">
+                    <svg class="icon-sm" viewBox="0 0 24 24"><path d="M16.5 6v11.5c0 2.21-1.79 4-4 4s-4-1.79-4-4V5a2.5 2.5 0 0 1 5 0v10.5c0 .55-.45 1-1 1s-1-.45-1-1V6H10v9.5a2.5 2.5 0 0 0 5 0V5c0-2.21-1.79-4-4-4S7 2.79 7 5v12.5c0 3.04 2.46 5.5 5.5 5.5s5.5-2.46 5.5-5.5V6h-1.5z"/></svg>
+                  </button>
+                  <input type="file" id="clipboard-file-input" class="hidden" multiple />
+                  <select id="clipboard-ttl-select" class="clipboard-ttl-select" data-select-variant="compact" title="到期时间">
+                    <option value="0" selected>永久</option>
+                    <option value="10">10 分钟</option>
+                    <option value="60">1 小时</option>
+                    <option value="360">6 小时</option>
+                    <option value="1440">24 小时</option>
+                    <option value="10080">7 天</option>
+                  </select>
+                </div>
+                <div class="clipboard-composer-actions">
+                  <button type="button" id="btn-clipboard-send" class="btn btn-xs btn-primary">发送</button>
+                </div>
               </div>
             </div>
           </div>
 
           <main id="clipboard-list" class="clipboard-list scrollbar-none">
-            <!-- 动态渲染云剪贴板条目 -->
+            <!-- 动态渲染闪传条目 -->
           </main>
 
           <div id="clipboard-empty-state" class="empty-state hidden">
@@ -656,7 +664,7 @@
           </button>
         </div>
 
-        <p class="settings-version" id="settings-version">ZenLink Chrome Extension v1.3.1</p>
+        <p class="settings-version" id="settings-version">ZenLink Chrome Extension v1.4.0</p>
       </div>
     </section>
 
@@ -823,6 +831,108 @@
         </div>
       </form>
     </section>
+
+    <!-- ==================== 7. 闪传编辑浮层 ==================== -->
+    <div id="clipboard-edit-modal" class="ext-modal-overlay hidden">
+      <div class="ext-modal-card">
+        <div class="ext-modal-header">
+          <h3 class="ext-modal-title">编辑闪传</h3>
+          <button type="button" id="btn-close-clip-edit" class="btn-icon" title="关闭">&times;</button>
+        </div>
+        <div class="ext-modal-body">
+          <div class="form-group" id="clip-edit-content-group">
+            <label for="clip-edit-content">闪传内容</label>
+            <textarea id="clip-edit-content" rows="5" placeholder="编辑闪传文本或 Markdown..."></textarea>
+          </div>
+          <div class="form-group">
+            <label for="clip-edit-expiry-mode">到期时间</label>
+            <div class="select-wrapper">
+              <select id="clip-edit-expiry-mode">
+                <option value="keep">保持当前设置</option>
+                <option value="0">永久不过期</option>
+                <option value="10">10 分钟后过期</option>
+                <option value="60">1 小时后过期</option>
+                <option value="360">6 小时后过期</option>
+                <option value="1440">24 小时后过期</option>
+                <option value="10080">7 天后过期</option>
+                <option value="custom">自定义到期时间...</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group hidden" id="clip-edit-custom-group">
+            <label for="clip-edit-custom-dt">自定义到期日期时间</label>
+            <div class="input-wrapper">
+              <input type="datetime-local" id="clip-edit-custom-dt" />
+            </div>
+          </div>
+          <div id="clip-edit-current-exp" class="ext-modal-hint"></div>
+        </div>
+        <div class="ext-modal-footer">
+          <button type="button" id="btn-cancel-clip-edit" class="btn btn-xs btn-secondary">取消</button>
+          <button type="button" id="btn-save-clip-edit" class="btn btn-xs btn-primary">保存修改</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 8. 闪传公开分享浮层 ==================== -->
+    <div id="clipboard-share-modal" class="ext-modal-overlay hidden">
+      <div class="ext-modal-card">
+        <div class="ext-modal-header">
+          <h3 class="ext-modal-title">公开分享闪传</h3>
+          <button type="button" id="btn-close-clip-share" class="btn-icon" title="关闭">&times;</button>
+        </div>
+        <div class="ext-modal-body">
+          <div id="clip-share-link-box" class="clip-share-link-box hidden">
+            <div class="clip-share-link-label">当前分享链接</div>
+            <div class="clip-share-link-row">
+              <input type="text" id="clip-share-url-input" readonly />
+              <button type="button" id="btn-copy-clip-share-url" class="btn btn-xs btn-primary">复制</button>
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="clip-share-password">访问密码（可选，留空公开访问，设置需 ≥ 4 位）</label>
+            <div class="input-wrapper">
+              <input type="text" id="clip-share-password" placeholder="留空表示免密公开访问" maxlength="64" autocomplete="off" />
+            </div>
+          </div>
+          <div id="clip-share-status-hint" class="ext-modal-hint"></div>
+        </div>
+        <div class="ext-modal-footer">
+          <button type="button" id="btn-revoke-clip-share" class="btn btn-xs btn-danger hidden">取消分享</button>
+          <div class="ext-modal-footer-right">
+            <button type="button" id="btn-cancel-clip-share" class="btn btn-xs btn-secondary">关闭</button>
+            <button type="button" id="btn-save-clip-share" class="btn btn-xs btn-primary">开启分享</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 9. 图床修改分类浮层 ==================== -->
+    <div id="imgbed-category-modal" class="ext-modal-overlay hidden">
+      <div class="ext-modal-card">
+        <div class="ext-modal-header">
+          <h3 class="ext-modal-title">修改图片分类</h3>
+          <button type="button" id="btn-close-ib-cat" class="btn-icon" title="关闭">&times;</button>
+        </div>
+        <div class="ext-modal-body">
+          <div id="ib-cat-item-name" class="ext-modal-hint"></div>
+          <div class="form-group">
+            <label for="ib-edit-category-select">所属分类</label>
+            <div class="select-wrapper">
+              <select id="ib-edit-category-select">
+                <option value="">未分类</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="ext-modal-footer">
+          <div class="ext-modal-footer-right">
+            <button type="button" id="btn-cancel-ib-cat" class="btn btn-xs btn-secondary">取消</button>
+            <button type="button" id="btn-save-ib-cat" class="btn btn-xs btn-primary">保存分类</button>
+          </div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="popup.js"></script>

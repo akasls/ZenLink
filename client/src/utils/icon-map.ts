@@ -27,6 +27,7 @@ import {
   RotateCcw, History, Trash2,
   Pencil, Plus, Minus, Check,
   X, Info, HelpCircle, AlertTriangle,
+  Puzzle, PlayCircle, ShieldCheck, AppWindow,
 } from 'lucide-vue-next';
 
 /**
@@ -211,6 +212,7 @@ const lucideByName: Record<string, Component> = {
   RotateCcw, History, Trash2,
   Pencil, Plus, Minus, Check,
   X, Info, HelpCircle, AlertTriangle,
+  Puzzle, PlayCircle, ShieldCheck, AppWindow,
 };
 
 /**

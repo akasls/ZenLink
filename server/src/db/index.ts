@@ -147,31 +147,109 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_deleted ON clipboard_items(deleted_at);"); } catch {}
   try { db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_clipboard_share_code ON clipboard_items(share_code) WHERE share_code IS NOT NULL;"); } catch {}
 
-  // 首次初始化默认软件推荐分类（仅执行一次，用户删除后不会重复重建）
+  // 首次初始化默认软件推荐分类（一级：Windows / iOS / 安卓 / 浏览器插件 + 对应实用二级分类；仅执行一次，用户修改/删除后不会重复重建）
   try {
-    const flagRes = db.exec("SELECT value FROM system_settings WHERE key = 'software_categories_seeded'");
-    const alreadySeeded = flagRes.length > 0 && flagRes[0].values.length > 0 && flagRes[0].values[0][0] === 'true';
-    const countRes = db.exec('SELECT COUNT(*) FROM software_categories');
-    const existingCount = countRes.length > 0 ? Number(countRes[0].values[0][0] || 0) : 0;
-    if (!alreadySeeded && existingCount === 0) {
-      const defaultSoftwareCats: Array<[string, string, number]> = [
-        ['效率办公', 'Briefcase', 1],
-        ['系统工具', 'Wrench', 2],
-        ['开发编程', 'Code', 3],
-        ['影音娱乐', 'PlayCircle', 4],
-        ['网络工具', 'Globe', 5],
-        ['设计创意', 'Palette', 6],
-        ['安全隐私', 'ShieldCheck', 7],
-        ['其他精选', 'Sparkles', 8],
-      ];
-      for (const [name, icon, sortOrder] of defaultSoftwareCats) {
-        db.run(
-          'INSERT INTO software_categories (name, icon, sort_order, is_private) VALUES (?, ?, ?, 0)',
-          [name, icon, sortOrder]
-        );
+    const flagV2Res = db.exec("SELECT value FROM system_settings WHERE key = 'software_categories_seeded_v2'");
+    const alreadySeededV2 =
+      flagV2Res.length > 0 && flagV2Res[0].values.length > 0 && flagV2Res[0].values[0][0] === 'true';
+
+    if (!alreadySeededV2) {
+      const catRowsRes = db.exec('SELECT id, name, parent_id FROM software_categories');
+      const catRows = catRowsRes.length > 0 ? catRowsRes[0].values : [];
+      const itemCountRes = db.exec('SELECT COUNT(*) FROM software_items');
+      const itemCount = itemCountRes.length > 0 ? Number(itemCountRes[0].values[0][0] || 0) : 0;
+
+      const legacyDefaultNames = new Set([
+        '效率办公',
+        '系统工具',
+        '开发编程',
+        '影音娱乐',
+        '网络工具',
+        '设计创意',
+        '安全隐私',
+        '其他精选',
+      ]);
+      const isUntouchedLegacyDefaults =
+        catRows.length > 0 &&
+        itemCount === 0 &&
+        catRows.every((r) => r[2] === null && legacyDefaultNames.has(String(r[1] || '')));
+
+      if (catRows.length === 0 || isUntouchedLegacyDefaults) {
+        if (isUntouchedLegacyDefaults) {
+          db.run('DELETE FROM software_categories');
+        }
+        const defaultSoftwareTree: Array<{
+          name: string;
+          icon: string;
+          children: Array<[string, string]>;
+        }> = [
+          {
+            name: 'Windows',
+            icon: 'Monitor',
+            children: [
+              ['效率办公', 'Briefcase'],
+              ['系统工具', 'Wrench'],
+              ['影音娱乐', 'PlayCircle'],
+              ['开发编程', 'Code'],
+              ['网络代理', 'Globe'],
+              ['设计创意', 'Palette'],
+            ],
+          },
+          {
+            name: 'iOS',
+            icon: 'Tablet',
+            children: [
+              ['效率工具', 'Sparkles'],
+              ['影音阅读', 'PlayCircle'],
+              ['网络代理', 'Globe'],
+              ['实用精选', 'Star'],
+            ],
+          },
+          {
+            name: '安卓',
+            icon: 'Smartphone',
+            children: [
+              ['效率工具', 'Sparkles'],
+              ['影音阅读', 'PlayCircle'],
+              ['网络代理', 'Globe'],
+              ['系统增强', 'Wrench'],
+            ],
+          },
+          {
+            name: '浏览器插件',
+            icon: 'Puzzle',
+            children: [
+              ['效率增强', 'Zap'],
+              ['开发调试', 'Code'],
+              ['隐私安全', 'ShieldCheck'],
+              ['视觉阅读', 'BookOpen'],
+            ],
+          },
+        ];
+
+        defaultSoftwareTree.forEach((top, topIdx) => {
+          db.run(
+            'INSERT INTO software_categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, 0, NULL)',
+            [top.name, top.icon, topIdx + 1]
+          );
+          const idRes = db.exec('SELECT last_insert_rowid()');
+          const parentId = idRes.length > 0 ? Number(idRes[0].values[0][0]) : 0;
+          if (parentId > 0) {
+            top.children.forEach(([subName, subIcon], subIdx) => {
+              db.run(
+                'INSERT INTO software_categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, 0, ?)',
+                [subName, subIcon, subIdx + 1, parentId]
+              );
+            });
+          }
+        });
       }
+
       db.run(
         "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('software_categories_seeded', 'true')"
+      );
+      db.run(
+        "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('software_categories_seeded_v2', 'true')"
       );
     }
   } catch {}

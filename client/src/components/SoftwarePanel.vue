@@ -52,6 +52,7 @@ import {
   AppWindow,
   Sparkles,
   FolderOpen,
+  Puzzle,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -85,6 +86,7 @@ const items = ref<SoftwareItem[]>([]);
 const loading = ref(false);
 const selectedPlatform = ref<'all' | SoftwarePlatform>('all');
 const selectedCategoryId = ref<string | number>('all');
+const activeSubCategory = ref<Record<number, number | null>>({});
 const searchQuery = ref('');
 
 // 详情弹窗与大图灯箱
@@ -136,13 +138,73 @@ const newCatName = ref('');
 const newCatPrivate = ref(false);
 
 const PLATFORM_META: Record<SoftwarePlatform, { label: string; short: string }> = {
-  pc: { label: 'PC 桌面端', short: 'PC' },
-  android: { label: '安卓 (Android)', short: '安卓' },
+  pc: { label: 'Windows / 桌面端', short: 'Windows' },
   ios: { label: 'iOS / iPadOS', short: 'iOS' },
+  android: { label: '安卓 (Android)', short: '安卓' },
+  extension: { label: '浏览器插件', short: '浏览器插件' },
 };
 
 function isSafeHttpUrl(url: string): boolean {
   return /^https?:\/\//i.test((url || '').trim());
+}
+
+function getCardPurposeText(item: SoftwareItem): string {
+  const summary = (item.summary || '').trim();
+  if (summary) return summary;
+  const rawDesc = (item.description || '').trim();
+  if (!rawDesc) return '点击卡片查看软件详细介绍与获取方式';
+  const cleaned = rawDesc
+    .replace(/^#{1,6}\s+.*$/gm, '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/[`*_>~]/g, '')
+    .replace(/^\s*[-+•]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return cleaned || '点击卡片查看软件详细介绍与获取方式';
+}
+
+const subCatsByParentMap = computed(() => {
+  const map = new Map<number, SoftwareCategory[]>();
+  for (const c of categories.value) {
+    if (c.parent_id) {
+      const arr = map.get(c.parent_id) || [];
+      arr.push(c);
+      map.set(c.parent_id, arr);
+    }
+  }
+  for (const arr of map.values()) {
+    arr.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  }
+  return map;
+});
+
+function getSubCatsForTop(topId: number): SoftwareCategory[] {
+  return subCatsByParentMap.value.get(topId) || [];
+}
+
+function selectSectionSubCategory(topId: number, subId: number | null) {
+  activeSubCategory.value = { ...activeSubCategory.value, [topId]: subId };
+  selectedCategoryId.value = subId ?? topId;
+  emitState();
+}
+
+function scrollToSoftwareCategory(topId: number, subId?: number | null) {
+  selectedPlatform.value = 'all';
+  if (subId) {
+    activeSubCategory.value = { ...activeSubCategory.value, [topId]: subId };
+    selectedCategoryId.value = subId;
+  } else {
+    activeSubCategory.value = { ...activeSubCategory.value, [topId]: null };
+    selectedCategoryId.value = topId;
+  }
+  emitState();
+  nextTick(() => {
+    const el = document.getElementById(`software-cat-${topId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  });
 }
 
 const countsByPlatform = computed(() => {
@@ -160,18 +222,12 @@ const countsByPlatform = computed(() => {
 
 const filteredItems = computed(() => {
   const plat = selectedPlatform.value;
-  const cat = selectedCategoryId.value;
   const q = searchQuery.value.trim().toLowerCase();
 
   return items.value.filter((item) => {
     if (plat !== 'all' && !item.platforms.includes(plat)) return false;
-    if (cat === 'uncategorized') {
-      if (item.category_id !== null) return false;
-    } else if (cat !== 'all') {
-      if (Number(item.category_id) !== Number(cat)) return false;
-    }
     if (q) {
-      const hay = `${item.name} ${item.summary} ${item.description} ${(item.tags || []).join(' ')}`.toLowerCase();
+      const hay = `${item.name} ${item.summary} ${item.description} ${item.category_name || ''} ${(item.tags || []).join(' ')}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -245,13 +301,16 @@ const groupedSections = computed(() => {
     }
   }
 
-  // 按一二级树形顺序组织分类区块
+  // 与书签页一致：按一级分类区块展示，一级分类标题旁附带二级子分类胶囊切换
   const sections: Array<{
     key: string;
-    categoryId: number | null;
+    topId: number | null;
     name: string;
     icon: string;
     isPrivate: boolean;
+    subs: SoftwareCategory[];
+    activeSubId: number | null;
+    totalCount: number;
     items: SoftwareItem[];
   }> = [];
 
@@ -260,42 +319,44 @@ const groupedSections = computed(() => {
     .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
 
   for (const top of tops) {
-    const topItems = byCat.get(top.id);
-    if (topItems && topItems.length > 0) {
-      sections.push({
-        key: `cat-${top.id}`,
-        categoryId: top.id,
-        name: top.name,
-        icon: top.icon || 'AppWindow',
-        isPrivate: top.is_private === 1,
-        items: topItems,
-      });
-    }
-    const subs = categories.value
-      .filter((c) => c.parent_id === top.id)
-      .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+    const subs = getSubCatsForTop(top.id);
+    const directItems = byCat.get(top.id) || [];
+    const mergedItems: SoftwareItem[] = [...directItems];
     for (const sub of subs) {
-      const subItems = byCat.get(sub.id);
-      if (subItems && subItems.length > 0) {
-        sections.push({
-          key: `cat-${sub.id}`,
-          categoryId: sub.id,
-          name: `${top.name} / ${sub.name}`,
-          icon: sub.icon || top.icon || 'AppWindow',
-          isPrivate: top.is_private === 1 || sub.is_private === 1,
-          items: subItems,
-        });
+      const subList = byCat.get(sub.id);
+      if (subList && subList.length > 0) {
+        mergedItems.push(...subList);
       }
     }
+    if (mergedItems.length === 0) continue;
+
+    const chosenSubId = activeSubCategory.value[top.id] ?? null;
+    const validChosenSubId = chosenSubId && subs.some((s) => s.id === chosenSubId) ? chosenSubId : null;
+    const visibleItems = validChosenSubId ? (byCat.get(validChosenSubId) || []) : mergedItems;
+
+    sections.push({
+      key: `cat-${top.id}`,
+      topId: top.id,
+      name: top.name,
+      icon: top.icon || 'AppWindow',
+      isPrivate: top.is_private === 1,
+      subs,
+      activeSubId: validChosenSubId,
+      totalCount: mergedItems.length,
+      items: visibleItems,
+    });
   }
 
   if (uncategorized.length > 0) {
     sections.push({
       key: 'uncategorized',
-      categoryId: null,
+      topId: null,
       name: '未分类',
       icon: 'FolderOpen',
       isPrivate: false,
+      subs: [],
+      activeSubId: null,
+      totalCount: uncategorized.length,
       items: uncategorized,
     });
   }
@@ -414,7 +475,7 @@ async function runAiAnalyze() {
   try {
     const { data } = await softwareApi.aiAnalyze({ name, url });
     const r = data.result;
-    if (!form.value.name.trim() && r.name) {
+    if (r.name && (data.source === 'ai' || !form.value.name.trim())) {
       form.value.name = r.name;
     }
     if (r.summary) form.value.summary = r.summary;
@@ -431,12 +492,13 @@ async function runAiAnalyze() {
     if (!form.value.icon.trim() && r.icon) {
       form.value.icon = r.icon;
     }
-    const catHint = r.categoryName ? `，已自动匹配分类「${r.categoryName}」` : '';
-    toast.success(
-      data.source === 'ai'
-        ? `AI 已生成软件介绍${catHint}`
-        : `已智能生成基础介绍${catHint}（可在系统设置配置 AI 模型获取更详尽评测）`
-    );
+    const catHint = r.categoryName ? `，已匹配分类「${r.categoryName}」` : '';
+    if (data.source === 'ai') {
+      toast.success(`AI 已生成软件介绍${catHint}`);
+    } else {
+      const reason = (data as any).fallbackReason ? `（原因：${(data as any).fallbackReason}）` : '（未配置 AI 模型，已使用本地规则兜底）';
+      toast.info(`已生成基础介绍${catHint}${reason}`);
+    }
   } catch (err: any) {
     toast.error(err.response?.data?.error || 'AI 智能生成失败');
   } finally {
@@ -751,6 +813,7 @@ defineExpose({
   reload: loadAll,
   setPlatformFilter,
   setCategoryFilter,
+  scrollToSoftwareCategory,
   setSearchQuery,
   openDetailById,
   openCreateDialog,
@@ -802,141 +865,194 @@ defineExpose({
         </Button>
       </div>
 
-      <!-- 按分类区块展示软件卡片网格（与书签首页布局风格一致） -->
+      <!-- 按一级分类区块展示（与书签首页一致：一级标题 + 二级分类胶囊切换 + 高辨识度卡片） -->
       <div v-else class="space-y-8">
-        <section v-for="sec in groupedSections" :key="sec.key" class="space-y-3">
-          <div class="flex items-center gap-2">
-            <FolderOpen v-if="sec.key === 'uncategorized'" class="size-4 text-primary/80 shrink-0" />
-            <component v-else :is="mapIcon(sec.icon)" class="size-4 text-primary/80 shrink-0" />
-            <h2 class="text-sm font-semibold text-foreground tracking-tight m-0">{{ sec.name }}</h2>
-            <Lock v-if="sec.isPrivate" class="size-3.5 text-amber-500 shrink-0" title="私有分类" />
-            <span class="text-[11px] font-mono text-muted-foreground/70">{{ sec.items.length }}</span>
+        <section
+          v-for="sec in groupedSections"
+          :key="sec.key"
+          :id="sec.topId ? `software-cat-${sec.topId}` : undefined"
+          class="space-y-3.5 scroll-mt-4"
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div class="flex items-center gap-2 shrink-0">
+              <FolderOpen v-if="sec.key === 'uncategorized'" class="size-4 text-primary/80 shrink-0" />
+              <component v-else :is="mapIcon(sec.icon)" class="size-4 text-primary/80 shrink-0" />
+              <h2 class="text-sm font-semibold text-foreground tracking-tight m-0">{{ sec.name }}</h2>
+              <Lock v-if="sec.isPrivate" class="size-3.5 text-amber-500 shrink-0" title="私有分类" />
+              <span class="text-[11px] font-mono text-muted-foreground/70">{{ sec.totalCount }}</span>
+            </div>
+
+            <!-- 二级子分类胶囊标签（与书签首页一致） -->
+            <div v-if="sec.topId && sec.subs.length > 0" class="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer border"
+                :class="
+                  sec.activeSubId === null
+                    ? 'bg-foreground text-background border-foreground'
+                    : 'bg-background text-muted-foreground border-border hover:text-foreground hover:border-foreground/30'
+                "
+                @click="selectSectionSubCategory(sec.topId, null)"
+              >
+                全部
+              </button>
+              <button
+                v-for="sub in sec.subs"
+                :key="sub.id"
+                type="button"
+                class="h-6 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer border"
+                :class="
+                  sec.activeSubId === sub.id
+                    ? 'bg-foreground text-background border-foreground'
+                    : 'bg-background text-muted-foreground border-border hover:text-foreground hover:border-foreground/30'
+                "
+                @click="selectSectionSubCategory(sec.topId, sub.id)"
+              >
+                {{ sub.name }}
+              </button>
+            </div>
           </div>
 
           <div
-            class="software-sortable-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5"
+            v-if="sec.items.length === 0"
+            class="rounded-xl border border-dashed border-border/70 py-8 text-center text-xs text-muted-foreground"
+          >
+            该子分类下暂无软件推荐
+          </div>
+
+          <div
+            v-else
+            class="software-sortable-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4"
             :data-section-key="sec.key"
           >
             <article
               v-for="item in sec.items"
               :key="item.id"
-              class="group rounded-xl border border-border bg-card hover:border-foreground/25 hover:shadow-sm transition-all flex flex-col overflow-hidden cursor-pointer"
+              class="group rounded-xl border border-border/80 bg-card hover:border-foreground/30 hover:shadow-md transition-all duration-200 flex flex-col overflow-hidden cursor-pointer"
               @click="!isDraggingCard && (detailItem = item)"
             >
-          <!-- 可选首图封面 -->
-          <div
-            v-if="item.images && item.images.length > 0"
-            class="relative h-36 w-full bg-muted/40 overflow-hidden border-b border-border/60"
-          >
-            <img
-              :src="item.images[0]"
-              :alt="item.name"
-              loading="lazy"
-              class="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-300"
-            />
-            <span
-              v-if="item.images.length > 1"
-              class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-[10px] font-mono text-foreground border border-border/60"
-            >
-              +{{ item.images.length - 1 }} 图
-            </span>
-          </div>
-
-          <div class="p-3.5 flex-1 flex flex-col gap-2.5">
-            <!-- 头部：图标 + 名称 + 平台标签 -->
-            <div class="flex items-start gap-2.5">
-              <div class="size-10 rounded-lg border border-border/70 bg-muted/40 flex items-center justify-center shrink-0 overflow-hidden">
+              <!-- 可选首图封面 -->
+              <div
+                v-if="item.images && item.images.length > 0"
+                class="relative h-36 w-full bg-muted/40 overflow-hidden border-b border-border/60"
+              >
                 <img
-                  v-if="item.icon && !iconLoadErrors[item.id]"
-                  :src="item.icon"
+                  :src="item.images[0]"
                   :alt="item.name"
-                  class="size-7 object-contain"
-                  @error="iconLoadErrors[item.id] = true"
+                  loading="lazy"
+                  class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                 />
                 <span
-                  v-else
-                  class="size-full flex items-center justify-center text-sm font-semibold text-white"
-                  :style="{ backgroundColor: getAvatarColor(item.name) }"
+                  v-if="item.images.length > 1"
+                  class="absolute bottom-2 right-2 px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-[10px] font-mono text-foreground border border-border/60"
                 >
-                  {{ getAvatarChar(item.name) }}
+                  +{{ item.images.length - 1 }} 图
                 </span>
               </div>
 
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <h3 class="text-sm font-semibold text-foreground truncate m-0">{{ item.name }}</h3>
-                  <Lock v-if="item.is_private === 1" class="size-3.5 text-amber-500 shrink-0" title="仅登录可见" />
-                </div>
-                <div class="flex items-center gap-1 flex-wrap mt-1">
-                  <span
-                    v-for="p in item.platforms"
-                    :key="p"
-                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-muted text-muted-foreground"
-                  >
-                    {{ PLATFORM_META[p]?.short || p }}
-                  </span>
-                  <span
-                    v-if="item.category_name"
-                    class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] text-muted-foreground/80 border border-border/70"
-                  >
-                    {{ item.category_name }}
-                  </span>
-                </div>
-              </div>
-            </div>
+              <div class="p-4 flex-1 flex flex-col gap-3">
+                <!-- 头部：清晰大图标 + 软件名称 + 平台/分类定位 -->
+                <div class="flex items-start gap-3">
+                  <div class="size-11 rounded-xl border border-border/70 bg-muted/40 flex items-center justify-center shrink-0 overflow-hidden shadow-xs">
+                    <img
+                      v-if="item.icon && !iconLoadErrors[item.id]"
+                      :src="item.icon"
+                      :alt="item.name"
+                      class="size-7 object-contain"
+                      @error="iconLoadErrors[item.id] = true"
+                    />
+                    <span
+                      v-else
+                      class="size-full flex items-center justify-center text-base font-semibold text-white"
+                      :style="{ backgroundColor: getAvatarColor(item.name) }"
+                    >
+                      {{ getAvatarChar(item.name) }}
+                    </span>
+                  </div>
 
-            <!-- 简介 -->
-            <p class="text-xs text-muted-foreground line-clamp-2 leading-relaxed m-0 flex-1">
-              {{ item.summary || item.description || '点击查看软件介绍与下载链接' }}
-            </p>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <h3 class="text-[15px] font-semibold text-foreground truncate m-0 group-hover:text-primary transition-colors">
+                        {{ item.name }}
+                      </h3>
+                      <Lock v-if="item.is_private === 1" class="size-3.5 text-amber-500 shrink-0" title="仅登录可见" />
+                    </div>
+                    <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                      <span
+                        v-for="p in item.platforms"
+                        :key="p"
+                        class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[10px] font-medium bg-muted text-foreground/80"
+                      >
+                        <Monitor v-if="p === 'pc'" class="size-2.5 opacity-70" />
+                        <Smartphone v-else-if="p === 'android'" class="size-2.5 opacity-70" />
+                        <Tablet v-else-if="p === 'ios'" class="size-2.5 opacity-70" />
+                        <Puzzle v-else class="size-2.5 opacity-70" />
+                        <span>{{ PLATFORM_META[p]?.short || p }}</span>
+                      </span>
+                      <span
+                        v-if="item.category_name"
+                        class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] text-muted-foreground border border-border/70"
+                      >
+                        {{ item.category_name }}
+                      </span>
+                    </div>
+                  </div>
+                </div>
 
-            <!-- 底部标签与快捷操作 -->
-            <div class="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
-              <div class="flex items-center gap-1 min-w-0 overflow-hidden">
-                <Badge
-                  v-for="tag in (item.tags || []).slice(0, 2)"
-                  :key="tag"
-                  variant="secondary"
-                  class="text-[10px] px-1.5 py-0 font-normal truncate max-w-[80px]"
-                >
-                  #{{ tag }}
-                </Badge>
+                <!-- 核心用途说明：高亮清晰排版，让用户一眼看懂这个软件是干啥的 -->
+                <div class="rounded-lg bg-muted/35 border border-border/50 px-3 py-2 flex-1">
+                  <p class="text-[12.5px] text-foreground/85 line-clamp-3 leading-relaxed m-0">
+                    {{ getCardPurposeText(item) }}
+                  </p>
+                </div>
+
+                <!-- 底部标签与快捷操作 -->
+                <div class="flex items-center justify-between gap-2 pt-1">
+                  <div class="flex items-center gap-1 min-w-0 overflow-hidden flex-wrap">
+                    <Badge
+                      v-for="tag in (item.tags || []).slice(0, 3)"
+                      :key="tag"
+                      variant="secondary"
+                      class="text-[10px] px-1.5 py-0.5 font-normal truncate max-w-[84px]"
+                    >
+                      #{{ tag }}
+                    </Badge>
+                  </div>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <Button
+                      v-if="item.url && isSafeHttpUrl(item.url)"
+                      variant="outline"
+                      size="sm"
+                      class="h-7 px-2.5 text-[11px] text-foreground/85 hover:text-foreground cursor-pointer gap-1"
+                      @click="openExternal(item.url, $event)"
+                    >
+                      <span>直达</span>
+                      <ExternalLink class="size-3" />
+                    </Button>
+                    <template v-if="authStore.isLoggedIn">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                        title="编辑"
+                        @click.stop="openEditDialog(item)"
+                      >
+                        <Pencil class="size-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                        title="删除"
+                        @click.stop="deleteSoftware(item)"
+                      >
+                        <Trash2 class="size-3.5" />
+                      </Button>
+                    </template>
+                  </div>
+                </div>
               </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <Button
-                  v-if="item.url && isSafeHttpUrl(item.url)"
-                  variant="ghost"
-                  size="sm"
-                  class="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer gap-1"
-                  @click="openExternal(item.url, $event)"
-                >
-                  <span>访问</span>
-                  <ExternalLink class="size-3" />
-                </Button>
-                <template v-if="authStore.isLoggedIn">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-6 text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="编辑"
-                    @click.stop="openEditDialog(item)"
-                  >
-                    <Pencil class="size-3" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-6 text-muted-foreground hover:text-destructive cursor-pointer"
-                    title="删除"
-                    @click.stop="deleteSoftware(item)"
-                  >
-                    <Trash2 class="size-3" />
-                  </Button>
-                </template>
-              </div>
-            </div>
-          </div>
-        </article>
+            </article>
           </div>
         </section>
       </div>
@@ -1129,9 +1245,9 @@ defineExpose({
             <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
               <div class="space-y-1">
                 <div class="font-medium text-foreground">支持平台 *</div>
-                <div class="flex items-center gap-1.5">
+                <div class="flex items-center gap-1.5 flex-wrap">
                   <button
-                    v-for="p in (['pc', 'android', 'ios'] as SoftwarePlatform[])"
+                    v-for="p in (['pc', 'ios', 'android', 'extension'] as SoftwarePlatform[])"
                     :key="p"
                     type="button"
                     class="h-7 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer flex items-center gap-1"
@@ -1144,7 +1260,8 @@ defineExpose({
                   >
                     <Monitor v-if="p === 'pc'" class="size-3.5" />
                     <Smartphone v-else-if="p === 'android'" class="size-3.5" />
-                    <Tablet v-else class="size-3.5" />
+                    <Tablet v-else-if="p === 'ios'" class="size-3.5" />
+                    <Puzzle v-else class="size-3.5" />
                     <span>{{ PLATFORM_META[p].short }}</span>
                   </button>
                 </div>
