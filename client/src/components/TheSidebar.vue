@@ -69,6 +69,7 @@ import {
   Clipboard,
   ScrollText,
   KeyRound,
+  Terminal,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -205,6 +206,8 @@ const emit = defineEmits<{
   changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
   login: [targetView?: string];
   openCommandPalette: [];
+  openVault: [];
+  openSnippets: [];
   createNote: [];
   selectNote: [note: NoteItem];
   filterNoteTag: [tag: string | null];
@@ -745,6 +748,32 @@ function handleUploadImgbed() {
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">全局搜索 (⌘K / Ctrl+K)</TooltipContent>
+        </Tooltip>
+        <!-- 参数化代码/Prompt 片段库 -->
+        <Tooltip v-if="isLoggedIn" :delay-duration="0">
+          <TooltipTrigger as-child>
+            <button
+              type="button"
+              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              @click="emit('openSnippets')"
+            >
+              <Terminal :size="18" :stroke-width="1.8" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">参数化代码 / Prompt 片段库</TooltipContent>
+        </Tooltip>
+        <!-- 零知识端到端加密保险箱 -->
+        <Tooltip v-if="isLoggedIn" :delay-duration="0">
+          <TooltipTrigger as-child>
+            <button
+              type="button"
+              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              @click="emit('openVault')"
+            >
+              <ShieldCheck :size="18" :stroke-width="1.8" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">零知识加密保险箱 & 2FA</TooltipContent>
         </Tooltip>
         <!-- 主题切换按钮 -->
         <Tooltip :delay-duration="0">

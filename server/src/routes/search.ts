@@ -113,12 +113,16 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       };
     }
 
-    // 2. 笔记全文检索（仅返回标题与命中上下文摘要，绝不下发整篇长文正文）
+    // 2. 笔记全文检索（跳过端到端加密笔记的正文，仅匹配未加密正文或加密笔记标题，绝不下发密文与整篇长文）
     const noteRows = dbHelper.all(
-      `SELECT id, title, content, category_id, tags, updated_at
+      `SELECT id, title, content, category_id, tags, updated_at, COALESCE(is_encrypted, 0) AS is_encrypted
          FROM notes
         WHERE deleted_at IS NULL
-          AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')
+          AND (
+            title LIKE ? ESCAPE '\\'
+            OR tags LIKE ? ESCAPE '\\'
+            OR (COALESCE(is_encrypted, 0) = 0 AND content LIKE ? ESCAPE '\\')
+          )
         ORDER BY is_pinned DESC, updated_at DESC
         LIMIT ?`,
       [likePattern, likePattern, likePattern, limit]
@@ -126,8 +130,9 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
     const notes = noteRows.map((n: any) => ({
       id: n.id,
       title: n.title || '未命名笔记',
-      snippet: buildServerSnippet(n.content || '', rawQ, 82) || '空白笔记',
+      snippet: n.is_encrypted ? '🔒 端到端加密笔记（打开后在本地解密查阅）' : (buildServerSnippet(n.content || '', rawQ, 82) || '空白笔记'),
       category_id: n.category_id ?? null,
+      is_encrypted: Boolean(n.is_encrypted),
       updated_at: n.updated_at || '',
     }));
 

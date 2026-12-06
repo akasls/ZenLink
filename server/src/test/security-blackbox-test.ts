@@ -5,6 +5,7 @@ const { fastify } = await import('../index.js');
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { isPrivateIp, isSafeUrl } from '../services/meta-scraper.js';
 import { handleTelegramLoginCallback, resetTgLoginTestState } from '../services/tg-auth-service.js';
+import { decryptAtRest } from '../utils/crypto-at-rest.js';
 import bcrypt from 'bcryptjs';
 
 interface SecurityTestResult {
@@ -752,7 +753,8 @@ async function runSecurityAudit() {
       },
     });
     const row = dbHelper.get("SELECT value FROM storage_settings WHERE key = 'r2_secret_access_key'");
-    assertEqual(row?.value, 'REAL_SECRET_VAL_123', '提交掩码占位符绝不可覆盖既有真实 R2 密钥');
+    assert(String(row?.value || '').startsWith('$zlk_enc$v1$'), 'R2 密钥落库必须经过 AES-256-GCM 静态加密');
+    assertEqual(decryptAtRest(row?.value), 'REAL_SECRET_VAL_123', '提交掩码占位符绝不可覆盖既有真实 R2 密钥');
   });
 
   await runSecTest('加密码分享笔记附件不可被未验密匿名者直接访问，验密签发 Cookie 后仅放行对应笔记附件', async () => {
@@ -2838,6 +2840,141 @@ async function runSecurityAudit() {
         },
       });
       assert(overLimit.statusCode === 400, '单次批量导入超过 100 篇必须被拒绝 (400)');
+    } finally {
+      if (keyData?.apiKey?.id) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/api-keys/${keyData.apiKey.id}`,
+          headers: { authorization: `Bearer ${tok}` },
+        });
+      }
+    }
+  });
+
+  await runSecTest('[VAULT & E2EE-ISOLATION] 零知识加密保险箱禁止 API Key 访问、明文拒写与加密笔记 MCP 隔离', async () => {
+    const unauthVault = await fastify.inject({ method: 'GET', url: '/api/vault/meta' });
+    assert(unauthVault.statusCode === 401, '未鉴权访问 /api/vault/meta 必须返回 401');
+
+    const tok = await getReminderSecToken();
+    const keyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        name: 'FullScopeVaultProbeKey',
+        scopes: ['bookmarks:read', 'bookmarks:write', 'notes:read', 'notes:write', 'reminders:read', 'clipboard:read'],
+      },
+    });
+    const keyData = JSON.parse(keyRes.body);
+    let encNoteId = 0;
+    try {
+      const apiVaultMeta = await fastify.inject({
+        method: 'GET',
+        url: '/api/vault/meta',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+      });
+      assert(apiVaultMeta.statusCode === 403, '全权限 API Key 访问 /api/vault/meta 必须被严格拒绝 (403)');
+
+      const apiVaultItems = await fastify.inject({
+        method: 'GET',
+        url: '/api/vault/items',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+      });
+      assert(apiVaultItems.statusCode === 403, '全权限 API Key 访问 /api/vault/items 必须被严格拒绝 (403)');
+
+      const plainVaultWrite = await fastify.inject({
+        method: 'POST',
+        url: '/api/vault/items',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { category: 'note', title_cipher: 'plaintext-not-allowed', payload_cipher: 'plaintext-secret' },
+      });
+      assert(plainVaultWrite.statusCode === 400, '保险箱写入非 $zlk_e2ee$v1$ 密文格式必须返回 400');
+
+      const fakeCipher = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEy$YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=';
+      const nRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { title: 'SecE2EENote', content: fakeCipher, isEncrypted: true },
+      });
+      encNoteId = JSON.parse(nRes.body).note.id;
+
+      const mcpGetEnc = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: {
+          jsonrpc: '2.0',
+          id: 99,
+          method: 'tools/call',
+          params: { name: 'zenlink_get_note', arguments: { id: encNoteId } },
+        },
+      });
+      const mcpParsed = JSON.parse(mcpGetEnc.body);
+      assert(mcpParsed.result?.isError === true, 'MCP zenlink_get_note 严禁返回端到端加密笔记密文');
+      assert(!mcpGetEnc.body.includes('$zlk_e2ee$'), 'MCP 响应绝不得泄露加密笔记原始密文');
+    } finally {
+      if (encNoteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}`, headers: { authorization: `Bearer ${tok}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (keyData?.apiKey?.id) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/api-keys/${keyData.apiKey.id}`,
+          headers: { authorization: `Bearer ${tok}` },
+        });
+      }
+    }
+  });
+
+  await runSecTest('[MCP-SCOPES & ENC-BACKUP] MCP 细粒度 API Key 越权拦截与加密备份弱口令防护', async () => {
+    const unauthMcp = await fastify.inject({
+      method: 'POST',
+      url: '/api/mcp',
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    assert(unauthMcp.statusCode === 401, '未鉴权调用 /api/mcp 必须返回 401');
+
+    const tok = await getReminderSecToken();
+    const weakEnc = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/export-encrypted',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { password: '123' },
+    });
+    assert(weakEnc.statusCode === 400, '备份加密口令少于 6 位必须被拒绝 (400)');
+
+    const keyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'ReadOnlyBmMcpKey', scopes: ['bookmarks:read'] },
+    });
+    const keyData = JSON.parse(keyRes.body);
+    try {
+      const listRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      });
+      const names = (JSON.parse(listRes.body).result?.tools || []).map((t: any) => t.name);
+      assert(names.includes('zenlink_list_bookmarks'), 'bookmarks:read Key 应可见书签读取工具');
+      assert(!names.includes('zenlink_create_bookmark') && !names.includes('zenlink_create_note'), '只读书签 Key 严禁暴露写入或其他模块工具');
+
+      const forbidCall = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'zenlink_create_note', arguments: { title: 'x', content: 'y' } },
+        },
+      });
+      assertEqual(JSON.parse(forbidCall.body).error?.code, -32003, '越权调用无权限 MCP 工具必须返回 -32003 Forbidden');
     } finally {
       if (keyData?.apiKey?.id) {
         await fastify.inject({

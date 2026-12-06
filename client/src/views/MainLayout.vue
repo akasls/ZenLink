@@ -38,6 +38,8 @@ const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHost
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
+const VaultDialog = defineAsyncComponent(() => import('@/components/VaultDialog.vue'));
+const SnippetsDialog = defineAsyncComponent(() => import('@/components/SnippetsDialog.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -45,6 +47,8 @@ const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
+const showVaultDialog = ref(false);
+const showSnippetsDialog = ref(false);
 const pendingTargetView = ref<string>('');
 
 const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
@@ -616,6 +620,8 @@ onUnmounted(() => {
       @change-view="onChangeAppView"
       @login="onOpenLogin"
       @open-command-palette="showCommandPalette = true"
+      @open-vault="showVaultDialog = true"
+      @open-snippets="showSnippetsDialog = true"
       @create-note="notesPanelRef?.createNote()"
       @select-note="(n) => notesPanelRef?.selectNote(n)"
       @filter-note-tag="(t) => notesPanelRef?.filterByTag(t)"
@@ -897,6 +903,8 @@ onUnmounted(() => {
         @navigate="(v) => onChangeAppView(v)"
         @open-note="(n) => notesPanelRef?.selectNote(n)"
         @open-add-bookmark="showAddDialog = true"
+        @open-vault="showVaultDialog = true"
+        @open-snippets="showSnippetsDialog = true"
         @created="(mod) => {
           if (mod === 'bookmarks') loadBookmarks(false);
           else if (mod === 'notes') notesPanelRef?.loadNotes?.();
@@ -904,5 +912,7 @@ onUnmounted(() => {
           else if (mod === 'clipboard') clipboardPanelRef?.loadItems?.();
         }"
       />
+      <VaultDialog v-if="showVaultDialog" v-model:open="showVaultDialog" />
+      <SnippetsDialog v-if="showSnippetsDialog" v-model:open="showSnippetsDialog" />
   </SidebarProvider>
 </template>

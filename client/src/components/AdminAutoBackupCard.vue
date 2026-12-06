@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Clock, Download, Trash2, Play, Loader2, HardDrive, Cloud, CheckCircle2 } from 'lucide-vue-next';
+import { Clock, Download, Trash2, Play, Loader2, HardDrive, Cloud, CheckCircle2, Lock } from 'lucide-vue-next';
 
 interface SnapshotItem {
   filename: string;
@@ -34,6 +34,11 @@ const webdavPassword = ref('');
 const webdavDir = ref('zenlink-backups');
 const webdavHasPassword = ref(false);
 const testingWebdav = ref(false);
+
+// 自动备份端到端加密（AES-256-GCM）
+const encryptEnabled = ref(false);
+const encryptPassword = ref('');
+const encryptHasPassword = ref(false);
 
 function formatSize(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -65,6 +70,9 @@ async function loadAutoBackup() {
       webdavDir.value = data.settings.webdavDir || 'zenlink-backups';
       webdavHasPassword.value = Boolean(data.settings.webdavHasPassword);
       webdavPassword.value = '';
+      encryptEnabled.value = Boolean(data.settings.encryptEnabled);
+      encryptHasPassword.value = Boolean(data.settings.encryptHasPassword);
+      encryptPassword.value = '';
     }
     snapshots.value = data?.snapshots || [];
   } catch (err: any) {
@@ -80,6 +88,7 @@ async function saveAutoBackup(overrides?: Partial<{
   keepCount: number;
   target: 'local' | 'r2' | 'both';
   webdavEnabled: boolean;
+  encryptEnabled: boolean;
 }>) {
   saving.value = true;
   try {
@@ -93,6 +102,8 @@ async function saveAutoBackup(overrides?: Partial<{
       webdavUsername: webdavUsername.value.trim(),
       webdavDir: webdavDir.value.trim() || 'zenlink-backups',
       ...(webdavPassword.value ? { webdavPassword: webdavPassword.value } : {}),
+      encryptEnabled: overrides?.encryptEnabled ?? encryptEnabled.value,
+      ...(encryptPassword.value ? { encryptPassword: encryptPassword.value } : {}),
     };
     const { data } = await backupApi.saveAutoSettings(payload);
     if (data?.settings) {
@@ -107,6 +118,9 @@ async function saveAutoBackup(overrides?: Partial<{
       webdavDir.value = data.settings.webdavDir || 'zenlink-backups';
       webdavHasPassword.value = Boolean(data.settings.webdavHasPassword);
       webdavPassword.value = '';
+      encryptEnabled.value = Boolean(data.settings.encryptEnabled);
+      encryptHasPassword.value = Boolean(data.settings.encryptHasPassword);
+      encryptPassword.value = '';
     }
     snapshots.value = data?.snapshots || snapshots.value;
     toast.success('自动备份策略已保存');
@@ -336,6 +350,41 @@ onMounted(loadAutoBackup);
           </Button>
         </div>
       </div>
+    </div>
+
+    <!-- 自动备份端到端加密（AES-256-GCM 密文快照） -->
+    <div class="rounded-lg border border-border/70 bg-background/80 p-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <Lock class="size-3.5 text-primary shrink-0" />
+          <span>自动备份文件端到端加密（AES-256-GCM 密文封包）</span>
+        </div>
+        <Switch
+          :checked="encryptEnabled"
+          :disabled="saving || loading"
+          @update:checked="(v: boolean) => { encryptEnabled = Boolean(v); saveAutoBackup({ encryptEnabled: Boolean(v) }); }"
+        />
+      </div>
+      <div v-if="encryptEnabled" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 pt-1">
+        <Input
+          v-model="encryptPassword"
+          type="password"
+          :placeholder="encryptHasPassword ? '已安全设置加密口令（至少 6 位，留空保持不变）' : '输入至少 6 位备份加密口令（还原时必填）'"
+          class="h-8 text-xs flex-1"
+        />
+        <Button
+          size="sm"
+          class="h-8 px-3 text-xs cursor-pointer shrink-0"
+          :disabled="saving"
+          @click="saveAutoBackup()"
+        >
+          <Loader2 v-if="saving" class="size-3 animate-spin mr-1" />
+          <span>保存加密口令</span>
+        </Button>
+      </div>
+      <p v-if="encryptEnabled" class="text-[11px] text-muted-foreground m-0">
+        开启后，本机、Cloudflare R2 与 WebDAV 快照都将使用 AES-256-GCM 密文落盘，防止网盘泄露明文数据；请务必牢记口令。
+      </p>
     </div>
 
     <!-- 本地滚动快照列表 -->

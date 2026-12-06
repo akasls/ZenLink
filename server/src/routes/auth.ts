@@ -20,6 +20,7 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { removeInitialPasswordFile } from '../db/seed.js';
 import { requireAuth, verifyToken } from '../middleware/auth.js';
 import { revokeClipboardSseConnections } from './clipboard.js';
+import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 import {
   parseDeviceName,
   getAuthSecuritySettings,
@@ -328,7 +329,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
         recordAttemptFailure(totpLoginAttempts, totpRateKey);
         return reply.status(401).send({ error: '该动态验证码已使用，请等待下一个周期重试' });
       }
-      const isValid = authenticator.verify({ token: cleanTotp, secret: user.totp_secret });
+      const isValid = authenticator.verify({ token: cleanTotp, secret: decryptAtRest(user.totp_secret) });
       if (!isValid) {
         recordAttemptFailure(totpLoginAttempts, totpRateKey);
         return reply.status(401).send({ error: '动态验证码错误或已过期，请重试' });
@@ -385,7 +386,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     if (pending && pending.expiresAt < Date.now()) {
       pendingTotpSecrets.delete(userId);
     }
-    const secret = (pending && pending.expiresAt >= Date.now() ? pending.secret : null) || user?.totp_secret;
+    const secret = (pending && pending.expiresAt >= Date.now() ? pending.secret : null) || decryptAtRest(user?.totp_secret);
     if (!secret) {
       return reply.status(400).send({ error: '请先生成 TOTP 配置' });
     }
@@ -399,7 +400,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
 
     sensitiveActionAttempts.delete(rateKey);
     usedTotpCodes.set(`${userId}:${cleanCode}`, Date.now() + 95_000);
-    dbHelper.run('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?', [secret, userId]);
+    dbHelper.run('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?', [encryptAtRest(secret), userId]);
     pendingTotpSecrets.delete(userId);
     saveDatabase();
     return { success: true, message: '2FA 两步验证已启用' };

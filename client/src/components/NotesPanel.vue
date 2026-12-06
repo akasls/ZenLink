@@ -5,6 +5,14 @@ import { noteApi, noteCategoryApi, imgbedApi } from '@/api';
 const NotesTrashDialog = defineAsyncComponent(() => import('@/components/NotesTrashDialog.vue'));
 const NotesRevisionsDialog = defineAsyncComponent(() => import('@/components/NotesRevisionsDialog.vue'));
 const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/NotesTemplatesDialog.vue'));
+const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
+const VaultDialog = defineAsyncComponent(() => import('@/components/VaultDialog.vue'));
+import {
+  isE2EECiphertext,
+  getUnlockedVaultKey,
+  encryptTextE2EE,
+  decryptTextE2EE,
+} from '@/utils/e2ee';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
@@ -97,6 +105,9 @@ import {
   ListTree,
   LayoutTemplate,
   Upload,
+  Network,
+  Lock,
+  Unlock,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -151,6 +162,7 @@ interface Note {
   category_id?: number | null;
   tags?: string[];
   sort_order?: number;
+  is_encrypted?: number | boolean;
   created_at: string;
   updated_at: string;
 }
@@ -516,6 +528,123 @@ function filterByTag(tag: string | null) {
   loadNotes();
 }
 
+const noteLockedWaitingVault = ref(false);
+const showNoteVaultUnlock = ref(false);
+const showGraphDialog = ref(false);
+let pendingEncryptAfterUnlock = false;
+
+async function decryptSelectedNoteIfNeeded(note: Note) {
+  const isEnc = Boolean(note.is_encrypted) || isE2EECiphertext(note.content);
+  if (!isEnc) {
+    noteLockedWaitingVault.value = false;
+    editContent.value = note.content || '';
+    return;
+  }
+  const key = getUnlockedVaultKey();
+  if (!key) {
+    noteLockedWaitingVault.value = true;
+    editContent.value = '';
+    return;
+  }
+  try {
+    editContent.value = note.content ? await decryptTextE2EE(note.content, key) : '';
+    noteLockedWaitingVault.value = false;
+  } catch {
+    noteLockedWaitingVault.value = true;
+    editContent.value = '';
+    toast.error('当前保险箱密钥无法解密此笔记');
+  }
+}
+
+async function handleToggleNoteEncryption() {
+  const cur = selectedNote.value;
+  if (!cur) return;
+  const currentlyEncrypted = Boolean(cur.is_encrypted) || isE2EECiphertext(cur.content);
+  if (currentlyEncrypted) {
+    if (noteLockedWaitingVault.value) {
+      showNoteVaultUnlock.value = true;
+      return;
+    }
+    try {
+      await confirmBox(
+        '取消端到端加密后，该笔记将以普通明文保存在数据库中（恢复全文检索、AI 知识库与分享功能）。确定取消加密吗？',
+        '取消端到端加密',
+        { confirmText: '取消加密' }
+      );
+    } catch {
+      return;
+    }
+    try {
+      await noteApi.update(cur.id, {
+        title: editTitle.value || cur.title,
+        content: editContent.value,
+        isEncrypted: false,
+      });
+      cur.is_encrypted = 0;
+      cur.content = editContent.value;
+      const idx = notes.value.findIndex((n) => n.id === cur.id);
+      if (idx >= 0) {
+        notes.value[idx].is_encrypted = 0;
+        notes.value[idx].content = editContent.value;
+      }
+      toast.success('已取消端到端加密');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || '取消加密失败');
+    }
+    return;
+  }
+
+  const key = getUnlockedVaultKey();
+  if (!key) {
+    pendingEncryptAfterUnlock = true;
+    showNoteVaultUnlock.value = true;
+    toast.info('请先解锁或初始化零知识加密保险箱主口令');
+    return;
+  }
+  try {
+    await confirmBox(
+      '开启端到端加密后，正文将在浏览器本地用 AES-256-GCM 加密再存库；历史明文快照与公开分享将被清除，且不会暴露给 MCP 与服务端检索。确定加密此笔记吗？',
+      '启用笔记端到端加密',
+      { confirmText: '立即加密' }
+    );
+  } catch {
+    return;
+  }
+  try {
+    const cipher = await encryptTextE2EE(editContent.value || '', key);
+    await noteApi.update(cur.id, {
+      title: editTitle.value || cur.title,
+      content: cipher,
+      isEncrypted: true,
+    });
+    cur.is_encrypted = 1;
+    cur.content = cipher;
+    const idx = notes.value.findIndex((n) => n.id === cur.id);
+    if (idx >= 0) {
+      notes.value[idx].is_encrypted = 1;
+      notes.value[idx].content = cipher;
+    }
+    toast.success('笔记已端到端加密保护（服务端仅存密文）');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '加密失败');
+  }
+}
+
+async function handleVaultUnlockedForNote() {
+  if (selectedNote.value) {
+    await decryptSelectedNoteIfNeeded(selectedNote.value);
+    if (pendingEncryptAfterUnlock) {
+      pendingEncryptAfterUnlock = false;
+      await handleToggleNoteEncryption();
+    }
+  }
+}
+
+function handleGraphSelectNote(noteId: number) {
+  const found = notes.value.find((n) => n.id === noteId) || allNotesIndex.value.find((n) => n.id === noteId);
+  if (found) selectNote(found);
+}
+
 function selectNote(note: Note) {
   if (selectedNote.value && autoSaveTimer.value) {
     clearTimeout(autoSaveTimer.value);
@@ -523,12 +652,12 @@ function selectNote(note: Note) {
   }
   selectedNote.value = note;
   editTitle.value = note.title || '';
-  editContent.value = note.content || '';
   selectedNoteCategoryId.value = note.category_id || null;
   editTags.value = Array.isArray(note.tags) ? [...note.tags] : [];
   isTagInputVisible.value = false;
   newTagInput.value = '';
   saveStatus.value = 'saved';
+  decryptSelectedNoteIfNeeded(note);
 
   if (note.updated_at) {
     const d = new Date(note.updated_at.endsWith('Z') ? note.updated_at : note.updated_at + 'Z');
@@ -609,23 +738,35 @@ async function saveNote() {
 
   savePromise = (async () => {
     try {
+      if (noteLockedWaitingVault.value) return;
       const updatedTitle = editTitle.value || '未命名笔记';
-      const updatedContent = editContent.value;
+      let payloadContent = editContent.value;
+      const isEnc = Boolean(currentNote.is_encrypted);
+      if (isEnc) {
+        const key = getUnlockedVaultKey();
+        if (!key) {
+          noteLockedWaitingVault.value = true;
+          toast.warning('保险箱已自动上锁，请解锁后继续保存加密笔记');
+          return;
+        }
+        payloadContent = await encryptTextE2EE(editContent.value || '', key);
+      }
       const updatedTags = [...editTags.value];
       const updatedCategoryId = selectedNoteCategoryId.value;
 
       await noteApi.update(targetId, {
         title: updatedTitle,
-        content: updatedContent,
+        content: payloadContent,
         categoryId: updatedCategoryId,
         tags: updatedTags,
+        ...(isEnc ? { isEncrypted: true } : {}),
       });
 
       const nowIso = new Date().toISOString();
       const idx = notes.value.findIndex(n => n.id === targetId);
       if (idx >= 0) {
         notes.value[idx].title = updatedTitle;
-        notes.value[idx].content = updatedContent;
+        notes.value[idx].content = payloadContent;
         notes.value[idx].category_id = updatedCategoryId;
         notes.value[idx].tags = updatedTags;
         notes.value[idx].updated_at = nowIso;
@@ -634,7 +775,7 @@ async function saveNote() {
       // 如果当前选中的仍然是该笔记，安全同步内存对象及保存时间
       if (selectedNote.value && selectedNote.value.id === targetId) {
         selectedNote.value.title = updatedTitle;
-        selectedNote.value.content = updatedContent;
+        selectedNote.value.content = payloadContent;
         selectedNote.value.category_id = updatedCategoryId;
         selectedNote.value.tags = updatedTags;
         selectedNote.value.updated_at = nowIso;
@@ -1435,6 +1576,7 @@ function formatDate(iso?: string) {
 
 function getPreview(content?: string) {
   if (!content) return '无内容';
+  if (isE2EECiphertext(content)) return '🔒 端到端加密笔记（点击解锁查看）';
   return content
     .replace(/[#*`~_>\-\[\]()|!]/g, '')
     .slice(0, 140)
@@ -2006,6 +2148,19 @@ watch(
                   variant="ghost"
                   size="icon"
                   class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                  @click="refreshAllNotesIndex(); showGraphDialog = true"
+                >
+                  <Network class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">笔记双链知识图谱</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
                   @click="showTemplatesDialog = true"
                 >
                   <LayoutTemplate class="size-4" />
@@ -2160,6 +2315,25 @@ watch(
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">历史版本快照</TooltipContent>
+              </Tooltip>
+
+              <!-- 端到端加密切换按钮 -->
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-8 rounded-lg cursor-pointer"
+                    :class="selectedNote?.is_encrypted ? 'text-amber-500 hover:bg-amber-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'"
+                    @click="handleToggleNoteEncryption"
+                  >
+                    <Lock v-if="selectedNote?.is_encrypted" class="size-4" />
+                    <Unlock v-else class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">
+                  {{ selectedNote?.is_encrypted ? '已启用端到端加密（点击管理）' : '启用端到端加密保护' }}
+                </TooltipContent>
               </Tooltip>
 
               <!-- 分享按钮 -->
@@ -2568,9 +2742,25 @@ watch(
             </span>
           </div>
 
+          <!-- 端到端加密待解锁占位 -->
+          <div
+            v-if="noteLockedWaitingVault"
+            class="py-16 px-4 text-center rounded-xl border border-dashed border-amber-500/40 bg-amber-500/5 flex flex-col items-center justify-center gap-3"
+          >
+            <Lock class="size-8 text-amber-500" />
+            <div class="space-y-1">
+              <p class="text-sm font-semibold text-foreground m-0">该笔记已启用零知识端到端加密</p>
+              <p class="text-xs text-muted-foreground m-0">正文以 AES-256-GCM 密文存储，服务端不可见，请在本地解锁保险箱主口令后查阅</p>
+            </div>
+            <Button size="sm" class="h-8 text-xs gap-1.5 cursor-pointer" @click="showNoteVaultUnlock = true">
+              <Unlock class="size-3.5" />
+              <span>解锁并解密笔记</span>
+            </Button>
+          </div>
+
           <!-- Markdown 正文渲染 (支持 [[笔记标题]] 站内双链) -->
           <div
-            v-if="editContent.trim()"
+            v-else-if="editContent.trim()"
             ref="previewBodyRef"
             class="ai-markdown-body leading-relaxed"
             v-html="renderedPreviewHtml"
@@ -3267,6 +3457,21 @@ watch(
       v-model:open="showTemplatesDialog"
       :category-id="selectedCategoryId"
       @created="handleTemplateNoteCreated"
+    />
+
+    <!-- 笔记双链知识图谱弹窗（按需异步加载） -->
+    <NotesGraphDialog
+      v-if="showGraphDialog"
+      v-model:open="showGraphDialog"
+      :notes="allNotesIndex.length ? allNotesIndex : notes"
+      @select-note="handleGraphSelectNote"
+    />
+
+    <!-- 加密笔记解锁保险箱弹窗 -->
+    <VaultDialog
+      v-if="showNoteVaultUnlock"
+      v-model:open="showNoteVaultUnlock"
+      @unlocked="handleVaultUnlockedForNote"
     />
 
     <!-- 图片全屏灯箱 -->

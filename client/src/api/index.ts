@@ -316,7 +316,7 @@ export const noteApi = {
   getOne(id: number) {
     return api.get(`/notes/${id}`);
   },
-  create(data: { title?: string; content?: string; categoryId?: number; tags?: string[] }) {
+  create(data: { title?: string; content?: string; categoryId?: number; tags?: string[]; isEncrypted?: boolean }) {
     return api.post('/notes', data);
   },
   importMarkdown(data: { categoryId?: number | null; files: Array<{ filename: string; content: string }> }) {
@@ -324,7 +324,7 @@ export const noteApi = {
       timeout: 30000,
     });
   },
-  update(id: number, data: { title?: string; content?: string; categoryId?: number | null; isPinned?: number; tags?: string[] }) {
+  update(id: number, data: { title?: string; content?: string; categoryId?: number | null; isPinned?: number; tags?: string[]; isEncrypted?: boolean }) {
     return api.put(`/notes/${id}`, data);
   },
   delete(id: number) {
@@ -1082,7 +1082,10 @@ export const backupApi = {
   exportFull() {
     return api.get('/backup/export');
   },
-  importFull(data: any) {
+  exportEncrypted(password: string) {
+    return api.post('/backup/export-encrypted', { password }, { timeout: 60000 });
+  },
+  importFull(data: any, decryptPassword?: string) {
     return api.post<{
       success: boolean;
       summary: {
@@ -1097,7 +1100,10 @@ export const backupApi = {
         filesRestored: number;
       };
       warnings: string[];
-    }>('/backup/import', data, { timeout: 120000 });
+    }>('/backup/import', data, {
+      timeout: 120000,
+      headers: decryptPassword ? { 'X-Backup-Password': encodeURIComponent(decryptPassword) } : undefined,
+    });
   },
   getStorageStats() {
     return api.get<{ stats: StorageStats }>('/backup/storage-stats');
@@ -1129,6 +1135,8 @@ export const backupApi = {
         webdavUsername?: string;
         webdavDir?: string;
         webdavHasPassword?: boolean;
+        encryptEnabled?: boolean;
+        encryptHasPassword?: boolean;
       };
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>('/backup/auto-settings');
@@ -1143,6 +1151,8 @@ export const backupApi = {
     webdavUsername?: string;
     webdavPassword?: string;
     webdavDir?: string;
+    encryptEnabled?: boolean;
+    encryptPassword?: string;
   }) {
     return api.post<{
       success: boolean;
@@ -1157,6 +1167,8 @@ export const backupApi = {
         webdavUsername?: string;
         webdavDir?: string;
         webdavHasPassword?: boolean;
+        encryptEnabled?: boolean;
+        encryptHasPassword?: boolean;
       };
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>('/backup/auto-settings', data);
@@ -1197,5 +1209,100 @@ export const backupApi = {
       success: boolean;
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>(`/backup/snapshots/${encodeURIComponent(filename)}`);
+  },
+};
+
+// ==================== 零知识端到端加密私密保险箱 API ====================
+
+export const vaultApi = {
+  getMeta() {
+    return api.get<{ initialized: boolean; salt: string | null; verifier: string | null; iterations: number }>('/vault/meta');
+  },
+  setup(data: { salt: string; verifier: string; iterations?: number; confirmReset?: boolean }) {
+    return api.post('/vault/setup', data);
+  },
+  listItems() {
+    return api.get<{
+      items: Array<{
+        id: string;
+        category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
+        title_cipher: string;
+        payload_cipher: string;
+        is_pinned: boolean;
+        created_at: string;
+        updated_at: string;
+      }>;
+    }>('/vault/items');
+  },
+  createItem(data: {
+    category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
+    title_cipher: string;
+    payload_cipher: string;
+    is_pinned?: boolean;
+  }) {
+    return api.post('/vault/items', data);
+  },
+  updateItem(
+    id: string,
+    data: Partial<{
+      category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
+      title_cipher: string;
+      payload_cipher: string;
+      is_pinned: boolean;
+    }>
+  ) {
+    return api.put(`/vault/items/${encodeURIComponent(id)}`, data);
+  },
+  deleteItem(id: string) {
+    return api.delete(`/vault/items/${encodeURIComponent(id)}`);
+  },
+};
+
+// ==================== 参数化代码 / 命令 / Prompt 片段库 API ====================
+
+export interface SnippetItem {
+  id: string;
+  title: string;
+  category: 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other';
+  language: string;
+  description: string;
+  content: string;
+  tags: string[];
+  is_pinned: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export const snippetsApi = {
+  getAll(params?: { category?: string; search?: string }) {
+    return api.get<{ snippets: SnippetItem[] }>('/snippets', { params });
+  },
+  create(data: {
+    title: string;
+    category?: SnippetItem['category'];
+    language?: string;
+    description?: string;
+    content: string;
+    tags?: string[];
+    is_pinned?: boolean;
+  }) {
+    return api.post<{ snippet: SnippetItem }>('/snippets', data);
+  },
+  update(
+    id: string,
+    data: Partial<{
+      title: string;
+      category: SnippetItem['category'];
+      language: string;
+      description: string;
+      content: string;
+      tags: string[];
+      is_pinned: boolean;
+    }>
+  ) {
+    return api.put<{ snippet: SnippetItem }>(`/snippets/${encodeURIComponent(id)}`, data);
+  },
+  remove(id: string) {
+    return api.delete<{ success: boolean }>(`/snippets/${encodeURIComponent(id)}`);
   },
 };

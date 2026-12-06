@@ -9,6 +9,7 @@ import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/i
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { saveClipboardAsset, openClipboardAssetStream, deleteClipboardAsset } from '../utils/s3.js';
+import { decryptAtRest } from '../utils/crypto-at-rest.js';
 
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
 if (!existsSync(CLIPBOARD_DIR)) {
@@ -765,7 +766,8 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
       try {
         const apiKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value?: string } | undefined;
-        if (!apiKeyRow?.value) {
+        const aiApiKey = decryptAtRest(apiKeyRow?.value || '');
+        if (!aiApiKey) {
           return { source: 'fallback', content: fallbackOrganized };
         }
         const baseUrlRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'") as { value?: string } | undefined;
@@ -795,7 +797,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${apiKeyRow.value}`,
+              Authorization: `Bearer ${aiApiKey}`,
             },
             body: JSON.stringify({
               model,

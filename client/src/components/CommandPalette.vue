@@ -50,6 +50,8 @@ const emit = defineEmits<{
   navigate: [view: 'home' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard' | 'admin'];
   openNote: [note: any];
   openAddBookmark: [];
+  openVault: [];
+  openSnippets: [];
   created: [module: 'bookmarks' | 'notes' | 'reminders' | 'clipboard'];
 }>();
 
@@ -302,6 +304,26 @@ const quickActions = computed<CommandItem[]>(() => {
         },
       });
     }
+    list.push({
+      id: 'act-snippets',
+      group: 'actions',
+      title: '打开参数化代码 / Prompt 片段库',
+      subtitle: '支持 {{变量}} 占位符自动填空与一键复制',
+      run: () => {
+        emit('openSnippets');
+        close();
+      },
+    });
+    list.push({
+      id: 'act-vault',
+      group: 'actions',
+      title: '打开零知识端到端加密保险箱',
+      subtitle: 'AES-256-GCM 本地加解密 · 恢复码与离线 2FA 验证器',
+      run: () => {
+        emit('openVault');
+        close();
+      },
+    });
     list.push({
       id: 'act-admin',
       group: 'actions',

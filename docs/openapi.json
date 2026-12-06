@@ -424,6 +424,25 @@
         "responses": { "201": { "description": "批量导入完成" } }
       }
     },
+    "/api/snippets": {
+      "get": {
+        "tags": ["Notes"],
+        "summary": "获取参数化代码 / 命令 / Prompt 片段列表 (notes:read)",
+        "responses": { "200": { "description": "片段列表" } }
+      },
+      "post": {
+        "tags": ["Notes"],
+        "summary": "新建参数化代码 / 命令 / Prompt 片段 (notes:write)",
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/mcp": {
+      "post": {
+        "tags": ["MCP"],
+        "summary": "Streamable HTTP JSON-RPC 2.0 MCP Server（按 API Key Scope 过滤可用工具）",
+        "responses": { "200": { "description": "JSON-RPC 2.0 响应" } }
+      }
+    },
     "/api/clipboard/{id}": {
       "put": {
         "tags": ["Clipboard"],

@@ -145,6 +145,12 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_active_perf ON bookmarks(deleted_at, is_private, category_id, sort_order ASC, created_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_active_list ON notes(deleted_at, is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_active_created ON image_host_items(deleted_at, created_at DESC);"); } catch {}
+  try { db.run("ALTER TABLE notes ADD COLUMN is_encrypted INTEGER NOT NULL DEFAULT 0;"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS vault_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS vault_items (id TEXT PRIMARY KEY, category TEXT NOT NULL DEFAULT 'general', title_cipher TEXT NOT NULL, payload_cipher TEXT NOT NULL, is_pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_vault_items_updated ON vault_items(is_pinned DESC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS snippets (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'command', language TEXT NOT NULL DEFAULT 'bash', description TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_updated ON snippets(is_pinned DESC, updated_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);

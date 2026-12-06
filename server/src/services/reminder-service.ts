@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
 import { recordSystemLog } from './system-log-service.js';
+import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 export type ReminderType = 'todo' | 'subscription';
 export type ReminderStatus = 'pending' | 'completed';
@@ -114,11 +115,11 @@ export function getRawNotifySettings(): NotifySettings {
   }
   return {
     tg_enabled: map.tg_enabled === 'true',
-    tg_bot_token: map.tg_bot_token || '',
+    tg_bot_token: decryptAtRest(map.tg_bot_token || ''),
     tg_chat_id: map.tg_chat_id || '',
     tg_api_base: map.tg_api_base || 'https://api.telegram.org',
     bark_enabled: map.bark_enabled === 'true',
-    bark_url: map.bark_url || '',
+    bark_url: decryptAtRest(map.bark_url || ''),
     bark_group: map.bark_group || 'ZenLink',
     bark_sound: map.bark_sound || '',
     public_base_url: map.public_base_url || '',
@@ -232,11 +233,11 @@ export function saveNotifySettings(input: Partial<NotifySettings>): NotifySettin
 
   const entries: Array<[string, string]> = [
     ['tg_enabled', nextTgEnabled ? 'true' : 'false'],
-    ['tg_bot_token', nextTgToken],
+    ['tg_bot_token', encryptAtRest(nextTgToken)],
     ['tg_chat_id', nextTgChatId],
     ['tg_api_base', nextTgApiBase],
     ['bark_enabled', nextBarkEnabled ? 'true' : 'false'],
-    ['bark_url', nextBarkUrl],
+    ['bark_url', encryptAtRest(nextBarkUrl)],
     ['bark_group', nextBarkGroup],
     ['bark_sound', nextBarkSound],
     ['public_base_url', nextPublicBaseUrl],

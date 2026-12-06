@@ -5,6 +5,7 @@ import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
+import { encryptAtRest, decryptAtRest } from './crypto-at-rest.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const UPLOAD_DIR = existsSync(resolve(__dirname, '../../data/uploads'))
@@ -79,7 +80,7 @@ export function getStorageSettings(): StorageConfig {
 
   for (const row of rows) {
     if (row.key in config) {
-      (config as any)[row.key] = row.value;
+      (config as any)[row.key] = row.key === 'r2_secret_access_key' ? decryptAtRest(row.value) : row.value;
     }
   }
 
@@ -110,7 +111,8 @@ export function saveStorageSettings(settings: Partial<StorageConfig>): void {
     if (k === 'r2_secret_access_key' && (String(v) === '••••••••••••••••' || String(v).includes('••••'))) {
       continue;
     }
-    dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, String(v)]);
+    const storedVal = k === 'r2_secret_access_key' ? encryptAtRest(String(v)) : String(v);
+    dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, storedVal]);
   }
   saveDatabase();
 }

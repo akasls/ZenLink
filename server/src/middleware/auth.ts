@@ -121,7 +121,9 @@ function isForbiddenApiKeyPath(pathname: string): boolean {
     pathname === '/api/imgbed/profiles' ||
     pathname.startsWith('/api/imgbed/profiles/') ||
     pathname === '/api/bookmarks/check-settings' ||
-    pathname.startsWith('/api/bookmarks/check-settings/')
+    pathname.startsWith('/api/bookmarks/check-settings/') ||
+    pathname === '/api/vault' ||
+    pathname.startsWith('/api/vault/')
   );
 }
 
@@ -147,7 +149,9 @@ function mapPathToScope(pathname: string, isRead: boolean): ApiKeyScope | null {
     pathname === '/api/note-categories' ||
     pathname.startsWith('/api/note-categories/') ||
     pathname === '/api/shares' ||
-    pathname.startsWith('/api/shares/')
+    pathname.startsWith('/api/shares/') ||
+    pathname === '/api/snippets' ||
+    pathname.startsWith('/api/snippets/')
   ) {
     return isRead ? 'notes:read' : 'notes:write';
   }
@@ -288,24 +292,36 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
     const matchedRoute = typeof (request as any).routeOptions?.url === 'string'
       ? String((request as any).routeOptions.url)
       : undefined;
-    const requiredScope = resolveRequiredApiKeyScope(
-      request.method,
-      request.raw.url || request.url,
-      matchedRoute
-    );
-    if (!requiredScope) {
-      (request as any).apiKeyAuthError = {
-        status: 403,
-        message: '该系统管理接口禁止通过 API Key 访问，请使用管理员会话登录',
-      };
-      return null;
-    }
-    if (!scopes.includes(requiredScope)) {
-      (request as any).apiKeyAuthError = {
-        status: 403,
-        message: `当前 API Key 缺少所需权限：${requiredScope}`,
-      };
-      return null;
+    const normRawPath = normalizeScopePath(request.raw.url || request.url);
+    const isMcpEndpoint = normRawPath === '/api/mcp' && (!matchedRoute || normalizeScopePath(matchedRoute) === '/api/mcp');
+    if (isMcpEndpoint) {
+      if (scopes.length === 0) {
+        (request as any).apiKeyAuthError = {
+          status: 403,
+          message: '当前 API Key 未分配任何权限 Scope，无法接入 MCP',
+        };
+        return null;
+      }
+    } else {
+      const requiredScope = resolveRequiredApiKeyScope(
+        request.method,
+        request.raw.url || request.url,
+        matchedRoute
+      );
+      if (!requiredScope) {
+        (request as any).apiKeyAuthError = {
+          status: 403,
+          message: '该系统管理接口禁止通过 API Key 访问，请使用管理员会话登录',
+        };
+        return null;
+      }
+      if (!scopes.includes(requiredScope)) {
+        (request as any).apiKeyAuthError = {
+          status: 403,
+          message: `当前 API Key 缺少所需权限：${requiredScope}`,
+        };
+        return null;
+      }
     }
 
     // 节流刷新 API Key 最近使用时间与来源 IP（每 60 秒最多落盘一次）

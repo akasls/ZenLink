@@ -252,6 +252,24 @@ async function copyText(text: string, isKey = false) {
   }
 }
 
+const mcpConfigSample = computed(() => {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://nav.example.com';
+  return JSON.stringify(
+    {
+      mcpServers: {
+        zenlink: {
+          url: `${origin}/api/mcp`,
+          headers: {
+            Authorization: 'Bearer zlk_你的API密钥',
+          },
+        },
+      },
+    },
+    null,
+    2
+  );
+});
+
 onMounted(loadKeys);
 </script>
 
@@ -364,6 +382,24 @@ onMounted(loadKeys);
       <pre class="text-[11px] font-mono bg-muted/50 border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ curlSample }}</pre>
       <p class="text-[11px] text-muted-foreground m-0 leading-relaxed">
         认证方式支持请求头 <code class="px-1 py-0.5 rounded bg-muted">Authorization: Bearer zlk_...</code> 或 <code class="px-1 py-0.5 rounded bg-muted">X-API-Key: zlk_...</code>（严禁在 URL 参数中传递密钥）。完整的六大模块接口路径、入参规范与多语言接入示例请参阅仓库内的 <code class="px-1 py-0.5 rounded bg-muted">docs/API.md</code>。
+      </p>
+    </div>
+
+    <!-- MCP Server (Model Context Protocol) 外部 AI 接入指南 -->
+    <div class="rounded-xl border border-border bg-card p-4 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
+          <Terminal class="size-3.5 text-primary" />
+          <span>MCP Server（Cursor / Claude / Windsurf 直连你的知识库）</span>
+        </div>
+        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="copyText(mcpConfigSample)">
+          <Copy class="size-3" />
+          <span>复制 MCP 配置</span>
+        </Button>
+      </div>
+      <pre class="text-[11px] font-mono bg-muted/50 border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ mcpConfigSample }}</pre>
+      <p class="text-[11px] text-muted-foreground m-0 leading-relaxed">
+        内置 11 个标准 MCP 工具（跨模块检索、书签/笔记/片段/待办/闪传读写），严格按上方 API Key 的最小权限 Scope 过滤可用工具；<strong>零知识加密保险箱与端到端加密笔记永不暴露给 MCP</strong>。
       </p>
     </div>
 

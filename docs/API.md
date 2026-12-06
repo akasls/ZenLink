@@ -119,8 +119,10 @@ curl -X PUT "$ZENLINK_URL/api/bookmarks/12" \
 | 读取笔记分类 | `GET /api/note-categories` | 返回全部笔记分类 |
 | 新建笔记 | `POST /api/notes` | JSON: `{ title, content, categoryId?, tags?, isPinned? }` |
 | 批量导入 Markdown | `POST /api/notes/import-markdown` | JSON: `{ categoryId?, files: [{ filename, content }] }`（自动解析 Frontmatter 标题与标签，单次最多 100 篇） |
-| 修改笔记 | `PUT /api/notes/:id` | 自动保留最近 10 版历史快照 |
+| 修改笔记 | `PUT /api/notes/:id` | 自动保留最近 10 版历史快照；支持 `isEncrypted: true` 标记前端 E2EE 密文笔记 |
 | 软删除笔记 | `DELETE /api/notes/:id` | 移入回收站并吊销外链分享 |
+| 参数化片段库 | `GET / POST / PUT / DELETE /api/snippets` | 管理 `{{var}}` / `{{var:default}}` 代码、命令与 Prompt 片段 |
+| MCP Server 协议端点 | `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0，按 API Key 权限开放 11 个标准工具供外部 AI 直连（零知识保险箱与 E2EE 笔记永不暴露） |
 
 ```bash
 # 新建 Markdown 笔记

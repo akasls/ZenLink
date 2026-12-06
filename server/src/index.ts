@@ -38,6 +38,10 @@ import clipboardRoutes from './routes/clipboard.js';
 import logsRoutes from './routes/logs.js';
 import apiKeysRoutes from './routes/api-keys.js';
 import searchRoutes from './routes/search.js';
+import vaultRoutes from './routes/vault.js';
+import snippetRoutes from './routes/snippets.js';
+import mcpRoutes from './routes/mcp.js';
+import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 
@@ -46,6 +50,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // 初始化数据库（异步，需要加载 WASM）
 await initDatabase();
 const seedResult = seedDatabase();
+migratePlaintextSecretsAtRest();
 
 // 创建 Fastify 实例（收敛可信内网反代 IP，防 Slowloris 慢速连接，同时保留 SSE/AI 流式长连接能力）
 const fastify = Fastify({
@@ -261,6 +266,9 @@ await fastify.register(clipboardRoutes);
 await fastify.register(logsRoutes);
 await fastify.register(apiKeysRoutes);
 await fastify.register(searchRoutes);
+await fastify.register(vaultRoutes);
+await fastify.register(snippetRoutes);
+await fastify.register(mcpRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')

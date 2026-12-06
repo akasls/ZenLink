@@ -10,6 +10,13 @@ import { validateR2Settings, uploadBackupSnapshotToR2 } from '../utils/s3.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
+import {
+  encryptAtRest,
+  decryptAtRest,
+  encryptBackupPayload,
+  decryptBackupPayload,
+  type EncryptedBackupEnvelope,
+} from '../utils/crypto-at-rest.js';
 
 const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
@@ -297,6 +304,9 @@ const fullBackupImportSchema = z.object({
     reminders: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
     clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
+    vault_meta: z.array(kvRowSchema).max(50).optional().default([]),
+    vault_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
+    snippets: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
   }),
   files: z
     .object({
@@ -318,7 +328,26 @@ async function buildFullBackupPayload() {
       value: string;
       updated_at?: string;
     }>
-  ).filter((r) => !String(r.key || '').startsWith('internal_'));
+  )
+    .filter((r) => !String(r.key || '').startsWith('internal_'))
+    .map((r) => ({
+      ...r,
+      value: r.key === 'tg_bot_token' || r.key === 'bark_url' ? decryptAtRest(r.value) : r.value,
+    }));
+
+  const storageRows = (dbHelper.all('SELECT key, value FROM storage_settings') as Array<{ key: string; value: string }>).map(
+    (r) => ({
+      key: r.key,
+      value: r.key === 'r2_secret_access_key' ? decryptAtRest(r.value) : r.value,
+    })
+  );
+
+  const aiSettingRows = (dbHelper.all('SELECT key, value FROM ai_settings') as Array<{ key: string; value: string }>).map(
+    (r) => ({
+      key: r.key,
+      value: r.key === 'api_key' ? decryptAtRest(r.value) : r.value,
+    })
+  );
 
   return {
     format: 'zenlink-full-backup',
@@ -326,9 +355,9 @@ async function buildFullBackupPayload() {
     exportedAt: new Date().toISOString(),
     data: {
       system_settings: dbHelper.all(
-        "SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%' AND key != 'auto_backup_webdav_password'"
+        "SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%' AND key != 'auto_backup_webdav_password' AND key != 'auto_backup_encrypt_password'"
       ),
-      storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
+      storage_settings: storageRows,
       categories: dbHelper.all(
         'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
       ),
@@ -339,7 +368,7 @@ async function buildFullBackupPayload() {
         'SELECT id, name, icon, sort_order, created_at FROM note_categories ORDER BY sort_order ASC, id ASC'
       ),
       notes: dbHelper.all(
-        'SELECT id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, sort_order ASC, id ASC'
+        'SELECT id, title, content, category_id, is_pinned, sort_order, tags, COALESCE(is_encrypted, 0) AS is_encrypted, created_at, updated_at FROM notes WHERE deleted_at IS NULL ORDER BY is_pinned DESC, sort_order ASC, id ASC'
       ),
       note_shares: dbHelper.all(
         'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares'
@@ -353,7 +382,7 @@ async function buildFullBackupPayload() {
       ai_messages: dbHelper.all(
         'SELECT id, conversation_id, role, content, created_at FROM ai_messages ORDER BY id ASC'
       ),
-      ai_settings: dbHelper.all('SELECT key, value FROM ai_settings'),
+      ai_settings: aiSettingRows,
       image_host_profiles: dbHelper.all(
         'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
       ),
@@ -373,6 +402,13 @@ async function buildFullBackupPayload() {
           WHERE deleted_at IS NULL
             AND (expires_at IS NULL OR expires_at > datetime('now'))
           ORDER BY is_pinned DESC, created_at DESC`
+      ),
+      vault_meta: dbHelper.all('SELECT key, value, updated_at FROM vault_meta'),
+      vault_items: dbHelper.all(
+        'SELECT id, category, title_cipher, payload_cipher, is_pinned, created_at, updated_at FROM vault_items ORDER BY is_pinned DESC, updated_at DESC'
+      ),
+      snippets: dbHelper.all(
+        'SELECT id, title, category, language, description, content, tags, is_pinned, created_at, updated_at FROM snippets ORDER BY is_pinned DESC, updated_at DESC'
       ),
     },
     files: {
@@ -395,6 +431,8 @@ export interface AutoBackupSettings {
   webdavUsername: string;
   webdavDir: string;
   webdavHasPassword: boolean;
+  encryptEnabled: boolean;
+  encryptHasPassword: boolean;
 }
 
 function sanitizeWebDavDir(raw: unknown): string {
@@ -411,7 +449,14 @@ function getRawWebDavPassword(): string {
   const row = dbHelper.get("SELECT value FROM system_settings WHERE key = 'auto_backup_webdav_password'") as
     | { value?: string }
     | undefined;
-  return row?.value || '';
+  return decryptAtRest(row?.value || '');
+}
+
+function getRawBackupEncryptPassword(): string {
+  const row = dbHelper.get("SELECT value FROM system_settings WHERE key = 'auto_backup_encrypt_password'") as
+    | { value?: string }
+    | undefined;
+  return decryptAtRest(row?.value || '');
 }
 
 function buildWebDavHeaders(username: string, password: string, extra?: Record<string, string>): Record<string, string> {
@@ -547,7 +592,8 @@ export function getAutoBackupSettings(): AutoBackupSettings {
     `SELECT key, value FROM system_settings
       WHERE key IN (
         'auto_backup_enabled','auto_backup_interval_days','auto_backup_keep_count','auto_backup_target','auto_backup_last_run_at',
-        'auto_backup_webdav_enabled','auto_backup_webdav_url','auto_backup_webdav_username','auto_backup_webdav_password','auto_backup_webdav_dir'
+        'auto_backup_webdav_enabled','auto_backup_webdav_url','auto_backup_webdav_username','auto_backup_webdav_password','auto_backup_webdav_dir',
+        'auto_backup_encrypt_enabled','auto_backup_encrypt_password'
       )`
   ) as Array<{ key: string; value: string }>;
   const map: Record<string, string> = {};
@@ -566,7 +612,9 @@ export function getAutoBackupSettings(): AutoBackupSettings {
     webdavUrl: map.auto_backup_webdav_url || '',
     webdavUsername: map.auto_backup_webdav_username || '',
     webdavDir: sanitizeWebDavDir(map.auto_backup_webdav_dir),
-    webdavHasPassword: Boolean(map.auto_backup_webdav_password),
+    webdavHasPassword: Boolean(decryptAtRest(map.auto_backup_webdav_password || '')),
+    encryptEnabled: map.auto_backup_encrypt_enabled === 'true',
+    encryptHasPassword: Boolean(decryptAtRest(map.auto_backup_encrypt_password || '')),
   };
 }
 
@@ -612,7 +660,17 @@ export async function executeAutoBackup(opts: {
   const settings = getAutoBackupSettings();
   const target = opts.targetOverride || settings.target;
   const payload = await buildFullBackupPayload();
-  const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf-8');
+  let serialized = JSON.stringify(payload);
+  let isEncrypted = false;
+  if (settings.encryptEnabled) {
+    const encPwd = getRawBackupEncryptPassword();
+    if (encPwd.length >= 6) {
+      const envelope = await encryptBackupPayload(serialized, encPwd);
+      serialized = JSON.stringify(envelope);
+      isEncrypted = true;
+    }
+  }
+  const jsonBuf = Buffer.from(serialized, 'utf-8');
   const suffix = Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
   const filename = `zenlink-auto-${formatBackupTimestamp(new Date())}-${suffix}.json`;
 
@@ -663,7 +721,7 @@ export async function executeAutoBackup(opts: {
   );
   saveDatabase();
 
-  const detail = `快照 ${filename}（${(jsonBuf.length / 1024).toFixed(1)} KB）· 本地=${savedLocal ? '是' : '否'}${uploadedR2Key ? ` · R2=${uploadedR2Key}` : ''}${uploadedWebDavPath ? ` · WebDAV=${uploadedWebDavPath}` : ''}`;
+  const detail = `快照 ${filename}（${(jsonBuf.length / 1024).toFixed(1)} KB${isEncrypted ? ' · AES-256-GCM加密' : ''}）· 本地=${savedLocal ? '是' : '否'}${uploadedR2Key ? ` · R2=${uploadedR2Key}` : ''}${uploadedWebDavPath ? ` · WebDAV=${uploadedWebDavPath}` : ''}`;
   recordAuditLog({
     action: 'auto_backup',
     status: 'success',
@@ -707,6 +765,27 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
   });
 
   // 1.5 定时自动备份设置与本地滚动快照管理（严格管理员会话鉴权，API Key 已被 /api/backup/* 黑名单拦截）
+  // 1.5 导出端到端加密的完整项目备份（AES-256-GCM + PBKDF2-SHA256 210k 迭代）
+  fastify.post('/api/backup/export-encrypted', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const schema = z.object({
+      password: z.string().min(6, '备份加密口令长度至少 6 位').max(200),
+    });
+    const parsed = schema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '请输入至少 6 位加密口令' });
+    }
+    const payload = await buildFullBackupPayload();
+    const envelope = await encryptBackupPayload(JSON.stringify(payload), parsed.data.password);
+    recordAuditLog({
+      action: 'backup_export_encrypted',
+      status: 'success',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip || 'unknown',
+      detail: `导出端到端加密全站备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、保险箱 ${payload.data.vault_items.length}）`,
+    });
+    return envelope;
+  });
+
   const autoBackupSettingsSchema = z.object({
     enabled: z.boolean().optional(),
     intervalDays: z.number().int().min(1).max(30).optional(),
@@ -717,6 +796,8 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     webdavUsername: z.string().trim().max(200).optional(),
     webdavPassword: z.string().max(300).optional(),
     webdavDir: z.string().trim().max(160).optional(),
+    encryptEnabled: z.boolean().optional(),
+    encryptPassword: z.string().max(200).optional(),
   });
 
   fastify.get('/api/backup/auto-settings', { preHandler: [requireAuth] }, async () => {
@@ -760,7 +841,22 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_dir', ?)", [sanitizeWebDavDir(d.webdavDir)]);
     }
     if (d.webdavPassword !== undefined && d.webdavPassword !== '' && !d.webdavPassword.includes('••••')) {
-      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_password', ?)", [d.webdavPassword]);
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_password', ?)", [
+        encryptAtRest(d.webdavPassword),
+      ]);
+    }
+    if (d.encryptEnabled !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_encrypt_enabled', ?)", [
+        String(d.encryptEnabled),
+      ]);
+    }
+    if (d.encryptPassword !== undefined && d.encryptPassword !== '' && !d.encryptPassword.includes('••••')) {
+      if (d.encryptPassword.length < 6) {
+        return reply.status(400).send({ error: '自动备份加密口令长度至少 6 位' });
+      }
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_encrypt_password', ?)", [
+        encryptAtRest(d.encryptPassword),
+      ]);
     }
     saveDatabase();
     return {
@@ -882,12 +978,27 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     return { success: true, snapshots: listLocalBackupSnapshots() };
   });
 
-  // 2. 还原完整项目备份（事务内原子覆盖业务数据与系统配置，当前管理员登录账号与认证凭据保持不变）
+  // 2. 还原完整项目备份（自动支持明文与 AES-256-GCM 端到端加密备份，事务内原子覆盖业务数据与系统配置）
   fastify.post(
     '/api/backup/import',
     { preHandler: [requireAuth], bodyLimit: 72 * 1024 * 1024 },
     async (request: FastifyRequest, reply: FastifyReply) => {
-      const parsed = fullBackupImportSchema.safeParse(request.body);
+      let rawBody: any = request.body;
+      if (rawBody && typeof rawBody === 'object' && rawBody.format === 'zenlink-encrypted-backup') {
+        const headerPwd = typeof request.headers['x-backup-password'] === 'string'
+          ? decodeURIComponent(request.headers['x-backup-password'])
+          : '';
+        const bodyPwd = typeof rawBody.decryptPassword === 'string' ? rawBody.decryptPassword : '';
+        const pwd = headerPwd || bodyPwd;
+        try {
+          const decryptedJson = await decryptBackupPayload(rawBody as EncryptedBackupEnvelope, pwd);
+          rawBody = JSON.parse(decryptedJson);
+        } catch (err: any) {
+          return reply.status(400).send({ error: err?.message || '加密备份解密失败，请检查口令' });
+        }
+      }
+
+      const parsed = fullBackupImportSchema.safeParse(rawBody);
       if (!parsed.success) {
         return reply.status(400).send({
           error: parsed.error.issues[0]?.message || '完整备份文件格式无效',
@@ -1104,6 +1215,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM image_host_profiles');
         dbHelper.run('DELETE FROM reminders');
         dbHelper.run('DELETE FROM clipboard_items');
+        dbHelper.run('DELETE FROM vault_meta');
+        dbHelper.run('DELETE FROM vault_items');
+        dbHelper.run('DELETE FROM snippets');
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
         dbHelper.run('DELETE FROM ai_settings');
@@ -1113,15 +1227,18 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
         }
         for (const [k, v] of Object.entries(cleanStorageMap)) {
-          dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, v]);
+          const stored = k === 'r2_secret_access_key' ? encryptAtRest(v) : v;
+          dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, stored]);
         }
         for (const r of cleanAiSettings) {
-          dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', [r.key, r.value]);
+          const stored = r.key === 'api_key' ? encryptAtRest(r.value) : r.value;
+          dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', [r.key, stored]);
         }
         for (const r of cleanNotifySettings) {
+          const stored = r.key === 'tg_bot_token' || r.key === 'bark_url' ? encryptAtRest(r.value) : r.value;
           dbHelper.run(
             `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, COALESCE(?, datetime('now')))`,
-            [r.key, r.value, r.updated_at]
+            [r.key, stored, r.updated_at]
           );
         }
 
@@ -1237,8 +1354,8 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           const catId = n.category_id != null && validNoteCatIds.has(Number(n.category_id)) ? Number(n.category_id) : null;
           const tagsStr = typeof n.tags === 'string' ? n.tags : JSON.stringify(Array.isArray(n.tags) ? n.tags : []);
           dbHelper.run(
-            `INSERT INTO notes (id, title, content, category_id, is_pinned, sort_order, tags, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            `INSERT INTO notes (id, title, content, category_id, is_pinned, sort_order, tags, is_encrypted, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
             [
               idVal,
               String(n.title || '未命名笔记').slice(0, 200),
@@ -1247,6 +1364,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               n.is_pinned ? 1 : 0,
               Number(n.sort_order) || 0,
               tagsStr,
+              n.is_encrypted ? 1 : 0,
               n.created_at || null,
               n.updated_at || null,
             ]
@@ -1504,6 +1622,55 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               expiresAt,
               JSON.stringify(cleanAtts),
               cl.created_at || null,
+            ]
+          );
+        }
+
+        // 零知识加密保险箱元数据与条目（密文原样恢复）
+        for (const vm of data.vault_meta || []) {
+          if (!vm.key || vm.key.length > 64) continue;
+          dbHelper.run(
+            `INSERT OR REPLACE INTO vault_meta (key, value, updated_at) VALUES (?, ?, COALESCE(?, datetime('now')))`,
+            [String(vm.key), String(vm.value || ''), vm.updated_at || null]
+          );
+        }
+        for (const vi of data.vault_items || []) {
+          const vid = String(vi.id || '').trim();
+          if (!vid || vid.length > 64 || !vi.title_cipher || !vi.payload_cipher) continue;
+          dbHelper.run(
+            `INSERT INTO vault_items (id, category, title_cipher, payload_cipher, is_pinned, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              vid,
+              String(vi.category || 'general').slice(0, 32),
+              String(vi.title_cipher).slice(0, 4000),
+              String(vi.payload_cipher).slice(0, 200000),
+              vi.is_pinned ? 1 : 0,
+              vi.created_at || null,
+              vi.updated_at || null,
+            ]
+          );
+        }
+
+        // 参数化代码 / Prompt 片段库
+        for (const sn of data.snippets || []) {
+          const sid = String(sn.id || '').trim();
+          if (!sid || sid.length > 64 || !sn.title) continue;
+          const tagsStr = typeof sn.tags === 'string' ? sn.tags : JSON.stringify(Array.isArray(sn.tags) ? sn.tags : []);
+          dbHelper.run(
+            `INSERT INTO snippets (id, title, category, language, description, content, tags, is_pinned, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              sid,
+              String(sn.title).slice(0, 120),
+              String(sn.category || 'command').slice(0, 32),
+              String(sn.language || 'bash').slice(0, 32),
+              String(sn.description || '').slice(0, 300),
+              String(sn.content || '').slice(0, 100000),
+              tagsStr,
+              sn.is_pinned ? 1 : 0,
+              sn.created_at || null,
+              sn.updated_at || null,
             ]
           );
         }

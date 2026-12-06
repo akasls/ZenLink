@@ -12,6 +12,7 @@ if [ "$(id -u)" = '0' ]; then
     # 收紧数据库与 JWT 密钥权限为仅属主可读写（0600）
     [ -f /app/server/data/zenlink.db ] && chmod 600 /app/server/data/zenlink.db
     [ -f /app/server/data/.jwt_secret ] && chmod 600 /app/server/data/.jwt_secret
+    [ -f /app/server/data/.enc_key ] && chmod 600 /app/server/data/.enc_key
     exec su-exec node "$@"
 fi
 

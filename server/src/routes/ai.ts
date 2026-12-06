@@ -13,6 +13,7 @@ import {
   type ReminderItem,
 } from '../services/reminder-service.js';
 import { randomUUID } from 'crypto';
+import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 function buildOpenAiEndpoint(rawBaseUrl: string, suffix: 'chat/completions' | 'models'): string {
   const clean = (rawBaseUrl || 'https://api.deepseek.com/v1').trim().replace(/\/+$/, '');
@@ -29,7 +30,7 @@ function getAiSettingsMap(): Record<string, string> {
   const rows = dbHelper.all('SELECT key, value FROM ai_settings');
   const map: Record<string, string> = {};
   for (const row of rows) {
-    map[row.key] = row.value;
+    map[row.key] = row.key === 'api_key' ? decryptAtRest(row.value) : row.value;
   }
   return map;
 }
@@ -230,7 +231,7 @@ function retrievePersonalKnowledgeContext(
   const candidateNotes = dbHelper.all(
     `SELECT id, title, content, tags, updated_at
        FROM notes
-      WHERE deleted_at IS NULL AND (${noteConds.join(' OR ')})
+      WHERE deleted_at IS NULL AND COALESCE(is_encrypted, 0) = 0 AND (${noteConds.join(' OR ')})
       ORDER BY is_pinned DESC, updated_at DESC
       LIMIT 20`,
     noteParams
@@ -343,9 +344,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     };
     for (const row of settingsRows) {
       if (row.key === 'api_key') {
-        settings.has_api_key = row.value ? 'true' : 'false';
+        const plainKey = decryptAtRest(row.value);
+        settings.has_api_key = plainKey ? 'true' : 'false';
         // 掩码显示 key
-        settings.api_key_masked = row.value ? `${row.value.slice(0, 4)}••••••••${row.value.slice(-4)}` : '';
+        settings.api_key_masked = plainKey ? `${plainKey.slice(0, 4)}••••••••${plainKey.slice(-4)}` : '';
       } else if (row.key === 'all_models') {
         try {
           settings.all_models = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
@@ -389,7 +391,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (api_key !== undefined) {
       const cleanKey = String(api_key).trim();
       if (!cleanKey.includes('••••')) {
-        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', cleanKey]);
+        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', encryptAtRest(cleanKey)]);
       }
     }
     if (base_url !== undefined) {
@@ -473,7 +475,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         return reply.status(400).send({ error: '切换新的 API Base URL 时请显式提供对应的 API Key（禁止将已存密钥发送至其他域）' });
       }
       const row = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'");
-      apiKey = row?.value || '';
+      apiKey = decryptAtRest(row?.value || '');
     }
 
     const controller = new AbortController();
@@ -660,12 +662,8 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       return reply.send({ success: true, title: conv.title || '新对话' });
     }
 
-    const settingsRows = dbHelper.all('SELECT key, value FROM ai_settings');
-    const settings: Record<string, any> = {};
-    for (const row of settingsRows) {
-      settings[row.key] = row.value;
-    }
-    const apiKey = settings.api_key;
+    const settings = getAiSettingsMap();
+    const apiKey = settings.api_key || '';
     const baseUrl = settings.base_url || 'https://api.deepseek.com/v1';
     const model = settings.model || '';
 
@@ -899,7 +897,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       const uniqueIds = Array.from(new Set(note_ids)).slice(0, 5);
       const placeholders = uniqueIds.map(() => '?').join(',');
       const noteRows = dbHelper.all(
-        `SELECT id, title, content, tags, updated_at FROM notes WHERE id IN (${placeholders})`,
+        `SELECT id, title, content, tags, updated_at FROM notes WHERE id IN (${placeholders}) AND COALESCE(is_encrypted, 0) = 0`,
         uniqueIds
       ) as Array<{ id: number; title: string; content: string; tags: string; updated_at: string }>;
 

@@ -4129,6 +4129,195 @@ async function runTests() {
     }
   });
 
+  await test('服务端高敏凭据 AES-256-GCM 静态落盘加密与透明解密读取', async () => {
+    const prevKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value?: string } | undefined;
+    try {
+      const saveRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { api_key: 'sk-test-at-rest-secret-987654321' },
+      });
+      assertEqual(saveRes.statusCode, 200, '保存 AI Key 应返回 200');
+
+      const rawDbRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value?: string };
+      assert(String(rawDbRow?.value || '').startsWith('$zlk_enc$v1$'), '数据库原始行必须以 $zlk_enc$v1$ 静态密文落盘');
+      assert(!String(rawDbRow?.value || '').includes('sk-test-at-rest-secret'), '数据库原始行绝不得包含明文密钥');
+
+      const getRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/ai/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const cfg = JSON.parse(getRes.body).settings;
+      assertEqual(cfg.has_api_key, 'true', '读取配置应正确识别已配置密钥');
+      assert(String(cfg.api_key_masked || '').startsWith('sk-t') && String(cfg.api_key_masked).endsWith('4321'), '脱敏掩码应基于解密后的真实密钥生成');
+    } finally {
+      if (prevKeyRow?.value) {
+        dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('api_key', ?)", [prevKeyRow.value]);
+      } else {
+        dbHelper.run("DELETE FROM ai_settings WHERE key = 'api_key'");
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('端到端加密全站备份导出 (AES-256-GCM) 与口令校验还原边界', async () => {
+    const encRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/export-encrypted',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { password: 'BackupMasterPass!2026' },
+    });
+    assertEqual(encRes.statusCode, 200, '导出加密备份应返回 200');
+    const envelope = JSON.parse(encRes.body);
+    assertEqual(envelope.format, 'zenlink-encrypted-backup', '加密备份格式标识应正确');
+    assertEqual(envelope.cipher, 'aes-256-gcm', '加密算法应为 aes-256-gcm');
+    assert(!encRes.body.includes('zenlink-full-backup'), '加密封包中绝不得暴露明文结构');
+
+    const badImport = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/import',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'x-backup-password': encodeURIComponent('WrongPassword123'),
+      },
+      payload: envelope,
+    });
+    assertEqual(badImport.statusCode, 400, '使用错误口令还原加密备份必须返回 400');
+  });
+
+  await test('零知识加密保险箱 CRUD 闭环与单篇端到端加密笔记隔离保护', async () => {
+    const prevMeta = dbHelper.all('SELECT key, value FROM vault_meta') as Array<{ key: string; value: string }>;
+    const fakeCipher1 = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEy$YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=';
+    const fakeCipher2 = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEz$MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY=';
+    let vaultItemId = '';
+    let encNoteId = 0;
+    try {
+      const setupRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/vault/setup',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { salt: 'YWJjZGVmZ2hpamtsbW5vcA==', verifier: fakeCipher1, iterations: 210000, confirmReset: true },
+      });
+      assertEqual(setupRes.statusCode, 200, '初始化零知识保险箱应返回 200');
+
+      const addItem = await fastify.inject({
+        method: 'POST',
+        url: '/api/vault/items',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { category: 'totp', title_cipher: fakeCipher1, payload_cipher: fakeCipher2, is_pinned: true },
+      });
+      assertEqual(addItem.statusCode, 201, '新增加密保险箱条目应返回 201');
+      vaultItemId = JSON.parse(addItem.body).item.id;
+
+      const listItems = await fastify.inject({
+        method: 'GET',
+        url: '/api/vault/items',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(listItems.statusCode, 200, '获取加密保险箱列表应返回 200');
+      assert(JSON.parse(listItems.body).items.some((x: any) => x.id === vaultItemId), '列表应包含新建的加密条目');
+
+      // 创建端到端加密笔记 -> 禁止公开分享，搜索不得泄露密文
+      const nRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: 'E2EE绝密笔记', content: fakeCipher2, isEncrypted: true },
+      });
+      assertEqual(nRes.statusCode, 200, '创建 E2EE 笔记应返回 200');
+      encNoteId = JSON.parse(nRes.body).note.id;
+
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${encNoteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {},
+      });
+      assertEqual(shareRes.statusCode, 400, '端到端加密笔记必须禁止创建公开外链分享 (400)');
+
+      const searchRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/search?q=${encodeURIComponent('E2EE绝密笔记')}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const hit = JSON.parse(searchRes.body).notes.find((n: any) => n.id === encNoteId);
+      assert(Boolean(hit), '按标题检索可定位加密笔记');
+      assert(!String(hit.snippet || '').includes('$zlk_e2ee$'), '搜索摘要绝不得输出原始密文');
+    } finally {
+      if (vaultItemId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/vault/items/${vaultItemId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (encNoteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      dbHelper.run('DELETE FROM vault_meta');
+      for (const m of prevMeta) {
+        dbHelper.run("INSERT OR REPLACE INTO vault_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))", [m.key, m.value]);
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('参数化片段库 (/api/snippets) CRUD 与 MCP Server (POST /api/mcp) 协议工具闭环', async () => {
+    let snippetId = '';
+    try {
+      const createSnip = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          title: 'MCP测试SSH隧道',
+          category: 'command',
+          language: 'bash',
+          content: 'ssh -L {{port:8080}}:127.0.0.1:80 root@{{host}}',
+          tags: ['ssh', 'mcp'],
+          is_pinned: true,
+        },
+      });
+      assertEqual(createSnip.statusCode, 201, '创建参数化片段应返回 201');
+      snippetId = JSON.parse(createSnip.body).snippet.id;
+
+      const initRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { jsonrpc: '2.0', id: 1, method: 'initialize', params: {} },
+      });
+      assertEqual(initRes.statusCode, 200, 'MCP initialize 应返回 200');
+      assertEqual(JSON.parse(initRes.body).result?.serverInfo?.name, 'zenlink-mcp', 'MCP serverInfo.name 应正确');
+
+      const toolsRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      });
+      const tools = JSON.parse(toolsRes.body).result?.tools || [];
+      assert(tools.length >= 10, '管理员会话 MCP 应返回全部标准工具列表');
+
+      const callRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'zenlink_list_snippets', arguments: { query: 'MCP测试SSH隧道' } },
+        },
+      });
+      assertEqual(callRes.statusCode, 200, 'MCP tools/call 应返回 200');
+      assert(callRes.body.includes('MCP测试SSH隧道'), 'MCP 工具调用应返回匹配的片段数据');
+    } finally {
+      if (snippetId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
   // ==========================================
   // 打印全量测试报告
   // ==========================================

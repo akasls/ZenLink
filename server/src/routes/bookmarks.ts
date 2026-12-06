@@ -9,6 +9,7 @@ import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { decryptAtRest } from '../utils/crypto-at-rest.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 
@@ -1377,7 +1378,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         }
       } catch {}
 
-      const apiKey = apiKeyRow.value;
+      const apiKey = decryptAtRest(apiKeyRow.value);
+      if (!apiKey) return fallback;
       const cleanBaseUrl = (baseUrlRow?.value || 'https://api.deepseek.com/v1').replace(/\/+$/, '');
       const chatUrl = cleanBaseUrl.endsWith('/chat/completions')
         ? cleanBaseUrl

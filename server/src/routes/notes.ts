@@ -173,7 +173,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     };
 
     const selectCols = summary === '1'
-      ? 'id, title, substr(content, 1, 240) as content, category_id, is_pinned, sort_order, tags, created_at, updated_at'
+      ? 'id, title, substr(content, 1, 240) as content, category_id, is_pinned, sort_order, tags, COALESCE(is_encrypted, 0) as is_encrypted, created_at, updated_at'
       : '*';
     let sql = `SELECT ${selectCols} FROM notes`;
     const params: any[] = [];
@@ -394,11 +394,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     content: z.string().max(2000000).optional(),
     categoryId: z.number().int().positive().optional().nullable(),
     tags: z.union([z.array(z.string().max(50)).max(50), z.string().max(500)]).optional(),
+    isEncrypted: z.boolean().optional().default(false),
   });
 
   // 创建笔记
   fastify.post('/api/notes', { preHandler: [authenticate] }, async (request, reply) => {
-    const { title, content, categoryId, tags } = createNoteSchema.parse(request.body || {});
+    const { title, content, categoryId, tags, isEncrypted } = createNoteSchema.parse(request.body || {});
+    if (isEncrypted && content && !content.startsWith('$zlk_e2ee$v1$')) {
+      return reply.status(400).send({ error: '端到端加密笔记正文必须为前端加密密文格式' });
+    }
 
     if (categoryId) {
       const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
@@ -415,8 +419,8 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const result = dbHelper.run(
-      'INSERT INTO notes (title, content, category_id, tags) VALUES (?, ?, ?, ?)',
-      [title || '未命名笔记', content || '', categoryId || null, tagsStr]
+      'INSERT INTO notes (title, content, category_id, tags, is_encrypted) VALUES (?, ?, ?, ?, ?)',
+      [title || '未命名笔记', content || '', categoryId || null, tagsStr, isEncrypted ? 1 : 0]
     );
     saveDatabase();
 
@@ -573,6 +577,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     categoryId: z.number().int().positive().optional().nullable(),
     isPinned: z.union([z.number().int().min(0).max(1), z.boolean()]).optional(),
     tags: z.union([z.array(z.string().max(50)).max(50), z.string().max(500)]).optional(),
+    isEncrypted: z.boolean().optional(),
   });
 
   // 更新笔记
@@ -582,10 +587,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    const { title, content, categoryId, isPinned, tags } = updateNoteSchema.parse(request.body || {});
+    const { title, content, categoryId, isPinned, tags, isEncrypted } = updateNoteSchema.parse(request.body || {});
 
     const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+
+    const nextEncrypted = isEncrypted !== undefined ? (isEncrypted ? 1 : 0) : (existing.is_encrypted ? 1 : 0);
+    const nextContentCheck = content ?? existing.content;
+    if (nextEncrypted === 1 && nextContentCheck && !String(nextContentCheck).startsWith('$zlk_e2ee$v1$')) {
+      return reply.status(400).send({ error: '端到端加密笔记正文必须为前端加密密文格式' });
+    }
 
     if (categoryId !== undefined && categoryId !== null) {
       const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
@@ -607,8 +618,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const nextTitle = title ?? existing.title;
     const nextContent = content ?? existing.content;
 
-    // 标题或正文发生实质修改时自动留存历史快照（每篇保留最近 10 个版本）
-    if (
+    // 标题或正文发生实质修改时自动留存历史快照（未加密笔记留存最近 10 版；一旦开启 E2EE 加密则立即销毁明文历史快照与公开分享）
+    if (nextEncrypted === 1 && !existing.is_encrypted) {
+      dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
+      dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+    } else if (
+      nextEncrypted === 0 &&
       (nextTitle !== existing.title || nextContent !== existing.content) &&
       (String(existing.title || '').trim() !== '' || String(existing.content || '').trim() !== '')
     ) {
@@ -616,13 +631,14 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     dbHelper.run(
-      `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, updated_at = datetime('now') WHERE id = ?`,
+      `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, is_encrypted = ?, updated_at = datetime('now') WHERE id = ?`,
       [
         nextTitle,
         nextContent,
         categoryId !== undefined ? categoryId : existing.category_id,
         pinnedVal,
         finalTagsStr,
+        nextEncrypted,
         numId,
       ]
     );
@@ -688,6 +704,9 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
     if (!note) {
       return reply.status(404).send({ error: '笔记不存在' });
+    }
+    if (note.is_encrypted) {
+      return reply.status(400).send({ error: '端到端加密笔记禁止创建公开外链分享，请先在本地解密后再分享' });
     }
 
     const { password, expire_hours, burn_after_reading } = createShareSchema.parse(request.body || {});

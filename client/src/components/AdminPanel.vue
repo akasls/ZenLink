@@ -1428,6 +1428,28 @@ async function exportFullBackup() {
   }
 }
 
+async function exportEncryptedFullBackup() {
+  if (exportingFullBackup.value) return;
+  const pwd = typeof window !== 'undefined'
+    ? window.prompt('请输入至少 6 位备份加密口令（AES-256-GCM 加密，还原时需输入同一口令）：')
+    : '';
+  if (!pwd) return;
+  if (pwd.length < 6) {
+    toast.warning('备份加密口令长度至少 6 位');
+    return;
+  }
+  exportingFullBackup.value = true;
+  try {
+    const { data } = await backupApi.exportEncrypted(pwd);
+    triggerJsonDownload(data, `zenlink-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`);
+    toast.success('端到端加密完整备份导出成功（AES-256-GCM），请妥善保管口令');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '导出加密备份失败');
+  } finally {
+    exportingFullBackup.value = false;
+  }
+}
+
 async function exportBookmarks() {
   try {
     const { data } = await bookmarkApi.exportData();
@@ -1533,17 +1555,28 @@ async function handleImportBookmarks(e: Event) {
 
     if (file.name.toLowerCase().endsWith('.json')) {
       const parsed = JSON.parse(text);
-      if (parsed && parsed.format === 'zenlink-full-backup' && parsed.data) {
+      if (parsed && (parsed.format === 'zenlink-full-backup' || parsed.format === 'zenlink-encrypted-backup')) {
+        let decryptPassword = '';
+        if (parsed.format === 'zenlink-encrypted-backup') {
+          const inputPwd = typeof window !== 'undefined'
+            ? window.prompt('检测到端到端加密的 ZenLink 备份文件，请输入解密口令：')
+            : '';
+          if (!inputPwd) {
+            toast.info('已取消还原加密备份');
+            return;
+          }
+          decryptPassword = inputPwd;
+        }
         try {
           await confirmBox(
-            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
+            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、保险箱、片段库、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
             '确认还原完整项目备份',
             { confirmText: '确认还原' }
           );
         } catch {
           return;
         }
-        const { data: restoreRes } = await backupApi.importFull(parsed);
+        const { data: restoreRes } = await backupApi.importFull(parsed, decryptPassword || undefined);
         const s = restoreRes.summary;
         toast.success(
           `项目完整还原成功：书签 ${s.bookmarks}、笔记 ${s.notes}、会话 ${s.aiConversations}、图床 ${s.imgbedItems}、待办 ${s.reminders}、文件 ${s.filesRestored}`
@@ -2813,6 +2846,16 @@ onMounted(() => {
               >
                 <Download class="h-3.5 w-3.5" />
                 <span>{{ exportingFullBackup ? '正在打包备份...' : '导出完整备份' }}</span>
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
+                :disabled="exportingFullBackup"
+                @click="exportEncryptedFullBackup"
+              >
+                <Lock class="h-3.5 w-3.5 text-primary" />
+                <span>加密导出完整备份</span>
               </Button>
               <Button
                 variant="outline"
