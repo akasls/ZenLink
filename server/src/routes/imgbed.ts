@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { resolve, sep, extname } from 'path';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
@@ -140,6 +140,41 @@ const batchItemsSchema = z.object({
   ids: z.array(z.string().regex(UUID_REGEX, '无效的图片记录 ID')).min(1, '请至少选择一张图片').max(200, '单次批量操作最多 200 项'),
   categoryId: z.number().int().positive().nullable().optional(),
 });
+
+const transferUrlSchema = z.object({
+  urls: z.array(z.string().trim().min(1).max(2048)).min(1, '请至少提供一个图片 URL').max(20, '单次最多转存 20 张图片'),
+  referer: z.string().trim().max(2048).optional(),
+  profileId: z.string().trim().max(64).optional(),
+  categoryId: z.number().int().positive().nullable().optional(),
+});
+
+const MAX_TRANSFER_IMAGE_BYTES = 10 * 1024 * 1024;
+const TRANSFER_FETCH_TIMEOUT_MS = 12_000;
+
+// 外链图片转存频控（每分钟最多 20 次请求，防止出站带宽滥用）
+const transferRateMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkTransferRateLimit(actorKey: string, limit = 20): boolean {
+  const now = Date.now();
+  if (transferRateMap.size > 1000) {
+    for (const [k, v] of transferRateMap.entries()) {
+      if (v.resetAt <= now) transferRateMap.delete(k);
+    }
+    if (transferRateMap.size > 1000) transferRateMap.clear();
+  }
+  const rec = transferRateMap.get(actorKey);
+  if (!rec || rec.resetAt <= now) {
+    transferRateMap.set(actorKey, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= limit) return false;
+  rec.count++;
+  return true;
+}
+
+// 外部渠道可达性短 TTL 健康缓存 + 并发去重（健康 60s / 失败 15s，避免每张图重复发 HEAD 探测）
+const reachabilityCache = new Map<string, { alive: boolean; expiresAt: number }>();
+const reachabilityInflight = new Map<string, Promise<boolean>>();
 
 function isMaskedValue(val: unknown): boolean {
   if (typeof val !== 'string') return false;
@@ -637,7 +672,7 @@ async function uploadToLocal(
   if (!fullPath.startsWith(IMGBED_DIR + sep)) {
     throw new Error('非法文件路径');
   }
-  writeFileSync(fullPath, buffer);
+  await fsPromises.writeFile(fullPath, buffer);
   const publicBase = String(cfg.public_base_url || '').trim().replace(/\/+$/, '');
   const url = publicBase ? `${publicBase}/api/imgbed/raw/${storageKey}` : `/api/imgbed/raw/${storageKey}`;
   return { storageKey, url };
@@ -865,8 +900,7 @@ async function fetchTelegramReplicaBytes(profileId: string, fileId: string): Pro
   return await getBoundedResponseBuffer(fileRes, MAX_UPLOAD_BYTES);
 }
 
-async function isExternalUrlReachable(targetUrl: string): Promise<boolean> {
-  if (!isSafeUrl(targetUrl)) return false;
+async function probeExternalUrlReachable(targetUrl: string): Promise<boolean> {
   try {
     let res = await safeFetch(
       targetUrl,
@@ -897,13 +931,44 @@ async function isExternalUrlReachable(targetUrl: string): Promise<boolean> {
   }
 }
 
+async function isExternalUrlReachable(targetUrl: string): Promise<boolean> {
+  if (!isSafeUrl(targetUrl)) return false;
+  const now = Date.now();
+  const cached = reachabilityCache.get(targetUrl);
+  if (cached && cached.expiresAt > now) {
+    return cached.alive;
+  }
+  const existing = reachabilityInflight.get(targetUrl);
+  if (existing) return existing;
+
+  const task = probeExternalUrlReachable(targetUrl)
+    .then((alive) => {
+      if (reachabilityCache.size > 1000) {
+        for (const [k, v] of reachabilityCache.entries()) {
+          if (v.expiresAt <= Date.now()) reachabilityCache.delete(k);
+        }
+        if (reachabilityCache.size > 1000) reachabilityCache.clear();
+      }
+      reachabilityCache.set(targetUrl, {
+        alive,
+        expiresAt: Date.now() + (alive ? 60_000 : 15_000),
+      });
+      return alive;
+    })
+    .finally(() => {
+      reachabilityInflight.delete(targetUrl);
+    });
+  reachabilityInflight.set(targetUrl, task);
+  return task;
+}
+
 async function fetchReplicaBuffer(replica: ImgbedReplica): Promise<Buffer | null> {
   try {
     if (replica.provider === 'local') {
       if (!RAW_FILENAME_REGEX.test(replica.storage_key)) return null;
       const fullPath = resolve(IMGBED_DIR, replica.storage_key);
       if (!fullPath.startsWith(IMGBED_DIR + sep) || !existsSync(fullPath)) return null;
-      return readFileSync(fullPath);
+      return await fsPromises.readFile(fullPath);
     }
     if (replica.provider === 'r2') {
       const profile = dbHelper.get('SELECT * FROM image_host_profiles WHERE id = ?', [replica.profile_id]) as
@@ -1361,6 +1426,195 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     });
   });
 
+  // 8.5 外链图片批量安全转存至图床（供浏览器扩展网页剪藏 / 云笔记使用，全链路 SSRF 防护 + 魔数校验 + 频控）
+  fastify.post('/api/imgbed/transfer-url', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const actorKey = `${(request.user as any)?.userId || 'anon'}:${request.ip || 'unknown'}`;
+    if (!checkTransferRateLimit(actorKey, 20)) {
+      return reply.status(429).send({ error: '外链图片转存请求过于频繁，请 1 分钟后再试' });
+    }
+    ensureBuiltInLocalProfile();
+    const parsedBody = transferUrlSchema.safeParse(request.body || {});
+    if (!parsedBody.success) {
+      return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
+    }
+    const { urls, referer, profileId, categoryId: rawCategoryId } = parsedBody.data;
+
+    let categoryId: number | null = null;
+    if (typeof rawCategoryId === 'number' && Number.isInteger(rawCategoryId) && rawCategoryId > 0) {
+      const catRow = dbHelper.get('SELECT id FROM image_host_categories WHERE id = ?', [rawCategoryId]);
+      if (!catRow) {
+        return reply.status(400).send({ error: '目标图片分类不存在' });
+      }
+      categoryId = rawCategoryId;
+    }
+
+    let targetProfiles: ProfileRow[] = [];
+    if (profileId) {
+      const one = dbHelper.get('SELECT * FROM image_host_profiles WHERE id = ?', [profileId]) as ProfileRow | undefined;
+      if (!one) {
+        return reply.status(400).send({ error: '指定的图床上传渠道不存在' });
+      }
+      targetProfiles = [one];
+    } else {
+      targetProfiles = dbHelper.all(
+        'SELECT * FROM image_host_profiles WHERE enabled = 1 ORDER BY sort_order ASC, created_at ASC'
+      ) as ProfileRow[];
+      if (targetProfiles.length === 0) {
+        return reply.status(400).send({ error: '当前没有已启用的图床上传渠道' });
+      }
+    }
+
+    const safeReferer = referer && isSafeUrl(referer) ? referer : '';
+    const uniqueUrls = Array.from(new Set(urls));
+
+    const results: Array<{
+      originalUrl: string;
+      success: boolean;
+      failoverUrl?: string;
+      error?: string;
+    }> = new Array(uniqueUrls.length);
+
+    let cursor = 0;
+    const workerCount = Math.min(4, uniqueUrls.length);
+
+    async function runWorker() {
+      while (true) {
+        const idx = cursor++;
+        if (idx >= uniqueUrls.length) break;
+        const targetUrl = uniqueUrls[idx];
+
+        if (!isSafeUrl(targetUrl)) {
+          results[idx] = { originalUrl: targetUrl, success: false, error: '目标地址不安全或属于受保护内网地址' };
+          continue;
+        }
+
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), TRANSFER_FETCH_TIMEOUT_MS);
+        try {
+          const headers: Record<string, string> = {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+          };
+          if (safeReferer) headers.Referer = safeReferer;
+
+          const res = await safeFetch(targetUrl, { method: 'GET', headers, signal: controller.signal }, 3);
+          if (!res.ok) {
+            results[idx] = { originalUrl: targetUrl, success: false, error: `远程下载失败 (HTTP ${res.status})` };
+            continue;
+          }
+
+          const buf = await getBoundedResponseBuffer(res, MAX_TRANSFER_IMAGE_BYTES);
+          if (!buf || buf.length === 0) {
+            results[idx] = { originalUrl: targetUrl, success: false, error: '远程图片内容为空' };
+            continue;
+          }
+
+          let rawName = 'clipped-image';
+          try {
+            const p = new URL(targetUrl).pathname.split('/').filter(Boolean).pop() || '';
+            if (p) rawName = decodeURIComponent(p).replace(/[^\w.\-\u4e00-\u9fa5]/g, '_').slice(0, 120);
+          } catch {}
+
+          const contentType = res.headers.get('content-type') || '';
+          const detected = detectMimeAndExt(rawName, contentType, buf);
+          if (!detected || !detected.mime.startsWith('image/')) {
+            results[idx] = { originalUrl: targetUrl, success: false, error: '目标资源不是受支持的安全图片格式' };
+            continue;
+          }
+
+          const itemId = crypto.randomUUID();
+          const finalName = rawName.toLowerCase().endsWith(detected.ext)
+            ? rawName
+            : `${rawName.replace(/\.[^.]{1,6}$/, '') || 'clipped'}${detected.ext}`;
+
+          const uploadSettled = await Promise.allSettled(
+            targetProfiles.map(async (profile) => {
+              const cfg = parseStoredConfig(profile.config);
+              const maxBytes =
+                profile.provider === 'custom' && Number(cfg.max_size_mb) >= 1
+                  ? Math.min(Number(cfg.max_size_mb) * 1024 * 1024, HARD_MAX_UPLOAD_BYTES)
+                  : MAX_UPLOAD_BYTES;
+              if (buf.length > maxBytes) {
+                throw new Error(`图片超过渠道上限 (${Math.round(maxBytes / 1024 / 1024)}MB)`);
+              }
+              let uploaded: { storageKey: string; url: string };
+              if (profile.provider === 'local') {
+                uploaded = await uploadToLocal(itemId, buf, detected.ext, cfg);
+              } else if (profile.provider === 'r2') {
+                uploaded = await uploadToR2(itemId, buf, detected.ext, detected.mime, cfg);
+              } else if (profile.provider === 'telegram') {
+                uploaded = await uploadToTelegram(itemId, buf, finalName, detected.ext, detected.mime, cfg);
+              } else {
+                uploaded = await uploadToCustomApi(itemId, buf, finalName, detected.ext, detected.mime, cfg);
+              }
+              const replica: ImgbedReplica = {
+                profile_id: profile.id,
+                provider: profile.provider,
+                profile_name: profile.name,
+                storage_key: uploaded.storageKey,
+                url: uploaded.url,
+              };
+              return replica;
+            })
+          );
+
+          const replicas: ImgbedReplica[] = [];
+          const errs: string[] = [];
+          uploadSettled.forEach((r, pIdx) => {
+            if (r.status === 'fulfilled') replicas.push(r.value);
+            else errs.push(`${targetProfiles[pIdx].name}: ${r.reason?.message || '上传失败'}`);
+          });
+
+          if (replicas.length === 0) {
+            results[idx] = { originalUrl: targetUrl, success: false, error: errs[0] || '图床上传失败' };
+            continue;
+          }
+
+          const primary = replicas[0];
+          const failoverUrl = `/api/imgbed/v/${itemId}`;
+          dbHelper.run(
+            `INSERT INTO image_host_items (id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              itemId,
+              primary.profile_id,
+              primary.provider,
+              categoryId,
+              finalName.slice(0, 180),
+              primary.storage_key,
+              failoverUrl,
+              JSON.stringify(replicas),
+              detected.mime,
+              buf.length,
+            ]
+          );
+
+          results[idx] = { originalUrl: targetUrl, success: true, failoverUrl };
+        } catch (err: any) {
+          results[idx] = {
+            originalUrl: targetUrl,
+            success: false,
+            error: err?.name === 'AbortError' ? '下载超时' : (err?.message || '转存失败'),
+          };
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    }
+
+    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    const transferredCount = results.filter((r) => r.success).length;
+    if (transferredCount > 0) {
+      saveDatabase();
+    }
+
+    return reply.send({
+      results,
+      transferredCount,
+      failedCount: results.length - transferredCount,
+    });
+  });
+
   fastify.get('/api/imgbed/items', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     const q = (request.query || {}) as {
       categoryId?: string;
@@ -1590,7 +1844,14 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       if (replica.provider === 'local') {
         if (!RAW_FILENAME_REGEX.test(replica.storage_key)) continue;
         const fullPath = resolve(IMGBED_DIR, replica.storage_key);
-        if (!fullPath.startsWith(IMGBED_DIR + sep) || !existsSync(fullPath)) continue;
+        if (!fullPath.startsWith(IMGBED_DIR + sep)) continue;
+        let stat;
+        try {
+          stat = await fsPromises.stat(fullPath);
+          if (!stat.isFile()) continue;
+        } catch {
+          continue;
+        }
         if (/^https?:\/\//i.test(replica.url) && isSafeUrl(replica.url)) {
           return reply
             .code(302)
@@ -1599,15 +1860,21 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
             .header('X-Imgbed-Profile', replica.profile_id)
             .redirect(replica.url);
         }
-        const data = readFileSync(fullPath);
-        return reply
-          .header('Content-Type', item.mime_type || 'application/octet-stream')
-          .header('X-Content-Type-Options', 'nosniff')
-          .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        const etag = `W/"img-${item.id}-${stat.size}-${Math.floor(stat.mtimeMs)}"`;
+        reply
+          .header('ETag', etag)
           .header('X-Imgbed-Provider', replica.provider)
           .header('X-Imgbed-Profile', replica.profile_id)
-          .header('Cache-Control', 'no-cache')
-          .send(data);
+          .header('Cache-Control', 'public, max-age=60, must-revalidate');
+        if (request.headers['if-none-match'] === etag) {
+          return reply.status(304).send();
+        }
+        return reply
+          .header('Content-Type', item.mime_type || 'application/octet-stream')
+          .header('Content-Length', String(stat.size))
+          .header('X-Content-Type-Options', 'nosniff')
+          .header('Content-Security-Policy', "default-src 'none'; sandbox")
+          .send(createReadStream(fullPath));
       }
 
       // 3. 私有 R2 / Telegram 渠道（需服务端鉴权或保护 Bot Token）：代理拉取并返回字节流
@@ -1643,20 +1910,34 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     }
 
     const fullPath = resolve(IMGBED_DIR, filename);
-    if (!fullPath.startsWith(IMGBED_DIR + sep) || !existsSync(fullPath)) {
+    if (!fullPath.startsWith(IMGBED_DIR + sep)) {
+      return reply.status(404).send({ error: '图片不存在' });
+    }
+    let stat;
+    try {
+      stat = await fsPromises.stat(fullPath);
+      if (!stat.isFile()) return reply.status(404).send({ error: '图片不存在' });
+    } catch {
       return reply.status(404).send({ error: '图片不存在' });
     }
 
     const ext = extname(filename).toLowerCase();
     const mime = EXT_TO_MIME[ext] || 'application/octet-stream';
-    const data = readFileSync(fullPath);
+    const etag = `W/"raw-${filename}-${stat.size}"`;
+
+    reply
+      .header('ETag', etag)
+      .header('Cache-Control', 'public, max-age=31536000, immutable');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     return reply
       .header('Content-Type', mime)
+      .header('Content-Length', String(stat.size))
       .header('X-Content-Type-Options', 'nosniff')
       .header('Content-Security-Policy', "default-src 'none'; sandbox")
-      .header('Cache-Control', 'public, max-age=31536000, immutable')
-      .send(data);
+      .send(createReadStream(fullPath));
   });
 
   fastify.get('/api/imgbed/file/:id', async (request: FastifyRequest, reply: FastifyReply) => {

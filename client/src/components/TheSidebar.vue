@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
 import { mapIcon } from '@/utils/icon-map';
+import CategorySolidIcon from './CategorySolidIcon.vue';
 import { useSiteStore } from '@/stores/site';
 import { useThemeStore } from '@/stores/theme';
 import {
@@ -66,14 +67,13 @@ import {
   Repeat,
   CheckCircle2,
   Clipboard,
-  AppWindow,
   ScrollText,
   KeyRound,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
 const themeStore = useThemeStore();
-const { isMobile, setOpen, toggleSidebar, state } = useSidebar();
+const { isMobile, open, setOpen, toggleSidebar, state } = useSidebar();
 
 interface Category {
   id: number;
@@ -128,7 +128,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
+    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -161,23 +161,6 @@ const props = withDefaults(
       imageCount: number;
       fileCount: number;
       activeType: 'all' | 'text' | 'image' | 'file';
-    };
-    softwareState?: {
-      categories: Array<{ id: number; name: string; icon?: string; is_private?: number; parent_id?: number | null; sort_order?: number; count?: number }>;
-      items: Array<{
-        id: number;
-        name: string;
-        icon?: string;
-        platforms: Array<'pc' | 'android' | 'ios' | 'extension'>;
-        category_id: number | null;
-        category_name?: string | null;
-        is_private: number;
-      }>;
-      total: number;
-      selectedPlatform: string;
-      selectedCategoryId: string | number;
-      selectedItemId?: number | null;
-      countsByPlatform: { all: number; pc: number; android: number; ios: number };
     };
   }>(),
   {
@@ -213,22 +196,13 @@ const props = withDefaults(
       fileCount: 0,
       activeType: 'all',
     }),
-    softwareState: () => ({
-      categories: [],
-      items: [],
-      total: 0,
-      selectedPlatform: 'all',
-      selectedCategoryId: 'all',
-      selectedItemId: null,
-      countsByPlatform: { all: 0, pc: 0, android: 0, ios: 0 },
-    }),
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
+  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
   login: [targetView?: string];
   openCommandPalette: [];
   createNote: [];
@@ -261,17 +235,48 @@ const emit = defineEmits<{
   selectClipboardType: [type: 'all' | 'text' | 'image' | 'file'];
   searchClipboard: [query: string];
   uploadClipboard: [];
-  selectSoftwarePlatform: [platform: 'all' | 'pc' | 'android' | 'ios' | 'extension'];
-  selectSoftwareCategory: [catId: number];
-  selectSoftwareSubCategory: [topId: number, subId: number];
-  selectSoftwareItem: [id: number, platform: 'pc' | 'android' | 'ios' | 'extension'];
-  searchSoftware: [query: string];
-  createSoftware: [];
 }>();
 
-// ===================== 模式切换逻辑 =====================
-function handleSwitchMode(mode: 'home' | 'software' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
-  if (mode !== 'home' && mode !== 'software' && !props.isLoggedIn && mode !== 'admin') {
+// ===================== PC 侧边栏展开/收起状态记忆与模式切换逻辑 =====================
+const PC_SIDEBAR_STORAGE_KEY = 'zenlink_pc_sidebar_open';
+function readPcSidebarPref(): boolean {
+  try {
+    const saved = localStorage.getItem(PC_SIDEBAR_STORAGE_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {}
+  return true;
+}
+function savePcSidebarPref(val: boolean): void {
+  try {
+    localStorage.setItem(PC_SIDEBAR_STORAGE_KEY, val ? 'true' : 'false');
+  } catch {}
+}
+
+const pcSidebarOpenPref = ref<boolean>(readPcSidebarPref());
+let isSyncingViewSidebar = false;
+
+function handleToggleSidebarButton() {
+  if (props.currentView === 'clipboard') return;
+  if (isMobile.value) {
+    toggleSidebar();
+    return;
+  }
+  const nextVal = !open.value;
+  pcSidebarOpenPref.value = nextVal;
+  savePcSidebarPref(nextVal);
+  setOpen(nextVal);
+}
+
+// 同步键盘快捷键 (Ctrl+B / ⌘B) 或拖拽边缘切换的 PC 侧边栏偏好（闪传临时隐藏不覆盖用户偏好）
+watch(open, (val) => {
+  if (isSyncingViewSidebar || isMobile.value || props.currentView === 'clipboard') return;
+  pcSidebarOpenPref.value = val;
+  savePcSidebarPref(val);
+});
+
+function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
+  if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
     emit('login', mode);
     return;
   }
@@ -281,27 +286,34 @@ function handleSwitchMode(mode: 'home' | 'software' | 'notes' | 'ai' | 'imgbed' 
   }
   emit('changeView', mode);
 
+  isSyncingViewSidebar = true;
   if (mode === 'clipboard') {
-    // 闪传模式不显示副侧边栏，仅保留左侧 52px 图标轨
+    // 闪传模式不显示副侧边栏，临时收起但不覆盖用户记忆的 PC 侧边栏偏好
     setOpen(false);
-    return;
-  }
-
-  if (isMobile.value) {
-    // 移动端切换功能页面：不要默认展开副侧边栏，保持收起或直接关闭抽屉
+  } else if (isMobile.value) {
+    // 移动端切换功能页面：保持抽屉关闭
     setOpen(false);
   } else {
-    // PC 桌面端：如果之前处于收起折叠状态，点击功能图标自动展开对应副侧边栏
-    setOpen(true);
+    // PC 桌面端：严格沿用用户记忆的展开/收起状态，切页绝不强行展开
+    setOpen(pcSidebarOpenPref.value);
   }
+  nextTick(() => {
+    isSyncingViewSidebar = false;
+  });
 }
 
 watch(
   () => props.currentView,
   (view) => {
+    isSyncingViewSidebar = true;
     if (view === 'clipboard') {
       setOpen(false);
+    } else if (!isMobile.value) {
+      setOpen(pcSidebarOpenPref.value);
     }
+    nextTick(() => {
+      isSyncingViewSidebar = false;
+    });
   },
   { immediate: true }
 );
@@ -396,19 +408,6 @@ function closeReminderSearch() {
   emit('searchReminder', '');
 }
 
-// 软件推荐搜索（与书签/笔记/图床保持一致）
-const isSoftwareSearchOpen = ref(false);
-const softwareSearchInputRef = ref<HTMLInputElement | null>(null);
-function openSoftwareSearch() {
-  isSoftwareSearchOpen.value = true;
-  nextTick(() => softwareSearchInputRef.value?.focus());
-}
-function closeSoftwareSearch() {
-  isSoftwareSearchOpen.value = false;
-  searchInputQuery.value = '';
-  emit('searchSoftware', '');
-}
-
 let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchInputQuery, (q) => {
   if (props.currentView === 'notes') {
@@ -431,11 +430,6 @@ watch(searchInputQuery, (q) => {
     noteSearchTimer = setTimeout(() => {
       emit('searchClipboard', q);
     }, 180);
-  } else if (props.currentView === 'software') {
-    if (noteSearchTimer) clearTimeout(noteSearchTimer);
-    noteSearchTimer = setTimeout(() => {
-      emit('searchSoftware', q);
-    }, 180);
   }
 });
 
@@ -447,7 +441,6 @@ watch(
     isAiSearchOpen.value = false;
     isImgbedSearchOpen.value = false;
     isReminderSearchOpen.value = false;
-    isSoftwareSearchOpen.value = false;
     bookmarkSearchQuery.value = '';
     isBookmarkSearchOpen.value = false;
     emit('searchBookmark', '');
@@ -614,7 +607,6 @@ const adminTabs = [
   { value: 'bookmarks', label: '书签管理', icon: Bookmark },
   { value: 'categories', label: '书签分类', icon: Folder },
   { value: 'note_categories', label: '笔记分类', icon: SquarePen },
-  { value: 'software', label: '推荐分类', icon: AppWindow },
   { value: 'imgbed', label: '图床渠道', icon: ImageIcon },
   { value: 'notify', label: '通知提醒', icon: Bell },
   { value: 'ai', label: 'AI 模型配置', icon: Cpu },
@@ -626,7 +618,6 @@ const adminTabs = [
 
 const sidebarModuleRegistry = {
   home: { label: '网址导航', icon: Compass },
-  software: { label: '软件推荐', icon: AppWindow },
   ai: { label: 'AI 对话', icon: Bot },
   notes: { label: '我的笔记', icon: SquarePen },
   imgbed: { label: '我的图床', icon: ImageIcon },
@@ -637,7 +628,6 @@ const sidebarModuleRegistry = {
 const visibleSidebarModules = computed(() => {
   const enabledMap: Record<keyof typeof sidebarModuleRegistry, boolean> = {
     home: true,
-    software: siteStore.enableSoftware,
     ai: siteStore.enableAi,
     notes: siteStore.enableNotes,
     imgbed: siteStore.enableImgbed,
@@ -677,54 +667,6 @@ function handleUploadImgbed() {
   emit('uploadImgbed');
   if (isMobile.value) setOpen(false);
 }
-
-// ===================== 软件推荐树：与导航书签一致的一级/二级分类树 =====================
-const expandedSoftwareCatIds = ref<Set<number>>(new Set());
-
-function toggleSoftwareSubCats(catId: number) {
-  const next = new Set(expandedSoftwareCatIds.value);
-  if (next.has(catId)) next.delete(catId);
-  else next.add(catId);
-  expandedSoftwareCatIds.value = next;
-}
-
-const softwareTopCats = computed(() =>
-  (props.softwareState.categories || [])
-    .filter((c: any) => c && !c.parent_id)
-    .sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0))
-);
-
-const softwareSubCatsByParentMap = computed(() => {
-  const map = new Map<number, any[]>();
-  for (const c of props.softwareState.categories || []) {
-    if (c && c.parent_id) {
-      let arr = map.get(c.parent_id);
-      if (!arr) {
-        arr = [];
-        map.set(c.parent_id, arr);
-      }
-      arr.push(c);
-    }
-  }
-  for (const arr of map.values()) {
-    arr.sort((a: any, b: any) => (a?.sort_order || 0) - (b?.sort_order || 0));
-  }
-  return map;
-});
-
-function getSoftwareSubCats(parentId: number): any[] {
-  return softwareSubCatsByParentMap.value.get(parentId) || [];
-}
-
-function handleSelectSoftwareCategory(topId: number) {
-  emit('selectSoftwareCategory', topId);
-  if (isMobile.value) setOpen(false);
-}
-
-function handleSelectSoftwareSubCategory(topId: number, subId: number) {
-  emit('selectSoftwareSubCategory', topId, subId);
-  if (isMobile.value) setOpen(false);
-}
 </script>
 
 <template>
@@ -757,7 +699,7 @@ function handleSelectSoftwareSubCategory(topId: number, subId: number) {
                     : 'text-muted-foreground cursor-pointer hover:bg-muted/70 active:scale-95'
               "
               :disabled="currentView === 'clipboard'"
-              @click="currentView !== 'clipboard' && toggleSidebar()"
+              @click="handleToggleSidebarButton()"
             >
               <PanelLeft :size="19" :stroke-width="1.8" />
             </button>
@@ -1122,59 +1064,6 @@ function handleSelectSoftwareSubCategory(topId: number, subId: number) {
           </div>
         </div>
 
-        <!-- 4.7 软件推荐模式：标题 + 侧边栏搜索 + 新建推荐（与书签/笔记/图床完全一致） -->
-        <div v-else-if="currentView === 'software'" class="w-full">
-          <div v-if="isSoftwareSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
-            <div class="relative flex-1 flex items-center">
-              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
-              <input
-                ref="softwareSearchInputRef"
-                v-model="searchInputQuery"
-                type="text"
-                placeholder="搜索软件 / 标签..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
-                @keydown.esc="closeSoftwareSearch"
-              />
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-              title="关闭搜索"
-              @click="closeSoftwareSearch"
-            >
-              <X class="h-3.5 w-3.5" />
-            </Button>
-          </div>
-
-          <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-              软件推荐
-            </div>
-            <div class="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-                title="搜索软件推荐"
-                @click="openSoftwareSearch"
-              >
-                <Search class="h-3.5 w-3.5" />
-              </Button>
-              <Button
-                v-if="isLoggedIn"
-                variant="ghost"
-                size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
-                title="新建软件推荐"
-                @click="emit('createSoftware'); if (isMobile) setOpen(false);"
-              >
-                <Plus class="h-4 w-4" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
         <!-- 5. 系统管理模式：仅标题 -->
         <div v-else-if="currentView === 'admin'" class="flex w-full items-center justify-between">
           <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
@@ -1204,7 +1093,7 @@ function handleSelectSoftwareSubCategory(topId: number, subId: number) {
             >
               <div class="flex items-center gap-2 min-w-0 flex-1">
                 <span v-if="isEmoji(cat.icon)" class="text-sm shrink-0 leading-none">{{ cat.icon }}</span>
-                <component v-else :is="mapIcon(cat.icon)" class="size-4 shrink-0 text-muted-foreground" />
+                <CategorySolidIcon v-else :icon="cat.icon" class="size-4 shrink-0 text-[#555555] dark:text-muted-foreground" />
                 <span class="truncate">{{ cat.name }}</span>
                 <Lock v-if="cat.is_private" class="h-3 w-3 shrink-0 text-amber-500" />
               </div>
@@ -1525,71 +1414,6 @@ function handleSelectSoftwareSubCategory(topId: number, subId: number) {
               {{ reminderStats.completedCount }}
             </span>
           </button>
-        </SidebarGroup>
-
-        <!-- 4.7 软件推荐模式：与导航书签一致的一级/二级分类树（不显示「全部软件推荐」） -->
-        <SidebarGroup v-else-if="currentView === 'software'" class="p-1.5 space-y-1">
-          <div
-            v-for="cat in softwareTopCats"
-            :key="cat.id"
-            class="space-y-1"
-          >
-            <!-- 一级分类条目 -->
-            <div
-              class="group/swcat flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors"
-              :class="
-                Number(softwareState.selectedCategoryId) === cat.id
-                  ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
-                  : 'text-foreground/80 hover:bg-sidebar-accent/60 hover:text-foreground'
-              "
-              @click="handleSelectSoftwareCategory(cat.id)"
-            >
-              <div class="flex items-center gap-2 min-w-0 flex-1">
-                <span v-if="isEmoji(cat.icon)" class="text-sm shrink-0 leading-none">{{ cat.icon }}</span>
-                <component v-else :is="mapIcon(cat.icon || 'AppWindow')" class="size-4 shrink-0 text-muted-foreground" />
-                <span class="truncate">{{ cat.name }}</span>
-                <Lock v-if="cat.is_private === 1" class="h-3 w-3 shrink-0 text-amber-500" />
-              </div>
-              <button
-                type="button"
-                class="p-0.5 rounded text-muted-foreground hover:text-foreground transition-transform"
-                :class="expandedSoftwareCatIds.has(cat.id) && getSoftwareSubCats(cat.id).length ? 'rotate-90' : ''"
-                @click.stop="toggleSoftwareSubCats(cat.id)"
-              >
-                <ChevronRight class="h-3.5 w-3.5" />
-              </button>
-            </div>
-
-            <!-- 二级子分类列表 -->
-            <div
-              v-if="expandedSoftwareCatIds.has(cat.id) && getSoftwareSubCats(cat.id).length"
-              class="pl-6 pr-1 space-y-1 border-l border-sidebar-border/40 ml-3.5 my-1"
-            >
-              <div
-                v-for="sub in getSoftwareSubCats(cat.id)"
-                :key="sub.id"
-                class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] cursor-pointer transition-colors"
-                :class="
-                  Number(softwareState.selectedCategoryId) === sub.id
-                    ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
-                "
-                @click="handleSelectSoftwareSubCategory(cat.id, sub.id)"
-              >
-                <span v-if="isEmoji(sub.icon)" class="text-xs shrink-0 leading-none">{{ sub.icon }}</span>
-                <component v-else :is="mapIcon(sub.icon || cat.icon || 'AppWindow')" class="size-3.5 shrink-0 text-muted-foreground" />
-                <span class="truncate">{{ sub.name }}</span>
-                <Lock v-if="sub.is_private === 1" class="h-2.5 w-2.5 shrink-0 text-amber-500 ml-auto" />
-              </div>
-            </div>
-          </div>
-
-          <div
-            v-if="!softwareTopCats.length"
-            class="py-10 text-center text-xs text-muted-foreground"
-          >
-            暂无推荐分类
-          </div>
         </SidebarGroup>
 
         <!-- 5. 系统管理模式：Tab 列表 -->

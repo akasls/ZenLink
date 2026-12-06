@@ -40,6 +40,10 @@ import {
   X,
   VenetianMask,
   FileText,
+  BookmarkPlus,
+  Download,
+  BookOpen,
+  ExternalLink,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -116,11 +120,19 @@ watch(notePickerOpen, (open) => {
   }
 });
 
+interface KnowledgeSource {
+  type: 'note' | 'bookmark';
+  id: number;
+  title: string;
+  url?: string;
+}
+
 interface Message {
   id?: number;
   role: 'user' | 'assistant' | 'system';
   content: string;
   created_at?: string;
+  knowledgeSources?: KnowledgeSource[];
 }
 
 interface Conversation {
@@ -149,10 +161,92 @@ interface RolePreset {
   isCustom?: boolean;
 }
 
-// 私密模式与项目管理状态
+// 私密模式、知识库自动检索与项目管理状态
 const isPrivateMode = ref(false);
+const autoKnowledgeSearch = ref(
+  typeof window !== 'undefined' && localStorage.getItem('zenlink_ai_auto_kb') === 'true'
+);
+const savingNoteIndex = ref<number | null>(null);
 const projects = ref<any[]>([]);
 const selectedProjectId = ref<string | null>(null);
+
+function toggleAutoKnowledgeSearch() {
+  autoKnowledgeSearch.value = !autoKnowledgeSearch.value;
+  try {
+    localStorage.setItem('zenlink_ai_auto_kb', String(autoKnowledgeSearch.value));
+  } catch {}
+  toast.info(
+    autoKnowledgeSearch.value
+      ? '已开启「自动检索知识库」：提问将自动召回相关笔记与书签'
+      : '已关闭「自动检索知识库」'
+  );
+}
+
+function extractNoteTitleFromReply(replyText: string, index: number): string {
+  const headingMatch = replyText.match(/^#{1,3}\s+(.{2,60})/m);
+  if (headingMatch && headingMatch[1]) {
+    return headingMatch[1].replace(/[*`[\]]/g, '').trim().slice(0, 60);
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    if (messages.value[i]?.role === 'user' && messages.value[i].content.trim()) {
+      return messages.value[i].content.trim().replace(/\s+/g, ' ').slice(0, 50);
+    }
+  }
+  return `AI 归档笔记 ${new Date().toLocaleDateString('zh-CN')}`;
+}
+
+async function saveReplyToNote(index: number) {
+  const msg = messages.value[index];
+  if (!msg || !msg.content.trim() || savingNoteIndex.value !== null) return;
+  savingNoteIndex.value = index;
+  try {
+    const title = extractNoteTitleFromReply(msg.content, index);
+    await noteApi.create({
+      title,
+      content: msg.content,
+      tags: ['AI归档'],
+    });
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('zenlink:notes-updated'));
+    }
+    toast.success(`已存为笔记「${title}」`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存为笔记失败');
+  } finally {
+    savingNoteIndex.value = null;
+  }
+}
+
+function exportConversationMarkdown() {
+  if (!messages.value.length) {
+    toast.info('当前对话暂无可导出内容');
+    return;
+  }
+  const activeConv = conversations.value.find((c) => c.id === activeConversationId.value);
+  const convTitle = (activeConv?.title || 'AI 对话记录').trim();
+  const lines: string[] = [
+    `# ${convTitle}`,
+    '',
+    `> 导出时间：${new Date().toLocaleString('zh-CN')} · 模型：${selectedModel.value || activeConv?.model || '默认'}`,
+    '',
+  ];
+  for (const m of messages.value) {
+    if (!m.content?.trim()) continue;
+    const roleLabel = m.role === 'user' ? '## 提问' : '## AI 回复';
+    lines.push(roleLabel, '', m.content.trim(), '');
+  }
+  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const safeFile = convTitle.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'ai-chat';
+  a.href = url;
+  a.download = `${safeFile}.md`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  toast.success('对话已导出为 Markdown 文件');
+}
 
 function togglePrivateMode() {
   isPrivateMode.value = !isPrivateMode.value;
@@ -797,6 +891,7 @@ async function sendMessage(customText?: string) {
         max_tokens: aiSettings.value.max_tokens,
         is_private: isPrivateMode.value,
         note_ids: selectedRefNotes.value.map(n => n.id),
+        auto_knowledge_search: autoKnowledgeSearch.value,
         history: isPrivateMode.value
           ? messages.value.slice(0, -2).map(m => ({ role: m.role, content: m.content }))
           : undefined,
@@ -813,48 +908,78 @@ async function sendMessage(customText?: string) {
     const reader = response.body?.getReader();
     const decoder = new TextDecoder('utf-8');
 
-    if (reader) {
-      let buffer = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+    // 按动画帧合批追加 SSE 文本切片，避免高速模型逐 token 触发整段 Markdown 重解析
+    let pendingStreamChunk = '';
+    let streamFlushRaf: number | null = null;
+    const flushPendingChunk = () => {
+      if (streamFlushRaf !== null) {
+        cancelAnimationFrame(streamFlushRaf);
+        streamFlushRaf = null;
+      }
+      if (!pendingStreamChunk) return;
+      const msg = messages.value[assistantMsgIndex];
+      if (msg) {
+        msg.content += pendingStreamChunk;
+      }
+      pendingStreamChunk = '';
+      scrollToBottom();
+    };
+    const queueStreamChunk = (text: string) => {
+      pendingStreamChunk += text;
+      if (streamFlushRaf === null) {
+        streamFlushRaf = requestAnimationFrame(flushPendingChunk);
+      }
+    };
 
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
+    try {
+      if (reader) {
+        let buffer = '';
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const dataStr = trimmed.slice(5).trim();
-          if (dataStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(dataStr);
-            if (parsed.conversation_id && !activeConversationId.value && !isPrivateMode.value) {
-              activeConversationId.value = parsed.conversation_id;
-              aiApi.updateConversation(parsed.conversation_id, {
-                title: promptSummary,
-                role_id: selectedRoleId.value,
-                icon: currentRole.value?.icon || '💬',
-                project_id: selectedProjectId.value || null,
-              }).catch(() => {});
-              loadConversations(false);
-            }
-            if (parsed.error) {
-              messages.value[assistantMsgIndex].content += String(parsed.error);
-              scrollToBottom();
-            }
-            if (parsed.text) {
-              messages.value[assistantMsgIndex].content += parsed.text;
-              scrollToBottom();
-            }
-            if (parsed.created_reminder) {
-              const r = parsed.created_reminder;
-              toast.success(`已创建${r.type === 'subscription' ? '订阅续费' : '待办'}提醒：${r.title}`);
-            }
-          } catch {}
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const dataStr = trimmed.slice(5).trim();
+            if (dataStr === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(dataStr);
+              if (parsed.conversation_id && !activeConversationId.value && !isPrivateMode.value) {
+                activeConversationId.value = parsed.conversation_id;
+                aiApi.updateConversation(parsed.conversation_id, {
+                  title: promptSummary,
+                  role_id: selectedRoleId.value,
+                  icon: currentRole.value?.icon || '💬',
+                  project_id: selectedProjectId.value || null,
+                }).catch(() => {});
+                loadConversations(false);
+              }
+              if (parsed.error) {
+                flushPendingChunk();
+                messages.value[assistantMsgIndex].content += String(parsed.error);
+                scrollToBottom();
+              }
+              if (parsed.text) {
+                queueStreamChunk(parsed.text);
+              }
+              if (Array.isArray(parsed.knowledge_sources) && parsed.knowledge_sources.length > 0) {
+                messages.value[assistantMsgIndex].knowledgeSources = parsed.knowledge_sources;
+              }
+              if (parsed.created_reminder) {
+                const r = parsed.created_reminder;
+                toast.success(`已创建${r.type === 'subscription' ? '订阅续费' : '待办'}提醒：${r.title}`);
+              }
+            } catch {}
+          }
         }
       }
+    } finally {
+      flushPendingChunk();
     }
   } catch (e: any) {
     if (e.name !== 'AbortError') {
@@ -1075,8 +1200,20 @@ defineExpose({
           </Popover>
         </div>
 
-        <!-- 右上角：私密模式切换 (仅图标，极简优雅) -->
-        <div class="flex items-center gap-2 shrink-0">
+        <!-- 右上角：导出 Markdown + 私密模式切换 -->
+        <div class="flex items-center gap-1.5 shrink-0">
+          <Tooltip v-if="messages.length > 0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="p-1.5 transition-colors cursor-pointer select-none bg-transparent hover:opacity-80 active:scale-95 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                @click="exportConversationMarkdown"
+              >
+                <Download class="size-4 shrink-0" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">导出对话为 Markdown</TooltipContent>
+          </Tooltip>
           <Tooltip>
             <TooltipTrigger as-child>
               <button
@@ -1127,7 +1264,7 @@ defineExpose({
           </div>
 
           <!-- 正常对话消息流 -->
-          <div v-else class="w-full max-w-3xl space-y-6 pb-6">
+          <div v-else class="w-full max-w-4xl 2xl:max-w-5xl space-y-6 pb-6">
             <div
               v-for="(msg, index) in messages"
               :id="'msg-row-' + index"
@@ -1213,6 +1350,38 @@ defineExpose({
                 </div>
 
                 <div v-else class="group flex flex-col items-start w-full">
+                  <!-- 自动知识库检索引用来源标签 -->
+                  <div
+                    v-if="msg.knowledgeSources && msg.knowledgeSources.length > 0"
+                    class="flex items-center flex-wrap gap-1.5 mb-2"
+                  >
+                    <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                      <BookOpen class="h-3 w-3 text-primary" />
+                      已参考知识库：
+                    </span>
+                    <template v-for="src in msg.knowledgeSources" :key="`${src.type}-${src.id}`">
+                      <a
+                        v-if="src.type === 'bookmark' && src.url"
+                        :href="src.url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-muted/80 hover:bg-accent text-[11px] text-foreground/85 border border-border/60 max-w-[180px] transition-colors"
+                        :title="src.url"
+                      >
+                        <ExternalLink class="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
+                        <span class="truncate">{{ src.title }}</span>
+                      </a>
+                      <span
+                        v-else
+                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-primary/8 text-[11px] text-primary border border-primary/20 max-w-[180px]"
+                        :title="`个人笔记 #${src.id}: ${src.title}`"
+                      >
+                        <FileText class="h-2.5 w-2.5 shrink-0" />
+                        <span class="truncate">{{ src.title }}</span>
+                      </span>
+                    </template>
+                  </div>
+
                   <!-- AI 回复正文 (已彻底移除头像，全宽流畅呈现) -->
                   <div
                     v-if="msg.content"
@@ -1220,7 +1389,7 @@ defineExpose({
                     v-html="renderMarkdown(msg.content)"
                   />
 
-                  <!-- AI 操作栏 (默认常驻显示，提示为：重新生成 复制 删除) -->
+                  <!-- AI 操作栏 (重新生成 / 复制 / 存为笔记 / 删除) -->
                   <div v-if="msg.content && !isStreaming" class="flex items-center gap-1 mt-2.5 select-none">
                     <Tooltip>
                       <TooltipTrigger as-child>
@@ -1248,6 +1417,21 @@ defineExpose({
                         </Button>
                       </TooltipTrigger>
                       <TooltipContent side="bottom">复制</TooltipContent>
+                    </Tooltip>
+
+                    <Tooltip>
+                      <TooltipTrigger as-child>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          class="h-7 w-7 text-muted-foreground/70 hover:text-primary hover:bg-primary/10 rounded-md cursor-pointer transition-colors"
+                          :disabled="savingNoteIndex === index"
+                          @click="saveReplyToNote(index)"
+                        >
+                          <BookmarkPlus class="h-3.5 w-3.5" />
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">一键存为笔记</TooltipContent>
                     </Tooltip>
 
                     <Tooltip>
@@ -1306,7 +1490,7 @@ defineExpose({
 
         <!-- 3. 底部输入卡片 (默认多层柔和深阴影，底色与主页完全统一) -->
         <div
-          class="sticky bottom-0 w-full max-w-3xl mx-auto px-4 pt-1 bg-gradient-to-t from-[#f8f9fa] via-[#f8f9fa]/90 to-transparent dark:from-background dark:via-background/90 shrink-0"
+          class="sticky bottom-0 w-full max-w-4xl 2xl:max-w-5xl mx-auto px-4 pt-1 bg-gradient-to-t from-[#f8f9fa] via-[#f8f9fa]/90 to-transparent dark:from-background dark:via-background/90 shrink-0"
           style="padding-bottom: max(1rem, calc(1rem + env(safe-area-inset-bottom, 0px)));"
         >
           <div class="relative rounded-[26px] border border-border/80 dark:border-border/60 bg-card/95 dark:bg-card/80 backdrop-blur-md shadow-xl shadow-black/8 dark:shadow-[0_12px_36px_rgba(0,0,0,0.4)] focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-primary/10 transition-all p-3 sm:p-3.5 flex flex-col gap-2">
@@ -1379,6 +1563,28 @@ defineExpose({
                   <TooltipContent side="top">上传附件 / 图片</TooltipContent>
                 </Tooltip>
                 <input ref="fileInputRef" type="file" hidden @change="onFileSelect" />
+
+                <!-- 自动检索个人知识库开关 (轻量免依赖 RAG) -->
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <button
+                      type="button"
+                      class="h-7 sm:h-8 px-2 rounded-full flex items-center gap-1 text-xs transition-colors cursor-pointer"
+                      :class="
+                        autoKnowledgeSearch
+                          ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                          : 'text-muted-foreground hover:text-foreground hover:bg-accent/80'
+                      "
+                      @click="toggleAutoKnowledgeSearch"
+                    >
+                      <BookOpen class="size-3.5" />
+                      <span class="text-[11px] font-medium hidden sm:inline">知识库</span>
+                    </button>
+                  </TooltipTrigger>
+                  <TooltipContent side="top">
+                    {{ autoKnowledgeSearch ? '已开启：自动检索我的笔记与书签' : '开启后提问时自动检索个人笔记与书签' }}
+                  </TooltipContent>
+                </Tooltip>
 
                 <!-- @ 引用我的笔记上下文 -->
                 <Popover v-model:open="notePickerOpen">

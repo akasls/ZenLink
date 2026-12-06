@@ -132,12 +132,6 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_audit_logs_created ON audit_logs(id DESC);"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS note_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS software_categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, icon TEXT NOT NULL DEFAULT 'AppWindow', sort_order INTEGER NOT NULL DEFAULT 0, is_private INTEGER NOT NULL DEFAULT 0, parent_id INTEGER DEFAULT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (parent_id) REFERENCES software_categories(id) ON DELETE SET NULL);"); } catch {}
-  try { db.run("ALTER TABLE software_categories ADD COLUMN parent_id INTEGER DEFAULT NULL;"); } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_categories_sort ON software_categories(is_private, sort_order ASC, id ASC);"); } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_categories_parent ON software_categories(parent_id);"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS software_items (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, summary TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', platforms TEXT NOT NULL DEFAULT '[\"pc\"]', category_id INTEGER, icon TEXT NOT NULL DEFAULT '', url TEXT NOT NULL DEFAULT '', links TEXT NOT NULL DEFAULT '[]', images TEXT NOT NULL DEFAULT '[]', tags TEXT NOT NULL DEFAULT '[]', is_private INTEGER NOT NULL DEFAULT 0, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (category_id) REFERENCES software_categories(id) ON DELETE SET NULL);"); } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_software_items_query ON software_items(is_private, category_id, sort_order ASC, created_at DESC);"); } catch {}
   try { db.run("ALTER TABLE image_host_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_deleted ON image_host_items(deleted_at);"); } catch {}
   try { db.run("ALTER TABLE clipboard_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
@@ -145,114 +139,12 @@ export async function initDatabase(): Promise<void> {
   try { db.run("ALTER TABLE clipboard_items ADD COLUMN share_password TEXT DEFAULT NULL;"); } catch {}
   try { db.run("ALTER TABLE clipboard_items ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]';"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_deleted ON clipboard_items(deleted_at);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_active_created ON clipboard_items(deleted_at, is_pinned DESC, created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_expires ON clipboard_items(expires_at) WHERE expires_at IS NOT NULL;"); } catch {}
   try { db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_clipboard_share_code ON clipboard_items(share_code) WHERE share_code IS NOT NULL;"); } catch {}
-
-  // 首次初始化默认软件推荐分类（一级：Windows / iOS / 安卓 / 浏览器插件 + 对应实用二级分类；仅执行一次，用户修改/删除后不会重复重建）
-  try {
-    const flagV2Res = db.exec("SELECT value FROM system_settings WHERE key = 'software_categories_seeded_v2'");
-    const alreadySeededV2 =
-      flagV2Res.length > 0 && flagV2Res[0].values.length > 0 && flagV2Res[0].values[0][0] === 'true';
-
-    if (!alreadySeededV2) {
-      const catRowsRes = db.exec('SELECT id, name, parent_id FROM software_categories');
-      const catRows = catRowsRes.length > 0 ? catRowsRes[0].values : [];
-      const itemCountRes = db.exec('SELECT COUNT(*) FROM software_items');
-      const itemCount = itemCountRes.length > 0 ? Number(itemCountRes[0].values[0][0] || 0) : 0;
-
-      const legacyDefaultNames = new Set([
-        '效率办公',
-        '系统工具',
-        '开发编程',
-        '影音娱乐',
-        '网络工具',
-        '设计创意',
-        '安全隐私',
-        '其他精选',
-      ]);
-      const isUntouchedLegacyDefaults =
-        catRows.length > 0 &&
-        itemCount === 0 &&
-        catRows.every((r) => r[2] === null && legacyDefaultNames.has(String(r[1] || '')));
-
-      if (catRows.length === 0 || isUntouchedLegacyDefaults) {
-        if (isUntouchedLegacyDefaults) {
-          db.run('DELETE FROM software_categories');
-        }
-        const defaultSoftwareTree: Array<{
-          name: string;
-          icon: string;
-          children: Array<[string, string]>;
-        }> = [
-          {
-            name: 'Windows',
-            icon: 'Monitor',
-            children: [
-              ['效率办公', 'Briefcase'],
-              ['系统工具', 'Wrench'],
-              ['影音娱乐', 'PlayCircle'],
-              ['开发编程', 'Code'],
-              ['网络代理', 'Globe'],
-              ['设计创意', 'Palette'],
-            ],
-          },
-          {
-            name: 'iOS',
-            icon: 'Tablet',
-            children: [
-              ['效率工具', 'Sparkles'],
-              ['影音阅读', 'PlayCircle'],
-              ['网络代理', 'Globe'],
-              ['实用精选', 'Star'],
-            ],
-          },
-          {
-            name: '安卓',
-            icon: 'Smartphone',
-            children: [
-              ['效率工具', 'Sparkles'],
-              ['影音阅读', 'PlayCircle'],
-              ['网络代理', 'Globe'],
-              ['系统增强', 'Wrench'],
-            ],
-          },
-          {
-            name: '浏览器插件',
-            icon: 'Puzzle',
-            children: [
-              ['效率增强', 'Zap'],
-              ['开发调试', 'Code'],
-              ['隐私安全', 'ShieldCheck'],
-              ['视觉阅读', 'BookOpen'],
-            ],
-          },
-        ];
-
-        defaultSoftwareTree.forEach((top, topIdx) => {
-          db.run(
-            'INSERT INTO software_categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, 0, NULL)',
-            [top.name, top.icon, topIdx + 1]
-          );
-          const idRes = db.exec('SELECT last_insert_rowid()');
-          const parentId = idRes.length > 0 ? Number(idRes[0].values[0][0]) : 0;
-          if (parentId > 0) {
-            top.children.forEach(([subName, subIcon], subIdx) => {
-              db.run(
-                'INSERT INTO software_categories (name, icon, sort_order, is_private, parent_id) VALUES (?, ?, ?, 0, ?)',
-                [subName, subIcon, subIdx + 1, parentId]
-              );
-            });
-          }
-        });
-      }
-
-      db.run(
-        "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('software_categories_seeded', 'true')"
-      );
-      db.run(
-        "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('software_categories_seeded_v2', 'true')"
-      );
-    }
-  } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_active_perf ON bookmarks(deleted_at, is_private, category_id, sort_order ASC, created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_active_list ON notes(deleted_at, is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_active_created ON image_host_items(deleted_at, created_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);

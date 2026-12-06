@@ -1,6 +1,9 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import crypto from 'crypto';
+import { promisify } from 'util';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 function safeTimingCompare(a: string, b: string): boolean {
   const bufA = Buffer.from(a);
@@ -13,15 +16,15 @@ function safeTimingCompare(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function verifySharePassword(stored: string, input: string): boolean {
+async function verifySharePassword(stored: string, input: string): Promise<boolean> {
   const cleanStored = stored.trim();
   const cleanInput = input.trim();
   if (cleanStored.startsWith('$scrypt$')) {
     const parts = cleanStored.split('$');
     if (parts.length !== 4) return false;
     const [, , salt, expectedHex] = parts;
-    const derivedHex = crypto.scryptSync(cleanInput, salt, 32).toString('hex');
-    return safeTimingCompare(expectedHex, derivedHex);
+    const derived = (await scryptAsync(cleanInput, salt, 32)) as Buffer;
+    return safeTimingCompare(expectedHex, derived.toString('hex'));
   }
   return safeTimingCompare(cleanStored, cleanInput);
 }
@@ -200,7 +203,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     }
 
     const inputPassword = typeof password === 'string' ? password : String(password ?? '');
-    if (noteShare.password && !verifySharePassword(noteShare.password, inputPassword)) {
+    if (noteShare.password && !(await verifySharePassword(noteShare.password, inputPassword))) {
       const rec = shareVerifyAttempts.get(rateLimitKey) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
       rec.count += 1;
       rec.lastAttempt = nowTime;

@@ -2,19 +2,34 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 
 export default async function categoryRoutes(fastify: FastifyInstance): Promise<void> {
+  // 分类列表版本化内存热缓存
+  let cachedCatVersion = -1;
+  const categoryListHotCache = new Map<'auth' | 'public', any[]>();
+
   // --- 获取分类列表 ---
 
   fastify.get('/api/categories', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
-    const etag = buildWeakEtag('categories', user ? 'auth' : 'public');
+    const scopeKey: 'auth' | 'public' = user ? 'auth' : 'public';
+    const etag = buildWeakEtag('categories', scopeKey);
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
     reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
     if (request.headers['if-none-match'] === etag) {
       return reply.status(304).send();
+    }
+
+    const ver = getCacheVersion('categories');
+    if (cachedCatVersion !== ver) {
+      categoryListHotCache.clear();
+      cachedCatVersion = ver;
+    }
+    const cached = categoryListHotCache.get(scopeKey);
+    if (cached) {
+      return { categories: cached };
     }
 
     let sql = 'SELECT c.* FROM categories c';
@@ -24,6 +39,7 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     sql += ' ORDER BY c.sort_order ASC, c.created_at ASC';
 
     const categories = dbHelper.all(sql);
+    categoryListHotCache.set(scopeKey, categories);
     return { categories };
   });
 

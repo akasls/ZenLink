@@ -213,6 +213,11 @@ const lucideByName: Record<string, Component> = {
   Pencil, Plus, Minus, Check,
   X, Info, HelpCircle, AlertTriangle,
   Puzzle, PlayCircle, ShieldCheck, AppWindow,
+  // 兼容旧版 Element Plus 图标命名
+  VideoPlay: PlayCircle,
+  Tools: Wrench,
+  Picture: Image,
+  Position: Send,
 };
 
 /**

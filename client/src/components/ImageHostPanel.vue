@@ -6,7 +6,10 @@ import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { ScrollArea } from '@/components/ui/scroll-area';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
 import {
   Select,
   SelectContent,
@@ -40,6 +43,8 @@ import {
   X,
   RotateCcw,
   Recycle,
+  SlidersHorizontal,
+  ShieldCheck,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -63,6 +68,32 @@ const emit = defineEmits<{
 }>();
 
 const profiles = ref<ImgbedProfile[]>([]);
+
+const COMPRESS_STORAGE_KEY = 'zenlink_imgbed_compress_v1';
+function loadCompressConfig(): ImageCompressOptions {
+  try {
+    const raw = localStorage.getItem(COMPRESS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
+        quality: [0.75, 0.85, 0.92].includes(Number(parsed.quality)) ? Number(parsed.quality) : 0.85,
+        maxDimension: [0, 1280, 1600, 2048].includes(Number(parsed.maxDimension)) ? Number(parsed.maxDimension) : 2048,
+      };
+    }
+  } catch {}
+  return { enabled: true, quality: 0.85, maxDimension: 2048 };
+}
+const compressCfg = ref<ImageCompressOptions>(loadCompressConfig());
+watch(
+  compressCfg,
+  (val) => {
+    try {
+      localStorage.setItem(COMPRESS_STORAGE_KEY, JSON.stringify(val));
+    } catch {}
+  },
+  { deep: true }
+);
 const profilesLoaded = ref(false);
 const categories = ref<ImgbedCategory[]>([]);
 const totalCount = ref(0);
@@ -397,13 +428,27 @@ async function uploadFiles(fileList: File[] | FileList) {
 
   let okCount = 0;
   let last: ImgbedItem | null = null;
+  let totalOrigBytes = 0;
+  let totalFinalBytes = 0;
+  let compressedCount = 0;
 
   try {
     for (let i = 0; i < files.length; i++) {
-      const f = files[i];
+      const rawFile = files[i];
+      let fileToUpload = rawFile;
+      if (compressCfg.value.enabled && rawFile.type.startsWith('image/')) {
+        uploadText.value = `正在压缩处理 (${i + 1}/${files.length})...`;
+        const res = await compressImageToWebp(rawFile, compressCfg.value);
+        fileToUpload = res.file;
+        if (res.processed) {
+          compressedCount++;
+          totalOrigBytes += res.originalBytes;
+          totalFinalBytes += res.finalBytes;
+        }
+      }
       uploadText.value = `正在上传 (${i + 1}/${files.length})...`;
       try {
-        const { data } = await imgbedApi.upload(f, { categoryId: targetCatId });
+        const { data } = await imgbedApi.upload(fileToUpload, { categoryId: targetCatId });
         if (data?.item) {
           okCount++;
           last = data.item;
@@ -412,13 +457,22 @@ async function uploadFiles(fileList: File[] | FileList) {
           }
         }
       } catch (err: any) {
-        toast.error(`${f.name}: ${err?.response?.data?.error || '上传失败'}`);
+        toast.error(`${rawFile.name}: ${err?.response?.data?.error || '上传失败'}`);
       }
     }
 
     if (last) {
       const synced = last.replicas?.length || 1;
-      toast.success(okCount > 1 ? `已上传 ${okCount} 个文件` : `上传成功（已同步 ${synced} 个渠道）`);
+      let compressHint = '';
+      if (compressedCount > 0 && totalOrigBytes > 0) {
+        const savedPct = Math.round(((totalOrigBytes - totalFinalBytes) / totalOrigBytes) * 100);
+        compressHint = savedPct > 0 ? ` · WebP 压缩节省 ${savedPct}%` : ' · 已转 WebP 并清除 EXIF';
+      }
+      toast.success(
+        okCount > 1
+          ? `已上传 ${okCount} 个文件${compressHint}`
+          : `上传成功（已同步 ${synced} 个渠道${compressHint}）`
+      );
       await Promise.all([loadCategories(), loadItems()]);
       // 自动弹出预览弹窗，方便用户直接复制本站容灾链接或归类
       const refreshed = items.value.find((it) => it.id === last!.id);
@@ -831,6 +885,74 @@ onUnmounted(() => {
             <Loader2 class="h-3.5 w-3.5 animate-spin" />
             <span>{{ uploadText }}</span>
           </div>
+
+          <!-- 客户端 WebP 压缩与 EXIF 清理设置 -->
+          <Popover>
+            <PopoverTrigger as-child>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-8 px-2 rounded-lg text-xs gap-1 cursor-pointer"
+                :class="compressCfg.enabled ? 'text-primary bg-primary/10 hover:bg-primary/15' : 'text-muted-foreground hover:text-foreground'"
+                title="上传前压缩转 WebP 与清除 EXIF 设置"
+              >
+                <SlidersHorizontal class="size-3.5" />
+                <span class="hidden sm:inline">{{ compressCfg.enabled ? 'WebP 压缩' : '原图直传' }}</span>
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" class="w-72 p-3.5 space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <div class="space-y-0.5">
+                  <div class="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                    <ShieldCheck class="size-3.5 text-primary" />
+                    <span>自动压缩转 WebP &amp; 清除 EXIF</span>
+                  </div>
+                  <p class="text-[11px] text-muted-foreground m-0">本地重绘抹除 GPS/相机信息，自动跳过 GIF 与视频</p>
+                </div>
+                <Switch
+                  :checked="compressCfg.enabled"
+                  @update:checked="(v: boolean) => { compressCfg.enabled = Boolean(v); }"
+                />
+              </div>
+
+              <div v-if="compressCfg.enabled" class="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
+                <div class="space-y-1">
+                  <label class="text-[11px] text-muted-foreground">压缩画质</label>
+                  <Select
+                    :model-value="String(compressCfg.quality)"
+                    @update:model-value="(v) => { compressCfg.quality = Number(v); }"
+                  >
+                    <SelectTrigger class="h-7 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0.92">92% 高画质</SelectItem>
+                      <SelectItem value="0.85">85% 均衡</SelectItem>
+                      <SelectItem value="0.75">75% 省流</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div class="space-y-1">
+                  <label class="text-[11px] text-muted-foreground">最大边长</label>
+                  <Select
+                    :model-value="String(compressCfg.maxDimension)"
+                    @update:model-value="(v) => { compressCfg.maxDimension = Number(v); }"
+                  >
+                    <SelectTrigger class="h-7 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="0">保持原尺寸</SelectItem>
+                      <SelectItem value="2048">2048 px</SelectItem>
+                      <SelectItem value="1600">1600 px</SelectItem>
+                      <SelectItem value="1280">1280 px</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+
           <Tooltip v-if="items.length > 0">
             <TooltipTrigger as-child>
               <Button
@@ -861,7 +983,7 @@ onUnmounted(() => {
       </template>
     </div>
 
-    <div class="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
 
       <!-- 清爽图片网格 -->
       <div v-if="loading && !items.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
@@ -882,7 +1004,7 @@ onUnmounted(() => {
         </span>
       </div>
 
-      <div v-else class="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+      <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
         <div
           v-for="(item, idx) in items"
           :key="item.id"
@@ -911,6 +1033,7 @@ onUnmounted(() => {
               :src="getMediaSrc(item)"
               :alt="item.filename"
               loading="lazy"
+              decoding="async"
               class="h-full w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
               @error="onMediaError(item)"
             />

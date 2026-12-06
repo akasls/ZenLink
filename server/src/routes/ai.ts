@@ -141,7 +141,179 @@ const aiChatRequestSchema = z.object({
     .default([]),
   scene: z.string().max(50).optional(),
   note_ids: z.array(z.number().int().positive()).max(5).optional().default([]),
+  auto_knowledge_search: z.boolean().optional().default(false),
 });
+
+interface KnowledgeSourceItem {
+  type: 'note' | 'bookmark';
+  id: number;
+  title: string;
+  url?: string;
+}
+
+function escapeSqlLike(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+const KB_STOP_WORDS = new Set([
+  '请问', '帮我', '一下', '怎么', '如何', '什么', '为什么', '有没有', '关于', '以及', '可以', '给我', '总结', '查找', '搜索', '检索', '知识库', '笔记', '书签', 'the', 'and', 'for', 'with', 'how', 'what', 'why', 'about',
+]);
+
+function extractKnowledgeKeywords(message: string): string[] {
+  const clean = String(message || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .trim();
+  if (!clean) return [];
+
+  const tokens = clean
+    .split(/[\s,，。！？?!;；:：()（）\[\]【】"'“”‘’/\\|<>《》+-]+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && t.length <= 40 && !KB_STOP_WORDS.has(t.toLowerCase()));
+
+  const deduped: string[] = [];
+  for (const t of tokens) {
+    const low = t.toLowerCase();
+    if (!deduped.some((x) => x.toLowerCase() === low)) {
+      deduped.push(t);
+    }
+    if (deduped.length >= 5) break;
+  }
+
+  // 对纯中文无空格长问句兜底提取 2~4 字核心词段
+  if (deduped.length === 1 && deduped[0].length > 12) {
+    const raw = deduped[0];
+    const subParts = raw
+      .split(/(?:怎么|如何|什么|为什么|有没有|关于|帮我|请问|一下|的|吗|呢|了|是|在|里|中)/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 2 && s.length <= 20 && !KB_STOP_WORDS.has(s.toLowerCase()));
+    if (subParts.length > 0) {
+      return Array.from(new Set(subParts)).slice(0, 5);
+    }
+    return [raw.slice(0, 12)];
+  }
+  return deduped;
+}
+
+function buildFocusedSnippet(rawText: string, keywords: string[], maxLen = 1400): string {
+  const text = String(rawText || '').trim();
+  if (text.length <= maxLen) return text;
+  const lower = text.toLowerCase();
+  let bestPos = -1;
+  for (const kw of keywords) {
+    const idx = lower.indexOf(kw.toLowerCase());
+    if (idx !== -1 && (bestPos === -1 || idx < bestPos)) {
+      bestPos = idx;
+    }
+  }
+  if (bestPos <= 200) return text.slice(0, maxLen) + '…';
+  const start = Math.max(0, bestPos - 240);
+  const end = Math.min(text.length, start + maxLen);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
+function retrievePersonalKnowledgeContext(
+  message: string,
+  excludeNoteIds: number[]
+): { contextBlock: string; sources: KnowledgeSourceItem[] } {
+  const keywords = extractKnowledgeKeywords(message);
+  if (keywords.length === 0) return { contextBlock: '', sources: [] };
+
+  const noteConds: string[] = [];
+  const noteParams: any[] = [];
+  for (const kw of keywords) {
+    const pat = `%${escapeSqlLike(kw)}%`;
+    noteConds.push("(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')");
+    noteParams.push(pat, pat, pat);
+  }
+  const excludeSet = new Set(excludeNoteIds);
+  const candidateNotes = dbHelper.all(
+    `SELECT id, title, content, tags, updated_at
+       FROM notes
+      WHERE deleted_at IS NULL AND (${noteConds.join(' OR ')})
+      ORDER BY is_pinned DESC, updated_at DESC
+      LIMIT 20`,
+    noteParams
+  ) as Array<{ id: number; title: string; content: string; tags: string; updated_at: string }>;
+
+  const scoredNotes = candidateNotes
+    .filter((n) => !excludeSet.has(n.id))
+    .map((n) => {
+      const titleLow = String(n.title || '').toLowerCase();
+      const tagsLow = String(n.tags || '').toLowerCase();
+      const contentLow = String(n.content || '').toLowerCase();
+      let score = 0;
+      for (const kw of keywords) {
+        const k = kw.toLowerCase();
+        if (titleLow.includes(k)) score += 6;
+        if (tagsLow.includes(k)) score += 4;
+        if (contentLow.includes(k)) score += 2;
+      }
+      return { note: n, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4);
+
+  const bmConds: string[] = [];
+  const bmParams: any[] = [];
+  for (const kw of keywords) {
+    const pat = `%${escapeSqlLike(kw)}%`;
+    bmConds.push("(title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\')");
+    bmParams.push(pat, pat, pat);
+  }
+  const candidateBookmarks = dbHelper.all(
+    `SELECT id, title, url, description
+       FROM bookmarks
+      WHERE deleted_at IS NULL AND (${bmConds.join(' OR ')})
+      ORDER BY sort_order ASC, id DESC
+      LIMIT 16`,
+    bmParams
+  ) as Array<{ id: number; title: string; url: string; description: string }>;
+
+  const scoredBookmarks = candidateBookmarks
+    .map((b) => {
+      const titleLow = String(b.title || '').toLowerCase();
+      const descLow = String(b.description || '').toLowerCase();
+      const urlLow = String(b.url || '').toLowerCase();
+      let score = 0;
+      for (const kw of keywords) {
+        const k = kw.toLowerCase();
+        if (titleLow.includes(k)) score += 5;
+        if (descLow.includes(k)) score += 3;
+        if (urlLow.includes(k)) score += 2;
+      }
+      return { bm: b, score };
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4);
+
+  const sources: KnowledgeSourceItem[] = [];
+  const blocks: string[] = [];
+  let budget = 7500;
+
+  for (const { note } of scoredNotes) {
+    if (budget <= 0) break;
+    const snippet = buildFocusedSnippet(note.content || '', keywords, Math.min(1500, budget));
+    budget -= snippet.length;
+    sources.push({ type: 'note', id: note.id, title: note.title || '未命名笔记' });
+    blocks.push(`### [个人笔记 #${note.id}] 《${note.title || '未命名笔记'}》\n${snippet}`);
+  }
+
+  if (scoredBookmarks.length > 0) {
+    const bmLines = scoredBookmarks.map(({ bm }) => {
+      sources.push({ type: 'bookmark', id: bm.id, title: bm.title || bm.url, url: bm.url });
+      const desc = bm.description ? ` — ${String(bm.description).slice(0, 120)}` : '';
+      return `- [${bm.title || bm.url}](${bm.url})${desc}`;
+    });
+    blocks.push(`### [个人书签收藏]\n${bmLines.join('\n')}`);
+  }
+
+  if (blocks.length === 0) return { contextBlock: '', sources: [] };
+  const contextBlock = `\n\n[自动检索到的用户个人知识库上下文（如与问题相关请优先参考并说明出处，若不相关可忽略）]\n${blocks.join('\n\n---\n\n')}`;
+  return { contextBlock, sources };
+}
 
 const aiWritingRequestSchema = z.object({
   action: z.string().max(50).optional().default('continue'),
@@ -655,6 +827,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       history: clientHistory,
       scene,
       note_ids,
+      auto_knowledge_search,
     } = body;
 
     if (!message.trim()) {
@@ -745,6 +918,16 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       }
     }
 
+    // 轻量免依赖个人知识库自动检索（RAG）：按关键词召回 Top 笔记片段与书签注入上下文
+    let knowledgeSources: KnowledgeSourceItem[] = [];
+    if (auto_knowledge_search) {
+      const kb = retrievePersonalKnowledgeContext(message, Array.isArray(note_ids) ? note_ids : []);
+      if (kb.contextBlock) {
+        systemPrompt += kb.contextBlock;
+        knowledgeSources = kb.sources;
+      }
+    }
+
     let messages: any[] = [];
     if (is_private) {
       const hist = Array.isArray(clientHistory) ? clientHistory.slice(-20) : [];
@@ -769,6 +952,9 @@ export default async function aiRoutes(fastify: FastifyInstance) {
 
     // 继承 CORS 与安全标头并建立 SSE 双向流
     initSseResponse(request, reply);
+    if (knowledgeSources.length > 0) {
+      safeSseWrite(reply, `data: ${JSON.stringify({ conversation_id, knowledge_sources: knowledgeSources })}\n\n`);
+    }
     let clientClosed = false;
     const upstreamAbortController = new AbortController();
     request.raw.on('close', () => {

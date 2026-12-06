@@ -4,9 +4,10 @@ import { backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Clock, Download, Trash2, Play, Loader2, HardDrive } from 'lucide-vue-next';
+import { Clock, Download, Trash2, Play, Loader2, HardDrive, Cloud, CheckCircle2 } from 'lucide-vue-next';
 
 interface SnapshotItem {
   filename: string;
@@ -24,6 +25,15 @@ const keepCount = ref('5');
 const target = ref<'local' | 'r2' | 'both'>('local');
 const lastRunAt = ref<string | null>(null);
 const snapshots = ref<SnapshotItem[]>([]);
+
+// WebDAV 云端异地同步配置
+const webdavEnabled = ref(false);
+const webdavUrl = ref('');
+const webdavUsername = ref('');
+const webdavPassword = ref('');
+const webdavDir = ref('zenlink-backups');
+const webdavHasPassword = ref(false);
+const testingWebdav = ref(false);
 
 function formatSize(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
@@ -49,6 +59,12 @@ async function loadAutoBackup() {
       keepCount.value = String(data.settings.keepCount || 5);
       target.value = data.settings.target || 'local';
       lastRunAt.value = data.settings.lastRunAt || null;
+      webdavEnabled.value = Boolean(data.settings.webdavEnabled);
+      webdavUrl.value = data.settings.webdavUrl || '';
+      webdavUsername.value = data.settings.webdavUsername || '';
+      webdavDir.value = data.settings.webdavDir || 'zenlink-backups';
+      webdavHasPassword.value = Boolean(data.settings.webdavHasPassword);
+      webdavPassword.value = '';
     }
     snapshots.value = data?.snapshots || [];
   } catch (err: any) {
@@ -58,7 +74,13 @@ async function loadAutoBackup() {
   }
 }
 
-async function saveAutoBackup(overrides?: Partial<{ enabled: boolean; intervalDays: number; keepCount: number; target: 'local' | 'r2' | 'both' }>) {
+async function saveAutoBackup(overrides?: Partial<{
+  enabled: boolean;
+  intervalDays: number;
+  keepCount: number;
+  target: 'local' | 'r2' | 'both';
+  webdavEnabled: boolean;
+}>) {
   saving.value = true;
   try {
     const payload = {
@@ -66,6 +88,11 @@ async function saveAutoBackup(overrides?: Partial<{ enabled: boolean; intervalDa
       intervalDays: overrides?.intervalDays ?? (Number(intervalDays.value) || 7),
       keepCount: overrides?.keepCount ?? (Number(keepCount.value) || 5),
       target: overrides?.target ?? target.value,
+      webdavEnabled: overrides?.webdavEnabled ?? webdavEnabled.value,
+      webdavUrl: webdavUrl.value.trim(),
+      webdavUsername: webdavUsername.value.trim(),
+      webdavDir: webdavDir.value.trim() || 'zenlink-backups',
+      ...(webdavPassword.value ? { webdavPassword: webdavPassword.value } : {}),
     };
     const { data } = await backupApi.saveAutoSettings(payload);
     if (data?.settings) {
@@ -74,6 +101,12 @@ async function saveAutoBackup(overrides?: Partial<{ enabled: boolean; intervalDa
       keepCount.value = String(data.settings.keepCount);
       target.value = data.settings.target;
       lastRunAt.value = data.settings.lastRunAt;
+      webdavEnabled.value = Boolean(data.settings.webdavEnabled);
+      webdavUrl.value = data.settings.webdavUrl || '';
+      webdavUsername.value = data.settings.webdavUsername || '';
+      webdavDir.value = data.settings.webdavDir || 'zenlink-backups';
+      webdavHasPassword.value = Boolean(data.settings.webdavHasPassword);
+      webdavPassword.value = '';
     }
     snapshots.value = data?.snapshots || snapshots.value;
     toast.success('自动备份策略已保存');
@@ -84,6 +117,26 @@ async function saveAutoBackup(overrides?: Partial<{ enabled: boolean; intervalDa
   }
 }
 
+async function handleTestWebDav() {
+  if (!webdavUrl.value.trim()) {
+    toast.error('请先填写 WebDAV 服务地址');
+    return;
+  }
+  testingWebdav.value = true;
+  try {
+    await backupApi.testWebDav({
+      webdavUrl: webdavUrl.value.trim(),
+      webdavUsername: webdavUsername.value.trim(),
+      webdavPassword: webdavPassword.value || undefined,
+    });
+    toast.success('WebDAV 连接与鉴权测试通过');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || 'WebDAV 测试连接失败');
+  } finally {
+    testingWebdav.value = false;
+  }
+}
+
 async function handleRunNow() {
   running.value = true;
   try {
@@ -91,7 +144,11 @@ async function handleRunNow() {
     if (data?.settings) lastRunAt.value = data.settings.lastRunAt;
     snapshots.value = data?.snapshots || [];
     const r = data?.result;
-    const dest = [r?.savedLocal ? '本机' : '', r?.uploadedR2Key ? 'R2' : ''].filter(Boolean).join(' + ');
+    const dest = [
+      r?.savedLocal ? '本机' : '',
+      r?.uploadedR2Key ? 'R2' : '',
+      r?.uploadedWebDavPath ? 'WebDAV' : '',
+    ].filter(Boolean).join(' + ');
     toast.success(`快照已生成 (${formatSize(r?.size || 0)} · ${dest || '完成'})`);
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '立即备份失败');
@@ -203,6 +260,81 @@ onMounted(loadAutoBackup);
             <SelectItem value="both">本机 + Cloudflare R2 双备份</SelectItem>
           </SelectContent>
         </Select>
+      </div>
+    </div>
+
+    <!-- WebDAV 云端异地同步（坚果云 / Alist / Nextcloud / 群晖） -->
+    <div class="rounded-lg border border-border/70 bg-background/80 p-3 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+          <Cloud class="size-3.5 text-primary shrink-0" />
+          <span>同时同步到 WebDAV（坚果云 / Alist / Nextcloud）</span>
+        </div>
+        <Switch
+          :checked="webdavEnabled"
+          :disabled="saving || loading"
+          @update:checked="(v: boolean) => { webdavEnabled = Boolean(v); saveAutoBackup({ webdavEnabled: Boolean(v) }); }"
+        />
+      </div>
+
+      <div v-if="webdavEnabled" class="space-y-2.5 pt-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="space-y-1">
+            <label class="text-[11px] text-muted-foreground">WebDAV 服务地址</label>
+            <Input
+              v-model="webdavUrl"
+              placeholder="https://dav.jianguoyun.com/dav/"
+              class="h-8 text-xs font-mono"
+            />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] text-muted-foreground">远端备份目录</label>
+            <Input
+              v-model="webdavDir"
+              placeholder="zenlink-backups"
+              class="h-8 text-xs font-mono"
+            />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] text-muted-foreground">账号 / 用户名</label>
+            <Input
+              v-model="webdavUsername"
+              placeholder="your@email.com"
+              class="h-8 text-xs"
+            />
+          </div>
+          <div class="space-y-1">
+            <label class="text-[11px] text-muted-foreground">密码 / 应用专用密码</label>
+            <Input
+              v-model="webdavPassword"
+              type="password"
+              :placeholder="webdavHasPassword ? '已安全保存，留空保持不变' : '输入 WebDAV 密码'"
+              class="h-8 text-xs"
+            />
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+            :disabled="testingWebdav || !webdavUrl.trim()"
+            @click="handleTestWebDav"
+          >
+            <Loader2 v-if="testingWebdav" class="size-3 animate-spin" />
+            <CheckCircle2 v-else class="size-3" />
+            <span>测试连通性</span>
+          </Button>
+          <Button
+            size="sm"
+            class="h-7 px-3 text-xs cursor-pointer"
+            :disabled="saving"
+            @click="saveAutoBackup()"
+          >
+            <Loader2 v-if="saving" class="size-3 animate-spin mr-1" />
+            <span>保存 WebDAV 配置</span>
+          </Button>
+        </div>
       </div>
     </div>
 

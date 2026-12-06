@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
+import { promisify } from 'util';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
@@ -8,12 +9,14 @@ import { isSafeUrl } from '../services/meta-scraper.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, createReadStream, statSync } from 'fs';
+import { existsSync, mkdirSync, createReadStream, promises as fsPromises } from 'fs';
 
-function hashSharePassword(pwd: string): string {
+const scryptAsync = promisify(crypto.scrypt);
+
+async function hashSharePassword(pwd: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(pwd, salt, 32).toString('hex');
-  return `$scrypt$${salt}$${derived}`;
+  const derived = (await scryptAsync(pwd, salt, 32)) as Buffer;
+  return `$scrypt$${salt}$${derived.toString('hex')}`;
 }
 
 function isShareActive(expiresAt: string | null | undefined): boolean {
@@ -427,6 +430,143 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { note: { ...note, tags: parsedTags } };
   });
 
+  const importMarkdownSchema = z.object({
+    categoryId: z.number().int().positive().optional().nullable(),
+    files: z
+      .array(
+        z.object({
+          filename: z.string().trim().min(1).max(200),
+          content: z.string().max(500000),
+        })
+      )
+      .min(1, '请至少选择一个 Markdown 文件')
+      .max(100, '单次最多批量导入 100 篇笔记'),
+  });
+
+  function parseMarkdownFrontmatter(
+    raw: string,
+    fallbackFilename: string
+  ): { title: string; tags: string[]; content: string } {
+    let body = String(raw || '').replace(/^\uFEFF/, '');
+    let fmTitle = '';
+    const fmTags: string[] = [];
+
+    const fmMatch = body.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+    if (fmMatch) {
+      const fmBlock = fmMatch[1];
+      body = body.slice(fmMatch[0].length);
+      const lines = fmBlock.split(/\r?\n/);
+      let inTagsList = false;
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line || line.startsWith('#')) continue;
+        if (inTagsList) {
+          const itemMatch = line.match(/^-\s+(.+)$/);
+          if (itemMatch) {
+            const cleaned = itemMatch[1].replace(/^["'#]+|["']+$/g, '').trim();
+            if (cleaned) fmTags.push(cleaned.slice(0, 40));
+            continue;
+          }
+          inTagsList = false;
+        }
+        const kv = line.match(/^([a-zA-Z0-9_-]+)\s*:\s*(.*)$/);
+        if (!kv) continue;
+        const key = kv[1].toLowerCase();
+        const val = kv[2].trim();
+        if (key === 'title' && val) {
+          fmTitle = val.replace(/^["']|["']$/g, '').trim().slice(0, 180);
+        } else if (key === 'tags' || key === 'tag') {
+          if (!val) {
+            inTagsList = true;
+          } else if (val.startsWith('[') && val.endsWith(']')) {
+            val
+              .slice(1, -1)
+              .split(',')
+              .map((s) => s.replace(/^[\s"'#]+|[\s"']+$/g, '').trim())
+              .filter(Boolean)
+              .forEach((t) => fmTags.push(t.slice(0, 40)));
+          } else {
+            val
+              .split(/[,，]/)
+              .map((s) => s.replace(/^[\s"'#]+|[\s"']+$/g, '').trim())
+              .filter(Boolean)
+              .forEach((t) => fmTags.push(t.slice(0, 40)));
+          }
+        }
+      }
+    }
+
+    const baseTitle = fallbackFilename
+      .replace(/\.(md|markdown|txt)$/i, '')
+      .trim()
+      .slice(0, 180);
+    const h1Match = !fmTitle ? body.match(/^\s*#\s+(.{1,120})/m) : null;
+    const finalTitle = (fmTitle || (h1Match ? h1Match[1].trim() : '') || baseTitle || '未命名笔记').slice(0, 180);
+    const uniqueTags = Array.from(new Set(fmTags)).slice(0, 20);
+    return { title: finalTitle, tags: uniqueTags, content: body.trimStart() };
+  }
+
+  // 批量导入 Markdown 文件（自动解析 YAML Frontmatter 的 title 与 tags，适配 Obsidian / Typora 迁移）
+  fastify.post('/api/notes/import-markdown', { preHandler: [authenticate] }, async (request, reply) => {
+    const parsed = importMarkdownSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '导入参数无效' });
+    }
+    const { categoryId, files } = parsed.data;
+    if (categoryId) {
+      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      if (!catExists) {
+        return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+    }
+
+    const createdIds: number[] = [];
+    let skipped = 0;
+    dbHelper.transaction(() => {
+      for (const f of files) {
+        const cleanName = basename(f.filename).trim();
+        if (!cleanName) {
+          skipped++;
+          continue;
+        }
+        const meta = parseMarkdownFrontmatter(f.content, cleanName);
+        if (!meta.content.trim() && !meta.title.trim()) {
+          skipped++;
+          continue;
+        }
+        const res = dbHelper.run(
+          'INSERT INTO notes (title, content, category_id, tags) VALUES (?, ?, ?, ?)',
+          [meta.title, meta.content, categoryId || null, JSON.stringify(meta.tags)]
+        );
+        if (res.lastInsertRowid) {
+          createdIds.push(Number(res.lastInsertRowid));
+        }
+      }
+    });
+    saveDatabase();
+
+    const importedNotes = createdIds.length
+      ? dbHelper
+          .all(
+            `SELECT * FROM notes WHERE id IN (${createdIds.map(() => '?').join(',')}) ORDER BY id DESC`,
+            createdIds
+          )
+          .map((n: any) => {
+            let parsedTags: string[] = [];
+            try {
+              parsedTags = JSON.parse(n.tags || '[]');
+            } catch {}
+            return { ...n, tags: parsedTags };
+          })
+      : [];
+
+    return reply.status(201).send({
+      imported: importedNotes.length,
+      skipped,
+      notes: importedNotes,
+    });
+  });
+
   const updateNoteSchema = z.object({
     title: z.string().max(200).optional(),
     content: z.string().max(2000000).optional(),
@@ -565,7 +705,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const cleanPassword = password ? password.trim() : '';
-    const storedPassword = cleanPassword ? hashSharePassword(cleanPassword) : null;
+    const storedPassword = cleanPassword ? await hashSharePassword(cleanPassword) : null;
 
     dbHelper.run(
       'INSERT INTO note_shares (id, note_id, password, expires_at, burn_after_reading) VALUES (?, ?, ?, ?, ?)',
@@ -853,8 +993,24 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const filePath = resolve(UPLOAD_DIR, safeFile);
-    if (!filePath.startsWith(UPLOAD_DIR + sep) || !existsSync(filePath) || !statSync(filePath).isFile()) {
+    if (!filePath.startsWith(UPLOAD_DIR + sep)) {
       return reply.status(404).send({ error: '文件不存在' });
+    }
+    let fileStat;
+    try {
+      fileStat = await fsPromises.stat(filePath);
+    } catch {
+      return reply.status(404).send({ error: '文件不存在' });
+    }
+    if (!fileStat.isFile()) {
+      return reply.status(404).send({ error: '文件不存在' });
+    }
+
+    const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
+    reply.header('ETag', etag);
+    reply.header('Cache-Control', cacheHeader);
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
     }
 
     const mimeTypes: Record<string, string> = {
@@ -872,7 +1028,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const rawContentType = mimeTypes[ext] || 'application/octet-stream';
     const contentType = applyAttachmentSecurityHeaders(reply, rawContentType, ext);
     const stream = createReadStream(filePath);
-    return reply.header('Content-Type', contentType).header('Cache-Control', cacheHeader).send(stream);
+    return reply
+      .header('Content-Type', contentType)
+      .header('Content-Length', String(fileStat.size))
+      .send(stream);
   });
 
   // 下载附件文件
@@ -924,13 +1083,23 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const localFile = resolve(UPLOAD_DIR, safeFile);
-    if (!localFile.startsWith(UPLOAD_DIR + sep) || !existsSync(localFile) || !statSync(localFile).isFile()) {
+    if (!localFile.startsWith(UPLOAD_DIR + sep)) {
+      return reply.status(404).send({ error: '本地文件已被删除' });
+    }
+    let dlStat;
+    try {
+      dlStat = await fsPromises.stat(localFile);
+    } catch {
+      return reply.status(404).send({ error: '本地文件已被删除' });
+    }
+    if (!dlStat.isFile()) {
       return reply.status(404).send({ error: '本地文件已被删除' });
     }
 
     const stream = createReadStream(localFile);
     return reply
       .header('Content-Type', 'application/octet-stream')
+      .header('Content-Length', String(dlStat.size))
       .header('Content-Disposition', contentDisp)
       .header('Content-Security-Policy', "default-src 'none'; sandbox")
       .header('Cache-Control', 'private, no-cache, no-store, must-revalidate')

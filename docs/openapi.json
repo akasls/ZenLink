@@ -3,7 +3,7 @@
   "info": {
     "title": "ZenLink Open API",
     "version": "1.5.2",
-    "description": "ZenLink 开放 RESTful API：通过细粒度权限 API Key 安全操作书签、云笔记、待办订阅、图床、闪传与软件推荐六大模块。"
+    "description": "ZenLink 开放 RESTful API：通过细粒度权限 API Key 安全操作书签、云笔记、待办订阅、图床与闪传五大模块。"
   },
   "servers": [
     {
@@ -192,6 +192,61 @@
         "responses": { "201": { "description": "创建成功" } }
       }
     },
+    "/api/reminders/quick": {
+      "post": {
+        "tags": ["Reminders"],
+        "summary": "自然语言快捷新建待办或订阅 (reminders:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string", "description": "如：明天上午10点缴宽带费" },
+                  "type": { "type": "string", "enum": ["todo", "subscription"] }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/reminders/fx-rates": {
+      "get": {
+        "tags": ["Reminders"],
+        "summary": "读取订阅多币种折算汇率 (reminders:read)",
+        "responses": { "200": { "description": "汇率配置" } }
+      },
+      "put": {
+        "tags": ["Reminders"],
+        "summary": "自定义覆盖外币折算汇率 (reminders:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["overrides"],
+                "properties": {
+                  "overrides": { "type": "object", "additionalProperties": { "type": "number" } }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "保存成功" } }
+      }
+    },
+    "/api/reminders/fx-rates/refresh": {
+      "post": {
+        "tags": ["Reminders"],
+        "summary": "一键同步最新公开参考汇率 (reminders:write)",
+        "responses": { "200": { "description": "同步成功" } }
+      }
+    },
     "/api/reminders/{id}": {
       "put": {
         "tags": ["Reminders"],
@@ -241,6 +296,30 @@
         "responses": { "201": { "description": "上传成功" } }
       }
     },
+    "/api/imgbed/transfer-url": {
+      "post": {
+        "tags": ["Imgbed"],
+        "summary": "批量安全转存外链图片至图床 (imgbed:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["urls"],
+                "properties": {
+                  "urls": { "type": "array", "items": { "type": "string", "format": "uri" }, "minItems": 1, "maxItems": 20 },
+                  "referer": { "type": "string", "format": "uri" },
+                  "profileId": { "type": "string" },
+                  "categoryId": { "type": "integer", "nullable": true }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "逐项转存结果" } }
+      }
+    },
     "/api/imgbed/items/{id}": {
       "put": {
         "tags": ["Imgbed"],
@@ -284,6 +363,67 @@
         "responses": { "201": { "description": "发送成功" } }
       }
     },
+    "/api/clipboard/events": {
+      "get": {
+        "tags": ["Clipboard"],
+        "summary": "跨设备闪传实时同步 SSE 事件流 (clipboard:read)",
+        "responses": { "200": { "description": "text/event-stream 实时推送流" } }
+      }
+    },
+    "/api/clipboard/qr": {
+      "post": {
+        "tags": ["Clipboard"],
+        "summary": "生成闪传分享或文本本地二维码 DataURL (clipboard:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["text"],
+                "properties": {
+                  "text": { "type": "string", "minLength": 1, "maxLength": 1500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "PNG Base64 二维码 DataURL" } }
+      }
+    },
+    "/api/notes/import-markdown": {
+      "post": {
+        "tags": ["Notes"],
+        "summary": "批量导入 Markdown 文件并自动解析 YAML Frontmatter (notes:write)",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["files"],
+                "properties": {
+                  "categoryId": { "type": "integer", "nullable": true },
+                  "files": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "object",
+                      "required": ["filename", "content"],
+                      "properties": {
+                        "filename": { "type": "string" },
+                        "content": { "type": "string" }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "批量导入完成" } }
+      }
+    },
     "/api/clipboard/{id}": {
       "put": {
         "tags": ["Clipboard"],
@@ -296,58 +436,6 @@
         "summary": "软删除闪传 (clipboard:write)",
         "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
         "responses": { "200": { "description": "已移入回收站" } }
-      }
-    },
-    "/api/software": {
-      "get": {
-        "tags": ["Software"],
-        "summary": "获取软件推荐列表 (software:read)",
-        "parameters": [
-          { "name": "platform", "in": "query", "schema": { "type": "string", "enum": ["pc", "ios", "android", "extension"] } },
-          { "name": "categoryId", "in": "query", "schema": { "type": "string" } },
-          { "name": "q", "in": "query", "schema": { "type": "string" } }
-        ],
-        "responses": { "200": { "description": "软件列表" } }
-      },
-      "post": {
-        "tags": ["Software"],
-        "summary": "添加软件推荐 (software:write)",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": ["name", "platforms"],
-                "properties": {
-                  "name": { "type": "string" },
-                  "summary": { "type": "string" },
-                  "description": { "type": "string" },
-                  "platforms": { "type": "array", "items": { "type": "string", "enum": ["pc", "ios", "android", "extension"] } },
-                  "categoryId": { "type": "integer", "nullable": true },
-                  "url": { "type": "string", "format": "uri" },
-                  "tags": { "type": "array", "items": { "type": "string" } },
-                  "isPrivate": { "type": "boolean" }
-                }
-              }
-            }
-          }
-        },
-        "responses": { "201": { "description": "创建成功" } }
-      }
-    },
-    "/api/software/{id}": {
-      "put": {
-        "tags": ["Software"],
-        "summary": "修改软件推荐 (software:write)",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
-        "responses": { "200": { "description": "更新成功" } }
-      },
-      "delete": {
-        "tags": ["Software"],
-        "summary": "删除软件推荐 (software:write)",
-        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }],
-        "responses": { "200": { "description": "已删除" } }
       }
     }
   }

@@ -1,11 +1,11 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync, statSync, unlinkSync } from 'fs';
+import { existsSync, readdirSync, statSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
 import { resolve, sep } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
-import { isSafeUrl } from '../services/meta-scraper.js';
+import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
 import { validateR2Settings, uploadBackupSnapshotToR2 } from '../utils/s3.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
@@ -14,7 +14,6 @@ import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../service
 const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
-const SOFTWARE_DIR = resolve(DATA_DIR, 'software');
 const BACKUPS_DIR = resolve(DATA_DIR, 'backups');
 const FAVICONS_DIR = resolve(DATA_DIR, 'favicons');
 const FAVICONS_PRIVATE_DIR = resolve(DATA_DIR, 'favicons_private');
@@ -29,6 +28,7 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'site_desc',
   'site_logo',
   'default_engine',
+  'search_engines',
   'search_bg_mode',
   'search_bg_image',
   'theme_primary_color',
@@ -37,9 +37,6 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'enable_imgbed',
   'enable_reminders',
   'enable_clipboard',
-  'enable_software',
-  'software_categories_seeded',
-  'software_categories_seeded_v2',
   'sidebar_module_order',
   'trash_retention_days',
   'tg_login_enabled',
@@ -87,6 +84,11 @@ const ALLOWED_NOTIFY_KEYS = new Set([
   'bark_group',
   'bark_sound',
   'public_base_url',
+  'daily_digest_enabled',
+  'daily_digest_time',
+  'weekly_digest_enabled',
+  'weekly_digest_day',
+  'weekly_digest_time',
 ]);
 const ALLOWED_IMGBED_MIMES = new Set([
   'image/png',
@@ -191,21 +193,26 @@ function sanitizeImgbedProfileConfig(rawConfig: unknown, profileName: string): s
   return JSON.stringify(clean);
 }
 
-function collectDirectoryFiles(
+async function collectDirectoryFiles(
   dir: string,
   remainingBudget: { bytes: number },
   warnings: string[],
   label: string
-): Array<{ filename: string; base64: string }> {
+): Promise<Array<{ filename: string; base64: string }>> {
   const result: Array<{ filename: string; base64: string }> = [];
-  if (!existsSync(dir)) return result;
+  let names: string[];
+  try {
+    names = await fsPromises.readdir(dir);
+  } catch {
+    return result;
+  }
 
-  for (const name of readdirSync(dir)) {
+  for (const name of names) {
     if (!isSafeRestoreFilename(name)) continue;
     const full = resolve(dir, name);
     if (!full.startsWith(dir + sep)) continue;
     try {
-      const st = statSync(full);
+      const st = await fsPromises.stat(full);
       if (!st.isFile()) continue;
       if (st.size > MAX_SINGLE_FILE_BYTES) {
         warnings.push(`${label}/${name} 超过 15MB 已跳过嵌入备份`);
@@ -215,7 +222,7 @@ function collectDirectoryFiles(
         warnings.push(`${label}/${name} 超出单次备份文件总量上限已跳过`);
         continue;
       }
-      const buf = readFileSync(full);
+      const buf = await fsPromises.readFile(full);
       remainingBudget.bytes -= buf.length;
       result.push({ filename: name, base64: buf.toString('base64') });
     } catch {}
@@ -223,17 +230,15 @@ function collectDirectoryFiles(
   return result;
 }
 
-function restoreDirectoryFiles(
+async function restoreDirectoryFiles(
   dir: string,
   entries: Array<{ filename: string; base64: string }>,
   warnings: string[],
   label: string,
   disallowSvg = false
-): number {
+): Promise<number> {
   if (!entries.length) return 0;
-  if (!existsSync(dir)) {
-    mkdirSync(dir, { recursive: true });
-  }
+  await fsPromises.mkdir(dir, { recursive: true });
   let count = 0;
   for (const entry of entries) {
     if (!isSafeRestoreFilename(entry.filename, disallowSvg)) {
@@ -251,7 +256,7 @@ function restoreDirectoryFiles(
         warnings.push(`文件过大已跳过: ${label}/${entry.filename}`);
         continue;
       }
-      writeFileSync(target, buf, { mode: 0o644 });
+      await fsPromises.writeFile(target, buf, { mode: 0o644 });
       count++;
     } catch {
       warnings.push(`写入文件失败: ${label}/${entry.filename}`);
@@ -291,22 +296,19 @@ const fullBackupImportSchema = z.object({
     image_host_items: z.array(z.record(z.string(), z.any())).max(20000).optional().default([]),
     reminders: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
-    software_categories: z.array(z.record(z.string(), z.any())).max(500).optional().default([]),
-    software_items: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
     clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
   }),
   files: z
     .object({
       uploads: z.array(fileEntrySchema).max(2000).optional().default([]),
       imgbed: z.array(fileEntrySchema).max(2000).optional().default([]),
-      software: z.array(fileEntrySchema).max(2000).optional().default([]),
       clipboard: z.array(fileEntrySchema).max(2000).optional().default([]),
     })
     .optional()
-    .default({ uploads: [], imgbed: [], software: [], clipboard: [] }),
+    .default({ uploads: [], imgbed: [], clipboard: [] }),
 });
 
-function buildFullBackupPayload() {
+async function buildFullBackupPayload() {
   const warnings: string[] = [];
   const budget = { bytes: MAX_TOTAL_FILES_BYTES };
 
@@ -323,7 +325,9 @@ function buildFullBackupPayload() {
     version: 1,
     exportedAt: new Date().toISOString(),
     data: {
-      system_settings: dbHelper.all("SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%'"),
+      system_settings: dbHelper.all(
+        "SELECT key, value FROM system_settings WHERE key NOT LIKE 'internal_%' AND key != 'auto_backup_webdav_password'"
+      ),
       storage_settings: dbHelper.all('SELECT key, value FROM storage_settings'),
       categories: dbHelper.all(
         'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
@@ -363,12 +367,6 @@ function buildFullBackupPayload() {
         'SELECT id, type, title, notes, status, priority, due_at, remind_at, advance_days, billing_cycle, price, currency, auto_renew, notify_channels, last_notified_at, source, created_at, updated_at FROM reminders ORDER BY created_at ASC'
       ),
       reminder_notify_settings: notifyRows,
-      software_categories: dbHelper.all(
-        'SELECT id, name, icon, sort_order, is_private, parent_id, created_at, updated_at FROM software_categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
-      ),
-      software_items: dbHelper.all(
-        'SELECT id, name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at FROM software_items ORDER BY sort_order ASC, created_at DESC, id DESC'
-      ),
       clipboard_items: dbHelper.all(
         `SELECT id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
            FROM clipboard_items
@@ -378,10 +376,9 @@ function buildFullBackupPayload() {
       ),
     },
     files: {
-      uploads: collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
-      imgbed: collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
-      software: collectDirectoryFiles(SOFTWARE_DIR, budget, warnings, 'software'),
-      clipboard: collectDirectoryFiles(CLIPBOARD_DIR, budget, warnings, 'clipboard'),
+      uploads: await collectDirectoryFiles(UPLOADS_DIR, budget, warnings, 'uploads'),
+      imgbed: await collectDirectoryFiles(IMGBED_DIR, budget, warnings, 'imgbed'),
+      clipboard: await collectDirectoryFiles(CLIPBOARD_DIR, budget, warnings, 'clipboard'),
     },
     warnings,
   };
@@ -393,12 +390,165 @@ export interface AutoBackupSettings {
   keepCount: number;
   target: 'local' | 'r2' | 'both';
   lastRunAt: string | null;
+  webdavEnabled: boolean;
+  webdavUrl: string;
+  webdavUsername: string;
+  webdavDir: string;
+  webdavHasPassword: boolean;
+}
+
+function sanitizeWebDavDir(raw: unknown): string {
+  const s = String(raw || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+  if (!s) return 'zenlink-backups';
+  const segments = s
+    .split('/')
+    .map((seg) => seg.trim())
+    .filter((seg) => Boolean(seg) && seg !== '.' && seg !== '..' && !/[<>:"|?*\x00-\x1f]/.test(seg));
+  return segments.length ? segments.join('/').slice(0, 120) : 'zenlink-backups';
+}
+
+function getRawWebDavPassword(): string {
+  const row = dbHelper.get("SELECT value FROM system_settings WHERE key = 'auto_backup_webdav_password'") as
+    | { value?: string }
+    | undefined;
+  return row?.value || '';
+}
+
+function buildWebDavHeaders(username: string, password: string, extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = {
+    'User-Agent': 'ZenLink-Backup/1.0',
+    ...(extra || {}),
+  };
+  if (username || password) {
+    const token = Buffer.from(`${username}:${password}`, 'utf-8').toString('base64');
+    headers.Authorization = `Basic ${token}`;
+  }
+  return headers;
+}
+
+function joinWebDavUrl(baseUrl: string, ...parts: string[]): string {
+  const cleanBase = baseUrl.trim().replace(/\/+$/, '');
+  const encodedParts = parts
+    .flatMap((p) => p.split('/'))
+    .filter(Boolean)
+    .map((seg) => encodeURIComponent(seg));
+  return encodedParts.length ? `${cleanBase}/${encodedParts.join('/')}` : cleanBase;
+}
+
+async function uploadBackupSnapshotToWebDav(
+  filename: string,
+  jsonBuf: Buffer,
+  keepCount: number
+): Promise<{ uploadedUrl: string; pruned: number }> {
+  const settings = getAutoBackupSettings();
+  const baseUrl = settings.webdavUrl.trim();
+  if (!baseUrl || !isSafeUrl(baseUrl)) {
+    throw new Error('WebDAV 地址未配置或不安全（严禁使用内网/环回/云元数据地址）');
+  }
+  const password = getRawWebDavPassword();
+  const dir = sanitizeWebDavDir(settings.webdavDir);
+  const dirUrl = joinWebDavUrl(baseUrl, dir);
+  const fileUrl = joinWebDavUrl(baseUrl, dir, filename);
+
+  // 1. 尝试创建目标目录（已存在时通常返回 405 / 301 / 409，忽略）
+  try {
+    const mkCtrl = new AbortController();
+    const mkTimer = setTimeout(() => mkCtrl.abort(), 15_000);
+    try {
+      await safeFetch(
+        dirUrl + '/',
+        {
+          method: 'MKCOL',
+          headers: buildWebDavHeaders(settings.webdavUsername, password),
+          signal: mkCtrl.signal,
+        },
+        0
+      );
+    } finally {
+      clearTimeout(mkTimer);
+    }
+  } catch {}
+
+  // 2. PUT 上传快照文件
+  const putCtrl = new AbortController();
+  const putTimer = setTimeout(() => putCtrl.abort(), 45_000);
+  try {
+    const putRes = await safeFetch(
+      fileUrl,
+      {
+        method: 'PUT',
+        headers: buildWebDavHeaders(settings.webdavUsername, password, {
+          'Content-Type': 'application/json; charset=utf-8',
+        }),
+        body: new Uint8Array(jsonBuf),
+        signal: putCtrl.signal,
+      },
+      0
+    );
+    if (!putRes.ok && putRes.status !== 201 && putRes.status !== 204) {
+      throw new Error(`WebDAV 上传失败 (HTTP ${putRes.status})`);
+    }
+  } finally {
+    clearTimeout(putTimer);
+  }
+
+  // 3. 尽力清理超出保留份数的远端旧快照
+  let pruned = 0;
+  try {
+    const listCtrl = new AbortController();
+    const listTimer = setTimeout(() => listCtrl.abort(), 15_000);
+    let xmlText = '';
+    try {
+      const listRes = await safeFetch(
+        dirUrl + '/',
+        {
+          method: 'PROPFIND',
+          headers: buildWebDavHeaders(settings.webdavUsername, password, { Depth: '1' }),
+          signal: listCtrl.signal,
+        },
+        0
+      );
+      if (listRes.ok || listRes.status === 207) {
+        xmlText = (await listRes.text()).slice(0, 512 * 1024);
+      }
+    } finally {
+      clearTimeout(listTimer);
+    }
+
+    if (xmlText) {
+      const foundNames = new Set<string>();
+      const matches = xmlText.matchAll(/zenlink-auto-\d{8}-\d{6}(?:-[0-9a-f]{4})?\.json/g);
+      for (const m of matches) {
+        if (AUTO_SNAPSHOT_FILENAME_RE.test(m[0])) foundNames.add(m[0]);
+      }
+      const sorted = Array.from(foundNames).sort((a, b) => b.localeCompare(a));
+      for (const victim of sorted.slice(keepCount)) {
+        const delUrl = joinWebDavUrl(baseUrl, dir, victim);
+        try {
+          const delRes = await safeFetch(
+            delUrl,
+            {
+              method: 'DELETE',
+              headers: buildWebDavHeaders(settings.webdavUsername, password),
+            },
+            0
+          );
+          if (delRes.ok || delRes.status === 204) pruned++;
+        } catch {}
+      }
+    }
+  } catch {}
+
+  return { uploadedUrl: `${dir}/${filename}`, pruned };
 }
 
 export function getAutoBackupSettings(): AutoBackupSettings {
   const rows = dbHelper.all(
     `SELECT key, value FROM system_settings
-      WHERE key IN ('auto_backup_enabled','auto_backup_interval_days','auto_backup_keep_count','auto_backup_target','auto_backup_last_run_at')`
+      WHERE key IN (
+        'auto_backup_enabled','auto_backup_interval_days','auto_backup_keep_count','auto_backup_target','auto_backup_last_run_at',
+        'auto_backup_webdav_enabled','auto_backup_webdav_url','auto_backup_webdav_username','auto_backup_webdav_password','auto_backup_webdav_dir'
+      )`
   ) as Array<{ key: string; value: string }>;
   const map: Record<string, string> = {};
   for (const r of rows) map[r.key] = r.value;
@@ -412,6 +562,11 @@ export function getAutoBackupSettings(): AutoBackupSettings {
     keepCount,
     target,
     lastRunAt: map.auto_backup_last_run_at || null,
+    webdavEnabled: map.auto_backup_webdav_enabled === 'true',
+    webdavUrl: map.auto_backup_webdav_url || '',
+    webdavUsername: map.auto_backup_webdav_username || '',
+    webdavDir: sanitizeWebDavDir(map.auto_backup_webdav_dir),
+    webdavHasPassword: Boolean(map.auto_backup_webdav_password),
   };
 }
 
@@ -449,12 +604,14 @@ export async function executeAutoBackup(opts: {
   size: number;
   savedLocal: boolean;
   uploadedR2Key: string | null;
+  uploadedWebDavPath: string | null;
   prunedLocal: number;
   prunedR2: number;
+  prunedWebDav: number;
 }> {
   const settings = getAutoBackupSettings();
   const target = opts.targetOverride || settings.target;
-  const payload = buildFullBackupPayload();
+  const payload = await buildFullBackupPayload();
   const jsonBuf = Buffer.from(JSON.stringify(payload), 'utf-8');
   const suffix = Math.floor(Math.random() * 0xffff).toString(16).padStart(4, '0');
   const filename = `zenlink-auto-${formatBackupTimestamp(new Date())}-${suffix}.json`;
@@ -463,16 +620,16 @@ export async function executeAutoBackup(opts: {
   let prunedLocal = 0;
   let uploadedR2Key: string | null = null;
   let prunedR2 = 0;
+  let uploadedWebDavPath: string | null = null;
+  let prunedWebDav = 0;
 
   if (target === 'local' || target === 'both') {
-    if (!existsSync(BACKUPS_DIR)) {
-      mkdirSync(BACKUPS_DIR, { recursive: true, mode: 0o700 });
-    }
+    await fsPromises.mkdir(BACKUPS_DIR, { recursive: true, mode: 0o700 });
     const targetPath = resolve(BACKUPS_DIR, filename);
     if (!targetPath.startsWith(BACKUPS_DIR + sep)) {
       throw new Error('备份快照路径非法');
     }
-    writeFileSync(targetPath, jsonBuf, { mode: 0o600 });
+    await fsPromises.writeFile(targetPath, jsonBuf, { mode: 0o600 });
     savedLocal = true;
 
     const existing = listLocalBackupSnapshots();
@@ -493,6 +650,12 @@ export async function executeAutoBackup(opts: {
     prunedR2 = r2Res.pruned;
   }
 
+  if (settings.webdavEnabled && settings.webdavUrl) {
+    const wdRes = await uploadBackupSnapshotToWebDav(filename, jsonBuf, settings.keepCount);
+    uploadedWebDavPath = wdRes.uploadedUrl;
+    prunedWebDav = wdRes.pruned;
+  }
+
   const nowIso = new Date().toISOString();
   dbHelper.run(
     "INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_last_run_at', ?)",
@@ -500,7 +663,7 @@ export async function executeAutoBackup(opts: {
   );
   saveDatabase();
 
-  const detail = `快照 ${filename}（${(jsonBuf.length / 1024).toFixed(1)} KB）· 本地=${savedLocal ? '是' : '否'}${uploadedR2Key ? ` · R2=${uploadedR2Key}` : ''}`;
+  const detail = `快照 ${filename}（${(jsonBuf.length / 1024).toFixed(1)} KB）· 本地=${savedLocal ? '是' : '否'}${uploadedR2Key ? ` · R2=${uploadedR2Key}` : ''}${uploadedWebDavPath ? ` · WebDAV=${uploadedWebDavPath}` : ''}`;
   recordAuditLog({
     action: 'auto_backup',
     status: 'success',
@@ -516,13 +679,13 @@ export async function executeAutoBackup(opts: {
     detail,
   });
 
-  return { filename, size: jsonBuf.length, savedLocal, uploadedR2Key, prunedLocal, prunedR2 };
+  return { filename, size: jsonBuf.length, savedLocal, uploadedR2Key, uploadedWebDavPath, prunedLocal, prunedR2, prunedWebDav };
 }
 
 export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
   // 1. 导出当前项目完整备份（全库业务数据 + 配置 + 本地上传/图床文件，排除登录认证凭据与内部密钥）
   fastify.get('/api/backup/export', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
-    const payload = buildFullBackupPayload();
+    const payload = await buildFullBackupPayload();
 
     const exportDetail = `导出全站完整备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、闪传 ${payload.data.clipboard_items.length}）`;
     recordAuditLog({
@@ -549,6 +712,11 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     intervalDays: z.number().int().min(1).max(30).optional(),
     keepCount: z.number().int().min(1).max(30).optional(),
     target: z.enum(['local', 'r2', 'both']).optional(),
+    webdavEnabled: z.boolean().optional(),
+    webdavUrl: z.string().trim().max(500).optional(),
+    webdavUsername: z.string().trim().max(200).optional(),
+    webdavPassword: z.string().max(300).optional(),
+    webdavDir: z.string().trim().max(160).optional(),
   });
 
   fastify.get('/api/backup/auto-settings', { preHandler: [requireAuth] }, async () => {
@@ -564,6 +732,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '自动备份参数不合法' });
     }
     const d = parsed.data;
+    if (d.webdavUrl !== undefined && d.webdavUrl !== '' && !isSafeUrl(d.webdavUrl)) {
+      return reply.status(400).send({ error: 'WebDAV 地址不合法或属于受保护内网/环回地址' });
+    }
     if (d.enabled !== undefined) {
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_enabled', ?)", [String(d.enabled)]);
     }
@@ -576,12 +747,74 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     if (d.target !== undefined) {
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_target', ?)", [d.target]);
     }
+    if (d.webdavEnabled !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_enabled', ?)", [String(d.webdavEnabled)]);
+    }
+    if (d.webdavUrl !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_url', ?)", [d.webdavUrl]);
+    }
+    if (d.webdavUsername !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_username', ?)", [d.webdavUsername]);
+    }
+    if (d.webdavDir !== undefined) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_dir', ?)", [sanitizeWebDavDir(d.webdavDir)]);
+    }
+    if (d.webdavPassword !== undefined && d.webdavPassword !== '' && !d.webdavPassword.includes('••••')) {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_password', ?)", [d.webdavPassword]);
+    }
     saveDatabase();
     return {
       success: true,
       settings: getAutoBackupSettings(),
       snapshots: listLocalBackupSnapshots(),
     };
+  });
+
+  const webdavTestSchema = z.object({
+    webdavUrl: z.string().trim().min(1, '请输入 WebDAV 服务地址').max(500),
+    webdavUsername: z.string().trim().max(200).optional(),
+    webdavPassword: z.string().max(300).optional(),
+  });
+
+  fastify.post('/api/backup/webdav-test', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = webdavTestSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数不合法' });
+    }
+    const { webdavUrl, webdavUsername, webdavPassword } = parsed.data;
+    if (!isSafeUrl(webdavUrl)) {
+      return reply.status(400).send({ error: 'WebDAV 地址不合法或属于受保护内网/环回地址' });
+    }
+    const effectiveUser = webdavUsername ?? getAutoBackupSettings().webdavUsername;
+    const effectivePass =
+      webdavPassword && !webdavPassword.includes('••••') ? webdavPassword : getRawWebDavPassword();
+
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12_000);
+    try {
+      const res = await safeFetch(
+        webdavUrl,
+        {
+          method: 'PROPFIND',
+          headers: buildWebDavHeaders(effectiveUser, effectivePass, { Depth: '0' }),
+          signal: ctrl.signal,
+        },
+        0
+      );
+      if (res.ok || res.status === 207) {
+        return { success: true, status: res.status };
+      }
+      if (res.status === 401 || res.status === 403) {
+        return reply.status(400).send({ error: `WebDAV 鉴权失败 (HTTP ${res.status})，请检查账号或应用专用密码` });
+      }
+      return reply.status(400).send({ error: `WebDAV 连接返回异常状态 (HTTP ${res.status})` });
+    } catch (err: any) {
+      return reply.status(400).send({
+        error: err?.name === 'AbortError' ? 'WebDAV 连接超时' : (err?.message || 'WebDAV 连接失败'),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   fastify.post('/api/backup/auto-run', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
@@ -615,16 +848,25 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       return reply.status(400).send({ error: '无效的快照文件名' });
     }
     const full = resolve(BACKUPS_DIR, filename);
-    if (!full.startsWith(BACKUPS_DIR + sep) || !existsSync(full)) {
+    if (!full.startsWith(BACKUPS_DIR + sep)) {
       return reply.status(404).send({ error: '备份快照不存在' });
     }
-    const buf = readFileSync(full);
+    let st;
+    try {
+      st = await fsPromises.stat(full);
+    } catch {
+      return reply.status(404).send({ error: '备份快照不存在' });
+    }
+    if (!st.isFile()) {
+      return reply.status(404).send({ error: '备份快照不存在' });
+    }
     return reply
       .header('Content-Type', 'application/json; charset=utf-8')
+      .header('Content-Length', String(st.size))
       .header('Content-Disposition', `attachment; filename="${filename}"`)
       .header('Cache-Control', 'private, no-store')
       .header('X-Content-Type-Options', 'nosniff')
-      .send(buf);
+      .send(createReadStream(full));
   });
 
   fastify.delete('/api/backup/snapshots/:filename', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
@@ -667,8 +909,32 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         if (r.key === 'theme_primary_color' && val.trim() !== '' && !/^#[0-9a-fA-F]{3,8}$/.test(val.trim())) {
           return reply.status(400).send({ error: '系统设置 theme_primary_color 格式不合法' });
         }
-        if (r.key === 'default_engine' && val.trim() !== '' && !['google', 'bing', 'duckduckgo'].includes(val.trim())) {
+        if (r.key === 'default_engine' && val.trim() !== '' && !/^[a-zA-Z0-9_-]{1,32}$/.test(val.trim())) {
           return reply.status(400).send({ error: '系统设置 default_engine 不在允许范围内' });
+        }
+        if (r.key === 'search_engines' && val.trim() !== '') {
+          try {
+            const parsedEngines = JSON.parse(val);
+            if (!Array.isArray(parsedEngines) || parsedEngines.length === 0 || parsedEngines.length > 10) {
+              return reply.status(400).send({ error: '系统设置 search_engines 格式不合法' });
+            }
+            for (const item of parsedEngines) {
+              if (
+                !item ||
+                typeof item !== 'object' ||
+                typeof (item as any).id !== 'string' ||
+                !/^[a-zA-Z0-9_-]{1,32}$/.test((item as any).id) ||
+                typeof (item as any).name !== 'string' ||
+                !(item as any).name.trim() ||
+                typeof (item as any).url !== 'string' ||
+                !/^https?:\/\//i.test((item as any).url.trim())
+              ) {
+                return reply.status(400).send({ error: '系统设置 search_engines 包含非法项' });
+              }
+            }
+          } catch {
+            return reply.status(400).send({ error: '系统设置 search_engines JSON 解析失败' });
+          }
         }
         if (r.key === 'search_bg_mode' && val.trim() !== '' && !['dynamic', 'custom_image'].includes(val.trim())) {
           return reply.status(400).send({ error: '系统设置 search_bg_mode 不在允许范围内' });
@@ -837,8 +1103,6 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM image_host_categories');
         dbHelper.run('DELETE FROM image_host_profiles');
         dbHelper.run('DELETE FROM reminders');
-        dbHelper.run('DELETE FROM software_items');
-        dbHelper.run('DELETE FROM software_categories');
         dbHelper.run('DELETE FROM clipboard_items');
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
@@ -1198,103 +1462,6 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           summary.reminders++;
         }
 
-        // 软件推荐分类（先一级后二级）
-        const validSoftwareCatIds = new Set<number>();
-        const orderedSwCats = [...data.software_categories].sort((a, b) => {
-          const ap = a.parent_id == null ? 0 : 1;
-          const bp = b.parent_id == null ? 0 : 1;
-          if (ap !== bp) return ap - bp;
-          return (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0);
-        });
-        for (const sc of orderedSwCats) {
-          const scid = Number(sc.id);
-          if (!Number.isInteger(scid) || scid <= 0 || !sc.name) continue;
-          const swParentId =
-            sc.parent_id != null && validSoftwareCatIds.has(Number(sc.parent_id)) ? Number(sc.parent_id) : null;
-          dbHelper.run(
-            `INSERT INTO software_categories (id, name, icon, sort_order, is_private, parent_id, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
-            [
-              scid,
-              String(sc.name).trim().slice(0, 40),
-              String(sc.icon || 'AppWindow').slice(0, 60),
-              Number.isFinite(Number(sc.sort_order)) ? Number(sc.sort_order) : 0,
-              sc.is_private ? 1 : 0,
-              swParentId,
-              sc.created_at || null,
-              sc.updated_at || null,
-            ]
-          );
-          validSoftwareCatIds.add(scid);
-        }
-
-        // 软件推荐条目
-        for (const sw of data.software_items) {
-          if (!sw.name) continue;
-          const catId = sw.category_id != null && validSoftwareCatIds.has(Number(sw.category_id))
-            ? Number(sw.category_id)
-            : null;
-          let rawPlatforms: unknown[] = ['pc'];
-          try {
-            rawPlatforms = typeof sw.platforms === 'string' ? JSON.parse(sw.platforms) : Array.isArray(sw.platforms) ? sw.platforms : ['pc'];
-          } catch {}
-          const cleanPlatforms = Array.from(
-            new Set(rawPlatforms.filter((p) => p === 'pc' || p === 'android' || p === 'ios' || p === 'extension'))
-          );
-          if (cleanPlatforms.length === 0) cleanPlatforms.push('pc');
-
-          let rawLinks: any[] = [];
-          try {
-            rawLinks = typeof sw.links === 'string' ? JSON.parse(sw.links) : Array.isArray(sw.links) ? sw.links : [];
-          } catch {}
-          const cleanLinks = rawLinks
-            .filter((l) => l && typeof l.label === 'string' && typeof l.url === 'string' && isSafeHttpUrl(l.url))
-            .slice(0, 12)
-            .map((l) => ({ label: String(l.label).trim().slice(0, 40), url: String(l.url).trim().slice(0, 2048) }));
-
-          let rawImages: unknown[] = [];
-          try {
-            rawImages = typeof sw.images === 'string' ? JSON.parse(sw.images) : Array.isArray(sw.images) ? sw.images : [];
-          } catch {}
-          const cleanImages = rawImages
-            .filter((img) => typeof img === 'string' && isSafeFaviconUrl(img))
-            .slice(0, 12)
-            .map((img) => String(img).trim().slice(0, 2048));
-
-          let rawTags: unknown[] = [];
-          try {
-            rawTags = typeof sw.tags === 'string' ? JSON.parse(sw.tags) : Array.isArray(sw.tags) ? sw.tags : [];
-          } catch {}
-          const cleanTags = Array.from(
-            new Set(rawTags.filter((t) => typeof t === 'string' && t.trim().length > 0).map((t) => String(t).trim().slice(0, 24)))
-          ).slice(0, 10);
-
-          const safeUrl = sw.url && isSafeHttpUrl(sw.url) ? String(sw.url).trim().slice(0, 2048) : '';
-          const safeIcon = sw.icon && isSafeFaviconUrl(sw.icon) ? String(sw.icon).trim().slice(0, 2048) : '';
-
-          dbHelper.run(
-            `INSERT INTO software_items (
-               name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
-            [
-              String(sw.name).trim().slice(0, 80),
-              String(sw.summary || '').slice(0, 240),
-              String(sw.description || '').slice(0, 30000),
-              JSON.stringify(cleanPlatforms),
-              catId,
-              safeIcon,
-              safeUrl,
-              JSON.stringify(cleanLinks),
-              JSON.stringify(cleanImages),
-              JSON.stringify(cleanTags),
-              sw.is_private ? 1 : 0,
-              Number.isFinite(Number(sw.sort_order)) ? Number(sw.sort_order) : 0,
-              sw.created_at || null,
-              sw.updated_at || null,
-            ]
-          );
-        }
-
         // 闪传活跃条目还原（重置公开分享外链，防止迁移后意外暴露）
         const safeClipKeyRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[a-z0-9]{1,10})?$/i;
         for (const cl of data.clipboard_items) {
@@ -1342,11 +1509,10 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         }
       });
 
-      // 恢复本机附件、图床、软件截图与闪传本地附件（图床与软件目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
-      summary.filesRestored += restoreDirectoryFiles(UPLOADS_DIR, files.uploads || [], warnings, 'uploads', false);
-      summary.filesRestored += restoreDirectoryFiles(IMGBED_DIR, files.imgbed || [], warnings, 'imgbed', true);
-      summary.filesRestored += restoreDirectoryFiles(SOFTWARE_DIR, files.software || [], warnings, 'software', true);
-      summary.filesRestored += restoreDirectoryFiles(CLIPBOARD_DIR, files.clipboard || [], warnings, 'clipboard', false);
+      // 恢复本机附件、图床与闪传本地附件（图床目录额外禁止 SVG 脚本载体，全部目录拒绝 HTML/JS 与路径穿越）
+      summary.filesRestored += await restoreDirectoryFiles(UPLOADS_DIR, files.uploads || [], warnings, 'uploads', false);
+      summary.filesRestored += await restoreDirectoryFiles(IMGBED_DIR, files.imgbed || [], warnings, 'imgbed', true);
+      summary.filesRestored += await restoreDirectoryFiles(CLIPBOARD_DIR, files.clipboard || [], warnings, 'clipboard', false);
 
       bumpCacheVersion('settings');
       bumpCacheVersion('categories');
@@ -1381,12 +1547,11 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       s.favicons.bytes +
       s.uploads.totalBytes +
       s.imgbed.totalBytes +
-      s.clipboard.totalBytes +
-      s.software.totalBytes;
+      s.clipboard.totalBytes;
     const reclaimableOrphanCount =
-      s.staleTmp.count + s.uploads.orphanCount + s.imgbed.orphanCount + s.clipboard.orphanCount + s.software.orphanCount;
+      s.staleTmp.count + s.uploads.orphanCount + s.imgbed.orphanCount + s.clipboard.orphanCount;
     const reclaimableOrphanBytes =
-      s.staleTmp.bytes + s.uploads.orphanBytes + s.imgbed.orphanBytes + s.clipboard.orphanBytes + s.software.orphanBytes;
+      s.staleTmp.bytes + s.uploads.orphanBytes + s.imgbed.orphanBytes + s.clipboard.orphanBytes;
 
     return {
       stats: {
@@ -1485,7 +1650,7 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
     }
   }
 
-  // 3. 收集所有仍被引用的文件名（含笔记、历史版本、AI 对话消息、站点设置、图床含回收站、闪传含回收站、软件推荐）
+  // 3. 收集所有仍被引用的文件名（含笔记、历史版本、AI 对话消息、站点设置、图床含回收站、闪传含回收站）
   const noteTexts = (dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>).map(
     (r) => String(r.content || '')
   );
@@ -1526,12 +1691,6 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
       } catch {}
     }
   }
-  const softwareRefs = (
-    dbHelper.all('SELECT icon, images FROM software_items') as Array<{ icon?: string; images?: string }>
-  )
-    .map((r) => `${String(r.icon || '')}\n${String(r.images || '')}`)
-    .join('\n');
-
   const scanBucket = (
     dir: string,
     isReferenced: (filename: string) => boolean
@@ -1564,7 +1723,6 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
   const uploads = scanBucket(UPLOADS_DIR, (name) => combinedRefs.includes(name) || combinedRefs.includes(encodeURIComponent(name)));
   const imgbed = scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name));
   const clipboard = scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name));
-  const software = scanBucket(SOFTWARE_DIR, (name) => softwareRefs.includes(name));
 
   const sumBytes = (arr: Array<{ size: number }>) => arr.reduce((acc, x) => acc + x.size, 0);
 
@@ -1592,13 +1750,6 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
       orphanCount: clipboard.orphans.length,
       orphanBytes: sumBytes(clipboard.orphans),
       orphans: clipboard.orphans,
-    },
-    software: {
-      totalCount: software.totalCount,
-      totalBytes: software.totalBytes,
-      orphanCount: software.orphans.length,
-      orphanBytes: sumBytes(software.orphans),
-      orphans: software.orphans,
     },
   };
 }
@@ -1647,7 +1798,6 @@ export function executeStorageCleanup(opts: {
     uploadsOrphansRemoved: 0,
     imgbedOrphansRemoved: 0,
     clipboardOrphansRemoved: 0,
-    softwareOrphansRemoved: 0,
     faviconsRemoved: 0,
   };
 
@@ -1662,13 +1812,11 @@ export function executeStorageCleanup(opts: {
     const u = safeUnlinkList(s.uploads.orphans);
     const im = safeUnlinkList(s.imgbed.orphans);
     const cl = safeUnlinkList(s.clipboard.orphans);
-    const sw = safeUnlinkList(s.software.orphans);
     detail.uploadsOrphansRemoved = u.count;
     detail.imgbedOrphansRemoved = im.count;
     detail.clipboardOrphansRemoved = cl.count;
-    detail.softwareOrphansRemoved = sw.count;
-    removedCount += u.count + im.count + cl.count + sw.count;
-    freedBytes += u.bytes + im.bytes + cl.bytes + sw.bytes;
+    removedCount += u.count + im.count + cl.count;
+    freedBytes += u.bytes + im.bytes + cl.bytes;
   }
 
   if (cleanFavicons) {

@@ -14,11 +14,29 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// 响应拦截器：处理 401 未授权（通知 Pinia Store 同步清空登录态）
+// 这些端点返回的 401 代表业务二次密码/分享码错误，并非管理员登录会话失效，严禁误清空登录态
+const NON_SESSION_401_PATTERNS = [
+  /^\/?auth\/login(?:\?|$)/,
+  /^\/?auth\/totp\/disable(?:\?|$)/,
+  /^\/?auth\/telegram\/poll(?:\?|$)/,
+  /^\/?shares\/[^/]+\/verify(?:\?|$)/,
+  /^\/?clipboard\/public\/[^/]+\/verify(?:\?|$)/,
+];
+
+function isNonSession401(rawUrl: unknown): boolean {
+  const url = String(rawUrl || '').replace(/^\/api\//, '/');
+  return NON_SESSION_401_PATTERNS.some((re) => re.test(url));
+}
+
+// 响应拦截器：处理 401 未授权（仅在身份令牌真正失效时同步清空登录态）
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401 && error.config?.headers?.Authorization) {
+    if (
+      error.response?.status === 401 &&
+      error.config?.headers?.Authorization &&
+      !isNonSession401(error.config?.url)
+    ) {
       localStorage.removeItem('zenlink_token');
       localStorage.removeItem('zenlink_user');
       if (typeof window !== 'undefined') {
@@ -300,6 +318,11 @@ export const noteApi = {
   },
   create(data: { title?: string; content?: string; categoryId?: number; tags?: string[] }) {
     return api.post('/notes', data);
+  },
+  importMarkdown(data: { categoryId?: number | null; files: Array<{ filename: string; content: string }> }) {
+    return api.post<{ imported: number; skipped: number; notes: any[] }>('/notes/import-markdown', data, {
+      timeout: 30000,
+    });
   },
   update(id: number, data: { title?: string; content?: string; categoryId?: number | null; isPinned?: number; tags?: string[] }) {
     return api.put(`/notes/${id}`, data);
@@ -600,6 +623,13 @@ export const imgbedApi = {
       timeout: 60000,
     });
   },
+  transferUrls(data: { urls: string[]; referer?: string; profileId?: string; categoryId?: number | null }) {
+    return api.post<{
+      results: Array<{ originalUrl: string; success: boolean; failoverUrl?: string; error?: string }>;
+      transferredCount: number;
+      failedCount: number;
+    }>('/imgbed/transfer-url', data, { timeout: 60000 });
+  },
   getItems(params?: { categoryId?: string | number; provider?: string; search?: string; limit?: number; offset?: number }) {
     return api.get<{ items: ImgbedItem[]; total: number }>('/imgbed/items', { params });
   },
@@ -655,13 +685,39 @@ export interface ReminderItem {
   updated_at: string;
 }
 
+export interface ReminderCurrencySpend {
+  currency: string;
+  count: number;
+  monthly: number;
+  yearly: number;
+  monthlyCny: number | null;
+}
+
+export interface ReminderTopSubscription {
+  id: string;
+  title: string;
+  price: number;
+  currency: string;
+  billing_cycle: BillingCycle;
+  monthlyCny: number | null;
+  due_at: string | null;
+}
+
 export interface ReminderStats {
   totalPending: number;
   pendingTodos: number;
   activeSubscriptions: number;
+  pricedSubscriptions?: number;
   upcomingCount: number;
   completedCount: number;
   monthlySpendCny: number;
+  monthlySpendTotalCny?: number;
+  yearlySpendTotalCny?: number;
+  upcoming30dCount?: number;
+  upcoming30dSpendCny?: number;
+  hasForeignCurrency?: boolean;
+  spendByCurrency?: ReminderCurrencySpend[];
+  topSubscriptions?: ReminderTopSubscription[];
 }
 
 export interface ReminderNotifySettings {
@@ -674,6 +730,11 @@ export interface ReminderNotifySettings {
   bark_group: string;
   bark_sound: string;
   public_base_url: string;
+  daily_digest_enabled?: boolean;
+  daily_digest_time?: string;
+  weekly_digest_enabled?: boolean;
+  weekly_digest_day?: number;
+  weekly_digest_time?: string;
   has_tg_token?: boolean;
   has_bark_url?: boolean;
 }
@@ -697,6 +758,35 @@ export const remindersApi = {
     notify_channels?: NotifyChannel[];
   }) {
     return api.post<{ reminder: ReminderItem }>('/reminders', data);
+  },
+  quickCreate(data: { text: string; type?: ReminderType }) {
+    return api.post<{ reminder: ReminderItem }>('/reminders/quick', data);
+  },
+  getFxRates() {
+    return api.get<{
+      rates: Record<string, number>;
+      defaults: Record<string, number>;
+      overrides: Record<string, number>;
+      updatedAt: string | null;
+    }>('/reminders/fx-rates');
+  },
+  updateFxRates(overrides: Record<string, number>) {
+    return api.put<{
+      success: boolean;
+      rates: Record<string, number>;
+      defaults: Record<string, number>;
+      overrides: Record<string, number>;
+      updatedAt: string | null;
+    }>('/reminders/fx-rates', { overrides });
+  },
+  refreshFxRates() {
+    return api.post<{
+      success: boolean;
+      rates: Record<string, number>;
+      defaults: Record<string, number>;
+      overrides: Record<string, number>;
+      updatedAt: string | null;
+    }>('/reminders/fx-rates/refresh');
   },
   update(
     id: string,
@@ -735,6 +825,20 @@ export const remindersApi = {
   },
   testNotify(channel: NotifyChannel) {
     return api.post<{ success: boolean }>('/reminders/notify-settings/test', { channel });
+  },
+  testDigest(mode: 'daily' | 'weekly', previewOnly = false) {
+    return api.post<{
+      success: boolean;
+      sent: NotifyChannel[];
+      warnings: string[];
+      summary: {
+        mode: 'daily' | 'weekly';
+        title: string;
+        body: string;
+        hasItems: boolean;
+        stats: { overdueCount: number; dueTodosCount: number; upcomingSubsCount: number };
+      };
+    }>('/reminders/digest/test', { mode, previewOnly });
   },
   getIcsToken() {
     return api.get<{ token: string; path: string }>('/reminders/ics-token');
@@ -784,6 +888,9 @@ export const clipboardApi = {
     attachments?: ClipboardAttachment[];
   }) {
     return api.post<{ item: ClipboardItem }>('/clipboard', data);
+  },
+  generateQr(text: string) {
+    return api.post<{ dataUrl: string }>('/clipboard/qr', { text });
   },
   uploadAsset(file: File) {
     const formData = new FormData();
@@ -885,127 +992,6 @@ export interface StorageStats {
   reclaimableOrphanBytes: number;
 }
 
-export interface SoftwareCategory {
-  id: number;
-  name: string;
-  icon: string;
-  sort_order: number;
-  is_private: number;
-  parent_id?: number | null;
-  count?: number;
-}
-
-export interface SoftwareLink {
-  label: string;
-  url: string;
-}
-
-export type SoftwarePlatform = 'pc' | 'android' | 'ios' | 'extension';
-
-export interface SoftwareItem {
-  id: number;
-  name: string;
-  summary: string;
-  description: string;
-  platforms: SoftwarePlatform[];
-  category_id: number | null;
-  category_name?: string | null;
-  icon: string;
-  url: string;
-  links: SoftwareLink[];
-  images: string[];
-  tags: string[];
-  is_private: number;
-  sort_order: number;
-  created_at: string;
-  updated_at: string;
-}
-
-export const softwareApi = {
-  getCategories() {
-    return api.get<{ categories: SoftwareCategory[] }>('/software/categories');
-  },
-  createCategory(data: { name: string; icon?: string; isPrivate?: boolean; parentId?: number | null; sortOrder?: number }) {
-    return api.post<{ category: SoftwareCategory }>('/software/categories', data);
-  },
-  updateCategory(id: number, data: { name?: string; icon?: string; isPrivate?: boolean; parentId?: number | null; sortOrder?: number }) {
-    return api.put<{ category: SoftwareCategory }>(`/software/categories/${id}`, data);
-  },
-  deleteCategory(id: number) {
-    return api.delete(`/software/categories/${id}`);
-  },
-  reorderCategories(ids: number[]) {
-    return api.put('/software/categories/reorder', { ids });
-  },
-  getAll(params?: { platform?: string; categoryId?: string | number; q?: string }) {
-    return api.get<{ items: SoftwareItem[] }>('/software', { params });
-  },
-  getById(id: number) {
-    return api.get<{ item: SoftwareItem }>(`/software/${id}`);
-  },
-  create(data: {
-    name: string;
-    summary?: string;
-    description?: string;
-    platforms: SoftwarePlatform[];
-    categoryId?: number | null;
-    icon?: string;
-    url?: string;
-    links?: SoftwareLink[];
-    images?: string[];
-    tags?: string[];
-    isPrivate?: boolean;
-  }) {
-    return api.post<{ item: SoftwareItem }>('/software', data);
-  },
-  update(
-    id: number,
-    data: {
-      name?: string;
-      summary?: string;
-      description?: string;
-      platforms?: SoftwarePlatform[];
-      categoryId?: number | null;
-      icon?: string;
-      url?: string;
-      links?: SoftwareLink[];
-      images?: string[];
-      tags?: string[];
-      isPrivate?: boolean;
-    }
-  ) {
-    return api.put<{ item: SoftwareItem }>(`/software/${id}`, data);
-  },
-  delete(id: number) {
-    return api.delete(`/software/${id}`);
-  },
-  reorder(ids: number[]) {
-    return api.put('/software/reorder', { ids });
-  },
-  uploadImage(file: File) {
-    const fd = new FormData();
-    fd.append('file', file);
-    return api.post<{ url: string; filename: string; mimeType: string; size: number }>('/software/upload', fd, {
-      headers: { 'Content-Type': 'multipart/form-data' },
-    });
-  },
-  aiAnalyze(payload: { name?: string; url?: string }) {
-    return api.post<{
-      source: 'ai' | 'fallback';
-      result: {
-        name: string;
-        summary: string;
-        description: string;
-        categoryId: number | null;
-        categoryName: string | null;
-        platforms: SoftwarePlatform[];
-        tags: string[];
-        icon: string;
-      };
-    }>('/software/ai-analyze', payload, { timeout: 30000 });
-  },
-};
-
 export type SystemLogCategory = 'push' | 'runtime' | 'security';
 export type SystemLogLevel = 'info' | 'warn' | 'error';
 
@@ -1047,9 +1033,7 @@ export type ApiKeyScope =
   | 'imgbed:read'
   | 'imgbed:write'
   | 'clipboard:read'
-  | 'clipboard:write'
-  | 'software:read'
-  | 'software:write';
+  | 'clipboard:write';
 
 export interface ApiKeyItem {
   id: string;
@@ -1076,6 +1060,21 @@ export const apiKeysApi = {
   },
   remove(id: string) {
     return api.delete<{ success: boolean }>(`/api-keys/${encodeURIComponent(id)}`);
+  },
+};
+
+export interface GlobalSearchResult {
+  query: string;
+  bookmarks: Array<{ id: number; title: string; url: string; description: string; snippet: string }>;
+  notes: Array<{ id: number; title: string; snippet: string; category_id: number | null; updated_at: string }>;
+  reminders: Array<{ id: string; title: string; type: 'todo' | 'subscription'; status: 'pending' | 'completed'; snippet: string; due_at: string | null }>;
+  clipboard: Array<{ id: string; type: 'text' | 'image' | 'file'; title: string; filename: string; snippet: string; copyContent: string }>;
+  imgbed: Array<{ id: string; filename: string; category_name: string; failover_url: string }>;
+}
+
+export const searchApi = {
+  query(q: string, limit = 6) {
+    return api.get<GlobalSearchResult>('/search', { params: { q, limit } });
   },
 };
 
@@ -1125,6 +1124,11 @@ export const backupApi = {
         keepCount: number;
         target: 'local' | 'r2' | 'both';
         lastRunAt: string | null;
+        webdavEnabled?: boolean;
+        webdavUrl?: string;
+        webdavUsername?: string;
+        webdavDir?: string;
+        webdavHasPassword?: boolean;
       };
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>('/backup/auto-settings');
@@ -1134,6 +1138,11 @@ export const backupApi = {
     intervalDays?: number;
     keepCount?: number;
     target?: 'local' | 'r2' | 'both';
+    webdavEnabled?: boolean;
+    webdavUrl?: string;
+    webdavUsername?: string;
+    webdavPassword?: string;
+    webdavDir?: string;
   }) {
     return api.post<{
       success: boolean;
@@ -1143,9 +1152,17 @@ export const backupApi = {
         keepCount: number;
         target: 'local' | 'r2' | 'both';
         lastRunAt: string | null;
+        webdavEnabled?: boolean;
+        webdavUrl?: string;
+        webdavUsername?: string;
+        webdavDir?: string;
+        webdavHasPassword?: boolean;
       };
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>('/backup/auto-settings', data);
+  },
+  testWebDav(data: { webdavUrl: string; webdavUsername?: string; webdavPassword?: string }) {
+    return api.post<{ success: boolean; status: number }>('/backup/webdav-test', data);
   },
   runAutoBackup() {
     return api.post<{
@@ -1155,8 +1172,10 @@ export const backupApi = {
         size: number;
         savedLocal: boolean;
         uploadedR2Key: string | null;
+        uploadedWebDavPath?: string | null;
         prunedLocal: number;
         prunedR2: number;
+        prunedWebDav?: number;
       };
       settings: {
         enabled: boolean;
@@ -1164,6 +1183,11 @@ export const backupApi = {
         keepCount: number;
         target: 'local' | 'r2' | 'both';
         lastRunAt: string | null;
+        webdavEnabled?: boolean;
+        webdavUrl?: string;
+        webdavUsername?: string;
+        webdavDir?: string;
+        webdavHasPassword?: boolean;
       };
       snapshots: Array<{ filename: string; size: number; createdAt: string }>;
     }>('/backup/auto-run', {}, { timeout: 120000 });

@@ -1,0 +1,201 @@
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import dbHelper from '../db/index.js';
+import { optionalAuth } from '../middleware/auth.js';
+
+const searchRateByIp = new Map<string, { count: number; resetAt: number }>();
+
+function checkSearchRateLimit(key: string, limit: number): boolean {
+  const now = Date.now();
+  if (searchRateByIp.size > 2000) {
+    for (const [k, v] of searchRateByIp.entries()) {
+      if (v.resetAt <= now) searchRateByIp.delete(k);
+    }
+    if (searchRateByIp.size > 2000) searchRateByIp.clear();
+  }
+  const rec = searchRateByIp.get(key);
+  if (!rec || rec.resetAt <= now) {
+    searchRateByIp.set(key, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= limit) return false;
+  rec.count++;
+  return true;
+}
+
+function escapeLike(raw: string): string {
+  return raw.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+}
+
+function buildServerSnippet(rawText: string, keyword: string, maxLen = 84): string {
+  const clean = String(rawText || '')
+    .replace(/```[\s\S]*?```/g, ' [代码] ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' [图片] ')
+    .replace(/[#*`>\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!clean) return '';
+  if (!keyword) return clean.slice(0, maxLen);
+  const idx = clean.toLowerCase().indexOf(keyword.toLowerCase());
+  if (idx === -1) return clean.slice(0, maxLen);
+  const half = Math.floor((maxLen - keyword.length) / 2);
+  const start = Math.max(0, idx - half);
+  const end = Math.min(clean.length, start + maxLen);
+  return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
+}
+
+export default async function searchRoutes(fastify: FastifyInstance): Promise<void> {
+  // 统一跨模块按需全文检索接口（未登录仅检索公开书签，内置单 IP 窗口限流防刷库）
+  fastify.get('/api/search', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const isLoggedIn = Boolean(request.user);
+    const rateKey = `${isLoggedIn ? 'auth' : 'anon'}:${request.ip || 'unknown'}`;
+    if (!checkSearchRateLimit(rateKey, isLoggedIn ? 180 : 60)) {
+      return reply.status(429).send({ error: '检索过于频繁，请稍后再试' });
+    }
+
+    const queryObj = (request.query || {}) as { q?: string; limit?: string };
+    const rawQ = String(queryObj.q || '').trim().slice(0, 100);
+    const limit = Math.min(10, Math.max(1, Number(queryObj.limit) || 6));
+
+    if (!rawQ) {
+      return {
+        query: '',
+        bookmarks: [],
+        notes: [],
+        reminders: [],
+        clipboard: [],
+        imgbed: [],
+      };
+    }
+
+    const likePattern = `%${escapeLike(rawQ)}%`;
+
+    // 1. 书签检索（未登录严格过滤私密书签及私密一级/二级分类）
+    const bookmarkRows = isLoggedIn
+      ? dbHelper.all(
+          `SELECT id, title, url, description, is_private
+             FROM bookmarks
+            WHERE deleted_at IS NULL
+              AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\')
+            ORDER BY sort_order ASC, id DESC
+            LIMIT ?`,
+          [likePattern, likePattern, likePattern, Math.max(limit, 8)]
+        )
+      : dbHelper.all(
+          `SELECT b.id, b.title, b.url, b.description, b.is_private
+             FROM bookmarks b
+             LEFT JOIN categories c ON b.category_id = c.id
+             LEFT JOIN categories p ON c.parent_id = p.id
+            WHERE b.deleted_at IS NULL
+              AND b.is_private = 0
+              AND (b.category_id IS NULL OR (COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0))
+              AND (b.title LIKE ? ESCAPE '\\' OR b.description LIKE ? ESCAPE '\\' OR b.url LIKE ? ESCAPE '\\')
+            ORDER BY b.sort_order ASC, b.id DESC
+            LIMIT ?`,
+          [likePattern, likePattern, likePattern, Math.max(limit, 8)]
+        );
+
+    const bookmarks = bookmarkRows.map((b: any) => ({
+      id: b.id,
+      title: b.title || b.url,
+      url: b.url,
+      description: b.description || '',
+      snippet: buildServerSnippet(b.description || b.url, rawQ, 76),
+    }));
+
+    if (!isLoggedIn) {
+      return {
+        query: rawQ,
+        bookmarks,
+        notes: [],
+        reminders: [],
+        clipboard: [],
+        imgbed: [],
+      };
+    }
+
+    // 2. 笔记全文检索（仅返回标题与命中上下文摘要，绝不下发整篇长文正文）
+    const noteRows = dbHelper.all(
+      `SELECT id, title, content, category_id, tags, updated_at
+         FROM notes
+        WHERE deleted_at IS NULL
+          AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')
+        ORDER BY is_pinned DESC, updated_at DESC
+        LIMIT ?`,
+      [likePattern, likePattern, likePattern, limit]
+    );
+    const notes = noteRows.map((n: any) => ({
+      id: n.id,
+      title: n.title || '未命名笔记',
+      snippet: buildServerSnippet(n.content || '', rawQ, 82) || '空白笔记',
+      category_id: n.category_id ?? null,
+      updated_at: n.updated_at || '',
+    }));
+
+    // 3. 待办与订阅检索
+    const remRows = dbHelper.all(
+      `SELECT id, title, notes, type, status, due_at
+         FROM reminders
+        WHERE title LIKE ? ESCAPE '\\' OR notes LIKE ? ESCAPE '\\'
+        ORDER BY CASE WHEN status = 'completed' THEN 1 ELSE 0 END ASC, due_at ASC
+        LIMIT ?`,
+      [likePattern, likePattern, limit]
+    );
+    const reminders = remRows.map((r: any) => ({
+      id: r.id,
+      title: r.title,
+      type: r.type === 'subscription' ? 'subscription' : 'todo',
+      status: r.status === 'completed' ? 'completed' : 'pending',
+      snippet: r.notes
+        ? buildServerSnippet(r.notes, rawQ, 72)
+        : (r.type === 'subscription' ? '订阅续费' : '待办事项'),
+      due_at: r.due_at || null,
+    }));
+
+    // 4. 云剪贴板（闪传）全文检索
+    const clipRows = dbHelper.all(
+      `SELECT id, type, title, content, filename
+         FROM clipboard_items
+        WHERE deleted_at IS NULL
+          AND (expires_at IS NULL OR expires_at > datetime('now'))
+          AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR filename LIKE ? ESCAPE '\\')
+        ORDER BY is_pinned DESC, created_at DESC
+        LIMIT ?`,
+      [likePattern, likePattern, likePattern, limit]
+    );
+    const clipboard = clipRows.map((c: any) => ({
+      id: c.id,
+      type: c.type,
+      title: c.title || (c.type === 'text' ? String(c.content || '').slice(0, 40) : c.filename),
+      filename: c.filename || '',
+      snippet: c.type === 'text' ? buildServerSnippet(c.content || '', rawQ, 80) : '点击打开闪传',
+      copyContent: c.type === 'text' ? String(c.content || '').slice(0, 20000) : '',
+    }));
+
+    // 5. 图床图片检索
+    const imgRows = dbHelper.all(
+      `SELECT i.id, i.filename, i.url, c.name AS category_name
+         FROM image_host_items i
+         LEFT JOIN image_host_categories c ON i.category_id = c.id
+        WHERE i.deleted_at IS NULL
+          AND (i.filename LIKE ? ESCAPE '\\' OR COALESCE(c.name, '') LIKE ? ESCAPE '\\')
+        ORDER BY i.created_at DESC
+        LIMIT ?`,
+      [likePattern, likePattern, limit]
+    );
+    const imgbed = imgRows.map((img: any) => ({
+      id: img.id,
+      filename: img.filename || '图床图片',
+      category_name: img.category_name || '',
+      failover_url: img.id ? `/api/imgbed/v/${img.id}` : img.url,
+    }));
+
+    return {
+      query: rawQ,
+      bookmarks,
+      notes,
+      reminders,
+      clipboard,
+      imgbed,
+    };
+  });
+}

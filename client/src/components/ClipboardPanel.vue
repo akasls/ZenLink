@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue';
 import { clipboardApi, type ClipboardItem, type ClipboardAttachment } from '@/api';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
+
+const ClipboardTrashDialog = defineAsyncComponent(() => import('@/components/ClipboardTrashDialog.vue'));
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -43,7 +45,6 @@ import {
   Share2,
   Lock,
   Unlock,
-  RotateCcw,
   X,
   Link2,
   ExternalLink,
@@ -52,6 +53,7 @@ import {
   Search,
   Image as ImageIcon,
   Recycle,
+  QrCode,
 } from 'lucide-vue-next';
 
 const props = withDefaults(
@@ -125,11 +127,8 @@ const shareDraftPasswords = ref<Record<string, string>>({});
 const shareDraftExpiries = ref<Record<string, string>>({});
 const shareManagerBusyId = ref<string | null>(null);
 
-// 回收站弹窗
+// 回收站弹窗（按需异步子组件）
 const showTrashDialog = ref(false);
-const trashItems = ref<ClipboardItem[]>([]);
-const trashLoading = ref(false);
-const trashRetentionDays = ref(siteStore.trashRetentionDays);
 
 const TTL_OPTIONS = [
   { label: '永不过期', minutes: 0 },
@@ -504,10 +503,64 @@ function getShareUrl(code?: string | null): string {
   return `${window.location.origin}/c/${code}`;
 }
 
+const shareQrDataUrl = ref('');
+const shareQrLoading = ref(false);
+const showQuickQrDialog = ref(false);
+const quickQrTitle = ref('');
+const quickQrSubtitle = ref('');
+const quickQrDataUrl = ref('');
+const quickQrLoading = ref(false);
+
+async function loadShareQr(shareCode: string | null | undefined) {
+  shareQrDataUrl.value = '';
+  if (!shareCode) return;
+  shareQrLoading.value = true;
+  try {
+    const { data } = await clipboardApi.generateQr(getShareUrl(shareCode));
+    shareQrDataUrl.value = data.dataUrl || '';
+  } catch {
+    shareQrDataUrl.value = '';
+  } finally {
+    shareQrLoading.value = false;
+  }
+}
+
+async function openQuickQrDialog(item: ClipboardItem) {
+  const hasShare = Boolean(item.shareCode);
+  const rawPayload = hasShare
+    ? getShareUrl(item.shareCode!)
+    : String(item.content || '').trim();
+  if (!rawPayload) {
+    toast.info('该文件条目尚未开启公开分享，可先点击分享图标生成分享链接二维码');
+    return;
+  }
+  if (rawPayload.length > 1500) {
+    toast.warning('文本超过 1500 字符，请先点击「公开分享」生成短链二维码');
+    return;
+  }
+  showQuickQrDialog.value = true;
+  quickQrTitle.value = hasShare ? '公开分享链接二维码' : '手机扫码直传内容';
+  quickQrSubtitle.value = hasShare
+    ? getShareUrl(item.shareCode!)
+    : rawPayload.slice(0, 80) + (rawPayload.length > 80 ? '…' : '');
+  quickQrDataUrl.value = '';
+  quickQrLoading.value = true;
+  try {
+    const { data } = await clipboardApi.generateQr(rawPayload);
+    quickQrDataUrl.value = data.dataUrl || '';
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '生成二维码失败');
+    showQuickQrDialog.value = false;
+  } finally {
+    quickQrLoading.value = false;
+  }
+}
+
 function openShareDialog(item: ClipboardItem) {
   shareTarget.value = item;
   sharePasswordInput.value = '';
   showShareDialog.value = true;
+  loadShareQr(item.shareCode);
 }
 
 async function handleSaveShare() {
@@ -527,6 +580,7 @@ async function handleSaveShare() {
       if (previewItem.value?.id === items.value[idx].id) previewItem.value = items.value[idx];
     }
     sharePasswordInput.value = '';
+    loadShareQr(data.shareCode);
     toast.success(data.hasPassword ? '已开启密码保护分享' : '已生成公开分享链接');
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '设置分享失败');
@@ -549,7 +603,10 @@ async function handleDisableShare(targetItem?: ClipboardItem) {
         shareCode: null,
         hasSharePassword: false,
       };
-      if (shareTarget.value?.id === target.id) shareTarget.value = items.value[idx];
+      if (shareTarget.value?.id === target.id) {
+        shareTarget.value = items.value[idx];
+        shareQrDataUrl.value = '';
+      }
       if (previewItem.value?.id === target.id) previewItem.value = items.value[idx];
     }
     toast.success('已取消公开分享');
@@ -654,59 +711,17 @@ async function handleManagerDeleteItem(item: ClipboardItem) {
   }
 }
 
-// 回收站管理
-async function openTrashDialog() {
+// 回收站管理（委托异步组件 ClipboardTrashDialog）
+function openTrashDialog() {
   showTrashDialog.value = true;
-  trashLoading.value = true;
-  try {
-    const { data } = await clipboardApi.getTrash();
-    trashItems.value = data.items || [];
-    trashRetentionDays.value = data.retentionDays || siteStore.trashRetentionDays;
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载回收站失败');
-  } finally {
-    trashLoading.value = false;
-  }
 }
 
-async function restoreTrashItem(id: string) {
-  try {
-    const { data } = await clipboardApi.restore(id);
-    trashItems.value = trashItems.value.filter((x) => x.id !== id);
-    if (data?.item) {
-      items.value.unshift(data.item);
-      emitState();
-    } else {
-      await loadItems(true);
-    }
-    toast.success('已恢复到闪传');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '恢复失败');
-  }
-}
-
-async function permanentDeleteTrashItem(id: string) {
-  try {
-    await clipboardApi.permanentDelete(id);
-    trashItems.value = trashItems.value.filter((x) => x.id !== id);
-    toast.success('已彻底删除');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '彻底删除失败');
-  }
-}
-
-async function emptyTrash() {
-  try {
-    await confirmBox('确定清空闪传回收站？所有记录与附件将永久丢失。', '清空回收站');
-  } catch {
-    return;
-  }
-  try {
-    await clipboardApi.emptyTrash();
-    trashItems.value = [];
-    toast.success('回收站已清空');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '清空失败');
+function handleTrashRestored(restoredItem?: ClipboardItem) {
+  if (restoredItem) {
+    items.value.unshift(restoredItem);
+    emitState();
+  } else {
+    loadItems(true);
   }
 }
 
@@ -787,28 +802,98 @@ function triggerUpload() {
   nextTick(() => fileInputRef.value?.click());
 }
 
-// 自动定时刷新（每 15 秒静默同步 + 窗口重获焦点时自动刷新）
+// SSE 实时同步（手机/他端发送秒级同步 + 断线指数退避重连 + 轮询兜底）
+const sseConnected = ref(false);
+let sseSource: EventSource | null = null;
+let sseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let sseRefreshDebounce: ReturnType<typeof setTimeout> | null = null;
+let sseBackoffMs = 3000;
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null;
 
+function disconnectSse() {
+  if (sseReconnectTimer) {
+    clearTimeout(sseReconnectTimer);
+    sseReconnectTimer = null;
+  }
+  if (sseRefreshDebounce) {
+    clearTimeout(sseRefreshDebounce);
+    sseRefreshDebounce = null;
+  }
+  if (sseSource) {
+    try {
+      sseSource.close();
+    } catch {}
+    sseSource = null;
+  }
+  sseConnected.value = false;
+}
+
+function scheduleSseReconnect() {
+  if (sseReconnectTimer || !props.active || document.visibilityState !== 'visible') return;
+  const delay = sseBackoffMs;
+  sseBackoffMs = Math.min(24_000, sseBackoffMs * 2);
+  sseReconnectTimer = setTimeout(() => {
+    sseReconnectTimer = null;
+    connectSse();
+  }, delay);
+}
+
+function connectSse() {
+  if (typeof window === 'undefined' || typeof EventSource === 'undefined') return;
+  if (sseSource || !props.active || document.visibilityState !== 'visible') return;
+  try {
+    const es = new EventSource('/api/clipboard/events', { withCredentials: true });
+    sseSource = es;
+    es.addEventListener('ready', () => {
+      sseConnected.value = true;
+      sseBackoffMs = 3000;
+    });
+    es.addEventListener('change', () => {
+      if (sseRefreshDebounce) clearTimeout(sseRefreshDebounce);
+      sseRefreshDebounce = setTimeout(() => {
+        sseRefreshDebounce = null;
+        loadItems(true);
+      }, 150);
+    });
+    es.onerror = () => {
+      sseConnected.value = false;
+      try {
+        es.close();
+      } catch {}
+      if (sseSource === es) sseSource = null;
+      scheduleSseReconnect();
+    };
+  } catch {
+    sseConnected.value = false;
+  }
+}
+
 function onVisibilityOrFocus() {
-  if (props.active && document.visibilityState === 'visible') {
+  if (document.visibilityState === 'visible' && props.active) {
     loadItems(true);
+    connectSse();
+  } else {
+    disconnectSse();
   }
 }
 
 onMounted(() => {
   loadItems();
+  if (props.active) {
+    connectSse();
+  }
   window.addEventListener('paste', handleGlobalPaste);
   window.addEventListener('focus', onVisibilityOrFocus);
   document.addEventListener('visibilitychange', onVisibilityOrFocus);
   autoRefreshTimer = setInterval(() => {
-    if (props.active && document.visibilityState === 'visible') {
+    if (props.active && document.visibilityState === 'visible' && !sseConnected.value) {
       loadItems(true);
     }
-  }, 15_000);
+  }, 30_000);
 });
 
 onUnmounted(() => {
+  disconnectSse();
   window.removeEventListener('paste', handleGlobalPaste);
   window.removeEventListener('focus', onVisibilityOrFocus);
   document.removeEventListener('visibilitychange', onVisibilityOrFocus);
@@ -821,7 +906,12 @@ onUnmounted(() => {
 watch(
   () => props.active,
   (val) => {
-    if (val) loadItems(true);
+    if (val) {
+      loadItems(true);
+      connectSse();
+    } else {
+      disconnectSse();
+    }
   }
 );
 
@@ -862,6 +952,14 @@ defineExpose({
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-sm font-semibold text-foreground m-0 tracking-tight truncate">闪传</h1>
         <span class="text-[11px] font-mono text-muted-foreground">({{ filteredItems.length }})</span>
+        <span
+          v-if="sseConnected"
+          class="hidden sm:inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400"
+          title="SSE 跨设备实时同步已连接"
+        >
+          <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <span>实时</span>
+        </span>
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
@@ -936,13 +1034,13 @@ defineExpose({
     </div>
 
     <!-- 主内容区：宽屏充分利用空间，第一个方块固定为「添加闪传」 -->
-    <div class="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-2 pb-10 box-border">
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 box-border">
       <div v-if="loading && items.length === 0" class="py-20 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>加载中...</span>
       </div>
 
-      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3">
+      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
         <!-- 第一个方块：添加闪传（点击自动展开编辑器） -->
         <button
           type="button"
@@ -1004,6 +1102,20 @@ defineExpose({
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="top">{{ item.expiresAt ? '修改到期时间' : '设置到期时间' }}</TooltipContent>
+              </Tooltip>
+
+              <Tooltip v-if="item.shareCode || (item.type === 'text' && item.content)">
+                <TooltipTrigger as-child>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                    @click="openQuickQrDialog(item)"
+                  >
+                    <QrCode class="size-3" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">手机扫码</TooltipContent>
               </Tooltip>
 
               <Tooltip>
@@ -1073,6 +1185,7 @@ defineExpose({
               :src="getCardCoverImage(item)!"
               :alt="item.filename || '图片'"
               loading="lazy"
+              decoding="async"
               class="size-16 rounded-lg object-cover border border-border/70 shrink-0 bg-muted/30"
               @click.stop="lightboxUrl = getCardCoverImage(item)"
             />
@@ -1403,7 +1516,7 @@ defineExpose({
                   class="rounded-lg overflow-hidden border border-border bg-muted/20 hover:opacity-95 transition-opacity cursor-zoom-in p-0"
                   @click="lightboxUrl = img.url"
                 >
-                  <img :src="img.url" :alt="img.filename" loading="lazy" class="w-full h-36 object-cover block" />
+                  <img :src="img.url" :alt="img.filename" loading="lazy" decoding="async" class="w-full h-36 object-cover block" />
                 </button>
               </div>
 
@@ -1523,6 +1636,14 @@ defineExpose({
                 <Copy class="size-3.5" />
               </Button>
             </div>
+            <!-- 分享链接二维码 -->
+            <div class="flex flex-col items-center justify-center pt-2 gap-1.5">
+              <div class="size-40 rounded-xl bg-white p-2 border border-border/60 flex items-center justify-center shadow-xs">
+                <Loader2 v-if="shareQrLoading" class="size-5 animate-spin text-muted-foreground" />
+                <img v-else-if="shareQrDataUrl" :src="shareQrDataUrl" alt="分享二维码" class="size-full object-contain" />
+              </div>
+              <span class="text-[11px] text-muted-foreground">手机微信 / 相机扫码直接打开</span>
+            </div>
           </div>
 
           <div class="space-y-1.5">
@@ -1561,6 +1682,25 @@ defineExpose({
     </Dialog>
 
     <!-- 右上角「公开分享管理」弹窗（统一管理密码、到期时间、取消分享与删除） -->
+    <Dialog :open="showQuickQrDialog" @update:open="showQuickQrDialog = $event">
+      <DialogContent class="sm:max-w-[340px]">
+        <DialogHeader>
+          <DialogTitle class="text-sm">{{ quickQrTitle }}</DialogTitle>
+          <DialogDescription class="text-xs break-all line-clamp-2">{{ quickQrSubtitle }}</DialogDescription>
+        </DialogHeader>
+        <div class="flex flex-col items-center justify-center py-3 gap-2">
+          <div class="size-48 rounded-xl bg-white p-2.5 border border-border/70 flex items-center justify-center shadow-xs">
+            <Loader2 v-if="quickQrLoading" class="size-6 animate-spin text-muted-foreground" />
+            <img v-else-if="quickQrDataUrl" :src="quickQrDataUrl" alt="闪传二维码" class="size-full object-contain" />
+          </div>
+          <span class="text-[11px] text-muted-foreground">使用手机扫码快速获取内容</span>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" class="w-full cursor-pointer" @click="showQuickQrDialog = false">关闭</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+
     <Dialog :open="showShareManagerDialog" @update:open="showShareManagerDialog = $event">
       <DialogContent class="sm:max-w-[640px]">
         <DialogHeader>
@@ -1715,78 +1855,12 @@ defineExpose({
       </DialogContent>
     </Dialog>
 
-    <!-- 闪传回收站弹窗 -->
-    <Dialog :open="showTrashDialog" @update:open="showTrashDialog = $event">
-      <DialogContent class="sm:max-w-[560px]">
-        <DialogHeader>
-          <DialogTitle>闪传回收站</DialogTitle>
-          <DialogDescription>
-            已删除的闪传保留 {{ trashRetentionDays }} 天，超期自动清理；可随时恢复或彻底删除。
-          </DialogDescription>
-        </DialogHeader>
-
-        <div v-if="trashLoading" class="py-10 text-center text-xs text-muted-foreground">
-          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
-          加载中...
-        </div>
-        <div v-else-if="trashItems.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-          回收站为空
-        </div>
-        <ScrollArea v-else class="max-h-[380px] pr-2">
-          <div class="divide-y divide-border border border-border rounded-md">
-            <div
-              v-for="item in trashItems"
-              :key="item.id"
-              class="flex items-center justify-between gap-3 px-3 py-2.5 text-xs"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="font-medium text-foreground truncate">
-                  {{ getPreviewSnippet(item).slice(0, 80) }}
-                </div>
-                <div class="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-2">
-                  <span>删除于 {{ formatTime(item.deletedAt || item.createdAt) }}</span>
-                  <span v-if="item.attachments?.length">· {{ item.attachments.length }} 个附件</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-7 text-muted-foreground hover:text-primary cursor-pointer"
-                  title="恢复"
-                  @click="restoreTrashItem(item.id)"
-                >
-                  <RotateCcw class="size-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                  title="彻底删除"
-                  @click="permanentDeleteTrashItem(item.id)"
-                >
-                  <Trash2 class="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          </div>
-        </ScrollArea>
-
-        <DialogFooter class="sm:justify-between">
-          <Button
-            v-if="trashItems.length > 0"
-            variant="ghost"
-            size="sm"
-            class="text-destructive hover:text-destructive cursor-pointer"
-            @click="emptyTrash"
-          >
-            清空回收站
-          </Button>
-          <div v-else />
-          <Button variant="outline" size="sm" class="cursor-pointer" @click="showTrashDialog = false">关闭</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- 闪传回收站弹窗（按需异步子组件） -->
+    <ClipboardTrashDialog
+      v-if="showTrashDialog"
+      v-model:open="showTrashDialog"
+      @restored="handleTrashRestored"
+    />
 
     <!-- 图片灯箱 -->
     <Dialog :open="Boolean(lightboxUrl)" @update:open="!$event && (lightboxUrl = null)">

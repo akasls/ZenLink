@@ -2026,130 +2026,6 @@ async function runSecurityAudit() {
     assert(!('audit_logs' in (exported.data || {})), '完整备份不应导出 audit_logs 审计表');
   });
 
-  await runSecTest('[SOFTWARE] 软件推荐公私有隔离、私有图片防泄露、XSS 协议拦截与恶意上传阻断', async () => {
-    // 1. 未鉴权写入必须 401
-    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software', payload: { name: 'hack', platforms: ['pc'] } })).statusCode, 401, '未鉴权创建软件必须 401');
-    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/categories', payload: { name: 'hack' } })).statusCode, 401, '未鉴权创建软件分类必须 401');
-    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/upload' })).statusCode, 401, '未鉴权上传软件图片必须 401');
-    assertEqual((await fastify.inject({ method: 'POST', url: '/api/software/ai-analyze', payload: { name: 'VSCode' } })).statusCode, 401, '未鉴权调用软件 AI 生成必须 401');
-
-    const tok = await getReminderSecToken();
-
-    // 1.5 AI 分析接口 SSRF 拦截与空参拒绝
-    assertEqual(
-      (await fastify.inject({
-        method: 'POST',
-        url: '/api/software/ai-analyze',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { url: 'http://127.0.0.1:3000/api/auth/me' },
-      })).statusCode,
-      400,
-      '软件 AI 分析内网环回 URL 必须被 SSRF 拦截 (400)'
-    );
-    assertEqual(
-      (await fastify.inject({
-        method: 'POST',
-        url: '/api/software/ai-analyze',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { name: '', url: '' },
-      })).statusCode,
-      400,
-      '软件 AI 分析空名称与空链接必须返回 400'
-    );
-
-    // 2. XSS 协议链接 & 越界外键 categoryId 必须 400
-    assertEqual(
-      (await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { name: 'XSS App', platforms: ['pc'], url: 'javascript:alert(1)' },
-      })).statusCode,
-      400,
-      '软件主链接 javascript: 协议必须拦截 (400)'
-    );
-    assertEqual(
-      (await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { name: 'FK App', platforms: ['pc'], categoryId: 9999999 },
-      })).statusCode,
-      400,
-      '不存在的软件分类 ID 必须返回 400'
-    );
-
-    // 3. 路径穿越访问软件媒体必须 400
-    assertEqual(
-      (await fastify.inject({ method: 'GET', url: '/api/software/media/..%2F..%2Fpackage.json' })).statusCode,
-      400,
-      '软件媒体路径穿越必须拦截 (400)'
-    );
-
-    // 4. 伪装 SVG/HTML 脚本上传至软件图片接口必须被魔数校验拒绝 (400)
-    const boundary = '----ZenLinkSecSwBoundary';
-    const fakeSvg = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evil.png"\r\nContent-Type: image/png\r\n\r\n`),
-      Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
-    assertEqual(
-      (await fastify.inject({
-        method: 'POST',
-        url: '/api/software/upload',
-        headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
-        payload: fakeSvg,
-      })).statusCode,
-      400,
-      'SVG/HTML 伪装 PNG 上传至软件媒体必须被魔数校验拒绝 (400)'
-    );
-
-    // 5. 私有软件绑定的图片对匿名访客必须严格返回 404，仅管理员可读
-    const pngBuf = Buffer.from(
-      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
-      'hex'
-    );
-    const realPng = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="secret.png"\r\nContent-Type: image/png\r\n\r\n`),
-      pngBuf,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
-    const upRes = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/upload',
-      headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
-      payload: realPng,
-    });
-    assertEqual(upRes.statusCode, 201, '合法 PNG 上传成功');
-    const secretMediaUrl = JSON.parse(upRes.body).url;
-
-    const privSwRes = await fastify.inject({
-      method: 'POST',
-      url: '/api/software',
-      headers: { authorization: `Bearer ${tok}` },
-      payload: { name: '机密私有软件', platforms: ['pc'], images: [secretMediaUrl], isPrivate: true },
-    });
-    const privSwId = JSON.parse(privSwRes.body).item.id;
-
-    try {
-      assertEqual((await fastify.inject({ method: 'GET', url: `/api/software/${privSwId}` })).statusCode, 404, '匿名访问私有软件详情必须返回 404');
-      assertEqual((await fastify.inject({ method: 'GET', url: secretMediaUrl })).statusCode, 404, '匿名访问仅归属私有软件的媒体图片必须返回 404');
-      assertEqual(
-        (await fastify.inject({ method: 'GET', url: secretMediaUrl, headers: { authorization: `Bearer ${tok}` } })).statusCode,
-        200,
-        '管理员鉴权后应正常读取私有软件图片'
-      );
-    } finally {
-      await fastify.inject({ method: 'DELETE', url: `/api/software/${privSwId}`, headers: { authorization: `Bearer ${tok}` } });
-      await fastify.inject({
-        method: 'POST',
-        url: '/api/backup/cleanup',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
-      });
-    }
-  });
-
   await runSecTest('[CLIPBOARD-SHARE / IMGBED-TRASH / SETTINGS] 云剪贴板加密分享隔离、回收站鉴权与参数边界安全', async () => {
     // 1. 未鉴权访问新增私有接口全部 401
     assertEqual((await fastify.inject({ method: 'GET', url: '/api/clipboard/trash' })).statusCode, 401, '未鉴权读取剪贴板回收站必须 401');
@@ -2212,7 +2088,7 @@ async function runSecurityAudit() {
     }
   });
 
-  await runSecTest('[RELEASE-AUDIT] 闪传分享 Cookie 防伪造/跨分享越权、内部密钥零泄露、软件父分类隐私继承与参数校验', async () => {
+  await runSecTest('[RELEASE-AUDIT] 闪传分享 Cookie 防伪造/跨分享越权、内部密钥零泄露与参数校验', async () => {
     const tok = await getReminderSecToken();
 
     // 1. 非法 preferred_login_method 与非法 expiresAt 必须 400
@@ -2272,10 +2148,6 @@ async function runSecurityAudit() {
         payload: { content: 'Share B Secret', attachments: [assetB] },
       })).body
     ).item;
-
-    let privParentId = 0;
-    let pubChildId = 0;
-    let inheritedSwId = 0;
 
     try {
       // 非法 expiresAt 拦截
@@ -2346,57 +2218,9 @@ async function runSecurityAudit() {
       assert(!pubSetBody.includes('internal_clip_share_secret'), '/api/settings 严禁泄露 internal_clip_share_secret');
       const expBody = (await fastify.inject({ method: 'GET', url: '/api/backup/export', headers: { authorization: `Bearer ${tok}` } })).body;
       assert(!expBody.includes('internal_clip_share_secret'), '/api/backup/export 严禁泄露 internal_clip_share_secret');
-
-      // 3. 私有父分类 -> 公开子分类 -> 公开软件的图片对匿名访客必须返回 404
-      privParentId = JSON.parse(
-        (await fastify.inject({
-          method: 'POST',
-          url: '/api/software/categories',
-          headers: { authorization: `Bearer ${tok}` },
-          payload: { name: '安全测试私有父级', isPrivate: true },
-        })).body
-      ).category.id;
-      pubChildId = JSON.parse(
-        (await fastify.inject({
-          method: 'POST',
-          url: '/api/software/categories',
-          headers: { authorization: `Bearer ${tok}` },
-          payload: { name: '安全测试公开子级', parentId: privParentId, isPrivate: false },
-        })).body
-      ).category.id;
-      const swImgUrl = JSON.parse(
-        (await fastify.inject({
-          method: 'POST',
-          url: '/api/software/upload',
-          headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
-          payload: mkBody('inherited-secret.png'),
-        })).body
-      ).url;
-      inheritedSwId = JSON.parse(
-        (await fastify.inject({
-          method: 'POST',
-          url: '/api/software',
-          headers: { authorization: `Bearer ${tok}` },
-          payload: { name: '父级私有隔离测试软件', platforms: ['pc'], categoryId: pubChildId, images: [swImgUrl], isPrivate: false },
-        })).body
-      ).item.id;
-
-      assertEqual(
-        (await fastify.inject({ method: 'GET', url: swImgUrl })).statusCode,
-        404,
-        '父分类私有时，子分类下软件的图片对匿名访客必须返回 404'
-      );
-      assertEqual(
-        (await fastify.inject({ method: 'GET', url: swImgUrl, headers: { authorization: `Bearer ${tok}` } })).statusCode,
-        200,
-        '管理员鉴权后应正常读取父分类私有软件图片'
-      );
     } finally {
       await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipA.id}/permanent`, headers: { authorization: `Bearer ${tok}` } });
       await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipB.id}/permanent`, headers: { authorization: `Bearer ${tok}` } });
-      if (inheritedSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${inheritedSwId}`, headers: { authorization: `Bearer ${tok}` } });
-      if (pubChildId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${pubChildId}`, headers: { authorization: `Bearer ${tok}` } });
-      if (privParentId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${privParentId}`, headers: { authorization: `Bearer ${tok}` } });
       await fastify.inject({
         method: 'POST',
         url: '/api/backup/cleanup',
@@ -2432,7 +2256,6 @@ async function runSecurityAudit() {
           'reminders:read', 'reminders:write',
           'imgbed:read', 'imgbed:write',
           'clipboard:read', 'clipboard:write',
-          'software:read', 'software:write',
         ],
         expiresInDays: 1,
       },
@@ -2730,6 +2553,299 @@ async function runSecurityAudit() {
       assertEqual(b2.statusCode, 403, 'API Key 触发自动备份必须返回 403');
     } finally {
       await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${key.id}`, headers: { authorization: `Bearer ${tok}` } });
+    }
+  });
+
+  await runSecTest('[IMGBED-TRANSFER & QUICK-REMINDER] 图床外链转存 SSRF 隔离、鉴权边界与快捷新建最小权限校验', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 未鉴权访问必须全部 401
+    const u1 = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/transfer-url',
+      payload: { urls: ['https://example.com/a.png'] },
+    });
+    assertEqual(u1.statusCode, 401, '未鉴权调用 /api/imgbed/transfer-url 必须返回 401');
+
+    const u2 = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/quick',
+      payload: { text: '未授权待办' },
+    });
+    assertEqual(u2.statusCode, 401, '未鉴权调用 /api/reminders/quick 必须返回 401');
+
+    // 2. 全面拦截 SSRF 变形地址（环回、云元数据、IPv6、file 协议）
+    const ssrfTargets = [
+      'http://127.0.0.1:3000/api/health',
+      'http://localhost:3000/api/settings',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::ffff:127.0.0.1]:3000/api/health',
+      'http://10.0.0.1/secret.png',
+      'file:///etc/passwd',
+    ];
+    const trRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/transfer-url',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { urls: ssrfTargets, referer: 'http://127.0.0.1:3000/' },
+    });
+    assertEqual(trRes.statusCode, 200, 'SSRF 批量探测应安全拦截并返回结果清单');
+    const trBody = JSON.parse(trRes.body);
+    assertEqual(trBody.transferredCount, 0, '严禁转存任何私网/环回/元数据/非 HTTP 资源');
+    assertEqual(trBody.failedCount, ssrfTargets.length, '全部 SSRF 载荷必须均被阻断');
+
+    // 3. API Key 越权拦截：仅持 bookmarks:read 不得调用 imgbed/transfer-url 或 reminders/quick
+    const kRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'new-feat-scope-guard', scopes: ['bookmarks:read'] },
+    });
+    const { key, plainKey } = JSON.parse(kRes.body);
+    try {
+      const f1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/transfer-url',
+        headers: { authorization: `Bearer ${plainKey}` },
+        payload: { urls: ['https://example.com/a.png'] },
+      });
+      assertEqual(f1.statusCode, 403, '无 imgbed:write 权限的 API Key 不得调用外链转存');
+
+      const f2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/quick',
+        headers: { authorization: `Bearer ${plainKey}` },
+        payload: { text: '测试越权' },
+      });
+      assertEqual(f2.statusCode, 403, '无 reminders:write 权限的 API Key 不得调用快捷待办');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${key.id}`, headers: { authorization: `Bearer ${tok}` } });
+    }
+  });
+
+  await runSecTest('[WEBDAV-BACKUP & CLIPBOARD-SSE-QR] WebDAV 备份 SSRF/密钥隔离与闪传 SSE/QR 鉴权边界', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. WebDAV 地址 SSRF 拦截（配置与测试接口均拦截）
+    for (const ssrfUrl of ['http://127.0.0.1:8080/dav/', 'http://169.254.169.254/latest/meta-data/']) {
+      const r1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { webdavUrl: ssrfUrl },
+      });
+      assertEqual(r1.statusCode, 400, `auto-settings 必须阻断 WebDAV SSRF: ${ssrfUrl}`);
+
+      const r2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/webdav-test',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { webdavUrl: ssrfUrl },
+      });
+      assertEqual(r2.statusCode, 400, `webdav-test 必须阻断 WebDAV SSRF: ${ssrfUrl}`);
+    }
+
+    // 2. 完整备份导出绝不泄露 WebDAV 密码
+    try {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { webdavUrl: 'https://dav.example.com/dav/', webdavPassword: 'WebDavExportLeakCheck777' },
+      });
+      const expRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/backup/export',
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(expRes.statusCode, 200, '导出备份应成功');
+      assert(!expRes.body.includes('WebDavExportLeakCheck777'), '完整备份导出绝不可泄露 WebDAV 密码');
+    } finally {
+      dbHelper.run(
+        `DELETE FROM system_settings WHERE key IN ('auto_backup_webdav_enabled','auto_backup_webdav_url','auto_backup_webdav_username','auto_backup_webdav_password','auto_backup_webdav_dir')`
+      );
+    }
+
+    // 3. 闪传 SSE 与 QR 严格鉴权，禁止 URL Query 传 token
+    const noAuthSse = await fastify.inject({ method: 'GET', url: '/api/clipboard/events?once=1' });
+    assertEqual(noAuthSse.statusCode, 401, '未鉴权访问 /api/clipboard/events 必须返回 401');
+
+    const queryTokSse = await fastify.inject({
+      method: 'GET',
+      url: `/api/clipboard/events?once=1&token=${encodeURIComponent(tok)}`,
+    });
+    assertEqual(queryTokSse.statusCode, 401, '严禁通过 URL query 传递 token 访问 SSE 事件流');
+
+    const noAuthQr = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/qr',
+      payload: { text: 'https://example.com' },
+    });
+    assertEqual(noAuthQr.statusCode, 401, '未鉴权调用 /api/clipboard/qr 必须返回 401');
+  });
+
+  await runSecTest('[SEARCH & FX-RATES] 统一检索防 SQL 注入/跨模块 API Key 越权与汇率接口鉴权边界', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 匿名 SQLi 与通配符载荷严禁返回私有模块数据
+    const sqliRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/search?q=${encodeURIComponent("' OR 1=1 -- %")}`,
+    });
+    assertEqual(sqliRes.statusCode, 200, '匿名检索对 SQLi 载荷应安全参数化处理');
+    const sqliBody = JSON.parse(sqliRes.body);
+    assertEqual(sqliBody.notes.length, 0, '匿名检索严禁泄露任何笔记');
+    assertEqual(sqliBody.reminders.length, 0, '匿名检索严禁泄露任何待办');
+    assertEqual(sqliBody.clipboard.length, 0, '匿名检索严禁泄露任何闪传');
+    assertEqual(sqliBody.imgbed.length, 0, '匿名检索严禁泄露任何图床记录');
+
+    // 2. 单模块 API Key 禁止通过 /api/search 跨模块探测（必须 403）
+    const kRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'search-scope-guard', scopes: ['bookmarks:read'] },
+    });
+    const { key, plainKey } = JSON.parse(kRes.body);
+    try {
+      const apiSearch = await fastify.inject({
+        method: 'GET',
+        url: '/api/search?q=test',
+        headers: { authorization: `Bearer ${plainKey}` },
+      });
+      assertEqual(apiSearch.statusCode, 403, '单模块 API Key 严禁调用聚合检索接口 /api/search');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${key.id}`, headers: { authorization: `Bearer ${tok}` } });
+    }
+
+    // 3. 汇率接口未鉴权必须 401，负数汇率必须 400
+    const fx1 = await fastify.inject({ method: 'GET', url: '/api/reminders/fx-rates' });
+    assertEqual(fx1.statusCode, 401, '未鉴权读取汇率必须返回 401');
+    const fx2 = await fastify.inject({ method: 'PUT', url: '/api/reminders/fx-rates', payload: { overrides: { USD: 7 } } });
+    assertEqual(fx2.statusCode, 401, '未鉴权修改汇率必须返回 401');
+    const fx3 = await fastify.inject({ method: 'POST', url: '/api/reminders/fx-rates/refresh' });
+    assertEqual(fx3.statusCode, 401, '未鉴权刷新汇率必须返回 401');
+
+    const badFx = await fastify.inject({
+      method: 'PUT',
+      url: '/api/reminders/fx-rates',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { overrides: { USD: -5 } },
+    });
+    assertEqual(badFx.statusCode, 400, '非法负数汇率必须返回 400');
+  });
+
+  await runSecTest('[RATE-LIMITS] 匿名检索、公开闪传枚举与外链图片转存单 IP 频控 429 防护', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 匿名 /api/search 第 61 次请求必须触发 429
+    let hitSearch429 = false;
+    for (let i = 0; i < 65; i++) {
+      const r = await fastify.inject({
+        method: 'GET',
+        url: '/api/search?q=rateprobe',
+        remoteAddress: '198.51.100.11',
+      });
+      if (r.statusCode === 429) {
+        hitSearch429 = true;
+        break;
+      }
+    }
+    assert(hitSearch429, '匿名高频调用 /api/search 超过 60 次/分钟必须触发 429');
+
+    // 2. 公开闪传短码枚举第 61 次请求必须触发 429
+    let hitClipPub429 = false;
+    for (let i = 0; i < 65; i++) {
+      const r = await fastify.inject({
+        method: 'GET',
+        url: `/api/clipboard/public/ProbeCode${i}`,
+        remoteAddress: '198.51.100.12',
+      });
+      if (r.statusCode === 429) {
+        hitClipPub429 = true;
+        break;
+      }
+    }
+    assert(hitClipPub429, '高频枚举 /api/clipboard/public/:code 超过 60 次/分钟必须触发 429');
+
+    // 3. 外链图片转存第 21 次请求必须触发 429
+    let hitTransfer429 = false;
+    for (let i = 0; i < 23; i++) {
+      const r = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/transfer-url',
+        headers: { authorization: `Bearer ${tok}` },
+        remoteAddress: '198.51.100.13',
+        payload: { urls: ['http://127.0.0.1:3000/nope.png'] },
+      });
+      if (r.statusCode === 429) {
+        hitTransfer429 = true;
+        break;
+      }
+    }
+    assert(hitTransfer429, '高频调用 /api/imgbed/transfer-url 超过 20 次/分钟必须触发 429');
+  });
+
+  await runSecTest('[NOTES-IMPORT & DIGEST-AUTH] 批量导入 Markdown 与简报推送接口鉴权、越权与边界防护', async () => {
+    // 1. 未鉴权访问必须全部 401
+    const unauthImp = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes/import-markdown',
+      payload: { files: [{ filename: 'a.md', content: '# hi' }] },
+    });
+    assert(unauthImp.statusCode === 401, '未登录调用 /api/notes/import-markdown 必须返回 401');
+
+    const unauthDigest = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders/digest/test',
+      payload: { mode: 'daily', previewOnly: true },
+    });
+    assert(unauthDigest.statusCode === 401, '未登录调用 /api/reminders/digest/test 必须返回 401');
+
+    // 2. 开放 API Key（即便拥有 reminders:write / notes:read）严禁调用简报推送或无 notes:write 时批量导入
+    const tok = await getReminderSecToken();
+    const keyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'DigestSecTestKey', scopes: ['notes:read', 'reminders:write'] },
+    });
+    const keyData = JSON.parse(keyRes.body);
+    try {
+      const apiDigest = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/digest/test',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: { mode: 'daily', previewOnly: true },
+      });
+      assert(apiDigest.statusCode === 403, 'API Key 必须禁止访问 /api/reminders/digest/test (403)');
+
+      const apiImp = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes/import-markdown',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: { files: [{ filename: 'a.md', content: '# hi' }] },
+      });
+      assert(apiImp.statusCode === 403, '仅持 notes:read 的 API Key 不得调用批量导入接口 (403)');
+
+      // 3. 超出 100 篇上限必须被 Zod 400 拦截
+      const overLimit = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes/import-markdown',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          files: Array.from({ length: 101 }, (_, i) => ({ filename: `f${i}.md`, content: 'x' })),
+        },
+      });
+      assert(overLimit.statusCode === 400, '单次批量导入超过 100 篇必须被拒绝 (400)');
+    } finally {
+      if (keyData?.apiKey?.id) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/api-keys/${keyData.apiKey.id}`,
+          headers: { authorization: `Bearer ${tok}` },
+        });
+      }
     }
   });
 

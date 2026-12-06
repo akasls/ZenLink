@@ -13,11 +13,19 @@ import {
 import {
   Loader2,
   FolderOpen,
+  LayoutGrid,
+  Grid3x3,
+  List,
+  ChevronsDownUp,
+  ChevronsUpDown,
 } from 'lucide-vue-next';
+import type { BookmarkDensity } from '@/components/BookmarkCard.vue';
 
 import TheSidebar from '@/components/TheSidebar.vue';
+import SearchBar from '@/components/SearchBar.vue';
 import BookmarkGrid from '@/components/BookmarkGrid.vue';
 import CategorySection from '@/components/CategorySection.vue';
+import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 
 // 重型模块与弹窗统一异步按需拆分加载，极大缩减首屏 JS 体积
 const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
@@ -29,7 +37,6 @@ const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.
 const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
-const SoftwarePanel = defineAsyncComponent(() => import('@/components/SoftwarePanel.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
 
 const router = useRouter();
@@ -40,16 +47,15 @@ const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'software' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
+const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean; software: boolean }>({
+const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean }>({
   notes: currentView.value === 'notes',
   ai: currentView.value === 'ai',
   imgbed: currentView.value === 'imgbed',
   reminders: currentView.value === 'reminders',
   clipboard: currentView.value === 'clipboard',
-  software: currentView.value === 'software',
 });
 let skipNextScrollRestore = false;
 
@@ -67,7 +73,6 @@ async function onLoginSuccess(targetView?: string) {
 
 const viewScrollPositions: Record<string, number> = {
   home: 0,
-  software: 0,
   notes: 0,
   ai: 0,
   imgbed: 0,
@@ -77,7 +82,7 @@ const viewScrollPositions: Record<string, number> = {
 };
 
 function onChangeAppView(v: string) {
-  if (v !== 'home' && v !== 'software' && !authStore.token) {
+  if (v !== 'home' && !authStore.token) {
     onOpenLogin(v);
     return;
   }
@@ -89,12 +94,10 @@ function onChangeAppView(v: string) {
   if (v === 'imgbed') visitedViews.imgbed = true;
   if (v === 'reminders') visitedViews.reminders = true;
   if (v === 'clipboard') visitedViews.clipboard = true;
-  if (v === 'software') visitedViews.software = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
   const routes: Record<string, string> = {
     home: '/',
-    software: '/software',
     admin: '/admin',
     notes: '/notes',
     ai: '/ai',
@@ -114,7 +117,6 @@ watch(currentView, (newView, oldView) => {
   if (newView === 'imgbed') visitedViews.imgbed = true;
   if (newView === 'reminders') visitedViews.reminders = true;
   if (newView === 'clipboard') visitedViews.clipboard = true;
-  if (newView === 'software') visitedViews.software = true;
   if (oldView && typeof window !== 'undefined') {
     viewScrollPositions[oldView] = window.scrollY;
   }
@@ -155,9 +157,6 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
     } else if (e.key === '6' && siteStore.enableClipboard) {
       e.preventDefault();
       onChangeAppView('clipboard');
-    } else if (e.key === '7' && siteStore.enableSoftware) {
-      e.preventDefault();
-      onChangeAppView('software');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -165,11 +164,11 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
   }
 }
 
-// 监听路由同步视图状态 (若无登录 Token 则仅放行公开的 home 与 software 视图)
+// 监听路由同步视图状态 (若无登录 Token 则仅放行公开的 home 视图)
 watch(
   () => route.meta.view,
   (newView) => {
-    if (newView && newView !== 'home' && newView !== 'software' && !authStore.token) {
+    if (newView && newView !== 'home' && !authStore.token) {
       currentView.value = 'home';
       router.replace('/');
       onOpenLogin(newView as string);
@@ -187,6 +186,69 @@ const loading = ref(false);
 const activeSubCategory = ref<Record<number, number | null>>({});
 const selectedCategoryId = ref<number | null>(null);
 
+// 书签视图密度（舒适 / 紧凑 / 列表）与分类折叠状态本地持久化
+const bookmarkDensity = ref<BookmarkDensity>((() => {
+  if (typeof window === 'undefined') return 'comfortable';
+  const saved = localStorage.getItem('zenlink_bm_density');
+  return saved === 'compact' || saved === 'list' ? saved : 'comfortable';
+})());
+
+function setBookmarkDensity(mode: BookmarkDensity) {
+  bookmarkDensity.value = mode;
+  try {
+    localStorage.setItem('zenlink_bm_density', mode);
+  } catch {}
+}
+
+const collapsedCategoryIds = ref<Record<number, boolean>>((() => {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem('zenlink_collapsed_cats');
+    const arr = raw ? JSON.parse(raw) : [];
+    const map: Record<number, boolean> = {};
+    if (Array.isArray(arr)) {
+      for (const id of arr) {
+        const n = Number(id);
+        if (Number.isInteger(n) && n > 0) map[n] = true;
+      }
+    }
+    return map;
+  } catch {
+    return {};
+  }
+})());
+
+function persistCollapsedCategories() {
+  try {
+    const ids = Object.keys(collapsedCategoryIds.value)
+      .filter((k) => collapsedCategoryIds.value[Number(k)])
+      .map((k) => Number(k));
+    localStorage.setItem('zenlink_collapsed_cats', JSON.stringify(ids));
+  } catch {}
+}
+
+function toggleCategoryCollapse(catId: number) {
+  collapsedCategoryIds.value = {
+    ...collapsedCategoryIds.value,
+    [catId]: !collapsedCategoryIds.value[catId],
+  };
+  persistCollapsedCategories();
+}
+
+const allTopCategoriesCollapsed = computed(() =>
+  topCategories.value.length > 0 && topCategories.value.every((c) => !!collapsedCategoryIds.value[c.id])
+);
+
+function toggleAllCategoriesCollapse() {
+  const nextCollapsed = !allTopCategoriesCollapsed.value;
+  const nextMap: Record<number, boolean> = {};
+  if (nextCollapsed) {
+    for (const c of topCategories.value) nextMap[c.id] = true;
+  }
+  collapsedCategoryIds.value = nextMap;
+  persistCollapsedCategories();
+}
+
 const showAddDialog = ref(false);
 const showEditDialog = ref(false);
 const editingBookmark = ref<any>(null);
@@ -196,24 +258,6 @@ const aiChatPanelRef = ref<any>(null);
 const imageHostPanelRef = ref<any>(null);
 const remindersPanelRef = ref<any>(null);
 const clipboardPanelRef = ref<any>(null);
-const softwarePanelRef = ref<any>(null);
-const softwareState = ref<{
-  categories: any[];
-  items: any[];
-  total: number;
-  selectedPlatform: string;
-  selectedCategoryId: string | number;
-  selectedItemId: number | null;
-  countsByPlatform: { all: number; pc: number; android: number; ios: number };
-}>({
-  categories: [],
-  items: [],
-  total: 0,
-  selectedPlatform: 'all',
-  selectedCategoryId: 'all',
-  selectedItemId: null,
-  countsByPlatform: { all: 0, pc: 0, android: 0, ios: 0 },
-});
 const clipboardData = ref<{
   total: number;
   textCount: number;
@@ -280,7 +324,7 @@ const aiData = ref<{
   isPrivateMode: false,
 });
 
-const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'>('bookmarks');
+const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'>('bookmarks');
 
 function onNotesStateChange(state: any) {
   notesData.value = state;
@@ -437,6 +481,10 @@ watch(
 
 function onSelectTopCategory(id: number) {
   selectedCategoryId.value = id;
+  if (collapsedCategoryIds.value[id]) {
+    collapsedCategoryIds.value = { ...collapsedCategoryIds.value, [id]: false };
+    persistCollapsedCategories();
+  }
   if (currentView.value !== 'home') {
     skipNextScrollRestore = true;
     currentView.value = 'home';
@@ -455,6 +503,10 @@ function onSelectTopCategory(id: number) {
 function onSelectSubCategory(topId: number, subId: number) {
   selectedCategoryId.value = topId;
   activeSubCategory.value[topId] = subId;
+  if (collapsedCategoryIds.value[topId]) {
+    collapsedCategoryIds.value = { ...collapsedCategoryIds.value, [topId]: false };
+    persistCollapsedCategories();
+  }
   if (currentView.value !== 'home') {
     skipNextScrollRestore = true;
     currentView.value = 'home';
@@ -559,7 +611,6 @@ onUnmounted(() => {
       :reminder-stats="reminderData.stats"
       :selected-reminder-filter="reminderData.activeFilter"
       :clipboard-stats="clipboardData"
-      :software-state="softwareState"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
@@ -591,12 +642,6 @@ onUnmounted(() => {
       @select-clipboard-type="(t) => clipboardPanelRef?.selectType(t)"
       @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
       @upload-clipboard="clipboardPanelRef?.triggerUpload()"
-      @select-software-platform="(p) => softwarePanelRef?.setPlatformFilter(p)"
-      @select-software-category="(cid) => softwarePanelRef?.scrollToSoftwareCategory(cid)"
-      @select-software-sub-category="(topId, subId) => softwarePanelRef?.scrollToSoftwareCategory(topId, subId)"
-      @select-software-item="(id, p) => softwarePanelRef?.openDetailById(id, p)"
-      @search-software="(q) => softwarePanelRef?.setSearchQuery(q)"
-      @create-software="softwarePanelRef?.openCreateDialog()"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -607,12 +652,65 @@ onUnmounted(() => {
       >
         <!-- 1. 网址导航功能主视图 -->
         <div v-show="currentView === 'home'" class="flex flex-col min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-background">
-            <!-- Bookmarks & Categories Container (顶部首个分类标题高度与图床/待办/闪传/笔记的 3rem 顶栏对齐) -->
-            <div
-              class="flex-1 px-4 sm:px-6 pb-8 max-w-[1600px] w-full min-w-0 max-w-full overflow-x-hidden mx-auto box-border"
-              style="padding-top: calc(0.875rem + env(safe-area-inset-top, 0px));"
-            >
+            <!-- 顶部星空粒子渐变搜索 Hero（支持站内实时检索 + 多搜索引擎 + 自定义背景图） -->
+            <SearchBar v-model="searchQuery" />
+
+            <!-- Bookmarks & Categories Container（全宽自适应，大屏自动扩展列数） -->
+            <div class="flex-1 px-4 sm:px-7 lg:px-8 pt-4 pb-8 w-full min-w-0 max-w-full overflow-x-hidden box-border">
               <div v-if="!loading">
+                <!-- 轻量视图密度切换与分类折叠控制栏 -->
+                <div
+                  v-if="topCategories.length || uncategorizedBookmarks.length"
+                  class="flex items-center justify-end gap-2 mb-4 select-none"
+                >
+                  <button
+                    v-if="!searchQuery.trim() && topCategories.length > 1"
+                    type="button"
+                    class="h-7 px-2 rounded-md border border-border/60 bg-card/70 hover:bg-accent text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer"
+                    :title="allTopCategoriesCollapsed ? '展开全部分类' : '折叠全部分类'"
+                    @click="toggleAllCategoriesCollapse"
+                  >
+                    <component :is="allTopCategoriesCollapsed ? ChevronsUpDown : ChevronsDownUp" class="size-3.5" />
+                    <span class="hidden sm:inline">{{ allTopCategoriesCollapsed ? '展开全部' : '折叠全部' }}</span>
+                  </button>
+                  <div
+                    class="inline-flex items-center rounded-md border border-border/60 bg-card/70 p-0.5 gap-0.5"
+                    role="group"
+                    aria-label="书签视图密度"
+                  >
+                    <button
+                      type="button"
+                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      :class="bookmarkDensity === 'comfortable' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
+                      title="舒适卡片视图"
+                      @click="setBookmarkDensity('comfortable')"
+                    >
+                      <LayoutGrid class="size-3" />
+                      <span class="hidden sm:inline">舒适</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      :class="bookmarkDensity === 'compact' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
+                      title="紧凑高密度视图"
+                      @click="setBookmarkDensity('compact')"
+                    >
+                      <Grid3x3 class="size-3" />
+                      <span class="hidden sm:inline">紧凑</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                      :class="bookmarkDensity === 'list' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
+                      title="极简列表视图"
+                      @click="setBookmarkDensity('list')"
+                    >
+                      <List class="size-3" />
+                      <span class="hidden sm:inline">列表</span>
+                    </button>
+                  </div>
+                </div>
+
                 <!-- 搜索状态结果 -->
                 <div v-if="searchQuery.trim()">
                   <div class="flex items-center gap-2 mb-4">
@@ -623,6 +721,7 @@ onUnmounted(() => {
                     v-if="filteredSearchBookmarks.length"
                     :bookmarks="filteredSearchBookmarks"
                     :is-logged-in="authStore.isLoggedIn"
+                    :density="bookmarkDensity"
                     @copy="onCopy"
                     @edit="onEdit"
                     @delete="onDelete"
@@ -635,7 +734,10 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 分类区块列表 -->
-                <div v-else-if="topCategories.length || uncategorizedBookmarks.length" class="space-y-8">
+                <div
+                  v-else-if="topCategories.length || uncategorizedBookmarks.length"
+                  :class="bookmarkDensity === 'comfortable' ? 'space-y-9 sm:space-y-10' : 'space-y-6 sm:space-y-7'"
+                >
                   <CategorySection
                     v-for="cat in topCategories"
                     :key="cat.id"
@@ -644,6 +746,9 @@ onUnmounted(() => {
                     :active-sub-id="activeSubCategory[cat.id]"
                     :bookmarks="getSectionBookmarks(cat.id)"
                     :is-logged-in="authStore.isLoggedIn"
+                    :density="bookmarkDensity"
+                    :collapsed="!!collapsedCategoryIds[cat.id]"
+                    @toggle-collapse="toggleCategoryCollapse"
                     @select-sub="onSelectSub"
                     @copy="onCopy"
                     @edit="onEdit"
@@ -652,14 +757,15 @@ onUnmounted(() => {
                   />
 
                   <!-- 未分类书签区块（防止无分类时已添加书签不可见） -->
-                  <section v-if="uncategorizedBookmarks.length" class="scroll-mt-6 space-y-3">
+                  <section v-if="uncategorizedBookmarks.length" class="scroll-mt-6 space-y-4 sm:space-y-5">
                     <div class="flex items-center gap-2">
-                      <FolderOpen class="h-4 w-4 text-primary/80" />
-                      <h2 class="text-sm font-semibold text-foreground tracking-tight m-0">未分类</h2>
+                      <CategorySolidIcon icon="Folder" class="size-[17px] sm:size-[18px] text-[#555555] dark:text-foreground/80" />
+                      <h2 class="text-[14px] sm:text-[15.75px] font-medium text-[#555555] dark:text-foreground/85 leading-[1.2] tracking-normal m-0">未分类</h2>
                     </div>
                     <BookmarkGrid
                       :bookmarks="uncategorizedBookmarks"
                       :is-logged-in="authStore.isLoggedIn"
+                      :density="bookmarkDensity"
                       @copy="onCopy"
                       @edit="onEdit"
                       @delete="onDelete"
@@ -741,7 +847,7 @@ onUnmounted(() => {
             :categories="categories"
             :active-tab="selectedAdminTab"
             @update:active-tab="(tab) => selectedAdminTab = tab"
-            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload(); softwarePanelRef?.reload()"
+            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload()"
           />
           <NotesPanel
             v-if="visitedViews.notes"
@@ -778,13 +884,6 @@ onUnmounted(() => {
             :active="currentView === 'clipboard'"
             @state-change="(s) => clipboardData = s"
           />
-          <SoftwarePanel
-            v-if="visitedViews.software"
-            ref="softwarePanelRef"
-            v-show="currentView === 'software'"
-            :active="currentView === 'software'"
-            @state-change="(s) => softwareState = s"
-          />
         </div>
       </SidebarInset>
 
@@ -797,8 +896,13 @@ onUnmounted(() => {
         :bookmarks="bookmarks"
         @navigate="(v) => onChangeAppView(v)"
         @open-note="(n) => notesPanelRef?.selectNote(n)"
-        @open-software="(id) => softwarePanelRef?.openDetailById(id)"
         @open-add-bookmark="showAddDialog = true"
+        @created="(mod) => {
+          if (mod === 'bookmarks') loadBookmarks(false);
+          else if (mod === 'notes') notesPanelRef?.loadNotes?.();
+          else if (mod === 'reminders') remindersPanelRef?.reload?.();
+          else if (mod === 'clipboard') clipboardPanelRef?.loadItems?.();
+        }"
       />
   </SidebarProvider>
 </template>

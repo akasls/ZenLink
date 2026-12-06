@@ -1,6 +1,10 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, watch, nextTick } from 'vue';
-import { noteApi, noteCategoryApi } from '@/api';
+import { ref, onMounted, onUnmounted, computed, watch, nextTick, defineAsyncComponent } from 'vue';
+import { noteApi, noteCategoryApi, imgbedApi } from '@/api';
+
+const NotesTrashDialog = defineAsyncComponent(() => import('@/components/NotesTrashDialog.vue'));
+const NotesRevisionsDialog = defineAsyncComponent(() => import('@/components/NotesRevisionsDialog.vue'));
+const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/NotesTemplatesDialog.vue'));
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
@@ -87,9 +91,12 @@ import {
   Download,
   ChevronLeft,
   History,
-  RotateCcw,
   Link2,
   Recycle,
+  ImageDown,
+  ListTree,
+  LayoutTemplate,
+  Upload,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -1636,132 +1643,248 @@ function insertWikiLink(title: string) {
 }
 
 // ==========================================
-// 笔记 30 天回收站
+// 长文大纲目录（TOC）与外链图片一键转存自有图床
+// ==========================================
+interface NoteTocItem {
+  index: number;
+  level: 1 | 2 | 3;
+  text: string;
+}
+
+const previewBodyRef = ref<HTMLElement | null>(null);
+const tocOpen = ref(true);
+const mobileTocPopoverOpen = ref(false);
+const activeTocIndex = ref<number>(0);
+const transferringImages = ref(false);
+
+// 长笔记编辑分栏预览 120ms 轻防抖：切换笔记时立即刷新，连续输入时不卡主线程
+const debouncedPreviewContent = ref('');
+let previewDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+watch(
+  () => selectedNote.value?.id,
+  () => {
+    if (previewDebounceTimer) {
+      clearTimeout(previewDebounceTimer);
+      previewDebounceTimer = null;
+    }
+    debouncedPreviewContent.value = editContent.value || '';
+  },
+  { immediate: true }
+);
+watch(editContent, (val) => {
+  if (previewDebounceTimer) clearTimeout(previewDebounceTimer);
+  if ((val || '').length < 1500) {
+    debouncedPreviewContent.value = val || '';
+    return;
+  }
+  previewDebounceTimer = setTimeout(() => {
+    previewDebounceTimer = null;
+    debouncedPreviewContent.value = editContent.value || '';
+  }, 120);
+});
+const renderedPreviewHtml = computed(() => renderNoteHtml(debouncedPreviewContent.value));
+
+const tocItems = computed<NoteTocItem[]>(() => {
+  const md = debouncedPreviewContent.value || '';
+  if (!md.trim()) return [];
+  const lines = md.split(/\r?\n/);
+  const list: NoteTocItem[] = [];
+  let inFence = false;
+  let fenceChar = '';
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
+    if (fenceMatch) {
+      const ch = fenceMatch[1][0];
+      if (!inFence) {
+        inFence = true;
+        fenceChar = ch;
+      } else if (ch === fenceChar) {
+        inFence = false;
+        fenceChar = '';
+      }
+      continue;
+    }
+    if (inFence) continue;
+    const hMatch = rawLine.match(/^(#{1,3})\s+(.+?)\s*#*\s*$/);
+    if (hMatch) {
+      const level = hMatch[1].length as 1 | 2 | 3;
+      const cleanText = hMatch[2]
+        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/[`*_~]/g, '')
+        .trim();
+      if (cleanText) {
+        list.push({ index: list.length, level, text: cleanText });
+      }
+    }
+  }
+  return list;
+});
+
+function scrollToHeading(index: number) {
+  activeTocIndex.value = index;
+  mobileTocPopoverOpen.value = false;
+  const container = previewBodyRef.value;
+  if (!container) return;
+  const headings = container.querySelectorAll('h1, h2, h3');
+  const target = headings[index] as HTMLElement | undefined;
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function extractExternalMarkdownImages(md: string): string[] {
+  if (!md) return [];
+  const origin = typeof window !== 'undefined' ? window.location.origin.toLowerCase() : '';
+  const re = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/gi;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(md)) !== null) {
+    const rawUrl = m[1];
+    if (!rawUrl || seen.has(rawUrl)) continue;
+    try {
+      const parsed = new URL(rawUrl);
+      if (
+        origin &&
+        parsed.origin.toLowerCase() === origin &&
+        (parsed.pathname.startsWith('/api/imgbed/') || parsed.pathname.startsWith('/api/notes/raw/'))
+      ) {
+        continue;
+      }
+      seen.add(rawUrl);
+      out.push(rawUrl);
+    } catch {}
+  }
+  return out.slice(0, 20);
+}
+
+async function handleTransferNoteImages() {
+  if (transferringImages.value) return;
+  const urls = extractExternalMarkdownImages(editContent.value || '');
+  if (urls.length === 0) {
+    toast.info('当前笔记中没有需要转存的外链图片');
+    return;
+  }
+  transferringImages.value = true;
+  try {
+    const { data } = await imgbedApi.transferUrls({ urls });
+    const origin = typeof window !== 'undefined' ? window.location.origin : '';
+    let nextContent = editContent.value;
+    let replaced = 0;
+    for (const item of data.results || []) {
+      if (item.success && item.failoverUrl) {
+        const fullUrl = /^https?:\/\//i.test(item.failoverUrl)
+          ? item.failoverUrl
+          : `${origin}${item.failoverUrl}`;
+        nextContent = nextContent.split(item.originalUrl).join(fullUrl);
+        replaced++;
+      }
+    }
+    if (replaced > 0) {
+      editContent.value = nextContent;
+      await saveNote();
+      toast.success(`已将 ${replaced}/${urls.length} 张外链图转存至自有图床`);
+    } else {
+      const firstErr = (data.results || []).find((r) => r.error)?.error;
+      toast.error(`外链图转存失败：${firstErr || '目标站点拒绝访问'}`);
+    }
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '外链图转存失败');
+  } finally {
+    transferringImages.value = false;
+  }
+}
+
+// ==========================================
+// 笔记 30 天回收站 & 历史版本快照（按需异步子组件）
 // ==========================================
 const showNoteTrashDialog = ref(false);
-const trashedNotes = ref<any[]>([]);
-const noteTrashLoading = ref(false);
-
-async function openNoteTrash() {
-  showNoteTrashDialog.value = true;
-  noteTrashLoading.value = true;
-  try {
-    const res = await noteApi.getTrash();
-    trashedNotes.value = res.data.notes || [];
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '获取回收站失败');
-  } finally {
-    noteTrashLoading.value = false;
-  }
-}
-
-async function restoreTrashedNote(id: number) {
-  try {
-    await noteApi.restore(id);
-    trashedNotes.value = trashedNotes.value.filter((n) => n.id !== id);
-    toast.success('笔记已恢复');
-    loadTags();
-    loadNotes();
-    refreshAllNotesIndex();
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '恢复失败');
-  }
-}
-
-async function permanentDeleteTrashedNote(id: number) {
-  try {
-    await confirmBox('彻底删除后无法恢复（包含其历史版本），确定继续？', '彻底删除笔记');
-  } catch {
-    return;
-  }
-  try {
-    await noteApi.permanentDelete(id);
-    trashedNotes.value = trashedNotes.value.filter((n) => n.id !== id);
-    toast.success('已彻底删除');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '彻底删除失败');
-  }
-}
-
-async function emptyNoteTrash() {
-  try {
-    await confirmBox('确定清空笔记回收站？所有已删笔记将永久丢失。', '清空回收站');
-  } catch {
-    return;
-  }
-  try {
-    await noteApi.emptyTrash();
-    trashedNotes.value = [];
-    toast.success('笔记回收站已清空');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '清空失败');
-  }
-}
-
-// ==========================================
-// 笔记历史版本快照 (最近 10 版)
-// ==========================================
-interface NoteRevisionItem {
-  id: number;
-  note_id: number;
-  title: string;
-  content: string;
-  created_at: string;
-}
-
 const showRevisionsDialog = ref(false);
-const revisions = ref<NoteRevisionItem[]>([]);
-const revisionsLoading = ref(false);
-const selectedRevision = ref<NoteRevisionItem | null>(null);
-const restoringRevision = ref(false);
+const showTemplatesDialog = ref(false);
+const mdImportInputRef = ref<HTMLInputElement | null>(null);
+const importingMarkdown = ref(false);
 
-async function openRevisionsDialog() {
+function handleTemplateNoteCreated(newNote: any) {
+  loadTags();
+  loadNotes();
+  refreshAllNotesIndex();
+  if (newNote) {
+    selectNote(newNote);
+    startEditing('preview');
+  }
+}
+
+async function handleBatchMarkdownImport(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const fileList = Array.from(input.files || []);
+  input.value = '';
+  if (fileList.length === 0 || importingMarkdown.value) return;
+
+  const validFiles = fileList.filter((f) => /\.(md|markdown|txt)$/i.test(f.name)).slice(0, 100);
+  if (validFiles.length === 0) {
+    toast.warning('请选择 .md / .markdown / .txt 格式文件');
+    return;
+  }
+
+  importingMarkdown.value = true;
+  try {
+    const entries: Array<{ filename: string; content: string }> = [];
+    for (const file of validFiles) {
+      if (file.size > 500 * 1024) {
+        toast.warning(`已跳过超大文件：${file.name}（上限 500KB）`);
+        continue;
+      }
+      const text = await file.text();
+      entries.push({ filename: file.name, content: text });
+    }
+    if (entries.length === 0) return;
+
+    const { data } = await noteApi.importMarkdown({
+      categoryId: selectedCategoryId.value || null,
+      files: entries,
+    });
+    toast.success(`已成功批量导入 ${data.imported} 篇 Markdown 笔记`);
+    await Promise.all([loadTags(), loadNotes(), refreshAllNotesIndex()]);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '批量导入 Markdown 失败');
+  } finally {
+    importingMarkdown.value = false;
+  }
+}
+
+function handleExternalNotesUpdated() {
+  if (!authStore.isLoggedIn) return;
+  loadTags();
+  loadNotes();
+  refreshAllNotesIndex();
+}
+
+function openNoteTrash() {
+  showNoteTrashDialog.value = true;
+}
+
+function handleNoteTrashRestored() {
+  loadTags();
+  loadNotes();
+  refreshAllNotesIndex();
+}
+
+function openRevisionsDialog() {
   if (!selectedNote.value) return;
   showRevisionsDialog.value = true;
-  revisionsLoading.value = true;
-  selectedRevision.value = null;
-  try {
-    const res = await noteApi.getRevisions(selectedNote.value.id);
-    revisions.value = res.data.revisions || [];
-    if (revisions.value.length > 0) {
-      selectedRevision.value = revisions.value[0];
-    }
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '获取历史版本失败');
-  } finally {
-    revisionsLoading.value = false;
-  }
 }
 
-async function restoreSelectedRevision() {
-  if (!selectedNote.value || !selectedRevision.value) return;
-  try {
-    await confirmBox(
-      '恢复此历史版本前，系统会自动将当前内容保存为一条新快照。确定恢复吗？',
-      '恢复历史版本'
-    );
-  } catch {
-    return;
+function handleRevisionRestored(updated: any) {
+  if (updated && selectedNote.value) {
+    selectedNote.value = { ...selectedNote.value, ...updated };
+    editTitle.value = updated.title || '';
+    editContent.value = updated.content || '';
+    saveStatus.value = 'saved';
   }
-  restoringRevision.value = true;
-  try {
-    const res = await noteApi.restoreRevision(selectedNote.value.id, selectedRevision.value.id);
-    const updated = res.data?.note;
-    if (updated) {
-      selectedNote.value = { ...selectedNote.value, ...updated };
-      editTitle.value = updated.title || '';
-      editContent.value = updated.content || '';
-      saveStatus.value = 'saved';
-    }
-    showRevisionsDialog.value = false;
-    toast.success('已恢复到所选历史版本');
-    loadNotes();
-    refreshAllNotesIndex();
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '恢复历史版本失败');
-  } finally {
-    restoringRevision.value = false;
-  }
+  loadNotes();
+  refreshAllNotesIndex();
 }
 
 watch(
@@ -1779,6 +1902,19 @@ onMounted(() => {
     loadTags();
     loadNotes();
     refreshAllNotesIndex();
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
+  }
+});
+
+onUnmounted(() => {
+  if (previewDebounceTimer) {
+    clearTimeout(previewDebounceTimer);
+    previewDebounceTimer = null;
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
   }
 });
 
@@ -1854,8 +1990,44 @@ watch(
               <span class="text-[10px] opacity-70 font-mono">({{ tag.count }})</span>
             </button>
           </div>
-          <!-- 右侧：纯图标公开分享管理 + 回收站入口 -->
+          <!-- 右侧：模板新建 + 批量导入 .md + 公开分享管理 + 回收站入口 -->
           <div class="shrink-0 pl-2 flex items-center gap-1">
+            <input
+              ref="mdImportInputRef"
+              type="file"
+              accept=".md,.markdown,.txt"
+              multiple
+              class="hidden"
+              @change="handleBatchMarkdownImport"
+            />
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                  @click="showTemplatesDialog = true"
+                >
+                  <LayoutTemplate class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">从模板新建笔记</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+                  :disabled="importingMarkdown"
+                  @click="mdImportInputRef?.click()"
+                >
+                  <Loader2 v-if="importingMarkdown" class="size-4 animate-spin" />
+                  <Upload v-else class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">批量导入 .md 文件</TooltipContent>
+            </Tooltip>
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
@@ -1911,6 +2083,55 @@ watch(
 
           <!-- 右上角操作 (纯图标、无文字) -->
           <div class="flex items-center gap-1 shrink-0">
+              <!-- 大纲目录按钮（长文含 >=2 个标题时显示；桌面端折叠侧栏，移动端弹层） -->
+              <template v-if="tocItems.length >= 2">
+                <Tooltip>
+                  <TooltipTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="hidden xl:inline-flex size-8 rounded-lg cursor-pointer"
+                      :class="tocOpen ? 'text-primary bg-primary/10 hover:bg-primary/15' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'"
+                      @click="tocOpen = !tocOpen"
+                    >
+                      <ListTree class="size-4" />
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">{{ tocOpen ? '隐藏大纲目录' : '展开大纲目录' }}</TooltipContent>
+                </Tooltip>
+
+                <Popover v-model:open="mobileTocPopoverOpen">
+                  <PopoverTrigger as-child>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      class="xl:hidden size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer"
+                      title="文章大纲目录"
+                    >
+                      <ListTree class="size-4" />
+                    </Button>
+                  </PopoverTrigger>
+                  <PopoverContent align="end" class="w-64 p-2.5">
+                    <div class="text-[11px] font-semibold text-muted-foreground px-2 pb-1.5 mb-1 border-b border-border/60">
+                      文章大纲 ({{ tocItems.length }})
+                    </div>
+                    <div class="max-h-72 overflow-y-auto space-y-0.5 scrollbar-none">
+                      <button
+                        v-for="h in tocItems"
+                        :key="h.index"
+                        type="button"
+                        class="w-full text-left text-xs py-1 px-2 rounded-md truncate transition-colors cursor-pointer"
+                        :class="activeTocIndex === h.index ? 'bg-primary/10 text-primary font-medium' : 'text-foreground/80 hover:bg-muted'"
+                        :style="{ paddingLeft: `${(h.level - 1) * 12 + 8}px` }"
+                        @click="scrollToHeading(h.index)"
+                      >
+                        {{ h.text }}
+                      </button>
+                    </div>
+                  </PopoverContent>
+                </Popover>
+              </template>
+
               <!-- 编辑按钮 -->
               <Tooltip>
                 <TooltipTrigger as-child>
@@ -1964,6 +2185,16 @@ watch(
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="w-44">
+                  <DropdownMenuItem
+                    v-if="siteStore.enableImgbed"
+                    class="cursor-pointer text-xs"
+                    :disabled="transferringImages"
+                    @click="handleTransferNoteImages"
+                  >
+                    <Loader2 v-if="transferringImages" class="mr-2 h-3.5 w-3.5 animate-spin" />
+                    <ImageDown v-else class="mr-2 h-3.5 w-3.5" />
+                    <span>外链图转存至图床</span>
+                  </DropdownMenuItem>
                   <DropdownMenuItem class="cursor-pointer text-xs" @click="copyNoteContent(editContent)">
                     <Copy class="mr-2 h-3.5 w-3.5" />
                     <span>复制 Markdown</span>
@@ -2140,7 +2371,7 @@ watch(
       <!-- ==================== 2. 主体工作区 ==================== -->
     <div class="flex-1 flex flex-col min-h-0">
       <!-- 场景 1：无选中笔记时的卡片网格列表 -->
-      <div v-if="!selectedNote" class="flex-1 px-4 sm:px-6 pt-2 pb-10 max-w-[1600px] w-full min-w-0 mx-auto box-border">
+      <div v-if="!selectedNote" class="flex-1 px-4 sm:px-6 pt-2 pb-10 w-full min-w-0 box-border">
         <div v-if="loading && notes.length === 0" class="py-20 text-center text-muted-foreground">
           <Loader2 class="h-7 w-7 animate-spin mx-auto mb-2 text-primary" />
           <p class="text-xs m-0">正在加载笔记列表...</p>
@@ -2166,7 +2397,7 @@ watch(
             <span class="text-[11px] font-mono text-muted-foreground">({{ filteredNotes.length }})</span>
           </div>
 
-          <div class="grid grid-cols-1 min-[480px]:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
               <Card
@@ -2296,7 +2527,11 @@ watch(
 
       <!-- 场景 2：沉浸式阅读预览视图 (默认态) -->
       <div v-else-if="viewMode === 'preview'" class="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 bg-[#f8f9fa] dark:bg-background">
-        <div class="max-w-3xl mx-auto w-full">
+        <div
+          class="mx-auto w-full flex items-start gap-6"
+          :class="tocOpen && tocItems.length >= 2 ? 'max-w-6xl' : 'max-w-4xl 2xl:max-w-5xl'"
+        >
+        <div class="min-w-0 flex-1">
           <!-- 笔记元信息栏 (标题已移入顶栏；左侧分类标签自适应，右侧更新时间单行不换行，且不再显示字符数) -->
           <div class="flex items-center justify-between gap-3 pb-3 border-b border-border/60 mb-5 text-xs text-muted-foreground">
             <!-- 分类与标签列表 (横向自适应，不换行挤压右侧) -->
@@ -2336,8 +2571,9 @@ watch(
           <!-- Markdown 正文渲染 (支持 [[笔记标题]] 站内双链) -->
           <div
             v-if="editContent.trim()"
+            ref="previewBodyRef"
             class="ai-markdown-body leading-relaxed"
-            v-html="renderNoteHtml(editContent)"
+            v-html="renderedPreviewHtml"
             @click="handlePreviewClick"
           />
           <div v-else class="py-16 text-center text-muted-foreground text-xs flex flex-col items-center justify-center">
@@ -2368,6 +2604,32 @@ watch(
               </button>
             </div>
           </div>
+        </div>
+
+        <!-- 桌面端可折叠长文大纲目录（H1~H3） -->
+        <aside
+          v-if="tocOpen && tocItems.length >= 2"
+          class="hidden xl:block w-56 shrink-0 sticky top-4 rounded-xl border border-border/70 bg-card/80 p-3 max-h-[calc(100vh-7rem)] overflow-y-auto scrollbar-none"
+        >
+          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground pb-2 mb-1.5 border-b border-border/60">
+            <ListTree class="size-3.5 text-primary" />
+            <span>文章大纲 ({{ tocItems.length }})</span>
+          </div>
+          <nav class="space-y-0.5">
+            <button
+              v-for="h in tocItems"
+              :key="h.index"
+              type="button"
+              class="w-full text-left text-xs py-1 px-2 rounded-md truncate transition-colors cursor-pointer"
+              :class="activeTocIndex === h.index ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'"
+              :style="{ paddingLeft: `${(h.level - 1) * 11 + 8}px` }"
+              :title="h.text"
+              @click="scrollToHeading(h.index)"
+            >
+              {{ h.text }}
+            </button>
+          </nav>
+        </aside>
         </div>
       </div>
 
@@ -2487,6 +2749,18 @@ watch(
 
           <Button variant="ghost" class="size-7 sm:size-6 p-0 shrink-0 cursor-pointer" title="插入超链接" @click="insertLink">
             <Link class="h-3.5 w-3.5" />
+          </Button>
+
+          <Button
+            v-if="siteStore.enableImgbed"
+            variant="ghost"
+            class="size-7 sm:size-6 p-0 shrink-0 cursor-pointer"
+            :disabled="transferringImages"
+            title="一键将正文中外链图片转存至自有图床"
+            @click="handleTransferNoteImages"
+          >
+            <Loader2 v-if="transferringImages" class="h-3.5 w-3.5 animate-spin text-primary" />
+            <ImageDown v-else class="h-3.5 w-3.5" />
           </Button>
 
           <Button variant="ghost" class="size-7 sm:size-6 p-0 shrink-0 cursor-pointer" title="分割线" @click="insertWrap('\n---\n', '', '')">
@@ -2637,8 +2911,8 @@ watch(
           >
             <div
               v-if="editContent.trim()"
-              class="ai-markdown-body max-w-3xl"
-              v-html="renderNoteHtml(editContent)"
+              class="ai-markdown-body max-w-4xl 2xl:max-w-5xl"
+              v-html="renderedPreviewHtml"
             />
             <div v-else class="h-full flex flex-col items-center justify-center text-muted-foreground py-12">
               <Eye class="h-8 w-8 mb-2 text-muted-foreground/50" />
@@ -2903,122 +3177,19 @@ watch(
       </DialogContent>
     </Dialog>
 
-    <!-- 30 天笔记回收站弹窗 -->
-    <Dialog :open="showNoteTrashDialog" @update:open="showNoteTrashDialog = $event">
-      <DialogContent class="sm:max-w-[560px]">
-        <DialogHeader>
-          <DialogTitle>笔记回收站</DialogTitle>
-          <DialogDescription>已删除的笔记保留 {{ siteStore.trashRetentionDays }} 天，超期自动清理；可随时恢复或彻底删除</DialogDescription>
-        </DialogHeader>
-        <div v-if="noteTrashLoading" class="py-10 text-center text-xs text-muted-foreground">
-          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
-          加载中...
-        </div>
-        <div v-else-if="trashedNotes.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-          回收站为空
-        </div>
-        <ScrollArea v-else class="max-h-[380px] pr-2">
-          <div class="divide-y divide-border border border-border rounded-md">
-            <div
-              v-for="item in trashedNotes"
-              :key="item.id"
-              class="flex items-center justify-between gap-3 px-3 py-2.5"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="text-sm font-medium truncate">{{ item.title || '未命名笔记' }}</div>
-                <div class="text-[11px] text-muted-foreground mt-0.5 truncate">
-                  删除于 {{ formatDate(item.deleted_at) }}
-                </div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer gap-1" @click="restoreTrashedNote(item.id)">
-                  <RotateCcw class="size-3" />
-                  恢复
-                </Button>
-                <Button size="sm" variant="ghost" class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer" @click="permanentDeleteTrashedNote(item.id)">
-                  彻底删除
-                </Button>
-              </div>
-            </div>
-          </div>
-        </ScrollArea>
-        <DialogFooter class="flex items-center justify-between sm:justify-between">
-          <Button
-            v-if="trashedNotes.length > 0"
-            variant="destructive"
-            size="sm"
-            class="cursor-pointer"
-            @click="emptyNoteTrash"
-          >
-            清空回收站
-          </Button>
-          <div v-else />
-          <Button variant="outline" size="sm" @click="showNoteTrashDialog = false">关闭</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- 30 天笔记回收站与历史版本快照弹窗（按需异步子组件） -->
+    <NotesTrashDialog
+      v-if="showNoteTrashDialog"
+      v-model:open="showNoteTrashDialog"
+      @restored="handleNoteTrashRestored"
+    />
 
-    <!-- 笔记历史版本快照弹窗 -->
-    <Dialog :open="showRevisionsDialog" @update:open="showRevisionsDialog = $event">
-      <DialogContent class="sm:max-w-[780px]">
-        <DialogHeader>
-          <DialogTitle>历史版本快照（最近 10 版）</DialogTitle>
-          <DialogDescription>每次修改标题或正文自动留存快照，点击即可预览并一键回滚</DialogDescription>
-        </DialogHeader>
-        <div v-if="revisionsLoading" class="py-12 text-center text-xs text-muted-foreground">
-          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
-          加载历史版本中...
-        </div>
-        <div v-else-if="revisions.length === 0" class="py-12 text-center text-xs text-muted-foreground">
-          该笔记暂无历史版本记录（修改保存后将自动生成快照）
-        </div>
-        <div v-else class="grid grid-cols-1 sm:grid-cols-12 gap-3 h-[380px]">
-          <ScrollArea class="sm:col-span-4 border border-border rounded-md p-1.5 h-full">
-            <div class="space-y-1">
-              <button
-                v-for="(rev, idx) in revisions"
-                :key="rev.id"
-                type="button"
-                class="w-full text-left px-2.5 py-2 rounded-md text-xs transition-colors cursor-pointer"
-                :class="
-                  selectedRevision?.id === rev.id
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'hover:bg-muted text-foreground'
-                "
-                @click="selectedRevision = rev"
-              >
-                <div class="truncate font-medium">{{ rev.title || '未命名笔记' }}</div>
-                <div class="text-[10px] opacity-75 mt-0.5 font-mono">
-                  #{{ revisions.length - idx }} · {{ formatDate(rev.created_at) }}
-                </div>
-              </button>
-            </div>
-          </ScrollArea>
-          <ScrollArea class="sm:col-span-8 border border-border rounded-md p-3 h-full bg-muted/15">
-            <div v-if="selectedRevision" class="space-y-2">
-              <div class="text-sm font-semibold border-b border-border pb-1.5">
-                {{ selectedRevision.title || '未命名笔记' }}
-              </div>
-              <pre class="text-xs font-mono whitespace-pre-wrap break-words text-foreground/90 leading-relaxed m-0">{{ selectedRevision.content || '（空内容）' }}</pre>
-            </div>
-          </ScrollArea>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" size="sm" @click="showRevisionsDialog = false">关闭</Button>
-          <Button
-            v-if="selectedRevision"
-            size="sm"
-            :disabled="restoringRevision"
-            class="cursor-pointer gap-1.5"
-            @click="restoreSelectedRevision"
-          >
-            <Loader2 v-if="restoringRevision" class="size-3.5 animate-spin" />
-            <RotateCcw v-else class="size-3.5" />
-            恢复此版本
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <NotesRevisionsDialog
+      v-if="showRevisionsDialog"
+      v-model:open="showRevisionsDialog"
+      :note-id="selectedNote?.id ?? null"
+      @restored="handleRevisionRestored"
+    />
 
     <!-- 全部笔记公开分享总览弹窗 -->
     <Dialog :open="showAllSharesDialog" @update:open="showAllSharesDialog = $event">
@@ -3089,6 +3260,14 @@ watch(
         </DialogFooter>
       </DialogContent>
     </Dialog>
+
+    <!-- 笔记模板弹窗（按需异步加载） -->
+    <NotesTemplatesDialog
+      v-if="showTemplatesDialog"
+      v-model:open="showTemplatesDialog"
+      :category-id="selectedCategoryId"
+      @created="handleTemplateNoteCreated"
+    />
 
     <!-- 图片全屏灯箱 -->
     <div

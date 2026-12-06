@@ -503,7 +503,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     warmupTimer.unref();
   }
 
-  // ==================== 前台获取书签列表 ====================
+  // ==================== 前台获取书签列表（版本化内存热缓存 + ETag 304） ====================
+
+  let cachedBookmarkListVersion = '';
+  const bookmarkListHotCache = new Map<
+    string,
+    { bookmarks: any[]; total: number; limit: number; offset: number; hasMore: boolean }
+  >();
 
   fastify.get('/api/bookmarks', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
@@ -533,13 +539,27 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       effectiveOffset = parsedOffset;
     }
 
-    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}:${effectiveLimit}:${effectiveOffset}`;
+    const combinedVer = `${getCacheVersion('bookmarks')}:${getCacheVersion('categories')}`;
+    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}:${effectiveLimit}:${effectiveOffset}:cv${getCacheVersion('categories')}`;
     const etag = buildWeakEtag('bookmarks', scope);
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
     reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
     if (request.headers['if-none-match'] === etag) {
       return reply.status(304).send();
+    }
+
+    // 针对无 search 的高频书签列表请求启用版本化内存热缓存（增删改自动失效，单次响应 < 1ms）
+    const isCacheable = !search;
+    if (isCacheable) {
+      if (cachedBookmarkListVersion !== combinedVer) {
+        bookmarkListHotCache.clear();
+        cachedBookmarkListVersion = combinedVer;
+      }
+      const hit = bookmarkListHotCache.get(scope);
+      if (hit) {
+        return hit;
+      }
     }
 
     let fromClause = 'FROM bookmarks b';
@@ -575,13 +595,21 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       `SELECT b.* ${fromClause}${whereSql} ORDER BY b.sort_order ASC, b.created_at DESC LIMIT ? OFFSET ?`,
       [...params, effectiveLimit, effectiveOffset]
     );
-    return {
+    const responsePayload = {
       bookmarks,
       total,
       limit: effectiveLimit,
       offset: effectiveOffset,
       hasMore: effectiveOffset + bookmarks.length < total,
     };
+    if (isCacheable) {
+      if (bookmarkListHotCache.size >= 32) {
+        const firstKey = bookmarkListHotCache.keys().next().value;
+        if (firstKey) bookmarkListHotCache.delete(firstKey);
+      }
+      bookmarkListHotCache.set(scope, responsePayload);
+    }
+    return responsePayload;
   });
 
   // ==================== 前台快捷添加书签 ====================

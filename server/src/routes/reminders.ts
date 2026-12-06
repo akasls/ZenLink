@@ -1,7 +1,9 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
+import { safeFetch } from '../services/meta-scraper.js';
 import {
   createReminderRecord,
   serializeReminderRow,
@@ -13,12 +15,14 @@ import {
   sendTelegramPush,
   sendBarkPush,
   dispatchReminderPush,
+  dispatchReminderDigest,
   verifyReminderActionCode,
   completeOrRenewReminderById,
   getOrCreateIcsToken,
   resetIcsToken,
   verifyIcsToken,
   generateRemindersIcs,
+  parseReminderFromNaturalText,
   type BillingCycle,
 } from '../services/reminder-service.js';
 
@@ -62,6 +66,93 @@ function renderActionHtmlPage(ok: boolean, heading: string, detail: string): str
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// 常用币种参考折算汇率（用于多币种订阅月度/年度总支出估算，单位：1 外币 ≈ X CNY）
+const CURRENCY_TO_CNY_RATE: Record<string, number> = {
+  CNY: 1,
+  USD: 7.25,
+  EUR: 7.85,
+  HKD: 0.93,
+  GBP: 9.15,
+  JPY: 0.048,
+  TWD: 0.225,
+  SGD: 5.4,
+  KRW: 0.0052,
+  CAD: 5.25,
+  AUD: 4.75,
+  CHF: 8.2,
+  MOP: 0.9,
+  MYR: 1.63,
+  THB: 0.21,
+  VND: 0.00029,
+  PHP: 0.125,
+  IDR: 0.00045,
+  INR: 0.086,
+  RUB: 0.075,
+  TRY: 0.21,
+  AED: 1.97,
+  SAR: 1.93,
+  NZD: 4.3,
+  SEK: 0.67,
+  NOK: 0.66,
+  DKK: 1.05,
+  PLN: 1.82,
+  BRL: 1.25,
+  MXN: 0.36,
+};
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function getMonthlyEquivalent(price: number, cycle: BillingCycle): number {
+  if (cycle === 'monthly') return price;
+  if (cycle === 'yearly') return price / 12;
+  if (cycle === 'quarterly') return price / 3;
+  if (cycle === 'weekly') return (price * 52) / 12;
+  return 0;
+}
+
+function convertToCny(amount: number, currency: string, rateMap: Record<string, number> = CURRENCY_TO_CNY_RATE): number | null {
+  const code = String(currency || 'CNY').toUpperCase();
+  const rate = rateMap[code];
+  if (typeof rate !== 'number' || !Number.isFinite(rate) || rate <= 0) return null;
+  return amount * rate;
+}
+
+function getEffectiveFxRates(): {
+  rates: Record<string, number>;
+  overrides: Record<string, number>;
+  updatedAt: string | null;
+} {
+  const rows = dbHelper.all(
+    "SELECT key, value FROM system_settings WHERE key IN ('reminder_fx_rates', 'reminder_fx_updated_at')"
+  ) as Array<{ key: string; value: string }>;
+  const map: Record<string, string> = {};
+  for (const r of rows) map[r.key] = r.value;
+
+  const overrides: Record<string, number> = {};
+  if (map.reminder_fx_rates) {
+    try {
+      const parsed = JSON.parse(map.reminder_fx_rates);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        for (const [k, v] of Object.entries(parsed)) {
+          const code = String(k).toUpperCase().trim();
+          const num = Number(v);
+          if (/^[A-Z]{3,5}$/.test(code) && code !== 'CNY' && Number.isFinite(num) && num >= 0.00001 && num <= 100000) {
+            overrides[code] = Math.round(num * 100000) / 100000;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    rates: { ...CURRENCY_TO_CNY_RATE, ...overrides, CNY: 1 },
+    overrides,
+    updatedAt: map.reminder_fx_updated_at || null,
+  };
+}
+
 const createReminderSchema = z.object({
   type: z.enum(['todo', 'subscription']).optional().default('todo'),
   title: z.string().trim().min(1, '请输入标题').max(120, '标题最多 120 字'),
@@ -91,6 +182,16 @@ const notifySettingsSchema = z.object({
   bark_group: z.string().max(60).optional(),
   bark_sound: z.string().max(60).optional(),
   public_base_url: z.string().max(500).optional(),
+  daily_digest_enabled: z.boolean().optional(),
+  daily_digest_time: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, '每日晨报时间格式应为 HH:mm').optional(),
+  weekly_digest_enabled: z.boolean().optional(),
+  weekly_digest_day: z.number().int().min(0).max(6).optional(),
+  weekly_digest_time: z.string().regex(/^([01]\d|2[0-3]):([0-5]\d)$/, '每周简报时间格式应为 HH:mm').optional(),
+});
+
+const digestTestSchema = z.object({
+  mode: z.enum(['daily', 'weekly']).optional().default('daily'),
+  previewOnly: z.boolean().optional().default(false),
 });
 
 const testNotifySchema = z.object({
@@ -118,12 +219,30 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
 
     const nowMs = Date.now();
     const fourteenDaysMs = 14 * 24 * 60 * 60 * 1000;
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    const { rates: activeFxRates } = getEffectiveFxRates();
 
     let pendingTodos = 0;
     let completedCount = 0;
     let activeSubscriptions = 0;
+    let pricedSubscriptions = 0;
     let upcomingCount = 0;
     let monthlySpendCny = 0;
+    let monthlySpendTotalCny = 0;
+    let upcoming30dCount = 0;
+    let upcoming30dSpendCny = 0;
+    let hasForeignCurrency = false;
+
+    const currencyMap = new Map<string, { currency: string; count: number; monthly: number; yearly: number; monthlyCny: number | null }>();
+    const topSubscriptions: Array<{
+      id: string;
+      title: string;
+      price: number;
+      currency: string;
+      billing_cycle: BillingCycle;
+      monthlyCny: number | null;
+      due_at: string | null;
+    }> = [];
 
     for (const item of allItems) {
       if (item.status === 'completed') {
@@ -132,11 +251,59 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       }
       if (item.type === 'subscription') {
         activeSubscriptions++;
-        if (item.price !== null && item.currency === 'CNY') {
-          if (item.billing_cycle === 'monthly') monthlySpendCny += item.price;
-          else if (item.billing_cycle === 'yearly') monthlySpendCny += item.price / 12;
-          else if (item.billing_cycle === 'quarterly') monthlySpendCny += item.price / 3;
-          else if (item.billing_cycle === 'weekly') monthlySpendCny += (item.price * 52) / 12;
+        const code = String(item.currency || 'CNY').toUpperCase();
+        if (item.price !== null && item.price > 0) {
+          pricedSubscriptions++;
+          if (code !== 'CNY') hasForeignCurrency = true;
+          const monthlyOrig = getMonthlyEquivalent(item.price, item.billing_cycle);
+          const yearlyOrig = monthlyOrig * 12;
+          const monthlyAsCny = convertToCny(monthlyOrig, code, activeFxRates);
+
+          if (code === 'CNY') {
+            monthlySpendCny += monthlyOrig;
+          }
+          if (monthlyAsCny !== null) {
+            monthlySpendTotalCny += monthlyAsCny;
+          }
+
+          if (monthlyOrig > 0) {
+            const existing = currencyMap.get(code) || {
+              currency: code,
+              count: 0,
+              monthly: 0,
+              yearly: 0,
+              monthlyCny: activeFxRates[code] !== undefined ? 0 : null,
+            };
+            existing.count += 1;
+            existing.monthly += monthlyOrig;
+            existing.yearly += yearlyOrig;
+            if (existing.monthlyCny !== null && monthlyAsCny !== null) {
+              existing.monthlyCny += monthlyAsCny;
+            }
+            currencyMap.set(code, existing);
+
+            topSubscriptions.push({
+              id: item.id,
+              title: item.title,
+              price: item.price,
+              currency: code,
+              billing_cycle: item.billing_cycle,
+              monthlyCny: monthlyAsCny !== null ? round2(monthlyAsCny) : null,
+              due_at: item.due_at,
+            });
+          }
+        }
+        if (item.due_at) {
+          const dueMs = new Date(item.due_at).getTime();
+          if (!Number.isNaN(dueMs) && dueMs <= nowMs + thirtyDaysMs) {
+            upcoming30dCount++;
+            if (item.price !== null && item.price > 0) {
+              const dueCny = convertToCny(item.price, code, activeFxRates);
+              if (dueCny !== null) {
+                upcoming30dSpendCny += dueCny;
+              }
+            }
+          }
         }
       } else {
         pendingTodos++;
@@ -148,6 +315,19 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
         }
       }
     }
+
+    const spendByCurrency = Array.from(currencyMap.values())
+      .map((entry) => ({
+        currency: entry.currency,
+        count: entry.count,
+        monthly: round2(entry.monthly),
+        yearly: round2(entry.yearly),
+        monthlyCny: entry.monthlyCny !== null ? round2(entry.monthlyCny) : null,
+      }))
+      .sort((a, b) => (b.monthlyCny ?? -1) - (a.monthlyCny ?? -1));
+
+    topSubscriptions.sort((a, b) => (b.monthlyCny ?? -1) - (a.monthlyCny ?? -1));
+    const top5Subscriptions = topSubscriptions.slice(0, 5);
 
     const search = (q.search || '').trim().toLowerCase();
     const filtered = allItems.filter((item) => {
@@ -174,17 +354,149 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       return true;
     });
 
+    const monthlyTotalRounded = round2(monthlySpendTotalCny);
+    const yearlyTotalRounded = round2(monthlySpendTotalCny * 12);
+
     return {
       reminders: filtered,
       stats: {
         totalPending: pendingTodos + activeSubscriptions,
         pendingTodos,
         activeSubscriptions,
+        pricedSubscriptions,
         upcomingCount,
         completedCount,
-        monthlySpendCny: Math.round(monthlySpendCny * 100) / 100,
+        monthlySpendCny: round2(monthlySpendCny),
+        monthlySpendTotalCny: monthlyTotalRounded,
+        yearlySpendTotalCny: yearlyTotalRounded,
+        upcoming30dCount,
+        upcoming30dSpendCny: round2(upcoming30dSpendCny),
+        hasForeignCurrency,
+        spendByCurrency,
+        topSubscriptions: top5Subscriptions,
       },
     };
+  });
+
+  // 1.5 自然语言快速新建待办/订阅（供命令面板与 PWA 快捷分享使用）
+  const quickReminderSchema = z.object({
+    text: z.string().trim().min(1, '请输入待办或订阅内容').max(300, '内容最多 300 字'),
+    type: z.enum(['todo', 'subscription']).optional(),
+  });
+
+  fastify.post('/api/reminders/quick', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsedBody = quickReminderSchema.safeParse(request.body || {});
+    if (!parsedBody.success) {
+      return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
+    }
+    const { text, type } = parsedBody.data;
+    const prefix = type === 'subscription' ? '/sub ' : '/todo ';
+    const nlParsed = parseReminderFromNaturalText(`${prefix}${text}`);
+    try {
+      const reminder = createReminderRecord({
+        ...(nlParsed || { title: text.slice(0, 120) }),
+        type: type || nlParsed?.type || 'todo',
+        source: 'manual',
+      });
+      return reply.status(201).send({ reminder });
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '快速创建提醒失败' });
+    }
+  });
+
+  // 1.6 订阅账单汇率查询、自定义覆盖与一键同步参考汇率
+  fastify.get('/api/reminders/fx-rates', { preHandler: requireAuth }, async () => {
+    const info = getEffectiveFxRates();
+    return {
+      rates: info.rates,
+      defaults: CURRENCY_TO_CNY_RATE,
+      overrides: info.overrides,
+      updatedAt: info.updatedAt,
+    };
+  });
+
+  const fxRatesUpdateSchema = z.object({
+    overrides: z.record(z.string(), z.number().finite().min(0.00001).max(100000)),
+  });
+
+  fastify.put('/api/reminders/fx-rates', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = fxRatesUpdateSchema.safeParse(request.body || {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '汇率数值格式不合法（需为正数）' });
+    }
+    const clean: Record<string, number> = {};
+    for (const [k, v] of Object.entries(parsed.data.overrides)) {
+      const code = k.trim().toUpperCase();
+      if (/^[A-Z]{3,5}$/.test(code) && code !== 'CNY') {
+        clean[code] = Math.round(v * 100000) / 100000;
+      }
+    }
+    const nowIso = new Date().toISOString();
+    dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('reminder_fx_rates', ?)", [JSON.stringify(clean)]);
+    dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('reminder_fx_updated_at', ?)", [nowIso]);
+    saveDatabase();
+
+    const info = getEffectiveFxRates();
+    return {
+      success: true,
+      rates: info.rates,
+      defaults: CURRENCY_TO_CNY_RATE,
+      overrides: info.overrides,
+      updatedAt: info.updatedAt,
+    };
+  });
+
+  fastify.post('/api/reminders/fx-rates/refresh', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 10_000);
+    try {
+      const res = await safeFetch(
+        'https://open.er-api.com/v6/latest/CNY',
+        {
+          method: 'GET',
+          headers: { 'User-Agent': 'ZenLink/1.0', Accept: 'application/json' },
+          signal: ctrl.signal,
+        },
+        1
+      );
+      if (!res.ok) {
+        return reply.status(400).send({ error: `同步汇率失败 (HTTP ${res.status})` });
+      }
+      const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      if (!data || !data.rates || typeof data.rates !== 'object') {
+        return reply.status(400).send({ error: '汇率数据源返回格式异常' });
+      }
+      const synced: Record<string, number> = {};
+      for (const code of Object.keys(CURRENCY_TO_CNY_RATE)) {
+        if (code === 'CNY') continue;
+        const perCny = Number(data.rates[code]);
+        if (Number.isFinite(perCny) && perCny > 0) {
+          synced[code] = Math.round((1 / perCny) * 100000) / 100000;
+        }
+      }
+      if (Object.keys(synced).length === 0) {
+        return reply.status(400).send({ error: '未获取到可用币种汇率' });
+      }
+      const nowIso = new Date().toISOString();
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('reminder_fx_rates', ?)", [JSON.stringify(synced)]);
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('reminder_fx_updated_at', ?)", [nowIso]);
+      saveDatabase();
+
+      const info = getEffectiveFxRates();
+      return {
+        success: true,
+        rates: info.rates,
+        defaults: CURRENCY_TO_CNY_RATE,
+        overrides: info.overrides,
+        updatedAt: info.updatedAt,
+      };
+    } catch (err: any) {
+      return reply.status(400).send({
+        error: err?.name === 'AbortError' ? '同步汇率请求超时，可手动填写汇率' : (err?.message || '同步汇率失败'),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
   });
 
   // 2. 新建待办或订阅续费
@@ -424,6 +736,25 @@ function isQuickActionRateLimited(ip: string): boolean {
     }
   });
 
+  // 9.5 预览或立即测试发送每日晨报 / 每周订阅简报
+  fastify.post('/api/reminders/digest/test', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const { mode, previewOnly } = digestTestSchema.parse(request.body || {});
+    const res = await dispatchReminderDigest(mode, { previewOnly });
+    if (!previewOnly && res.sent.length === 0) {
+      return reply.status(400).send({
+        error: res.warnings.join('；') || '简报推送失败',
+        summary: res.summary,
+        warnings: res.warnings,
+      });
+    }
+    return {
+      success: true,
+      sent: res.sent,
+      warnings: res.warnings,
+      summary: res.summary,
+    };
+  });
+
   // 10. 获取 / 重置 iCalendar (.ics) 私密日历订阅链接
   fastify.get('/api/reminders/ics-token', { preHandler: requireAuth }, async () => {
     const token = getOrCreateIcsToken();
@@ -435,13 +766,24 @@ function isQuickActionRateLimited(ip: string): boolean {
     return { token, path: `/api/reminders/calendar/${token}.ics` };
   });
 
-  // 11. 公开只读 iCalendar (.ics) 订阅源（通过高熵私密 Token 鉴权 + 频率限制，适配 Apple 日历 / Google Calendar）
+  // 11. 公开只读 iCalendar (.ics) 订阅源（通过高熵私密 Token 鉴权 + 有界频控 + ETag 304，适配 Apple 日历 / Google Calendar）
   const icsRateMap = new Map<string, number[]>();
   fastify.get('/api/reminders/calendar/:token', async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = request.ip || 'unknown';
     const now = Date.now();
+    if (icsRateMap.size > 500) {
+      for (const [k, tsList] of icsRateMap.entries()) {
+        if (!tsList.length || now - tsList[tsList.length - 1] >= 60_000) {
+          icsRateMap.delete(k);
+        }
+      }
+      if (icsRateMap.size > 1000) {
+        icsRateMap.clear();
+      }
+    }
     const list = (icsRateMap.get(ip) || []).filter((ts) => now - ts < 60_000);
     if (list.length >= 30) {
+      icsRateMap.set(ip, list);
       return reply.status(429).send({ error: '日历订阅请求过于频繁，请稍后再试' });
     }
     list.push(now);
@@ -453,12 +795,21 @@ function isQuickActionRateLimited(ip: string): boolean {
     }
 
     const icsText = generateRemindersIcs();
+    const stableBody = icsText.replace(/^DTSTAMP:[^\r\n]*/gm, '');
+    const etag = `W/"${crypto.createHash('sha1').update(stableBody).digest('hex').slice(0, 16)}"`;
+    reply
+      .header('ETag', etag)
+      .header('Cache-Control', 'private, no-cache')
+      .header('X-Content-Type-Options', 'nosniff');
+
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
+
     return reply
       .status(200)
       .header('Content-Type', 'text/calendar; charset=utf-8')
       .header('Content-Disposition', 'inline; filename="zenlink-reminders.ics"')
-      .header('Cache-Control', 'private, no-cache')
-      .header('X-Content-Type-Options', 'nosniff')
       .send(icsText);
   });
 }

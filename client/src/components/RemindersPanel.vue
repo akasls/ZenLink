@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import {
   Select,
@@ -51,6 +52,12 @@ import {
   CalendarClock,
   CalendarPlus,
   Copy,
+  Wallet,
+  TrendingUp,
+  CreditCard,
+  ChevronDown,
+  ChevronUp,
+  Coins,
 } from 'lucide-vue-next';
 
 const props = withDefaults(
@@ -74,10 +81,139 @@ const stats = ref<ReminderStats>({
   totalPending: 0,
   pendingTodos: 0,
   activeSubscriptions: 0,
+  pricedSubscriptions: 0,
   upcomingCount: 0,
   completedCount: 0,
   monthlySpendCny: 0,
+  monthlySpendTotalCny: 0,
+  yearlySpendTotalCny: 0,
+  upcoming30dCount: 0,
+  upcoming30dSpendCny: 0,
+  hasForeignCurrency: false,
+  spendByCurrency: [],
+  topSubscriptions: [],
 });
+const billingCollapsed = ref(false);
+const fxPopoverOpen = ref(false);
+const fxLoading = ref(false);
+const fxSaving = ref(false);
+const fxRefreshing = ref(false);
+const fxUpdatedAt = ref<string | null>(null);
+const fxDraft = reactive<Record<string, string>>({});
+
+const fxDisplayCurrencies = computed(() => {
+  const base = ['USD', 'EUR', 'HKD', 'GBP', 'JPY', 'SGD', 'TWD'];
+  const activeCodes = (stats.value.spendByCurrency || [])
+    .map((c) => c.currency)
+    .filter((c) => c && c !== 'CNY');
+  return Array.from(new Set([...activeCodes, ...base]));
+});
+
+async function loadFxRates() {
+  fxLoading.value = true;
+  try {
+    const { data } = await remindersApi.getFxRates();
+    fxUpdatedAt.value = data.updatedAt || null;
+    for (const code of fxDisplayCurrencies.value) {
+      const v = data.rates?.[code];
+      fxDraft[code] = typeof v === 'number' ? String(v) : '';
+    }
+  } catch {
+    toast.error('加载汇率设置失败');
+  } finally {
+    fxLoading.value = false;
+  }
+}
+
+watch(fxPopoverOpen, (open) => {
+  if (open) loadFxRates();
+});
+
+async function handleSaveFxRates() {
+  fxSaving.value = true;
+  try {
+    const overrides: Record<string, number> = {};
+    for (const code of fxDisplayCurrencies.value) {
+      const num = Number(fxDraft[code]);
+      if (Number.isFinite(num) && num > 0) {
+        overrides[code] = num;
+      }
+    }
+    const { data } = await remindersApi.updateFxRates(overrides);
+    fxUpdatedAt.value = data.updatedAt || null;
+    toast.success('汇率设置已保存并重新核算账单');
+    fxPopoverOpen.value = false;
+    await loadReminders();
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存汇率失败');
+  } finally {
+    fxSaving.value = false;
+  }
+}
+
+async function handleRefreshFxRates() {
+  fxRefreshing.value = true;
+  try {
+    const { data } = await remindersApi.refreshFxRates();
+    fxUpdatedAt.value = data.updatedAt || null;
+    for (const code of fxDisplayCurrencies.value) {
+      const v = data.rates?.[code];
+      fxDraft[code] = typeof v === 'number' ? String(v) : '';
+    }
+    toast.success('已同步最新公开参考汇率');
+    await loadReminders();
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '同步参考汇率失败');
+  } finally {
+    fxRefreshing.value = false;
+  }
+}
+
+async function handleResetFxRates() {
+  fxSaving.value = true;
+  try {
+    const { data } = await remindersApi.updateFxRates({});
+    fxUpdatedAt.value = data.updatedAt || null;
+    for (const code of fxDisplayCurrencies.value) {
+      const v = data.rates?.[code];
+      fxDraft[code] = typeof v === 'number' ? String(v) : '';
+    }
+    toast.success('已恢复内置默认参考汇率');
+    await loadReminders();
+  } catch {
+    toast.error('恢复默认汇率失败');
+  } finally {
+    fxSaving.value = false;
+  }
+}
+
+const displayMonthlySpendCny = computed(() => {
+  const total = stats.value.monthlySpendTotalCny;
+  return typeof total === 'number' && total > 0 ? total : stats.value.monthlySpendCny || 0;
+});
+
+const displayYearlySpendCny = computed(() => {
+  const total = stats.value.yearlySpendTotalCny;
+  return typeof total === 'number' && total > 0 ? total : Math.round(displayMonthlySpendCny.value * 12 * 100) / 100;
+});
+
+const showBillingDashboard = computed(() => {
+  return (
+    activeFilter.value === 'subscription' &&
+    !searchQuery.value.trim() &&
+    stats.value.activeSubscriptions > 0
+  );
+});
+
+function formatMoney(n: number | null | undefined): string {
+  const v = Number(n || 0);
+  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function openTopSubscription(id: string) {
+  const target = reminders.value.find((r) => r.id === id);
+  if (target) openEdit(target);
+}
 const activeFilter = ref<string>('upcoming');
 const searchQuery = ref('');
 const loading = ref(false);
@@ -499,8 +635,14 @@ onMounted(loadReminders);
           {{ currentFilterTitle }}
         </h1>
         <span class="text-[11px] font-mono text-muted-foreground">({{ reminders.length }})</span>
-        <Badge v-if="stats.monthlySpendCny > 0" variant="secondary" class="text-[10px] h-5 px-2 font-mono">
-          月均订阅 ¥{{ stats.monthlySpendCny.toFixed(2) }}
+        <Badge
+          v-if="displayMonthlySpendCny > 0"
+          variant="secondary"
+          class="text-[10px] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors"
+          title="点击查看月度与年度订阅账单明细"
+          @click="selectFilter('subscription'); billingCollapsed = false"
+        >
+          月均 ¥{{ formatMoney(displayMonthlySpendCny) }} · 年 ¥{{ formatMoney(displayYearlySpendCny) }}
         </Badge>
       </div>
 
@@ -519,7 +661,217 @@ onMounted(loadReminders);
       </Tooltip>
     </div>
 
-    <div class="flex-1 w-full max-w-[1600px] mx-auto px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+      <!-- 订阅账单支出统计仪表盘（订阅视图展示） -->
+      <section
+        v-if="showBillingDashboard"
+        class="rounded-xl border border-border/80 bg-card p-3.5 sm:p-4 space-y-3"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <Wallet class="h-4 w-4 text-primary shrink-0" />
+            <span class="text-xs font-semibold text-foreground">订阅支出概览</span>
+            <span
+              v-if="stats.hasForeignCurrency"
+              class="text-[10px] text-muted-foreground hidden sm:inline"
+            >
+              含多币种参考汇率折算 (CNY)
+            </span>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <Popover v-model:open="fxPopoverOpen">
+              <PopoverTrigger as-child>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  title="自定义外币折算汇率或一键同步参考汇率"
+                >
+                  <Coins class="h-3.5 w-3.5" />
+                  <span>汇率设置</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="end" class="w-72 p-3.5 space-y-3">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-xs font-semibold text-foreground">外币折算汇率 (→ CNY)</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                    :disabled="fxRefreshing || fxLoading"
+                    @click="handleRefreshFxRates"
+                  >
+                    <Loader2 v-if="fxRefreshing" class="size-3 animate-spin" />
+                    <RefreshCw v-else class="size-3" />
+                    <span>同步参考汇率</span>
+                  </Button>
+                </div>
+
+                <div v-if="fxLoading" class="py-4 flex items-center justify-center text-muted-foreground text-xs gap-1.5">
+                  <Loader2 class="size-3.5 animate-spin" />
+                  <span>读取汇率中...</span>
+                </div>
+                <div v-else class="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                  <div v-for="code in fxDisplayCurrencies" :key="code" class="space-y-0.5">
+                    <label class="text-[10.5px] font-mono text-muted-foreground">1 {{ code }} = ¥</label>
+                    <Input
+                      v-model="fxDraft[code]"
+                      type="number"
+                      step="0.001"
+                      min="0.00001"
+                      class="h-7 text-xs font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div v-if="fxUpdatedAt" class="text-[10px] text-muted-foreground">
+                  上次更新：{{ new Date(fxUpdatedAt).toLocaleString('zh-CN') }}
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="h-7 px-2 text-[11px] text-muted-foreground cursor-pointer"
+                    :disabled="fxSaving"
+                    @click="handleResetFxRates"
+                  >
+                    恢复默认
+                  </Button>
+                  <Button
+                    size="sm"
+                    class="h-7 px-3 text-xs cursor-pointer"
+                    :disabled="fxSaving || fxLoading"
+                    @click="handleSaveFxRates"
+                  >
+                    <Loader2 v-if="fxSaving" class="size-3 animate-spin mr-1" />
+                    <span>保存汇率</span>
+                  </Button>
+                </div>
+              </PopoverContent>
+            </Popover>
+
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              @click="billingCollapsed = !billingCollapsed"
+            >
+              <span>{{ billingCollapsed ? '展开统计' : '收起' }}</span>
+              <ChevronDown v-if="billingCollapsed" class="h-3.5 w-3.5" />
+              <ChevronUp v-else class="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <template v-if="!billingCollapsed">
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+            <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
+              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+                <CreditCard class="h-3 w-3 shrink-0" />
+                <span>月均固定支出</span>
+              </div>
+              <div class="mt-1 text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
+                ¥{{ formatMoney(displayMonthlySpendCny) }}
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
+              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+                <TrendingUp class="h-3 w-3 shrink-0" />
+                <span>年度预估支出</span>
+              </div>
+              <div class="mt-1 text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
+                ¥{{ formatMoney(displayYearlySpendCny) }}
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
+              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+                <Clock class="h-3 w-3 shrink-0" />
+                <span>近 30 天待续费</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-1.5">
+                <span class="text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
+                  ¥{{ formatMoney(stats.upcoming30dSpendCny) }}
+                </span>
+                <span class="text-[11px] text-muted-foreground">{{ stats.upcoming30dCount || 0 }} 笔</span>
+              </div>
+            </div>
+
+            <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
+              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+                <Repeat class="h-3 w-3 shrink-0" />
+                <span>活跃订阅 / 已定价</span>
+              </div>
+              <div class="mt-1 flex items-baseline gap-1.5">
+                <span class="text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
+                  {{ stats.activeSubscriptions }}
+                </span>
+                <span class="text-[11px] text-muted-foreground">
+                  ({{ stats.pricedSubscriptions ?? 0 }} 项含费用)
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 多币种原币种明细 -->
+          <div
+            v-if="stats.spendByCurrency && stats.spendByCurrency.length > 0"
+            class="flex flex-wrap items-center gap-1.5 pt-0.5"
+          >
+            <span class="text-[11px] text-muted-foreground mr-1">币种明细:</span>
+            <span
+              v-for="c in stats.spendByCurrency"
+              :key="c.currency"
+              class="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2 py-0.5 text-[11px] font-mono text-foreground"
+            >
+              <span class="font-semibold">{{ c.currency }}</span>
+              <span>{{ formatMoney(c.monthly) }}/月</span>
+              <span class="text-muted-foreground">· {{ formatMoney(c.yearly) }}/年</span>
+              <span class="text-[10px] text-muted-foreground">({{ c.count }}项)</span>
+            </span>
+          </div>
+
+          <!-- Top 订阅支出占比条 -->
+          <div
+            v-if="stats.topSubscriptions && stats.topSubscriptions.length > 0 && displayMonthlySpendCny > 0"
+            class="space-y-1.5 pt-1 border-t border-border/60"
+          >
+            <div class="text-[11px] text-muted-foreground">主要订阅支出占比（按月折算）</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
+              <button
+                v-for="sub in stats.topSubscriptions"
+                :key="sub.id"
+                type="button"
+                class="text-left group cursor-pointer space-y-1"
+                @click="openTopSubscription(sub.id)"
+              >
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="truncate font-medium text-foreground group-hover:text-primary transition-colors">
+                    {{ sub.title }}
+                  </span>
+                  <span class="shrink-0 font-mono text-muted-foreground">
+                    {{ sub.currency }} {{ sub.price }}/{{ cycleLabelMap[sub.billing_cycle]?.replace('每', '') || '周期' }}
+                    <template v-if="sub.monthlyCny !== null">
+                      ({{ Math.min(100, Math.round((sub.monthlyCny / displayMonthlySpendCny) * 100)) }}%)
+                    </template>
+                  </span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    class="h-full rounded-full bg-primary/80 transition-all"
+                    :style="{
+                      width:
+                        sub.monthlyCny !== null
+                          ? `${Math.max(4, Math.min(100, Math.round((sub.monthlyCny / displayMonthlySpendCny) * 100)))}%`
+                          : '4%',
+                    }"
+                  />
+                </div>
+              </button>
+            </div>
+          </div>
+        </template>
+      </section>
 
       <!-- 列表 -->
       <div v-if="loading && !reminders.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
@@ -534,7 +886,7 @@ onMounted(loadReminders);
         </span>
       </div>
 
-      <div v-else class="space-y-2">
+      <div v-else class="grid grid-cols-1 xl:grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-2.5">
         <div
           v-for="item in reminders"
           :key="item.id"

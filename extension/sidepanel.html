@@ -178,6 +178,28 @@
             <button id="btn-clear-notes-search" class="clear-btn hidden" title="清除搜索">&times;</button>
           </div>
 
+          <!-- 网页正文一键剪藏卡片 -->
+          <div class="note-clip-bar">
+            <div class="note-clip-top">
+              <div class="note-clip-info">
+                <span id="note-clip-title" class="note-clip-title">一键剪藏当前网页正文至云笔记</span>
+                <div class="note-clip-options">
+                  <label class="note-clip-opt" title="剪藏后自动把文章中的外链图片转存到自有图床防防盗链/失效">
+                    <input type="checkbox" id="clip-opt-transfer-img" checked />
+                    <span>转存图床</span>
+                  </label>
+                  <label class="note-clip-opt" title="剪藏后自动调用 AI 在文首生成核心摘要">
+                    <input type="checkbox" id="clip-opt-ai-summary" checked />
+                    <span>AI 摘要</span>
+                  </label>
+                </div>
+              </div>
+              <button type="button" id="btn-quick-clip-note" class="btn btn-xs btn-primary note-clip-btn" title="提取当前网页正文为 Markdown 笔记">
+                <span>剪藏正文</span>
+              </button>
+            </div>
+          </div>
+
           <!-- 笔记分类胶囊栏 -->
           <div class="category-scroll-container">
             <div id="note-category-pills" class="category-pills scrollbar-none">
@@ -259,6 +281,10 @@
             <select id="imgbed-category-select" class="imgbed-select" title="图片分类筛选">
               <option value="all">全部图片</option>
             </select>
+            <label class="note-clip-opt" title="上传前自动压缩转为 WebP（最大 2048px）并清除 EXIF/GPS 隐私，自动跳过 GIF 与视频">
+              <input type="checkbox" id="imgbed-opt-webp" checked />
+              <span>WebP 压缩</span>
+            </label>
           </div>
 
           <div id="imgbed-latest-bar" class="imgbed-latest-bar hidden">
@@ -521,6 +547,14 @@
               <button type="button" class="editor-btn" data-tool="task" title="待办清单">☑</button>
               <button type="button" class="editor-btn" data-tool="link" title="超链接">🔗</button>
             </div>
+          </div>
+          <div class="note-clip-enhance-bar">
+            <button type="button" id="btn-note-transfer-images" class="btn-enhance-chip" title="将正文中的外链图片批量转存到自有图床并自动替换链接">
+              <span>🖼 转存外链图到图床</span>
+            </button>
+            <button type="button" id="btn-note-ai-summary" class="btn-enhance-chip" title="调用 AI 为正文提炼核心摘要并插入文首">
+              <span>✨ AI 生成核心摘要</span>
+            </button>
           </div>
           <div class="editor-container">
             <textarea id="note-content-input" class="note-editor-textarea" placeholder="在此输入 Markdown 笔记，或在上方点击「网页智能剪藏」抓取当前网页正文..."></textarea>

@@ -62,6 +62,171 @@
     };
   }
 
+  function resolveAbsoluteHttpUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== 'string') return '';
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.startsWith('data:') || trimmed.startsWith('javascript:') || trimmed.startsWith('blob:')) {
+      return '';
+    }
+    try {
+      const u = new URL(trimmed, window.location.href);
+      if (u.protocol === 'http:' || u.protocol === 'https:') {
+        return u.href;
+      }
+    } catch {}
+    return '';
+  }
+
+  function extractImageSrc(imgEl) {
+    if (!imgEl) return '';
+    const candidates = [
+      imgEl.getAttribute('data-src'),
+      imgEl.getAttribute('data-original'),
+      imgEl.getAttribute('data-actualsrc'),
+      imgEl.getAttribute('data-lazy-src'),
+      imgEl.currentSrc,
+      imgEl.getAttribute('src'),
+    ];
+    for (const c of candidates) {
+      const resolved = resolveAbsoluteHttpUrl(c);
+      if (resolved) return resolved;
+    }
+    return '';
+  }
+
+  function serializeInlineNode(node) {
+    if (!node) return '';
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.nodeValue || '').replace(/\s+/g, ' ');
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'br') return '\n';
+    if (tag === 'img') {
+      const w = Number(node.getAttribute('width') || node.naturalWidth || 0);
+      const h = Number(node.getAttribute('height') || node.naturalHeight || 0);
+      if ((w > 0 && w < 24) || (h > 0 && h < 24)) return '';
+      const src = extractImageSrc(node);
+      if (!src) return '';
+      const alt = (node.getAttribute('alt') || '图片').replace(/[\[\]\r\n]/g, ' ').trim() || '图片';
+      return `\n\n![${alt}](${src})\n\n`;
+    }
+    if (tag === 'code') {
+      const codeTxt = (node.textContent || '').trim();
+      return codeTxt ? `\`${codeTxt.replace(/`/g, '\\`')}\`` : '';
+    }
+    const inner = Array.from(node.childNodes).map(serializeInlineNode).join('');
+    if (tag === 'strong' || tag === 'b') {
+      const t = inner.trim();
+      return t ? `**${t}**` : '';
+    }
+    if (tag === 'em' || tag === 'i') {
+      const t = inner.trim();
+      return t ? `*${t}*` : '';
+    }
+    if (tag === 'del' || tag === 's') {
+      const t = inner.trim();
+      return t ? `~~${t}~~` : '';
+    }
+    if (tag === 'a') {
+      const href = resolveAbsoluteHttpUrl(node.getAttribute('href'));
+      const label = inner.trim();
+      if (!label) return '';
+      if (!href || label.includes('![')) return label;
+      return `[${label}](${href})`;
+    }
+    return inner;
+  }
+
+  function serializeBlockNode(node) {
+    if (!node) return '';
+    if (node.nodeType === Node.TEXT_NODE) {
+      return (node.nodeValue || '').replace(/\s+/g, ' ').trim();
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+
+    const tag = node.tagName.toLowerCase();
+    if (['script', 'style', 'noscript', 'svg', 'button', 'input', 'select', 'textarea', 'form'].includes(tag)) {
+      return '';
+    }
+    if (tag === 'hr') return '\n---\n';
+    if (/^h[1-6]$/.test(tag)) {
+      const level = Number(tag.slice(1));
+      const txt = Array.from(node.childNodes).map(serializeInlineNode).join('').replace(/\s+/g, ' ').trim();
+      return txt ? `\n${'#'.repeat(level)} ${txt}\n` : '';
+    }
+    if (tag === 'pre') {
+      const codeEl = node.querySelector('code');
+      const rawCode = (codeEl ? codeEl.textContent : node.textContent) || '';
+      const cleanCode = rawCode.replace(/^\n+|\n+$/g, '');
+      if (!cleanCode.trim()) return '';
+      const cls = `${codeEl?.className || ''} ${node.className || ''}`;
+      const langMatch = cls.match(/(?:language-|lang-)([a-z0-9_+#-]+)/i);
+      const lang = langMatch ? langMatch[1].toLowerCase() : '';
+      return `\n\`\`\`${lang}\n${cleanCode}\n\`\`\`\n`;
+    }
+    if (tag === 'blockquote') {
+      const inner = Array.from(node.childNodes)
+        .map(serializeBlockNode)
+        .filter(Boolean)
+        .join('\n')
+        .trim();
+      if (!inner) return '';
+      return '\n' + inner.split('\n').map((line) => `> ${line}`).join('\n') + '\n';
+    }
+    if (tag === 'ul' || tag === 'ol') {
+      const items = Array.from(node.children).filter((ch) => ch.tagName && ch.tagName.toLowerCase() === 'li');
+      if (!items.length) return '';
+      const lines = items
+        .map((li, idx) => {
+          const text = Array.from(li.childNodes).map(serializeInlineNode).join('').replace(/\s+/g, ' ').trim();
+          if (!text) return '';
+          return tag === 'ol' ? `${idx + 1}. ${text}` : `- ${text}`;
+        })
+        .filter(Boolean);
+      return lines.length ? `\n${lines.join('\n')}\n` : '';
+    }
+    if (tag === 'table') {
+      const rows = Array.from(node.querySelectorAll('tr')).slice(0, 40);
+      if (!rows.length) return '';
+      const mdRows = rows.map((tr) =>
+        Array.from(tr.children).map((cell) =>
+          (cell.textContent || '').replace(/\|/g, '\\|').replace(/\s+/g, ' ').trim()
+        )
+      ).filter((r) => r.some(Boolean));
+      if (!mdRows.length) return '';
+      const colCount = Math.max(...mdRows.map((r) => r.length));
+      const pad = (r) => Array.from({ length: colCount }, (_, i) => r[i] || '');
+      const header = `| ${pad(mdRows[0]).join(' | ')} |`;
+      const sep = `| ${Array(colCount).fill('---').join(' | ')} |`;
+      const body = mdRows.slice(1).map((r) => `| ${pad(r).join(' | ')} |`);
+      return `\n${[header, sep, ...body].join('\n')}\n`;
+    }
+    if (tag === 'img') {
+      return serializeInlineNode(node).trim();
+    }
+    if (tag === 'p' || tag === 'figure' || tag === 'figcaption') {
+      const txt = Array.from(node.childNodes).map(serializeInlineNode).join('').replace(/[ \t]+/g, ' ').trim();
+      return txt ? `${txt}\n` : '';
+    }
+
+    // 容器节点（div / section / article / main）：递归提取子节点
+    const hasBlockChild = Array.from(node.children).some((ch) =>
+      ['div', 'section', 'article', 'main', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'pre', 'blockquote', 'ul', 'ol', 'table', 'figure', 'hr'].includes(
+        ch.tagName.toLowerCase()
+      )
+    );
+    if (hasBlockChild) {
+      return Array.from(node.childNodes)
+        .map(serializeBlockNode)
+        .filter(Boolean)
+        .join('\n');
+    }
+    const inlineTxt = Array.from(node.childNodes).map(serializeInlineNode).join('').replace(/[ \t]+/g, ' ').trim();
+    return inlineTxt ? `${inlineTxt}\n` : '';
+  }
+
   function convertElementToMarkdown(container) {
     if (!container) return '';
 
@@ -70,11 +235,11 @@
 
     // 剔除杂质元素（广告、脚本、样式、导航、评论区等）
     const junkSelectors = [
-      'script', 'style', 'noscript', 'nav', 'header', 'footer', 
+      'script', 'style', 'noscript', 'nav', 'header', 'footer',
       'iframe', 'aside', '.sidebar', '.ad', '.advertisement',
-      '.pagination', '.pager', '.share-box', '.reward'
+      '.pagination', '.pager', '.share-box', '.reward', '.toc', '.table-of-contents'
     ];
-    if (clone === document.body) {
+    if (container === document.body) {
       junkSelectors.push('.comment', '.comments', '#comments');
     }
 
@@ -82,31 +247,13 @@
       clone.querySelectorAll(sel).forEach((el) => el.remove());
     });
 
-    // 遍历有意义的块级节点
-    const blocks = clone.querySelectorAll('h1, h2, h3, h4, h5, h6, p, pre, blockquote, ul, ol, div');
-    const lines = [];
+    const md = serializeBlockNode(clone)
+      .replace(/[ \t]+\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
 
-    if (blocks.length > 0) {
-      blocks.forEach((el) => {
-        // 只提取叶子块或直接含有文本的块，避免父子 div 重复
-        const hasBlockChildren = el.querySelector('h1, h2, h3, h4, h5, h6, p, pre, blockquote, ul, ol');
-        if (hasBlockChildren) return;
-
-        const text = (el.innerText || el.textContent || '').trim();
-        if (!text) return;
-
-        const tag = el.tagName.toLowerCase();
-        if (tag === 'h1') lines.push(`\n# ${text}\n`);
-        else if (tag === 'h2') lines.push(`\n## ${text}\n`);
-        else if (tag === 'h3') lines.push(`\n### ${text}\n`);
-        else if (tag === 'pre') lines.push(`\n\`\`\`\n${text}\n\`\`\`\n`);
-        else if (tag === 'blockquote') lines.push(`\n> ${text}\n`);
-        else lines.push(`${text}\n`);
-      });
-    }
-
-    if (lines.length >= 1) {
-      return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (md.length >= 10) {
+      return md;
     }
 
     // 兜底返回 innerText

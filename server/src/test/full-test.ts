@@ -2796,208 +2796,13 @@ async function runTests() {
   });
 
   // ==========================================
-  // Suite 18: 软件推荐 (PC / 安卓 / iOS、公开私有隔离、图文上传与默认分类)
+  // Suite 18: 系统常规设置、闪传升级、图床回收站、日志与开放 API Key
   // ==========================================
-  suite('18. 软件推荐模块 (PC / 安卓 / iOS + 公开私有 + 默认分类 + 图文上传)');
-
-  await test('默认软件分类初始化、多平台增改查、图片上传与公开/私有可见性隔离', async () => {
-    // 1. 验证默认预置分类已自动创建
-    const catRes = await fastify.inject({ method: 'GET', url: '/api/software/categories' });
-    assertEqual(catRes.statusCode, 200, '游客读取公开软件分类应返回 200');
-    const defaultCats = JSON.parse(catRes.body).categories;
-    assert(Array.isArray(defaultCats) && defaultCats.length >= 6, '应自动初始化默认软件推荐分类');
-    const pubCatId = defaultCats[0].id;
-
-    // 2. 创建 1 个私有分类
-    const privCatRes = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/categories',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { name: '测试私有软件分类', isPrivate: true },
-    });
-    assertEqual(privCatRes.statusCode, 201, '创建私有软件分类应返回 201');
-    const privCatId = JSON.parse(privCatRes.body).category.id;
-
-    // 3. 上传一张合法 PNG 介绍图
-    const pngBuf = Buffer.from(
-      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
-      'hex'
-    );
-    const boundary = '----ZenLinkSwUploadBoundary';
-    const mpBody = Buffer.concat([
-      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="preview.png"\r\nContent-Type: image/png\r\n\r\n`),
-      pngBuf,
-      Buffer.from(`\r\n--${boundary}--\r\n`),
-    ]);
-    const upRes = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/upload',
-      headers: {
-        authorization: `Bearer ${adminToken}`,
-        'content-type': `multipart/form-data; boundary=${boundary}`,
-      },
-      payload: mpBody,
-    });
-    assertEqual(upRes.statusCode, 201, '上传软件介绍 PNG 应返回 201');
-    const uploadedImgUrl = JSON.parse(upRes.body).url;
-    assert(uploadedImgUrl.startsWith('/api/software/media/'), '应返回站内安全媒体地址');
-
-    let pubSwId = 0;
-    let privSwId = 0;
-    let privCatSwId = 0;
-
-    try {
-      // 4. 创建公开软件 (PC + iOS)、私有软件 (安卓)、以及归属私有分类的软件 (PC)
-      const pubRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: {
-          name: '测试跨平台神器',
-          summary: '支持 PC 与 iOS 的高效工具',
-          description: '## 亮点\n- 极速启动\n- 跨端同步',
-          platforms: ['pc', 'ios'],
-          categoryId: pubCatId,
-          url: 'https://software.example.com',
-          links: [{ label: 'GitHub', url: 'https://github.com/example/app' }],
-          images: [uploadedImgUrl],
-          tags: ['开源', '效率'],
-          isPrivate: false,
-        },
-      });
-      assertEqual(pubRes.statusCode, 201, '创建公开软件应返回 201');
-      pubSwId = JSON.parse(pubRes.body).item.id;
-
-      const privRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: {
-          name: '内部安卓工具',
-          summary: '仅管理员可见',
-          platforms: ['android'],
-          categoryId: pubCatId,
-          url: 'https://private-android.example.com',
-          isPrivate: true,
-        },
-      });
-      assertEqual(privRes.statusCode, 201, '创建私有软件应返回 201');
-      privSwId = JSON.parse(privRes.body).item.id;
-
-      const privCatSwRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: {
-          name: '私有分类内软件',
-          platforms: ['pc'],
-          categoryId: privCatId,
-          isPrivate: false,
-        },
-      });
-      assertEqual(privCatSwRes.statusCode, 201, '创建私有分类内软件应返回 201');
-      privCatSwId = JSON.parse(privCatSwRes.body).item.id;
-
-      // 5. 匿名访客仅能看到公开软件，且能访问公开软件绑定的介绍图片
-      const anonList = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/software' })).body).items;
-      assert(anonList.some((x: any) => x.id === pubSwId), '游客应可见公开软件');
-      assert(!anonList.some((x: any) => x.id === privSwId), '游客不可见私有软件');
-      assert(!anonList.some((x: any) => x.id === privCatSwId), '游客不可见私有分类下的软件');
-
-      const pubMediaRes = await fastify.inject({ method: 'GET', url: uploadedImgUrl });
-      assertEqual(pubMediaRes.statusCode, 200, '游客应可查看公开软件绑定的介绍图片');
-      assertEqual(pubMediaRes.headers['x-content-type-options'], 'nosniff', '图片响应必须带 nosniff');
-
-      // 6. 管理员可看到全部软件并按平台筛选
-      const iosItems = JSON.parse(
-        (await fastify.inject({ method: 'GET', url: '/api/software?platform=ios', headers: { authorization: `Bearer ${adminToken}` } })).body
-      ).items;
-      assert(iosItems.some((x: any) => x.id === pubSwId), 'iOS 平台筛选应命中跨平台软件');
-      assert(!iosItems.some((x: any) => x.id === privSwId), 'iOS 平台筛选不应命中纯安卓软件');
-
-      const androidItems = JSON.parse(
-        (await fastify.inject({ method: 'GET', url: '/api/software?platform=android', headers: { authorization: `Bearer ${adminToken}` } })).body
-      ).items;
-      assert(androidItems.some((x: any) => x.id === privSwId), '管理员安卓筛选应命中私有安卓软件');
-
-      // 7. 编辑软件 & 校验 enable_software 开关
-      const updRes = await fastify.inject({
-        method: 'PUT',
-        url: `/api/software/${pubSwId}`,
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { platforms: ['pc', 'android', 'ios'], summary: '全平台覆盖' },
-      });
-      assertEqual(updRes.statusCode, 200, '更新软件应返回 200');
-      assertEqual(JSON.parse(updRes.body).item.platforms.length, 3, '更新后应包含 3 个平台');
-
-      // 7.5 分类拖拽排序 & 软件条目拖拽排序
-      const reordCatRes = await fastify.inject({
-        method: 'PUT',
-        url: '/api/software/categories/reorder',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { ids: [privCatId, pubCatId] },
-      });
-      assertEqual(reordCatRes.statusCode, 200, '软件分类排序应返回 200');
-
-      const reordSwRes = await fastify.inject({
-        method: 'PUT',
-        url: '/api/software/reorder',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { ids: [privSwId, pubSwId] },
-      });
-      assertEqual(reordSwRes.statusCode, 200, '软件条目排序应返回 200');
-
-      // 8. 备份导出应包含 software_categories 与 software_items
-      const expRes = await fastify.inject({
-        method: 'GET',
-        url: '/api/backup/export',
-        headers: { authorization: `Bearer ${adminToken}` },
-      });
-      const exported = JSON.parse(expRes.body);
-      assert(Array.isArray(exported.data.software_categories) && exported.data.software_categories.length >= 1, '完整备份应包含软件分类');
-      assert(exported.data.software_items.some((s: any) => s.id === pubSwId), '完整备份应包含软件条目');
-    } finally {
-      if (pubSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${pubSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      if (privSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${privSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      if (privCatSwId) await fastify.inject({ method: 'DELETE', url: `/api/software/${privCatSwId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${privCatId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      await fastify.inject({
-        method: 'POST',
-        url: '/api/backup/cleanup',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { cleanTmp: false, cleanOrphans: true, cleanFavicons: false },
-      });
-    }
-  });
-
-  await test('软件推荐 AI 智能生成介绍、自动选择分类与平台识别 (/api/software/ai-analyze)', async () => {
-    const res1 = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/ai-analyze',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { name: 'VSCode', url: 'https://code.visualstudio.com' },
-    });
-    assertEqual(res1.statusCode, 200, 'AI 分析软件应返回 200');
-    const data1 = JSON.parse(res1.body);
-    assert(data1.result && data1.result.summary.length > 0 && data1.result.description.length > 0, '应生成软件简介与详细介绍');
-    assert(data1.result.categoryId !== null && String(data1.result.categoryName || '').includes('开发'), 'VSCode 应自动匹配到开发编程分类');
-    assert(Array.isArray(data1.result.platforms) && data1.result.platforms.includes('pc'), '应自动识别 PC 平台');
-
-    const res2 = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/ai-analyze',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { name: 'Shadowrocket', url: 'https://apps.apple.com/app/id932747118' },
-    });
-    assertEqual(res2.statusCode, 200, 'iOS App Store 链接分析应返回 200');
-    const data2 = JSON.parse(res2.body);
-    assert(data2.result.platforms.includes('ios'), 'apps.apple.com 链接应自动识别为 iOS 平台');
-    assert(String(data2.result.categoryName || '').includes('网络'), 'Shadowrocket 应自动匹配到网络工具分类');
-  });
+  suite('18. 系统常规设置 / 闪传升级 / 图床回收站 / 日志与开放 API Key');
 
   await test('系统常规设置：侧边栏模块排序与回收站保留天数持久化', async () => {
     const beforeSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
-    const customOrder = ['home', 'notes', 'software', 'ai', 'clipboard', 'imgbed', 'reminders'];
+    const customOrder = ['home', 'notes', 'ai', 'clipboard', 'imgbed', 'reminders'];
     try {
       const saveRes = await fastify.inject({
         method: 'POST',
@@ -3021,7 +2826,7 @@ async function runTests() {
         payload: {
           sidebar_module_order: beforeSettings.sidebar_module_order
             ? JSON.parse(beforeSettings.sidebar_module_order)
-            : ['home', 'software', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'],
+            : ['home', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'],
           trash_retention_days: Number(beforeSettings.trash_retention_days) || 30,
         },
       });
@@ -3227,59 +3032,6 @@ async function runTests() {
     }
   });
 
-  await test('软件推荐二级分类树：支持父子层级、拦截三级嵌套与私有父级权限继承', async () => {
-    let parentId = 0;
-    let childId = 0;
-    let swId = 0;
-    try {
-      const pRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software/categories',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { name: '私有父分类测试', icon: 'pi pi-lock', isPrivate: true },
-      });
-      assertEqual(pRes.statusCode, 201, '创建软件一级分类应返回 201');
-      parentId = JSON.parse(pRes.body).category.id;
-
-      const cRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software/categories',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { name: '公开子分类测试', icon: 'pi pi-folder', parentId, isPrivate: false },
-      });
-      assertEqual(cRes.statusCode, 201, '创建软件二级分类应返回 201');
-      childId = JSON.parse(cRes.body).category.id;
-      assertEqual(JSON.parse(cRes.body).category.parent_id, parentId, '二级分类应正确保存 parent_id');
-
-      // 禁止第三级嵌套
-      const level3Res = await fastify.inject({
-        method: 'POST',
-        url: '/api/software/categories',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { name: '非法三级分类', parentId: childId },
-      });
-      assertEqual(level3Res.statusCode, 400, '三级软件分类嵌套必须返回 400');
-
-      // 在私有父分类下的公开子分类里新建公开软件 -> 匿名访客不可见（继承父级私有）
-      const swRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/software',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { name: '继承私有软件', platforms: ['pc'], categoryId: childId, isPrivate: false },
-      });
-      assertEqual(swRes.statusCode, 201, '创建软件成功');
-      swId = JSON.parse(swRes.body).item.id;
-
-      const anonItems = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/software' })).body).items;
-      assert(!anonItems.some((x: any) => x.id === swId), '父分类私有时，子分类下软件对游客不可见');
-      assertEqual((await fastify.inject({ method: 'GET', url: `/api/software/${swId}` })).statusCode, 404, '父分类私有时，软件详情对游客应返回 404');
-    } finally {
-      if (swId) await fastify.inject({ method: 'DELETE', url: `/api/software/${swId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      if (childId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${childId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      if (parentId) await fastify.inject({ method: 'DELETE', url: `/api/software/categories/${parentId}`, headers: { authorization: `Bearer ${adminToken}` } });
-    }
-  });
-
   await test('安全与认证：优先登录方式持久化与未开启 TG 审批时的拦截保护', async () => {
     try {
       // 未开启 TG 登录时不可将 telegram 设为优先方式
@@ -3375,42 +3127,15 @@ async function runTests() {
     assertEqual(clrRun.statusCode, 200, '清空运行日志应返回 200');
   });
 
-  await test('软件推荐 AI 分析：默认四平台二级分类树与 GitHub 链接智能提取匹配', async () => {
-    const catListRes = await fastify.inject({
-      method: 'GET',
-      url: '/api/software/categories',
-      headers: { authorization: `Bearer ${adminToken}` },
-    });
-    assertEqual(catListRes.statusCode, 200, '读取默认软件分类树应返回 200');
-    const allCats = JSON.parse(catListRes.body).categories as Array<{ id: number; name: string; parent_id: number | null }>;
-    const topNames = allCats.filter((c) => !c.parent_id).map((c) => c.name);
-    for (const expectedTop of ['Windows', 'iOS', '安卓', '浏览器插件']) {
-      assert(topNames.includes(expectedTop), `默认一级软件分类应包含「${expectedTop}」`);
-    }
-
-    const aiRes = await fastify.inject({
-      method: 'POST',
-      url: '/api/software/ai-analyze',
-      headers: { authorization: `Bearer ${adminToken}` },
-      payload: { url: 'https://github.com/clash-verge-rev/clash-verge-rev' },
-    });
-    assertEqual(aiRes.statusCode, 200, 'GitHub 链接分析应返回 200');
-    const r = JSON.parse(aiRes.body).result;
-    assert(r.name.toLowerCase().includes('clash verge'), `应从 GitHub 链接提取仓库名而非 GitHub，实际得到: ${r.name}`);
-    const matchedCat = allCats.find((c) => c.id === r.categoryId);
-    assert(Boolean(matchedCat && matchedCat.parent_id !== null), `应优先命中二级子分类，实际命中: ${JSON.stringify(matchedCat)}`);
-    assert(matchedCat!.name.includes('网络') || matchedCat!.name.includes('代理'), `应命中网络代理子分类，实际命中: ${matchedCat!.name}`);
-  });
-
-  await test('开放 API Key：细粒度模块权限读写闭环（书签/笔记/待办/闪传/软件推荐）', async () => {
-    // 1. 生成仅含 bookmarks:read + clipboard:write + software:read 权限的 Key
+  await test('开放 API Key：细粒度模块权限读写闭环（书签/笔记/待办/闪传/图床）', async () => {
+    // 1. 生成仅含 bookmarks:read + clipboard:read + clipboard:write 权限的 Key
     const createRes = await fastify.inject({
       method: 'POST',
       url: '/api/api-keys',
       headers: { authorization: `Bearer ${adminToken}` },
       payload: {
         name: '自动化测试密钥',
-        scopes: ['bookmarks:read', 'clipboard:read', 'clipboard:write', 'software:read'],
+        scopes: ['bookmarks:read', 'clipboard:read', 'clipboard:write'],
         expiresInDays: 7,
       },
     });
@@ -3439,12 +3164,12 @@ async function runTests() {
       });
       assertEqual(bmRead.statusCode, 200, '携带 bookmarks:read 应可正常读取书签');
 
-      const swRead = await fastify.inject({
+      const clipRead = await fastify.inject({
         method: 'GET',
-        url: '/api/software/categories',
+        url: '/api/clipboard',
         headers: { 'x-api-key': plainKey },
       });
-      assertEqual(swRead.statusCode, 200, '携带 X-API-Key + software:read 应可正常读取软件分类');
+      assertEqual(clipRead.statusCode, 200, '携带 X-API-Key + clipboard:read 应可正常读取闪传');
 
       // 4. 授权写权限可创建并修改闪传
       const clipCreate = await fastify.inject({
@@ -3503,7 +3228,7 @@ async function runTests() {
     }
   });
 
-  suite('22. 健康检查 / 定时自动备份 / 书签查重与 HTML 导入 / 笔记外链总览 / TG /sw 指令');
+  suite('22. 健康检查 / 定时自动备份 / 书签查重与 HTML 导入 / 笔记外链总览 / TG /clip 指令');
 
   await test('GET /api/health 返回极简健康状态且不泄露任何配置或版本信息', async () => {
     const res = await fastify.inject({ method: 'GET', url: '/api/health' });
@@ -3625,7 +3350,7 @@ async function runTests() {
     }
   });
 
-  await test('笔记全站公开分享总览 (/api/notes/shares/all) 与 TG /sw 软件收录及 /clip 默认永久', async () => {
+  await test('笔记全站公开分享总览 (/api/notes/shares/all) 与 TG /clip 默认永久', async () => {
     const { handleTelegramInboundMessage } = await import('../services/tg-bot-commands.js');
     const nRes = await fastify.inject({
       method: 'POST',
@@ -3654,7 +3379,7 @@ async function runTests() {
       assert(Boolean(found) && found.note_title === '全站分享总览测试笔记' && found.has_password === true, '总览应返回标题与加密标识');
       assert(!allShRes.body.includes('SharePass888'), '总览绝不可泄露分享明文密码');
 
-      // 测试 TG 双向指令：开启开关 -> /clip 默认永久 + /sw 收录 + /sw 拦截内网 SSRF
+      // 测试 TG 双向指令：开启开关 -> /clip 默认永久
       await fastify.inject({
         method: 'POST',
         url: '/api/auth/security-settings',
@@ -3663,12 +3388,6 @@ async function runTests() {
       });
       const clipReply = await handleTelegramInboundMessage({ text: '/clip TG默认永久闪传测试' });
       assert(String(clipReply || '').includes('永久有效'), '/clip 默认应同步为永久有效闪传');
-
-      const swReply = await handleTelegramInboundMessage({ text: '/sw https://www.voidtools.com/ Everything 极速搜索' });
-      assert(String(swReply || '').includes('已收录至软件推荐'), '/sw 应成功收录软件推荐');
-
-      const ssrfSw = await handleTelegramInboundMessage({ text: '/sw http://127.0.0.1:3000/ 内网探针' });
-      assert(String(ssrfSw || '').includes('拒绝收录'), '/sw 必须拦截内网 SSRF 地址');
     } finally {
       await fastify.inject({
         method: 'POST',
@@ -3682,7 +3401,731 @@ async function runTests() {
       await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
       await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
       dbHelper.run("DELETE FROM clipboard_items WHERE content = 'TG默认永久闪传测试'");
-      dbHelper.run("DELETE FROM software_items WHERE url = 'https://www.voidtools.com/' AND summary LIKE 'Everything 极速搜索%'");
+    }
+  });
+
+  // ==========================================
+  // 23. 订阅多币种账单统计 / 自然语言快捷新建 / PWA Share Target / 图床外链安全转存
+  // ==========================================
+  suite('23. 订阅账单统计 / 快捷新建 / PWA Share Target / 图床外链安全转存');
+
+  await test('订阅多币种月度与年度账单统计折算及近 30 天待续费汇总', async () => {
+    const createdIds: string[] = [];
+    try {
+      const soonDue = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+      const s1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          type: 'subscription',
+          title: '账单测试-CNY月付',
+          billing_cycle: 'monthly',
+          price: 30,
+          currency: 'CNY',
+          due_at: soonDue,
+        },
+      });
+      assertEqual(s1.statusCode, 201, '创建 CNY 月付订阅应返回 201');
+      createdIds.push(JSON.parse(s1.body).reminder.id);
+
+      const s2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          type: 'subscription',
+          title: '账单测试-USD年付',
+          billing_cycle: 'yearly',
+          price: 120,
+          currency: 'USD',
+          due_at: soonDue,
+        },
+      });
+      assertEqual(s2.statusCode, 201, '创建 USD 年付订阅应返回 201');
+      createdIds.push(JSON.parse(s2.body).reminder.id);
+
+      const listRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/reminders?filter=subscription',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(listRes.statusCode, 200, '读取订阅统计应返回 200');
+      const data = JSON.parse(listRes.body);
+      assert(data.stats.monthlySpendTotalCny >= 102, 'CNY(30) + USD(10*7.25=72.5) 月均折合应 >= 102');
+      assert(data.stats.yearlySpendTotalCny >= 1224, '年度预估支出应为月均 12 倍');
+      assert(data.stats.hasForeignCurrency === true, '存在外币订阅时 hasForeignCurrency 应为 true');
+      assert(data.stats.upcoming30dCount >= 2 && data.stats.upcoming30dSpendCny >= 900, '近 30 天待续费笔数与金额应统计正确');
+      assert(Array.isArray(data.stats.spendByCurrency) && data.stats.spendByCurrency.some((c: any) => c.currency === 'USD'), 'spendByCurrency 应包含 USD 分项');
+      assert(Array.isArray(data.stats.topSubscriptions) && data.stats.topSubscriptions.length >= 2, 'topSubscriptions 应返回主要订阅列表');
+    } finally {
+      for (const id of createdIds) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/reminders/${id}`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+    }
+  });
+
+  await test('命令面板自然语言快捷新建接口 (POST /api/reminders/quick)', async () => {
+    const createdIds: string[] = [];
+    try {
+      const r1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/quick',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { text: '明天上午10点缴宽带费', type: 'todo' },
+      });
+      assertEqual(r1.statusCode, 201, '快捷创建待办应返回 201');
+      const item1 = JSON.parse(r1.body).reminder;
+      createdIds.push(item1.id);
+      assertEqual(item1.type, 'todo', '类型应为 todo');
+      assert(Boolean(item1.due_at), '自然语言中的「明天上午10点」应成功解析为 due_at');
+
+      const r2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/quick',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { text: 'ChatGPT Plus 每月 20美元', type: 'subscription' },
+      });
+      assertEqual(r2.statusCode, 201, '快捷创建订阅应返回 201');
+      const item2 = JSON.parse(r2.body).reminder;
+      createdIds.push(item2.id);
+      assertEqual(item2.type, 'subscription', '类型应为 subscription');
+    } finally {
+      for (const id of createdIds) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/reminders/${id}`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+    }
+  });
+
+  await test('PWA Manifest 声明 share_target 且 /share-target 路由正常回退 SPA', async () => {
+    const mRes = await fastify.inject({ method: 'GET', url: '/manifest.webmanifest' });
+    assertEqual(mRes.statusCode, 200, 'manifest.webmanifest 应返回 200');
+    const manifest = JSON.parse(mRes.body);
+    assert(manifest.share_target && manifest.share_target.action === '/share-target', 'manifest 必须包含 share_target.action=/share-target');
+    assertEqual(manifest.share_target.params?.url, 'url', 'share_target 应映射 url 参数');
+
+    const pageRes = await fastify.inject({
+      method: 'GET',
+      url: '/share-target?title=ZenLinkTest&url=https://example.com',
+    });
+    assertEqual(pageRes.statusCode, 200, 'GET /share-target 应回退返回 SPA HTML');
+    assert(String(pageRes.headers['content-type'] || '').includes('text/html'), '响应应为 text/html');
+  });
+
+  await test('图床外链图片转存接口 (/api/imgbed/transfer-url) 参数校验与 SSRF 拦截', async () => {
+    const badRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/transfer-url',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { urls: [] },
+    });
+    assertEqual(badRes.statusCode, 400, '空 urls 列表应返回 400');
+
+    const ssrfRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/transfer-url',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { urls: ['http://127.0.0.1:3000/api/health', 'http://169.254.169.254/latest/meta-data/'] },
+    });
+    assertEqual(ssrfRes.statusCode, 200, '批量转存接口应正常返回逐项结果');
+    const body = JSON.parse(ssrfRes.body);
+    assertEqual(body.transferredCount, 0, '内网/云元数据目标必须全部拦截，转存数为 0');
+    assertEqual(body.failedCount, 2, '2 个非法内网目标均应标记失败');
+    assert(body.results.every((r: any) => r.success === false), '每一项内网 URL 均应返回 success=false');
+  });
+
+  await test('WebDAV 自动备份配置持久化与密码严格脱敏', async () => {
+    try {
+      const saveRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          webdavEnabled: false,
+          webdavUrl: 'https://dav.example.com/dav/',
+          webdavUsername: 'backup-user',
+          webdavPassword: 'SuperSecretWebDavPass999',
+          webdavDir: '../zenlink-cloud-backups/',
+        },
+      });
+      assertEqual(saveRes.statusCode, 200, '保存 WebDAV 备份配置应返回 200');
+      const saved = JSON.parse(saveRes.body).settings;
+      assertEqual(saved.webdavUrl, 'https://dav.example.com/dav/', '应正确保存 WebDAV 地址');
+      assertEqual(saved.webdavDir, 'zenlink-cloud-backups', '应自动清洗目录路径中的 .. 穿越片段');
+      assertEqual(saved.webdavHasPassword, true, '应标记已设置密码');
+      assert(!saveRes.body.includes('SuperSecretWebDavPass999'), '响应绝不可泄露明文 WebDAV 密码');
+
+      const getRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/backup/auto-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(getRes.statusCode, 200, '读取自动备份配置应返回 200');
+      assert(!getRes.body.includes('SuperSecretWebDavPass999'), 'GET 接口绝不可返回明文 WebDAV 密码');
+    } finally {
+      dbHelper.run(
+        `DELETE FROM system_settings WHERE key IN ('auto_backup_webdav_enabled','auto_backup_webdav_url','auto_backup_webdav_username','auto_backup_webdav_password','auto_backup_webdav_dir')`
+      );
+    }
+  });
+
+  await test('闪传实时同步 SSE 事件流 (/api/clipboard/events) 与本地二维码生成 (/api/clipboard/qr)', async () => {
+    const sseRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/clipboard/events?once=1',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(sseRes.statusCode, 200, '已授权访问 SSE 事件流应返回 200');
+    assert(String(sseRes.headers['content-type'] || '').includes('text/event-stream'), '应返回 text/event-stream');
+    assert(sseRes.body.includes('event: ready'), 'SSE 流应输出 ready 事件');
+
+    const qrRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/qr',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { text: 'https://nav.example.com/c/AbCd1234' },
+    });
+    assertEqual(qrRes.statusCode, 200, '生成二维码应返回 200');
+    const qrData = JSON.parse(qrRes.body);
+    assert(typeof qrData.dataUrl === 'string' && qrData.dataUrl.startsWith('data:image/png;base64,'), '应返回 PNG base64 DataURL');
+
+    const badQr = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard/qr',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { text: '   ' },
+    });
+    assertEqual(badQr.statusCode, 400, '空白文本生成二维码应返回 400');
+  });
+
+  await test('服务端按需全文检索 (GET /api/search) 摘要返回与未登录隐私隔离', async () => {
+    const tokenKey = `ZenSearchNeedle_${Date.now()}`;
+    let bmId: number | null = null;
+    let noteId: number | null = null;
+    try {
+      const bmRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookmarks',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          title: `私密检索书签 ${tokenKey}`,
+          url: 'https://example.com/private-search',
+          isPrivate: true,
+        },
+      });
+      bmId = JSON.parse(bmRes.body).bookmark.id;
+
+      const longBody = `${'前文内容填充。'.repeat(200)} 命中段落 ${tokenKey} 核心说明 ${'后文内容填充。'.repeat(200)}`;
+      const nRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: '长文检索测试笔记', content: longBody },
+      });
+      noteId = JSON.parse(nRes.body).note.id;
+
+      // 1. 匿名用户不可看到私密书签或任何私密模块结果
+      const anonRes = await fastify.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent(tokenKey)}` });
+      assertEqual(anonRes.statusCode, 200, '匿名检索应返回 200');
+      const anonData = JSON.parse(anonRes.body);
+      assertEqual(anonData.bookmarks.length, 0, '匿名检索绝不可返回私密书签');
+      assertEqual(anonData.notes.length, 0, '匿名检索绝不可返回云笔记');
+      assertEqual(anonData.clipboard.length, 0, '匿名检索绝不可返回闪传');
+
+      // 2. 登录用户命中私密书签与长文笔记，且仅返回上下文摘要而非完整长正文
+      const authRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/search?q=${encodeURIComponent(tokenKey)}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(authRes.statusCode, 200, '登录态检索应返回 200');
+      const authData = JSON.parse(authRes.body);
+      assert(authData.bookmarks.some((b: any) => b.id === bmId), '登录态检索应命中私密书签');
+      const hitNote = authData.notes.find((n: any) => n.id === noteId);
+      assert(Boolean(hitNote), '登录态检索应命中长文笔记');
+      assert(String(hitNote.snippet || '').includes(tokenKey), '笔记命中应返回包含关键词的上下文摘要');
+      assert(hitNote.content === undefined && String(hitNote.snippet).length <= 100, '接口应仅下发轻量摘要，不下发整篇长文');
+    } finally {
+      if (bmId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bmId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (noteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
+  await test('订阅账单自定义汇率覆盖与动态重算 (GET/PUT /api/reminders/fx-rates)', async () => {
+    let subId: string | null = null;
+    try {
+      const putRes = await fastify.inject({
+        method: 'PUT',
+        url: '/api/reminders/fx-rates',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { overrides: { USD: 8.0 } },
+      });
+      assertEqual(putRes.statusCode, 200, '保存自定义汇率应返回 200');
+      assertEqual(JSON.parse(putRes.body).rates.USD, 8, 'USD 汇率应更新为 8.0');
+
+      const sRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          type: 'subscription',
+          title: '自定义汇率测试订阅',
+          billing_cycle: 'monthly',
+          price: 10,
+          currency: 'USD',
+        },
+      });
+      subId = JSON.parse(sRes.body).reminder.id;
+
+      const listRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/reminders?filter=subscription',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const stats = JSON.parse(listRes.body).stats;
+      const hitTop = (stats.topSubscriptions || []).find((s: any) => s.id === subId);
+      assert(hitTop && hitTop.monthlyCny === 80, 'USD 10/月 按覆盖汇率 8.0 应精确折合为 80 CNY');
+    } finally {
+      if (subId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/reminders/${subId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      await fastify.inject({
+        method: 'PUT',
+        url: '/api/reminders/fx-rates',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { overrides: {} },
+      });
+    }
+  });
+
+  await test('书签与分类版本化内存热缓存及分类变更 ETag 联动失效', async () => {
+    let catId: number | null = null;
+    try {
+      const r1 = await fastify.inject({ method: 'GET', url: '/api/bookmarks' });
+      assertEqual(r1.statusCode, 200, '首次读取公开书签应返回 200');
+      const etag1 = String(r1.headers.etag || '');
+      assert(etag1.length > 0, 'GET /api/bookmarks 必须返回 ETag');
+
+      const r304 = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks',
+        headers: { 'if-none-match': etag1 },
+      });
+      assertEqual(r304.statusCode, 304, '携带未过期 ETag 应直接返回 304');
+
+      // 新建分类触发 categories 版本递增，书签接口 ETag 必须立即联动失效
+      const cRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/categories',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { name: 'ETag联动测试分类', isPrivate: false },
+      });
+      catId = JSON.parse(cRes.body).category.id;
+
+      const r2 = await fastify.inject({
+        method: 'GET',
+        url: '/api/bookmarks',
+        headers: { 'if-none-match': etag1 },
+      });
+      assertEqual(r2.statusCode, 200, '分类变更后旧书签 ETag 必须失效并返回 200');
+      assert(String(r2.headers.etag || '') !== etag1, '分类变更后书签 ETag 必须更新');
+    } finally {
+      if (catId) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/categories/${catId}`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+    }
+  });
+
+  await test('图床本机流式访问 (/api/imgbed/v/:id) 携带 ETag 与 304 协商缓存', async () => {
+    const pngBuf = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const boundary = '----ZenLinkImgbedEtagTest';
+    const payload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="etag-test.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    let itemId = '';
+    try {
+      const up = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/upload',
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload,
+      });
+      assertEqual(up.statusCode, 201, '上传测试 PNG 应返回 201');
+      itemId = JSON.parse(up.body).item.id;
+
+      const v1 = await fastify.inject({ method: 'GET', url: `/api/imgbed/v/${itemId}` });
+      assertEqual(v1.statusCode, 200, '访问本机图床应返回 200');
+      const etag = String(v1.headers.etag || '');
+      assert(etag.startsWith('W/"img-'), '本机图床流式响应必须携带 ETag');
+      assertEqual(Number(v1.headers['content-length']), pngBuf.length, '流式响应必须携带精确 Content-Length');
+
+      const v304 = await fastify.inject({
+        method: 'GET',
+        url: `/api/imgbed/v/${itemId}`,
+        headers: { 'if-none-match': etag },
+      });
+      assertEqual(v304.statusCode, 304, '携带匹配 ETag 再次访问本机图床应直接返回 304');
+    } finally {
+      if (itemId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/imgbed/items/${itemId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/imgbed/items/${itemId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
+  await test('日历订阅源 (.ics) ETag/304 协商缓存与待办变更联动失效', async () => {
+    const tokenRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/reminders/ics-token',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(tokenRes.statusCode, 200, '获取 ICS Token 应返回 200');
+    const icsPath = JSON.parse(tokenRes.body).path;
+
+    const r1 = await fastify.inject({ method: 'GET', url: icsPath });
+    assertEqual(r1.statusCode, 200, '首次拉取 .ics 应返回 200');
+    const etag1 = String(r1.headers.etag || '');
+    assert(etag1.startsWith('W/"'), '.ics 响应必须携带弱 ETag');
+
+    const r304 = await fastify.inject({
+      method: 'GET',
+      url: icsPath,
+      headers: { 'if-none-match': etag1 },
+    });
+    assertEqual(r304.statusCode, 304, '内容未变时携带 If-None-Match 应返回 304');
+
+    let tmpRemId = '';
+    try {
+      const addRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          type: 'todo',
+          title: 'ICS ETag 联动测试待办',
+          due_at: new Date(Date.now() + 86400_000).toISOString(),
+        },
+      });
+      assertEqual(addRes.statusCode, 201, '新建测试待办应成功');
+      tmpRemId = JSON.parse(addRes.body).reminder.id;
+
+      const r2 = await fastify.inject({
+        method: 'GET',
+        url: icsPath,
+        headers: { 'if-none-match': etag1 },
+      });
+      assertEqual(r2.statusCode, 200, '新增待办后旧 .ics ETag 必须失效并返回 200');
+      assert(String(r2.headers.etag || '') !== etag1, '新增待办后 .ics ETag 必须更新');
+    } finally {
+      if (tmpRemId) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/reminders/${tmpRemId}`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+    }
+  });
+
+  await test('笔记附件流式 ETag/304、闪传流式下载与异步 scrypt 分享验密', async () => {
+    const pngBuf = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+      'base64'
+    );
+    const boundary = '----ZenLinkStreamRegTest';
+    const mpPayload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="stream-reg.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBuf,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+
+    // 1. 笔记附件上传 -> raw 流式读取 + ETag/304 + Content-Length
+    const noteUp = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes/upload',
+      headers: {
+        authorization: `Bearer ${adminToken}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: mpPayload,
+    });
+    assertEqual(noteUp.statusCode, 200, '笔记附件上传应返回 200');
+    const noteFileUrl = JSON.parse(noteUp.body).file.url;
+    const raw1 = await fastify.inject({
+      method: 'GET',
+      url: noteFileUrl,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(raw1.statusCode, 200, '读取笔记附件应返回 200');
+    assertEqual(Number(raw1.headers['content-length']), pngBuf.length, '笔记附件流式响应应带精确 Content-Length');
+    const rawEtag = String(raw1.headers.etag || '');
+    assert(rawEtag.startsWith('W/"'), '笔记附件流式响应应带 ETag');
+    const raw304 = await fastify.inject({
+      method: 'GET',
+      url: noteFileUrl,
+      headers: { authorization: `Bearer ${adminToken}`, 'if-none-match': rawEtag },
+    });
+    assertEqual(raw304.statusCode, 304, '笔记附件携带匹配 ETag 应返回 304');
+
+    // 2. 闪传文件流式下载 + Content-Length
+    let clipId = '';
+    try {
+      const clipUp = await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard/upload',
+        headers: {
+          authorization: `Bearer ${adminToken}`,
+          'content-type': `multipart/form-data; boundary=${boundary}`,
+        },
+        payload: mpPayload,
+      });
+      assertEqual(clipUp.statusCode, 201, '闪传文件上传应返回 201');
+      clipId = JSON.parse(clipUp.body).item.id;
+      const clipDl = await fastify.inject({
+        method: 'GET',
+        url: `/api/clipboard/file/${clipId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(clipDl.statusCode, 200, '闪传流式下载应返回 200');
+      assertEqual(Number(clipDl.headers['content-length']), pngBuf.length, '闪传流式下载应带精确 Content-Length');
+      assertEqual(clipDl.rawPayload.length, pngBuf.length, '闪传流式下载字节数应完整一致');
+    } finally {
+      if (clipId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/clipboard/${clipId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+
+    // 3. 异步 scrypt 分享密码创建与验密
+    let noteId = 0;
+    let shareCode = '';
+    try {
+      const nRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: 'Async Scrypt 分享测试', content: 'Secret Hello' },
+      });
+      noteId = JSON.parse(nRes.body).note.id;
+      const sRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${noteId}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { password: 'ScryptPass!2026' },
+      });
+      assertEqual(sRes.statusCode, 200, '异步 scrypt 创建加密分享应返回 200');
+      shareCode = JSON.parse(sRes.body).share.id;
+
+      const badRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/shares/${shareCode}/verify`,
+        payload: { password: 'WrongPassword' },
+      });
+      assertEqual(badRes.statusCode, 401, '错误密码异步 scrypt 校验应返回 401');
+
+      const okRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/shares/${shareCode}/verify`,
+        payload: { password: 'ScryptPass!2026' },
+      });
+      assertEqual(okRes.statusCode, 200, '正确密码异步 scrypt 校验应返回 200');
+      assertEqual(JSON.parse(okRes.body).transfer.content, 'Secret Hello', '验密通过应返回完整笔记正文');
+    } finally {
+      if (shareCode) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/shares/${shareCode}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (noteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
+  await test('AI 个人知识库自动检索 (auto_knowledge_search) 召回笔记与书签引用来源', async () => {
+    const marker = `ZenRAGToken${Date.now()}`;
+    let kbNoteId = 0;
+    let kbBmId = 0;
+    const prevKeyRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'api_key'") as { value: string } | undefined;
+    try {
+      dbHelper.run("DELETE FROM ai_settings WHERE key = 'api_key'");
+      const nRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: `${marker} 部署指南`, content: `核心配置关键字 ${marker} 监听端口 3000`, tags: ['部署'] },
+      });
+      kbNoteId = JSON.parse(nRes.body).note.id;
+
+      const bRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookmarks',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: `${marker} 官方文档`, url: 'https://example.com/rag-doc', description: `${marker} 参考手册`, isPrivate: false },
+      });
+      kbBmId = JSON.parse(bRes.body).bookmark.id;
+
+      const chatRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/chat',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          message: `帮我查一下 ${marker} 的配置说明`,
+          is_private: true,
+          auto_knowledge_search: true,
+        },
+      });
+      assertEqual(chatRes.statusCode, 200, '开启自动知识库检索的 AI 对话应返回 200 SSE');
+      assert(chatRes.body.includes('knowledge_sources'), 'SSE 流应推送 knowledge_sources 引用事件');
+      assert(chatRes.body.includes(`${marker} 部署指南`), '应召回匹配的个人笔记');
+      assert(chatRes.body.includes(`${marker} 官方文档`), '应召回匹配的个人书签');
+    } finally {
+      if (prevKeyRow) {
+        dbHelper.run("INSERT OR REPLACE INTO ai_settings (key, value) VALUES ('api_key', ?)", [prevKeyRow.value]);
+      }
+      if (kbNoteId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${kbNoteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${kbNoteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (kbBmId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${kbBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${kbBmId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('笔记批量导入 Markdown (YAML Frontmatter 标题与标签自动解析)', async () => {
+    const importedIds: number[] = [];
+    try {
+      const impRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/notes/import-markdown',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          files: [
+            {
+              filename: 'obsidian-demo.md',
+              content: `---\ntitle: Frontmatter 自定义标题\ntags: [Obsidian, 迁移测试]\n---\n\n正文内容 Hello World`,
+            },
+            {
+              filename: 'plain-heading.md',
+              content: `# 一级标题回退测试\n\n纯正文`,
+            },
+          ],
+        },
+      });
+      assertEqual(impRes.statusCode, 201, '批量导入 Markdown 应返回 201');
+      const body = JSON.parse(impRes.body);
+      assertEqual(body.imported, 2, '应成功导入 2 篇笔记');
+      const n1 = body.notes.find((n: any) => n.title === 'Frontmatter 自定义标题');
+      const n2 = body.notes.find((n: any) => n.title === '一级标题回退测试');
+      assert(!!n1, '应正确解析 Frontmatter title');
+      assert(Array.isArray(n1.tags) && n1.tags.includes('Obsidian') && n1.tags.includes('迁移测试'), '应正确解析 Frontmatter tags');
+      assert(!String(n1.content).includes('---'), '正文应剥离 YAML Frontmatter 块');
+      assert(!!n2, '无 Frontmatter 时应回退提取 H1 标题');
+      for (const n of body.notes) importedIds.push(n.id);
+    } finally {
+      for (const id of importedIds) {
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${id}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/notes/${id}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+    }
+  });
+
+  await test('每日晨报 / 每周订阅简报配置持久化与汇总预览 (/api/reminders/digest/test)', async () => {
+    const prevRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/reminders/notify-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    const prev = JSON.parse(prevRes.body).settings;
+    let tmpSubId = '';
+    try {
+      const saveRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/notify-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          daily_digest_enabled: true,
+          daily_digest_time: '08:30',
+          weekly_digest_enabled: true,
+          weekly_digest_day: 1,
+          weekly_digest_time: '09:15',
+        },
+      });
+      assertEqual(saveRes.statusCode, 200, '保存简报配置应返回 200');
+      const saved = JSON.parse(saveRes.body).settings;
+      assertEqual(saved.daily_digest_enabled, true, '每日晨报开关应持久化');
+      assertEqual(saved.daily_digest_time, '08:30', '每日晨报时间应持久化');
+      assertEqual(saved.weekly_digest_day, 1, '每周简报星期应持久化');
+
+      const subRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          type: 'subscription',
+          title: 'Digest 测试订阅',
+          due_at: new Date(Date.now() + 2 * 86400_000).toISOString(),
+          price: 29,
+          currency: 'CNY',
+          billing_cycle: 'monthly',
+        },
+      });
+      tmpSubId = JSON.parse(subRes.body).reminder.id;
+
+      const previewRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/digest/test',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { mode: 'daily', previewOnly: true },
+      });
+      assertEqual(previewRes.statusCode, 200, '每日晨报预览应返回 200');
+      const pBody = JSON.parse(previewRes.body);
+      assert(String(pBody.summary?.title || '').includes('每日晨报'), '简报标题应包含每日晨报');
+      assert(String(pBody.summary?.body || '').includes('Digest 测试订阅'), '简报正文应汇总近 7 天待续费订阅');
+    } finally {
+      if (tmpSubId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/reminders/${tmpSubId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/reminders/notify-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          daily_digest_enabled: !!prev.daily_digest_enabled,
+          daily_digest_time: prev.daily_digest_time || '09:00',
+          weekly_digest_enabled: !!prev.weekly_digest_enabled,
+          weekly_digest_day: typeof prev.weekly_digest_day === 'number' ? prev.weekly_digest_day : 1,
+          weekly_digest_time: prev.weekly_digest_time || '09:00',
+        },
+      });
     }
   });
 

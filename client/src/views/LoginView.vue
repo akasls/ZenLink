@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, reactive, nextTick, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { authApi } from '@/api';
@@ -12,8 +12,17 @@ import { User, Lock, Key, Fingerprint, Loader2, AlertCircle, Send } from 'lucide
 import TelegramLoginForm from '@/components/TelegramLoginForm.vue';
 
 const router = useRouter();
+const route = useRoute();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
+
+function getSafeRedirectTarget(): string {
+  const raw = route.query.redirect;
+  if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') && !raw.includes('\\')) {
+    return raw;
+  }
+  return '/';
+}
 
 const form = reactive({
   username: '',
@@ -96,7 +105,7 @@ async function handleLogin(e?: Event) {
     } else {
       toast.success('登录成功，欢迎回来');
       await authStore.fetchUser();
-      router.push('/');
+      router.push(getSafeRedirectTarget());
     }
   } catch (err: any) {
     const message = err.response?.data?.error || err.message || '登录失败，请检查网络或账号密码';
@@ -118,7 +127,7 @@ async function handlePasskeyLogin() {
     const credential = await startAuthentication(options);
     await authStore.loginWithPasskey(credential);
     toast.success('通过 Passkey 验证登录成功');
-    router.push('/');
+    router.push(getSafeRedirectTarget());
   } catch (err: any) {
     const message = err.response?.data?.error || err.message || 'Passkey 登录失败';
     toast.error(message);
@@ -148,7 +157,7 @@ async function handlePasskeyLogin() {
             v-if="loginMode === 'telegram'"
             :initial-username="form.username"
             @back="switchLoginMode('password')"
-            @success="router.push('/')"
+            @success="router.push(getSafeRedirectTarget())"
           />
 
           <!-- Passkey 优先登录模式 -->

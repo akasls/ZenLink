@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
-import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 
 function isSafeImageSettingUrl(val: string): boolean {
   const v = val.trim();
@@ -17,8 +17,59 @@ function isSafeImageSettingUrl(val: string): boolean {
   return false;
 }
 
-const ALLOWED_SIDEBAR_MODULES = ['home', 'software', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'] as const;
+const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'] as const;
 const DEFAULT_SIDEBAR_ORDER = JSON.stringify(ALLOWED_SIDEBAR_MODULES);
+
+const DEFAULT_SEARCH_ENGINES = [
+  { id: 'google', name: '谷歌', url: 'https://www.google.com/search?q=' },
+  { id: 'bing', name: '必应', url: 'https://cn.bing.com/search?q=' },
+  { id: 'github', name: 'GitHub', url: 'https://github.com/search?q=' },
+];
+const DEFAULT_SEARCH_ENGINES_JSON = JSON.stringify(DEFAULT_SEARCH_ENGINES);
+
+function isValidSearchEngineUrl(raw: string): boolean {
+  const v = raw.trim();
+  if (!v || v.length > 500 || /[\r\n"'<>]/.test(v) || !/^https?:\/\//i.test(v)) return false;
+  try {
+    const parsed = new URL(v.replace(/\{q\}/g, 'test'));
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeSearchEngines(raw: unknown): string | null {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) {
+    list = raw;
+  } else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+      else return null;
+    } catch {
+      return null;
+    }
+  } else {
+    return null;
+  }
+  if (list.length === 0 || list.length > 10) return null;
+  const seen = new Set<string>();
+  const clean: Array<{ id: string; name: string; url: string }> = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return null;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    const url = typeof obj.url === 'string' ? obj.url.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(id) || seen.has(id)) return null;
+    if (!name || name.length > 20) return null;
+    if (!isValidSearchEngineUrl(url)) return null;
+    seen.add(id);
+    clean.push({ id, name, url });
+  }
+  return clean.length > 0 ? JSON.stringify(clean) : null;
+}
 
 function sanitizeSidebarModuleOrder(raw: unknown): string | null {
   let list: unknown[] = [];
@@ -52,7 +103,15 @@ const settingsUpdateSchema = z.object({
   site_name: z.string().max(100).optional(),
   site_logo: z.string().max(100000).refine(isSafeImageSettingUrl, '站点 Logo URL 格式不合法').optional(),
   site_desc: z.string().max(300).optional(),
-  default_engine: z.enum(['google', 'bing', 'duckduckgo']).optional(),
+  default_engine: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/, '默认搜索引擎标识不合法').optional(),
+  search_engines: z.union([
+    z.string().max(8000),
+    z.array(z.object({
+      id: z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/),
+      name: z.string().trim().min(1).max(20),
+      url: z.string().trim().min(1).max(500),
+    })).min(1).max(10),
+  ]).optional(),
   search_bg_mode: z.enum(['dynamic', 'custom_image']).optional(),
   search_bg_image: z.string().max(2048).refine(isSafeImageSettingUrl, '背景图 URL 格式不合法').optional(),
   theme_primary_color: z.string().max(32).regex(/^#[0-9a-fA-F]{3,8}$/, '主题色格式不合法').optional(),
@@ -61,7 +120,6 @@ const settingsUpdateSchema = z.object({
   enable_imgbed: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_reminders: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_clipboard: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
-  enable_software: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   sidebar_module_order: z.union([z.string().max(500), z.array(z.string().max(32)).max(20)]).optional(),
   trash_retention_days: z.union([z.number().int().min(1).max(365), z.string().regex(/^\d{1,3}$/)]).optional(),
 });
@@ -89,6 +147,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'site_desc',
     'site_logo',
     'default_engine',
+    'search_engines',
     'search_bg_mode',
     'search_bg_image',
     'theme_primary_color',
@@ -97,13 +156,15 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'enable_imgbed',
     'enable_reminders',
     'enable_clipboard',
-    'enable_software',
     'sidebar_module_order',
     'trash_retention_days',
     'preferred_login_method',
   ]);
 
-  // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存）
+  let cachedPublicSettingsVersion = -1;
+  let cachedPublicSettingsPayload: { settings: Record<string, string> } | null = null;
+
+  // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存 + 版本化内存热缓存）
   fastify.get('/api/settings', async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('settings', 'public');
     reply.header('ETag', etag);
@@ -112,13 +173,19 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       return reply.status(304).send();
     }
 
+    const currentVer = getCacheVersion('settings');
+    if (cachedPublicSettingsPayload && cachedPublicSettingsVersion === currentVer) {
+      return reply.send(cachedPublicSettingsPayload);
+    }
+
     const rows = dbHelper.all('SELECT key, value FROM system_settings');
     const settings: Record<string, string> = {
       site_name: 'ZenLink',
       site_desc: '简洁高效的个人网址导航与知识工作台',
       site_logo: '',
       default_engine: 'google',
-      search_bg_mode: 'custom_image',
+      search_engines: DEFAULT_SEARCH_ENGINES_JSON,
+      search_bg_mode: 'dynamic',
       search_bg_image: '',
       theme_primary_color: '#18181b',
       enable_ai: 'true',
@@ -126,7 +193,6 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_imgbed: 'true',
       enable_reminders: 'true',
       enable_clipboard: 'true',
-      enable_software: 'true',
       sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
       trash_retention_days: '30',
       preferred_login_method: 'password',
@@ -140,10 +206,14 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
         settings[row.key] = row.value;
       }
     }
+    settings.sidebar_module_order = sanitizeSidebarModuleOrder(settings.sidebar_module_order) || DEFAULT_SIDEBAR_ORDER;
     if (settings.preferred_login_method === 'telegram' && !tgLoginEnabled) {
       settings.preferred_login_method = 'password';
     }
-    return reply.send({ settings });
+    const payload = { settings };
+    cachedPublicSettingsVersion = currentVer;
+    cachedPublicSettingsPayload = payload;
+    return reply.send(payload);
   });
 
   // 2. 保存站点设置（需要管理员登录）
@@ -154,6 +224,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       site_logo,
       site_desc,
       default_engine,
+      search_engines,
       search_bg_mode,
       search_bg_image,
       theme_primary_color,
@@ -162,7 +233,6 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_imgbed,
       enable_reminders,
       enable_clipboard,
-      enable_software,
       sidebar_module_order,
       trash_retention_days,
     } = body;
@@ -178,6 +248,13 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     if (default_engine !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['default_engine', String(default_engine)]);
+    }
+    if (search_engines !== undefined) {
+      const cleanEngines = sanitizeSearchEngines(search_engines);
+      if (!cleanEngines) {
+        return reply.status(400).send({ error: '搜索引擎配置不合法，请确保每项包含名称与有效的 http(s) 地址（1~10 项）' });
+      }
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_engines', cleanEngines]);
     }
     if (search_bg_mode !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_mode', String(search_bg_mode)]);
@@ -202,9 +279,6 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     if (enable_clipboard !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_clipboard', String(enable_clipboard)]);
-    }
-    if (enable_software !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_software', String(enable_software)]);
     }
     if (sidebar_module_order !== undefined) {
       const cleanOrder = sanitizeSidebarModuleOrder(sidebar_module_order);

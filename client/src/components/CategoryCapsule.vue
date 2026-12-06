@@ -30,16 +30,16 @@ function onSelect(id: number) {
     style="scrollbar-width: none; -ms-overflow-style: none;"
   >
     <!-- 大背景胶囊容器 (包裹所有二级分类，min-w-max 确保在任何屏幕宽度下都完整覆盖所有分类) -->
-    <div class="inline-flex items-center p-1 rounded-full bg-muted/70 border border-border/50 gap-1 min-w-max shrink-0">
+    <div class="inline-flex items-center p-[3px] rounded-full bg-black/[0.08] dark:bg-white/[0.1] gap-0 min-w-max shrink-0">
       <button
         v-for="sub in subCategories"
         :key="sub.id"
         type="button"
-        class="h-7 px-3.5 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-150 cursor-pointer select-none flex items-center justify-center shrink-0"
+        class="h-7 px-3 rounded-full text-[13px] sm:text-[14px] font-normal leading-none whitespace-nowrap transition-all duration-150 cursor-pointer select-none flex items-center justify-center shrink-0"
         :class="
           modelValue === sub.id
-            ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-            : 'text-muted-foreground hover:text-foreground hover:bg-background/50'
+            ? 'bg-primary text-primary-foreground shadow-xs'
+            : 'text-[#888888] dark:text-muted-foreground hover:text-foreground'
         "
         @click="onSelect(sub.id)"
       >

@@ -42,7 +42,24 @@ export default defineConfig({
             url: '/ai',
             icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
           },
+          {
+            name: '跨设备闪传',
+            short_name: '闪传',
+            description: '快速发送文本或文件到其他设备',
+            url: '/clipboard',
+            icons: [{ src: '/pwa-192x192.png', sizes: '192x192' }],
+          },
         ],
+        share_target: {
+          action: '/share-target',
+          method: 'GET',
+          enctype: 'application/x-www-form-urlencoded',
+          params: {
+            title: 'title',
+            text: 'text',
+            url: 'url',
+          },
+        },
         categories: ['productivity', 'utilities', 'navigation'],
       },
       workbox: {

@@ -15,8 +15,6 @@ export const ALL_API_SCOPES = [
   'imgbed:write',
   'clipboard:read',
   'clipboard:write',
-  'software:read',
-  'software:write',
 ] as const;
 
 export type ApiKeyScope = (typeof ALL_API_SCOPES)[number];
@@ -116,6 +114,8 @@ function isForbiddenApiKeyPath(pathname: string): boolean {
     pathname.startsWith('/api/system-logs/') ||
     pathname === '/api/reminders/notify-settings' ||
     pathname.startsWith('/api/reminders/notify-settings/') ||
+    pathname === '/api/reminders/digest' ||
+    pathname.startsWith('/api/reminders/digest/') ||
     pathname === '/api/reminders/ics-token' ||
     pathname.startsWith('/api/reminders/ics-token/') ||
     pathname === '/api/imgbed/profiles' ||
@@ -162,10 +162,6 @@ function mapPathToScope(pathname: string, isRead: boolean): ApiKeyScope | null {
 
   if (pathname === '/api/clipboard' || pathname.startsWith('/api/clipboard/')) {
     return isRead ? 'clipboard:read' : 'clipboard:write';
-  }
-
-  if (pathname === '/api/software' || pathname.startsWith('/api/software/')) {
-    return isRead ? 'software:read' : 'software:write';
   }
 
   return null;

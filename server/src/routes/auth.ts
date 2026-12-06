@@ -19,6 +19,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { removeInitialPasswordFile } from '../db/seed.js';
 import { requireAuth, verifyToken } from '../middleware/auth.js';
+import { revokeClipboardSseConnections } from './clipboard.js';
 import {
   parseDeviceName,
   getAuthSecuritySettings,
@@ -275,8 +276,8 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
 
     const user = dbHelper.get('SELECT * FROM users WHERE username = ?', [body.username]);
     if (!user) {
-      // 恒定耗时比对，防止通过响应时间差枚举用户名
-      bcrypt.compareSync(body.password, DUMMY_BCRYPT_HASH);
+      // 异步恒定耗时比对，防止通过响应时间差枚举用户名且不阻塞事件循环
+      await bcrypt.compare(body.password, DUMMY_BCRYPT_HASH);
       recordAttemptFailure(loginAttempts, clientIp);
       recordUsernameFailure(userAttemptKey);
       recordAuditLog({
@@ -290,7 +291,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       return reply.status(401).send({ error: '用户名或密码错误' });
     }
 
-    const validPassword = bcrypt.compareSync(body.password, user.password_hash);
+    const validPassword = await bcrypt.compare(body.password, user.password_hash);
     if (!validPassword) {
       recordAttemptFailure(loginAttempts, clientIp);
       const failCount = recordUsernameFailure(userAttemptKey);
@@ -424,7 +425,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     const { password } = parsed.data;
 
     const user = dbHelper.get('SELECT password_hash FROM users WHERE id = ?', [userId]);
-    if (!user || !bcrypt.compareSync(password, user.password_hash)) {
+    if (!user || !(await bcrypt.compare(password, user.password_hash))) {
       recordAttemptFailure(sensitiveActionAttempts, rateKey);
       return reply.status(401).send({ error: '密码错误，无法关闭 2FA' });
     }
@@ -727,13 +728,13 @@ function getWebAuthnContext(request: any) {
     }
 
     const user = dbHelper.get('SELECT password_hash, token_version FROM users WHERE id = ?', [userId]);
-    if (!user || !bcrypt.compareSync(currentPassword, user.password_hash)) {
+    if (!user || !(await bcrypt.compare(currentPassword, user.password_hash))) {
       recordAttemptFailure(sensitiveActionAttempts, rateKey);
       return reply.status(400).send({ error: '当前密码错误' });
     }
 
     sensitiveActionAttempts.delete(rateKey);
-    const newHash = bcrypt.hashSync(newPassword, 12);
+    const newHash = await bcrypt.hash(newPassword, 12);
     // 密码变更时自动递增 token_version 并吊销所有设备会话，解除 must_change_password 强制改密标记
     dbHelper.run(
       'UPDATE users SET password_hash = ?, token_version = COALESCE(token_version, 1) + 1, must_change_password = 0, updated_at = datetime("now") WHERE id = ?',
@@ -743,6 +744,7 @@ function getWebAuthnContext(request: any) {
       `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
       [userId]
     );
+    revokeClipboardSseConnections({ userId });
     removeInitialPasswordFile();
     saveDatabase();
     recordAuditLog({
@@ -769,11 +771,13 @@ function getWebAuthnContext(request: any) {
           `UPDATE user_sessions SET revoked_at = datetime('now') WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
           [authed.sid, authed.userId]
         );
+        revokeClipboardSseConnections({ userId: authed.userId, sid: authed.sid });
       } else {
         dbHelper.run(
           'UPDATE users SET token_version = COALESCE(token_version, 1) + 1, updated_at = datetime("now") WHERE id = ?',
           [authed.userId]
         );
+        revokeClipboardSseConnections({ userId: authed.userId });
       }
       saveDatabase();
     }
@@ -1006,6 +1010,7 @@ function getWebAuthnContext(request: any) {
       `UPDATE user_sessions SET revoked_at = datetime('now') WHERE id = ? AND user_id = ?`,
       [id, userId]
     );
+    revokeClipboardSseConnections({ userId, sid: id });
     saveDatabase();
     recordAuditLog({
       action: 'session_revoked',
@@ -1037,11 +1042,13 @@ function getWebAuthnContext(request: any) {
         `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND id != ? AND revoked_at IS NULL`,
         [userId, currentSid]
       );
+      revokeClipboardSseConnections({ userId, exceptSid: currentSid });
     } else {
       res = dbHelper.run(
         `UPDATE user_sessions SET revoked_at = datetime('now') WHERE user_id = ? AND revoked_at IS NULL`,
         [userId]
       );
+      revokeClipboardSseConnections({ userId });
     }
     saveDatabase();
     recordAuditLog({

@@ -11,6 +11,7 @@ import {
   formatReminderTimeCn,
 } from './reminder-service.js';
 import { recordAuditLog } from './audit-service.js';
+import { broadcastClipboardEvent } from '../routes/clipboard.js';
 
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
 const MAX_TG_FILE_BYTES = 10 * 1024 * 1024; // 10MB
@@ -62,7 +63,6 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
     return [
       '🤖 ZenLink 双向极速指令：',
       '• 直接发链接 → 自动收藏至网址导航（/bm-p <链接> 存为私有）',
-      '• /sw <链接或名称> [简介] → 快速收录至软件推荐',
       '• /note <内容> → 快速保存至我的笔记',
       '• /todo <内容> 或 /sub <内容> → 智能解析并创建待办/订阅',
       '• /clip [1h|24h|7d] <内容> → 同步至闪传（默认永久，可选时长）',
@@ -119,6 +119,7 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
         [id, isImage ? 'image' : 'file', rawText.slice(0, 100) || origName, origName, storageKey, mime, buf.length]
       );
       saveDatabase();
+      broadcastClipboardEvent('created', id);
       recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `存入闪传文件 ${origName}` });
       return `✅ 已同步至闪传（永久有效）：${origName}`;
     } catch {
@@ -182,79 +183,9 @@ export async function handleTelegramInboundMessage(msg: any): Promise<string | n
       [id, title, content, Buffer.byteLength(content, 'utf8'), expiresAt]
     );
     saveDatabase();
+    broadcastClipboardEvent('created', id);
     recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `写入闪传文本 (${ttlLabel})` });
     return `⚡ 已同步至闪传（${ttlLabel}）：${title}`;
-  }
-
-  // 5.5 /sw 快速收录软件推荐
-  const swMatch = rawText.match(/^\/sw(?:@\w+)?\s+([\s\S]+)$/i);
-  if (swMatch) {
-    const rest = swMatch[1].trim();
-    if (!rest) return '请提供软件链接或名称，例如：/sw https://www.voidtools.com/ 极速搜索工具';
-    const urlToken = rest.match(/^(https?:\/\/\S+)(?:\s+([\s\S]+))?$/i);
-    let swUrl = '';
-    let swName = '';
-    let swSummary = '';
-    if (urlToken) {
-      swUrl = urlToken[1].trim();
-      if (!isSafeUrl(swUrl)) {
-        return '❌ 拒绝收录不安全或内网地址';
-      }
-      swSummary = (urlToken[2] || '').trim().slice(0, 240);
-      if (process.env.NODE_ENV !== 'test') {
-        try {
-          const meta = await fetchSiteMeta(swUrl);
-          if (meta.title) swName = meta.title.split(/\s*[-|–—·:：_｜]\s*/)[0].trim().slice(0, 80);
-          if (!swSummary && meta.description) swSummary = meta.description.trim().slice(0, 240);
-        } catch {}
-      }
-      if (!swName) {
-        try {
-          const u = new URL(swUrl);
-          if (/^(?:www\.)?github\.com$/i.test(u.hostname)) {
-            const segs = u.pathname.split('/').filter(Boolean);
-            swName = segs[1] || u.hostname;
-          } else {
-            swName = u.hostname.replace(/^www\./i, '');
-          }
-        } catch {
-          swName = swUrl.slice(0, 40);
-        }
-      }
-    } else {
-      const firstSpace = rest.search(/\s+/);
-      if (firstSpace > 0) {
-        swName = rest.slice(0, firstSpace).trim().slice(0, 80);
-        swSummary = rest.slice(firstSpace).trim().slice(0, 240);
-      } else {
-        swName = rest.slice(0, 80);
-      }
-    }
-
-    const lowerAll = `${swUrl} ${swName} ${swSummary}`.toLowerCase();
-    const platforms: string[] = [];
-    if (/(chromewebstore|addons\.mozilla|microsoftedge|浏览器插件|扩展)/i.test(lowerAll)) platforms.push('extension');
-    if (/(apps\.apple\.com|\bios\b|iphone|ipad|app store)/i.test(lowerAll)) platforms.push('ios');
-    if (/(play\.google\.com|android|安卓|apk)/i.test(lowerAll)) platforms.push('android');
-    if (platforms.length === 0) platforms.push('pc');
-
-    const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) AS max_sort FROM software_items');
-    const sortOrder = Number(maxSort?.max_sort || 0) + 1;
-    const res = dbHelper.run(
-      `INSERT INTO software_items (name, summary, description, platforms, category_id, icon, url, links, images, tags, is_private, sort_order)
-       VALUES (?, ?, '', ?, NULL, ?, ?, '[]', '[]', '[]', 0, ?)`,
-      [
-        swName,
-        swSummary,
-        JSON.stringify(platforms),
-        swUrl ? `/api/favicon?url=${encodeURIComponent(swUrl)}` : '',
-        swUrl.slice(0, 2048),
-        sortOrder,
-      ]
-    );
-    saveDatabase();
-    recordAuditLog({ action: 'tg_bot_command', status: 'success', actor: 'telegram', detail: `收录软件推荐 ${swName} (#${res.lastInsertRowid})` });
-    return `📦 已收录至软件推荐：${swName}${swSummary ? ` — ${swSummary.slice(0, 60)}` : ''}`;
   }
 
   // 6. 直接发链接 或 /bm /bm-p 收藏书签

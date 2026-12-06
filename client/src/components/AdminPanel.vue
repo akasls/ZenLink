@@ -2,7 +2,13 @@
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
 import { useThemeStore } from '@/stores/theme';
-import { useSiteStore, type SidebarModuleKey } from '@/stores/site';
+import {
+  useSiteStore,
+  DEFAULT_SEARCH_ENGINES,
+  isValidSearchEngineUrl,
+  type SidebarModuleKey,
+  type SearchEngineItem,
+} from '@/stores/site';
 import { authApi, bookmarkApi, categoryApi, storageApi, noteApi, noteCategoryApi, backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -65,13 +71,15 @@ import {
   Unlock,
   AlertTriangle,
   Compass,
-  AppWindow,
   Bot,
   SquarePen,
   Image as ImageIcon,
   CheckSquare,
   Clipboard,
   Recycle,
+  ArrowUp,
+  ArrowDown,
+  RotateCcw,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';
@@ -82,7 +90,6 @@ const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vu
 const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
 const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
-const AdminSoftwareTab = defineAsyncComponent(() => import('@/components/AdminSoftwareTab.vue'));
 const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
 const AdminApiTab = defineAsyncComponent(() => import('@/components/AdminApiTab.vue'));
 const AdminAiTab = defineAsyncComponent(() => import('@/components/AdminAiTab.vue'));
@@ -103,7 +110,7 @@ const siteStore = useSiteStore();
 const props = withDefaults(
   defineProps<{
     categories: any[];
-    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site';
+    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site';
   }>(),
   {
     activeTab: 'bookmarks',
@@ -111,7 +118,7 @@ const props = withDefaults(
 );
 const emit = defineEmits<{
   refresh: [];
-  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'];
+  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'];
 }>();
 
 const rowImgErrors = ref<Record<number, boolean>>({});
@@ -137,7 +144,7 @@ onUnmounted(() => {
   moduleOrderSortable = null;
 });
 
-const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'software' | 'imgbed' | 'ai' | 'notify' | 'security' | 'api' | 'logs' | 'site'>(props.activeTab || 'bookmarks');
+const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'ai' | 'notify' | 'security' | 'api' | 'logs' | 'site'>(props.activeTab || 'bookmarks');
 watch(() => props.activeTab, (val) => {
   if (val) activeTab.value = val;
 });
@@ -150,7 +157,6 @@ const activeTabTitle = computed(() => {
     case 'bookmarks': return '书签管理';
     case 'categories': return '书签分类管理';
     case 'note_categories': return '笔记分类管理';
-    case 'software': return '推荐分类';
     case 'imgbed': return '图床渠道与分类';
     case 'ai': return 'AI 模型配置';
     case 'notify': return '通知推送配置 (TG / Bark)';
@@ -1110,12 +1116,13 @@ async function registerPasskey() {
 // ==========================================
 const logoUploadInputRef = ref<HTMLInputElement | null>(null);
 const uploadingLogo = ref(false);
+const searchBgUploadInputRef = ref<HTMLInputElement | null>(null);
+const uploadingSearchBg = ref(false);
 const moduleOrderListRef = ref<HTMLElement | null>(null);
 let moduleOrderSortable: Sortable | null = null;
 
 const sidebarModuleMeta: Record<SidebarModuleKey, { label: string; icon: any; fixed?: boolean }> = {
   home: { label: '网址导航', icon: Compass, fixed: true },
-  software: { label: '软件推荐', icon: AppWindow },
   ai: { label: 'AI 对话', icon: Bot },
   notes: { label: '我的笔记', icon: SquarePen },
   imgbed: { label: '我的图床', icon: ImageIcon },
@@ -1123,19 +1130,79 @@ const sidebarModuleMeta: Record<SidebarModuleKey, { label: string; icon: any; fi
   clipboard: { label: '闪传', icon: Clipboard },
 };
 
+const SEARCH_ENGINE_PRESETS: SearchEngineItem[] = [
+  { id: 'baidu', name: '百度', url: 'https://www.baidu.com/s?wd=' },
+  { id: 'duckduckgo', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
+  { id: 'zhihu', name: '知乎', url: 'https://www.zhihu.com/search?type=content&q=' },
+  { id: 'bilibili', name: 'B站', url: 'https://search.bilibili.com/all?keyword=' },
+];
+
 const siteForm = ref({
   siteName: siteStore.siteName,
   siteDesc: siteStore.siteDesc,
   siteLogo: siteStore.siteLogo || '',
+  defaultEngine: siteStore.defaultEngine || 'google',
+  searchEngines: siteStore.searchEngines.map((e) => ({ ...e })) as SearchEngineItem[],
+  searchBgMode: siteStore.searchBgMode || 'dynamic',
+  searchBgImage: siteStore.searchBgImage || '',
   enableAi: siteStore.enableAi,
   enableNotes: siteStore.enableNotes,
   enableImgbed: siteStore.enableImgbed,
   enableReminders: siteStore.enableReminders,
   enableClipboard: siteStore.enableClipboard,
-  enableSoftware: siteStore.enableSoftware,
   sidebarModuleOrder: [...siteStore.sidebarModuleOrder] as SidebarModuleKey[],
   trashRetentionDays: siteStore.trashRetentionDays,
 });
+
+function addSearchEngine(preset?: SearchEngineItem) {
+  if (siteForm.value.searchEngines.length >= 10) {
+    toast.warning('最多保留 10 个搜索引擎');
+    return;
+  }
+  if (preset) {
+    if (siteForm.value.searchEngines.some((e) => e.url === preset.url || e.name === preset.name)) {
+      toast.info(`${preset.name} 已在列表中`);
+      return;
+    }
+    const baseId = preset.id;
+    const uniqueId = siteForm.value.searchEngines.some((e) => e.id === baseId)
+      ? `${baseId}_${Date.now().toString(36)}`
+      : baseId;
+    siteForm.value.searchEngines.push({ id: uniqueId, name: preset.name, url: preset.url });
+  } else {
+    siteForm.value.searchEngines.push({
+      id: `custom_${Date.now().toString(36)}`,
+      name: '',
+      url: 'https://',
+    });
+  }
+}
+
+function moveSearchEngine(idx: number, delta: number) {
+  const next = idx + delta;
+  if (next < 0 || next >= siteForm.value.searchEngines.length) return;
+  const list = [...siteForm.value.searchEngines];
+  const [moved] = list.splice(idx, 1);
+  list.splice(next, 0, moved);
+  siteForm.value.searchEngines = list;
+}
+
+function removeSearchEngine(idx: number) {
+  if (siteForm.value.searchEngines.length <= 1) {
+    toast.warning('至少需要保留一个搜索引擎');
+    return;
+  }
+  const removed = siteForm.value.searchEngines[idx];
+  siteForm.value.searchEngines.splice(idx, 1);
+  if (removed && siteForm.value.defaultEngine === removed.id) {
+    siteForm.value.defaultEngine = siteForm.value.searchEngines[0]?.id || 'google';
+  }
+}
+
+function resetSearchEngines() {
+  siteForm.value.searchEngines = DEFAULT_SEARCH_ENGINES.map((e) => ({ ...e }));
+  siteForm.value.defaultEngine = DEFAULT_SEARCH_ENGINES[0].id;
+}
 
 function getModuleEnabled(key: SidebarModuleKey): boolean {
   switch (key) {
@@ -1145,7 +1212,6 @@ function getModuleEnabled(key: SidebarModuleKey): boolean {
     case 'imgbed': return siteForm.value.enableImgbed;
     case 'reminders': return siteForm.value.enableReminders;
     case 'clipboard': return siteForm.value.enableClipboard;
-    case 'software': return siteForm.value.enableSoftware;
   }
 }
 
@@ -1156,7 +1222,6 @@ function setModuleEnabled(key: SidebarModuleKey, val: boolean) {
     case 'imgbed': siteForm.value.enableImgbed = val; break;
     case 'reminders': siteForm.value.enableReminders = val; break;
     case 'clipboard': siteForm.value.enableClipboard = val; break;
-    case 'software': siteForm.value.enableSoftware = val; break;
   }
 }
 
@@ -1188,12 +1253,15 @@ watch(
     siteStore.siteName,
     siteStore.siteDesc,
     siteStore.siteLogo,
+    siteStore.defaultEngine,
+    JSON.stringify(siteStore.searchEngines),
+    siteStore.searchBgMode,
+    siteStore.searchBgImage,
     siteStore.enableAi,
     siteStore.enableNotes,
     siteStore.enableImgbed,
     siteStore.enableReminders,
     siteStore.enableClipboard,
-    siteStore.enableSoftware,
     siteStore.sidebarModuleOrder.join(','),
     siteStore.trashRetentionDays,
   ],
@@ -1201,12 +1269,17 @@ watch(
     siteForm.value.siteName = siteStore.siteName;
     siteForm.value.siteDesc = siteStore.siteDesc;
     siteForm.value.siteLogo = siteStore.siteLogo || '';
+    siteForm.value.searchEngines = siteStore.searchEngines.map((e) => ({ ...e }));
+    siteForm.value.defaultEngine = siteForm.value.searchEngines.some((e) => e.id === siteStore.defaultEngine)
+      ? siteStore.defaultEngine
+      : (siteForm.value.searchEngines[0]?.id || 'google');
+    siteForm.value.searchBgMode = siteStore.searchBgMode || 'dynamic';
+    siteForm.value.searchBgImage = siteStore.searchBgImage || '';
     siteForm.value.enableAi = siteStore.enableAi;
     siteForm.value.enableNotes = siteStore.enableNotes;
     siteForm.value.enableImgbed = siteStore.enableImgbed;
     siteForm.value.enableReminders = siteStore.enableReminders;
     siteForm.value.enableClipboard = siteStore.enableClipboard;
-    siteForm.value.enableSoftware = siteStore.enableSoftware;
     siteForm.value.sidebarModuleOrder = [...siteStore.sidebarModuleOrder];
     siteForm.value.trashRetentionDays = siteStore.trashRetentionDays;
   },
@@ -1239,20 +1312,79 @@ function clearCustomLogo() {
   toast.success('已恢复为默认图标');
 }
 
+async function handleSearchBgUpload(e: Event) {
+  const target = e.target as HTMLInputElement;
+  const file = target.files?.[0];
+  if (!file) return;
+
+  uploadingSearchBg.value = true;
+  try {
+    const { data } = await noteApi.uploadAttachment(file);
+    const url = data.file?.url || ('/api/notes/raw/' + data.file?.path);
+    siteForm.value.searchBgImage = url;
+    siteForm.value.searchBgMode = 'custom_image';
+    toast.success('搜索区背景图上传成功，点击下方「保存站点设置」持久生效');
+  } catch {
+    toast.error('背景图上传失败');
+  } finally {
+    uploadingSearchBg.value = false;
+    target.value = '';
+  }
+}
+
+function clearCustomSearchBg() {
+  siteForm.value.searchBgImage = '';
+  siteForm.value.searchBgMode = 'dynamic';
+  toast.success('已切换回动态粒子背景');
+}
+
 async function saveSiteSettings() {
   const days = Math.min(365, Math.max(1, Math.round(Number(siteForm.value.trashRetentionDays) || 30)));
   siteForm.value.trashRetentionDays = days;
+
+  // 校验自定义搜索引擎配置
+  const cleanEngines: SearchEngineItem[] = [];
+  for (const item of siteForm.value.searchEngines) {
+    const name = (item.name || '').trim();
+    const url = (item.url || '').trim();
+    if (!name) {
+      toast.error('请填写搜索引擎名称');
+      return;
+    }
+    if (!isValidSearchEngineUrl(url)) {
+      toast.error(`“${name}”的搜索地址必须是有效的 http(s) 链接`);
+      return;
+    }
+    cleanEngines.push({
+      id: /^[a-zA-Z0-9_-]{1,32}$/.test(item.id) ? item.id : `eng_${cleanEngines.length + 1}`,
+      name: name.slice(0, 20),
+      url,
+    });
+  }
+  if (!cleanEngines.length) {
+    toast.error('至少需要保留一个搜索引擎');
+    return;
+  }
+  const effectiveDefaultEngine = cleanEngines.some((e) => e.id === siteForm.value.defaultEngine)
+    ? siteForm.value.defaultEngine
+    : cleanEngines[0].id;
+  siteForm.value.defaultEngine = effectiveDefaultEngine;
+  siteForm.value.searchEngines = cleanEngines;
+
   try {
     await siteStore.saveSettings({
       site_name: siteForm.value.siteName,
       site_desc: siteForm.value.siteDesc,
       site_logo: siteForm.value.siteLogo,
+      default_engine: effectiveDefaultEngine,
+      search_engines: cleanEngines,
+      search_bg_mode: siteForm.value.searchBgMode,
+      search_bg_image: siteForm.value.searchBgImage,
       enable_ai: siteForm.value.enableAi,
       enable_notes: siteForm.value.enableNotes,
       enable_imgbed: siteForm.value.enableImgbed,
       enable_reminders: siteForm.value.enableReminders,
       enable_clipboard: siteForm.value.enableClipboard,
-      enable_software: siteForm.value.enableSoftware,
       sidebar_module_order: siteForm.value.sidebarModuleOrder,
       trash_retention_days: days,
     });
@@ -2312,6 +2444,171 @@ onMounted(() => {
               </div>
             </div>
 
+            <!-- 导航页顶部搜索区背景设置 -->
+            <div class="space-y-2">
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium text-foreground">顶部搜索区背景</label>
+                  <Tabs :model-value="siteForm.searchBgMode" @update:model-value="(val) => siteForm.searchBgMode = val === 'custom_image' ? 'custom_image' : 'dynamic'">
+                    <TabsList class="h-8 w-full grid grid-cols-2">
+                      <TabsTrigger value="dynamic" class="text-xs px-1.5 cursor-pointer">动态粒子</TabsTrigger>
+                      <TabsTrigger value="custom_image" class="text-xs px-1.5 cursor-pointer">自定义背景图</TabsTrigger>
+                    </TabsList>
+                  </Tabs>
+                </div>
+              </div>
+
+              <div v-if="siteForm.searchBgMode === 'custom_image'" class="space-y-1.5 pt-1">
+                <label class="block text-xs font-medium text-foreground">自定义搜索区背景图</label>
+                <div class="flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-muted/20 w-full">
+                  <div class="w-16 h-10 rounded-md bg-[#1B1D1F] border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
+                    <img v-if="siteForm.searchBgImage" :src="siteForm.searchBgImage" alt="搜索背景预览" class="w-full h-full object-cover" />
+                    <ImageIcon v-else class="h-4 w-4 text-muted-foreground/60" />
+                    <Button
+                      v-if="siteForm.searchBgImage"
+                      variant="ghost"
+                      size="icon"
+                      class="absolute inset-0 w-full h-full bg-black/60 text-white rounded-none hover:bg-black/80 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title="清除并恢复动态粒子"
+                      @click="clearCustomSearchBg"
+                    >
+                      <Trash2 class="h-4 w-4" />
+                    </Button>
+                  </div>
+
+                  <div class="flex-1 space-y-1 min-w-0">
+                    <div class="flex items-center gap-2">
+                      <Input
+                        v-model="siteForm.searchBgImage"
+                        placeholder="输入背景图 URL 或点击右侧上传..."
+                        class="flex-1 text-xs h-8 bg-background"
+                      />
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
+                        :disabled="uploadingSearchBg"
+                        @click="searchBgUploadInputRef?.click()"
+                      >
+                        <Loader2 v-if="uploadingSearchBg" class="h-3 w-3 animate-spin text-primary" />
+                        <Upload v-else class="h-3 w-3 text-muted-foreground" />
+                        <span>{{ uploadingSearchBg ? '上传中...' : '上传' }}</span>
+                      </Button>
+                      <input ref="searchBgUploadInputRef" type="file" accept="image/*" hidden @change="handleSearchBgUpload" />
+                    </div>
+                    <p class="text-[11px] text-muted-foreground m-0">留空时自动回退为动态粒子背景，推荐横向高清壁纸</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 自定义搜索引擎管理（默认谷歌 / 必应 / GitHub，支持增删、排序与设默认） -->
+            <div class="space-y-2 pt-1">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <label class="block text-xs font-medium text-foreground">搜索引擎管理</label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  class="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                  @click="resetSearchEngines"
+                >
+                  <RotateCcw class="size-3" />
+                  <span>恢复默认</span>
+                </Button>
+              </div>
+              <div class="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2.5">
+                <div
+                  v-for="(eng, idx) in siteForm.searchEngines"
+                  :key="eng.id"
+                  class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap"
+                >
+                  <Button
+                    type="button"
+                    size="sm"
+                    :variant="siteForm.defaultEngine === eng.id ? 'default' : 'outline'"
+                    class="h-8 px-2 text-[11px] shrink-0 cursor-pointer"
+                    :title="siteForm.defaultEngine === eng.id ? '当前默认搜索引擎' : '设为默认搜索引擎'"
+                    @click="siteForm.defaultEngine = eng.id"
+                  >
+                    {{ siteForm.defaultEngine === eng.id ? '默认' : '设默认' }}
+                  </Button>
+                  <Input
+                    v-model="eng.name"
+                    placeholder="名称"
+                    class="w-24 sm:w-28 h-8 text-xs bg-background shrink-0"
+                  />
+                  <Input
+                    v-model="eng.url"
+                    placeholder="https://example.com/search?q="
+                    class="flex-1 min-w-[180px] h-8 text-xs font-mono bg-background"
+                  />
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 cursor-pointer"
+                      :disabled="idx === 0"
+                      title="上移"
+                      @click="moveSearchEngine(idx, -1)"
+                    >
+                      <ArrowUp class="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 cursor-pointer"
+                      :disabled="idx === siteForm.searchEngines.length - 1"
+                      title="下移"
+                      @click="moveSearchEngine(idx, 1)"
+                    >
+                      <ArrowDown class="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      class="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                      title="删除"
+                      @click="removeSearchEngine(idx)"
+                    >
+                      <Trash2 class="size-3.5" />
+                    </Button>
+                  </div>
+                </div>
+
+                <div class="pt-1 flex flex-wrap items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                    @click="addSearchEngine()"
+                  >
+                    <Plus class="size-3.5" />
+                    <span>新增引擎</span>
+                  </Button>
+                  <span class="text-[11px] text-muted-foreground ml-1">快速添加：</span>
+                  <Button
+                    v-for="preset in SEARCH_ENGINE_PRESETS"
+                    :key="preset.id"
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    class="h-6 px-2 text-[11px] cursor-pointer"
+                    @click="addSearchEngine(preset)"
+                  >
+                    + {{ preset.name }}
+                  </Button>
+                </div>
+                <p class="text-[11px] text-muted-foreground m-0">
+                  搜索词会自动拼接至链接末尾，也可用 <code class="px-1 py-0.5 rounded bg-muted text-[11px]">{q}</code> 指定占位位置；点击下方「保存站点设置」后全端同步生效。
+                </p>
+              </div>
+            </div>
+
             <!-- 功能模块显隐开关与拖拽排序 -->
             <div class="space-y-2 pt-1">
               <div class="flex items-center justify-between gap-2">
@@ -2544,11 +2841,6 @@ onMounted(() => {
 
             <AdminAutoBackupCard v-if="activeTab === 'site'" />
           </div>
-        </TabsContent>
-
-        <!-- Tab 7：软件推荐分类与排序管理 -->
-        <TabsContent value="software" class="space-y-4 mt-0">
-          <AdminSoftwareTab @changed="emit('refresh')" />
         </TabsContent>
 
         <!-- Tab 8：图床渠道配置与优先级排序 -->

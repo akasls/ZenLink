@@ -45,12 +45,6 @@ const router = createRouter({
       meta: { view: 'clipboard' },
     },
     {
-      path: '/software',
-      name: 'software',
-      component: () => import('@/views/MainLayout.vue'),
-      meta: { view: 'software' },
-    },
-    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),
@@ -65,6 +59,11 @@ const router = createRouter({
       path: '/c/:code',
       name: 'clipboard-share',
       component: () => import('@/views/ClipboardShareView.vue'),
+    },
+    {
+      path: '/share-target',
+      name: 'share-target',
+      component: () => import('@/views/ShareTargetView.vue'),
     },
   ],
 });

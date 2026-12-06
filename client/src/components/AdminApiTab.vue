@@ -46,7 +46,6 @@ const SCOPE_MODULES: Array<{
   { key: 'reminders', label: '待办提醒', read: 'reminders:read', write: 'reminders:write', desc: '待办与周期订阅增删改查（不含通知密钥）' },
   { key: 'imgbed', label: '我的图床', read: 'imgbed:read', write: 'imgbed:write', desc: '图床图片上传、改分类、查询与删除（不含通道密钥）' },
   { key: 'clipboard', label: '跨设备闪传', read: 'clipboard:read', write: 'clipboard:write', desc: '闪传文本/附件上传、修改、分享与删除' },
-  { key: 'software', label: '软件推荐', read: 'software:read', write: 'software:write', desc: '软件推荐与分类的读取、新增、编辑与 AI 分析' },
 ];
 
 const SCOPE_LABEL_MAP: Record<string, string> = {
@@ -60,8 +59,6 @@ const SCOPE_LABEL_MAP: Record<string, string> = {
   'imgbed:write': '图床写',
   'clipboard:read': '闪传导读',
   'clipboard:write': '闪传写',
-  'software:read': '软件读',
-  'software:write': '软件写',
 };
 
 const keys = ref<ApiKeyItem[]>([]);
@@ -98,9 +95,6 @@ const createdQuickCurl = computed(() => {
   }
   if (sc.includes('clipboard:read')) {
     return `curl -H "Authorization: Bearer ${key}" "${origin}/api/clipboard"`;
-  }
-  if (sc.includes('software:read')) {
-    return `curl -H "Authorization: Bearer ${key}" "${origin}/api/software"`;
   }
   if (sc.includes('clipboard:write')) {
     return `curl -X POST -H "Authorization: Bearer ${key}" -H "Content-Type: application/json" -d '{"content":"API 连通测试"}' "${origin}/api/clipboard"`;

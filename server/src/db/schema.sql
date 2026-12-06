@@ -68,6 +68,7 @@ CREATE TABLE IF NOT EXISTS bookmarks (
 CREATE INDEX IF NOT EXISTS idx_bookmarks_category ON bookmarks(category_id);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_private ON bookmarks(is_private);
 CREATE INDEX IF NOT EXISTS idx_bookmarks_perf_query ON bookmarks(is_private, category_id, sort_order ASC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_active_perf ON bookmarks(deleted_at, is_private, category_id, sort_order ASC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_categories_parent ON categories(parent_id);
 CREATE INDEX IF NOT EXISTS idx_webauthn_user ON webauthn_credentials(user_id);
 
@@ -142,6 +143,7 @@ CREATE TABLE IF NOT EXISTS ai_settings (
 CREATE INDEX IF NOT EXISTS idx_ai_messages_conv ON ai_messages(conversation_id);
 CREATE INDEX IF NOT EXISTS idx_ai_messages_conv_created ON ai_messages(conversation_id, created_at ASC);
 CREATE INDEX IF NOT EXISTS idx_notes_perf_list ON notes(is_pinned DESC, sort_order ASC, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notes_active_list ON notes(deleted_at, is_pinned DESC, sort_order ASC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_notes_cat_perf ON notes(category_id, is_pinned DESC, sort_order ASC, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_note_categories_sort ON note_categories(sort_order ASC, id ASC);
 
@@ -196,6 +198,7 @@ CREATE TABLE IF NOT EXISTS image_host_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_imgbed_items_created ON image_host_items(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_imgbed_active_created ON image_host_items(deleted_at, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_imgbed_items_provider ON image_host_items(provider, created_at DESC);
 
 -- 待办事项与订阅续费提醒表
@@ -268,6 +271,9 @@ CREATE TABLE IF NOT EXISTS clipboard_items (
 );
 
 CREATE INDEX IF NOT EXISTS idx_clipboard_created ON clipboard_items(is_pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_clipboard_active_created ON clipboard_items(deleted_at, is_pinned DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_clipboard_expires ON clipboard_items(expires_at) WHERE expires_at IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clipboard_share_code ON clipboard_items(share_code) WHERE share_code IS NOT NULL;
 
 -- 安全审计日志表（保留最近 200 条敏感操作与登录记录）
 CREATE TABLE IF NOT EXISTS audit_logs (
@@ -307,43 +313,6 @@ CREATE TABLE IF NOT EXISTS note_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);
-
--- 软件推荐：分类表（支持公开/私有）
-CREATE TABLE IF NOT EXISTS software_categories (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  icon TEXT NOT NULL DEFAULT 'AppWindow',
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  is_private INTEGER NOT NULL DEFAULT 0,
-  parent_id INTEGER DEFAULT NULL,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (parent_id) REFERENCES software_categories(id) ON DELETE SET NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_software_categories_sort ON software_categories(is_private, sort_order ASC, id ASC);
-
--- 软件推荐：软件条目表（支持 PC / 安卓 / iOS、公开/私有、URL 与图文介绍）
-CREATE TABLE IF NOT EXISTS software_items (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  name TEXT NOT NULL,
-  summary TEXT NOT NULL DEFAULT '',
-  description TEXT NOT NULL DEFAULT '',
-  platforms TEXT NOT NULL DEFAULT '["pc"]',
-  category_id INTEGER,
-  icon TEXT NOT NULL DEFAULT '',
-  url TEXT NOT NULL DEFAULT '',
-  links TEXT NOT NULL DEFAULT '[]',
-  images TEXT NOT NULL DEFAULT '[]',
-  tags TEXT NOT NULL DEFAULT '[]',
-  is_private INTEGER NOT NULL DEFAULT 0,
-  sort_order INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-  FOREIGN KEY (category_id) REFERENCES software_categories(id) ON DELETE SET NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_software_items_query ON software_items(is_private, category_id, sort_order ASC, created_at DESC);
 
 -- 开放 API Key 密钥表（仅存 SHA-256 哈希，支持细粒度模块读写权限）
 CREATE TABLE IF NOT EXISTS api_keys (

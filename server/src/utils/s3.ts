@@ -3,7 +3,7 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
-import { existsSync, mkdirSync, writeFileSync, readFileSync, unlinkSync } from 'fs';
+import { existsSync, mkdirSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -246,9 +246,9 @@ export async function uploadFileBuffer(
     }
   }
 
-  // 本地存储兜底
+  // 本地存储兜底（异步写盘不阻塞事件循环）
   const localFilePath = resolve(UPLOAD_DIR, uniqueKey);
-  writeFileSync(localFilePath, buffer);
+  await fsPromises.writeFile(localFilePath, buffer);
 
   return {
     name: originalFilename,
@@ -314,15 +314,85 @@ export async function saveClipboardAsset(
     }
   }
 
-  if (!existsSync(localDir)) {
-    mkdirSync(localDir, { recursive: true });
-  }
+  await fsPromises.mkdir(localDir, { recursive: true });
   const targetPath = resolve(localDir, safeKey);
   if (!targetPath.startsWith(localDir + sep)) {
     throw new Error('文件路径非法');
   }
-  writeFileSync(targetPath, buffer, { mode: 0o600 });
+  await fsPromises.writeFile(targetPath, buffer, { mode: 0o600 });
   return 'local';
+}
+
+export type ClipboardAssetStreamResult =
+  | {
+      kind: 'local';
+      stream: ReturnType<typeof createReadStream>;
+      size: number;
+      mtimeMs: number;
+      headerBytes: Buffer;
+    }
+  | {
+      kind: 'buffer';
+      buffer: Buffer;
+      size: number;
+    };
+
+/**
+ * 异步流式打开闪传附件：本机文件直接返回可读流 + 仅预读前 512B 用于魔数嗅探，避免大文件（最大 20MB）整份载入内存；缺失时回源 R2
+ */
+export async function openClipboardAssetStream(
+  storageKey: string,
+  localDir: string
+): Promise<ClipboardAssetStreamResult | null> {
+  const safeKey = basename(storageKey);
+  const localPath = resolve(localDir, safeKey);
+  if (localPath.startsWith(localDir + sep)) {
+    try {
+      const st = await fsPromises.stat(localPath);
+      if (st.isFile()) {
+        const probeLen = Math.min(512, st.size);
+        let headerBytes = Buffer.alloc(0);
+        if (probeLen > 0) {
+          const fh = await fsPromises.open(localPath, 'r');
+          try {
+            const probeBuf = Buffer.alloc(probeLen);
+            const { bytesRead } = await fh.read(probeBuf, 0, probeLen, 0);
+            headerBytes = probeBuf.subarray(0, bytesRead);
+          } finally {
+            await fh.close();
+          }
+        }
+        return {
+          kind: 'local',
+          stream: createReadStream(localPath),
+          size: st.size,
+          mtimeMs: st.mtimeMs,
+          headerBytes,
+        };
+      }
+    } catch {}
+  }
+
+  const config = getStorageSettings();
+  if (config.r2_bucket_name) {
+    const client = getR2Client(config);
+    if (client) {
+      try {
+        const res = await client.send(
+          new GetObjectCommand({
+            Bucket: config.r2_bucket_name.trim(),
+            Key: `clipboard/${safeKey}`,
+          })
+        );
+        if (res.Body) {
+          const bytes = await (res.Body as any).transformToByteArray();
+          const buffer = Buffer.from(bytes);
+          return { kind: 'buffer', buffer, size: buffer.length };
+        }
+      } catch {}
+    }
+  }
+  return null;
 }
 
 /**
@@ -331,8 +401,10 @@ export async function saveClipboardAsset(
 export async function readClipboardAsset(storageKey: string, localDir: string): Promise<Buffer | null> {
   const safeKey = basename(storageKey);
   const localPath = resolve(localDir, safeKey);
-  if (localPath.startsWith(localDir + sep) && existsSync(localPath)) {
-    return readFileSync(localPath);
+  if (localPath.startsWith(localDir + sep)) {
+    try {
+      return await fsPromises.readFile(localPath);
+    } catch {}
   }
 
   const config = getStorageSettings();

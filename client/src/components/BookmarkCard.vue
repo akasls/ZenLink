@@ -3,6 +3,8 @@ import { ref, watch, computed } from 'vue';
 import { ChevronRight } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 
+export type BookmarkDensity = 'comfortable' | 'compact' | 'list';
+
 export interface Bookmark {
   id: number;
   title: string;
@@ -16,9 +18,15 @@ export interface Bookmark {
   sort_order: number;
 }
 
-const props = defineProps<{
-  bookmark: Bookmark;
-}>();
+const props = withDefaults(
+  defineProps<{
+    bookmark: Bookmark;
+    density?: BookmarkDensity;
+  }>(),
+  {
+    density: 'comfortable',
+  }
+);
 
 const emit = defineEmits<{
   click: [bm: Bookmark];
@@ -66,8 +74,66 @@ const tooltipText = computed(() => {
 </script>
 
 <template>
+  <!-- 极简列表视图 -->
   <div
-    class="group relative flex items-center justify-between gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-3 bg-card rounded-sm border border-border/80 hover:border-border dark:hover:bg-accent/40 shadow-subtle hover:shadow-md dark:shadow-none hover:-translate-y-0.5 transition-all duration-200 ease-out cursor-pointer select-none overflow-hidden h-[58px] sm:h-[64px] outline-none ring-0"
+    v-if="density === 'list'"
+    class="group relative flex items-center justify-between gap-2.5 px-3 py-1.5 bg-card rounded-[4px] border border-border/50 hover:border-foreground/25 hover:bg-accent/40 transition-colors cursor-pointer select-none overflow-hidden h-[38px] outline-none ring-0"
+    style="-webkit-tap-highlight-color: transparent;"
+    :title="tooltipText"
+    @click="emit('click', bookmark)"
+    @contextmenu="emit('contextmenu', $event, bookmark)"
+    @touchstart="emit('touchstart', $event, bookmark)"
+    @touchmove="emit('touchmove')"
+    @touchend="emit('touchend')"
+  >
+    <div class="size-5 min-w-5 min-h-5 rounded-full bg-muted/60 flex items-center justify-center overflow-hidden shrink-0 p-0.5">
+      <img
+        v-if="!imgFailed"
+        :src="getFaviconSrc(bookmark)"
+        :alt="bookmark.title"
+        class="size-3.5 max-w-full max-h-full object-contain rounded-full"
+        loading="lazy"
+        decoding="async"
+        @error="handleImgError"
+      />
+      <div
+        v-else
+        class="w-full h-full flex items-center justify-center text-white text-[8px] font-bold rounded-full uppercase"
+        :style="{ backgroundColor: getAvatarColor(bookmark.title || bookmark.url) }"
+      >
+        {{ getAvatarChar(bookmark.title, bookmark.url) }}
+      </div>
+    </div>
+
+    <div class="flex-1 min-w-0 flex items-center gap-2 text-left">
+      <span class="text-xs font-semibold text-[#282a2d] dark:text-foreground/90 truncate group-hover:text-primary transition-colors shrink-0 max-w-[45%]">
+        {{ bookmark.title }}
+      </span>
+      <span class="text-[11px] text-[#6c757d] dark:text-muted-foreground/75 truncate flex-1 min-w-0">
+        {{ bookmark.description || bookmark.url }}
+      </span>
+    </div>
+
+    <button
+      type="button"
+      class="size-[18px] rounded-full border border-muted-foreground/25 hover:border-primary/60 hover:bg-primary/10 flex items-center justify-center text-muted-foreground/55 hover:text-primary opacity-25 group-hover:opacity-100 shrink-0 transition-all cursor-pointer select-none outline-none"
+      title="在当前标签页打开"
+      @click.stop="emit('openCurrent', bookmark)"
+      @touchstart.stop
+    >
+      <ChevronRight class="size-2.5 stroke-[2]" />
+    </button>
+  </div>
+
+  <!-- 舒适 / 紧凑卡片视图 -->
+  <div
+    v-else
+    class="group relative flex items-center justify-between bg-card rounded-[3.5px] border-0 dark:border dark:border-border/75 shadow-[0_0_20px_-5px_rgba(158,158,158,0.2)] hover:shadow-[0_26px_40px_-24px_rgba(0,36,100,0.3)] dark:shadow-none dark:hover:shadow-none dark:hover:border-foreground/25 dark:hover:bg-accent/40 hover:-translate-y-1 transition-all duration-200 ease-out cursor-pointer select-none overflow-hidden outline-none ring-0"
+    :class="
+      density === 'compact'
+        ? 'gap-2 px-2.5 py-1.5 h-[44px] sm:h-[46px]'
+        : 'gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-2 sm:py-2.5 h-[58px] sm:h-[62px] hover:-translate-y-1.5'
+    "
     style="-webkit-tap-highlight-color: transparent;"
     :title="tooltipText"
     @click="emit('click', bookmark)"
@@ -77,12 +143,20 @@ const tooltipText = computed(() => {
     @touchend="emit('touchend')"
   >
     <!-- 左侧: 圆形组件包裹网站图标 -->
-    <div class="size-[26px] sm:size-8 min-w-[26px] sm:min-w-[32px] min-h-[26px] sm:min-h-[32px] max-w-[26px] sm:max-w-[32px] max-h-[26px] sm:max-h-[32px] rounded-full bg-muted/60 flex items-center justify-center overflow-hidden shrink-0 p-1 group-hover:scale-105 transition-transform duration-200">
+    <div
+      class="rounded-full bg-muted/60 flex items-center justify-center overflow-hidden shrink-0 p-1 group-hover:scale-105 transition-transform duration-200"
+      :class="
+        density === 'compact'
+          ? 'size-6 min-w-6 min-h-6 max-w-6 max-h-6'
+          : 'size-[26px] sm:size-8 min-w-[26px] sm:min-w-[32px] min-h-[26px] sm:min-h-[32px] max-w-[26px] sm:max-w-[32px] max-h-[26px] sm:max-h-[32px]'
+      "
+    >
       <img
         v-if="!imgFailed"
         :src="getFaviconSrc(bookmark)"
         :alt="bookmark.title"
-        class="size-3.5 sm:size-4 max-w-full max-h-full object-contain rounded-full"
+        class="max-w-full max-h-full object-contain rounded-full"
+        :class="density === 'compact' ? 'size-3.5' : 'size-3.5 sm:size-4'"
         loading="lazy"
         decoding="async"
         @error="handleImgError"
@@ -99,11 +173,17 @@ const tooltipText = computed(() => {
     <!-- 中间: 标题与描述信息 -->
     <div class="flex-1 min-w-0 flex flex-col justify-center text-left">
       <div class="flex items-center gap-1 min-w-0">
-        <span class="text-xs sm:text-[13px] font-semibold text-foreground/90 truncate group-hover:text-primary transition-colors leading-tight">
+        <span
+          class="font-bold text-[#282a2d] dark:text-foreground/90 truncate group-hover:text-primary transition-colors"
+          :class="density === 'compact' ? 'text-[11.5px] leading-[1.3]' : 'text-[12px] sm:text-[12.25px] leading-[1.5]'"
+        >
           {{ bookmark.title }}
         </span>
       </div>
-      <div class="text-[10px] sm:text-[11px] text-muted-foreground/75 truncate leading-tight mt-0.5 sm:mt-1">
+      <div
+        class="font-normal text-[#6c757d] dark:text-muted-foreground/75 truncate"
+        :class="density === 'compact' ? 'text-[10px] leading-[1.25]' : 'text-[10.5px] leading-[1.5]'"
+      >
         {{ bookmark.description || bookmark.url }}
       </div>
     </div>
@@ -111,12 +191,12 @@ const tooltipText = computed(() => {
     <!-- 右侧: 轻量圆环右箭头按钮 (点击在当前标签页打开书签) -->
     <button
       type="button"
-      class="size-[18px] sm:size-[22px] rounded-full border border-muted-foreground/20 hover:border-primary/60 hover:bg-primary/10 flex items-center justify-center text-muted-foreground/40 hover:text-primary shrink-0 transition-all cursor-pointer select-none outline-none"
+      class="size-[18px] sm:size-[20px] rounded-full border border-muted-foreground/25 hover:border-primary/60 hover:bg-primary/10 flex items-center justify-center text-muted-foreground/55 hover:text-primary opacity-20 group-hover:opacity-100 shrink-0 transition-all cursor-pointer select-none outline-none"
       title="在当前标签页打开"
       @click.stop="emit('openCurrent', bookmark)"
       @touchstart.stop
     >
-      <ChevronRight class="size-2 sm:size-3 stroke-[2]" />
+      <ChevronRight class="size-2.5 sm:size-3 stroke-[2]" />
     </button>
   </div>
 </template>

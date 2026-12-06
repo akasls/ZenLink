@@ -31,10 +31,22 @@ function updateIsMobile() {
   isMobile.value = window.innerWidth < 768;
 }
 
+const PC_SIDEBAR_STORAGE_KEY = 'zenlink_pc_sidebar_open';
+function readInitialDesktopOpen(): boolean {
+  if (typeof window === 'undefined') return true;
+  if (window.innerWidth < 768) return false;
+  try {
+    const saved = localStorage.getItem(PC_SIDEBAR_STORAGE_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {}
+  return true;
+}
+
 const internalOpen = ref(
   props.defaultOpen !== undefined
     ? props.defaultOpen
-    : (typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
+    : readInitialDesktopOpen()
 );
 const open = computed({
   get: () => props.open !== undefined ? props.open : internalOpen.value,

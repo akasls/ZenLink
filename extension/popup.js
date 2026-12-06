@@ -353,6 +353,8 @@ const elements = {
   // 笔记面板
   noteClipTitle: document.getElementById('note-clip-title'),
   btnQuickClipNote: document.getElementById('btn-quick-clip-note'),
+  clipOptTransferImg: document.getElementById('clip-opt-transfer-img'),
+  clipOptAiSummary: document.getElementById('clip-opt-ai-summary'),
   notesSearchInput: document.getElementById('notes-search-input'),
   btnClearNotesSearch: document.getElementById('btn-clear-notes-search'),
   noteCategoryPills: document.getElementById('note-category-pills'),
@@ -365,6 +367,8 @@ const elements = {
   noteEditForm: document.getElementById('note-edit-form'),
   noteTitleInput: document.getElementById('note-title-input'),
   btnAiGenerateNoteMeta: document.getElementById('btn-ai-generate-note-meta'),
+  btnNoteTransferImages: document.getElementById('btn-note-transfer-images'),
+  btnNoteAiSummary: document.getElementById('btn-note-ai-summary'),
   noteCategoryInput: document.getElementById('note-category-input'),
   noteTagsInput: document.getElementById('note-tags-input'),
   editorQuickTools: document.getElementById('editor-quick-tools'),
@@ -420,6 +424,7 @@ const elements = {
 
   // 图床面板
   imgbedCategorySelect: document.getElementById('imgbed-category-select'),
+  imgbedOptWebp: document.getElementById('imgbed-opt-webp'),
   imgbedDragOverlay: document.getElementById('imgbed-drag-overlay'),
   imgbedFileInput: document.getElementById('imgbed-file-input'),
   imgbedLatestBar: document.getElementById('imgbed-latest-bar'),
@@ -2108,8 +2113,8 @@ async function handleQuickClipNote() {
 
   let clipMarkdown = `> 来源网页: [${tab.title || tab.url}](${tab.url})\n> 剪藏时间: ${new Date().toLocaleString()}\n\n`;
   if (extractedContent) {
-    clipMarkdown += `### 正文内容\n\n${extractedContent.slice(0, 15000)}\n`;
-    showToast('🎉 已成功剪藏网页正文至笔记');
+    clipMarkdown += `### 正文内容\n\n${extractedContent.slice(0, 20000)}\n`;
+    showToast('🎉 已抓取网页正文至笔记');
   } else {
     clipMarkdown += `> (未在当前页面提取到成段正文，可在下方直接记录笔记)\n`;
     showToast('已载入网址，请直接记录');
@@ -2118,7 +2123,214 @@ async function handleQuickClipNote() {
   if (elements.noteContentInput) {
     elements.noteContentInput.value = clipMarkdown;
   }
+  state.lastClippedSourceUrl = tab.url || '';
   scheduleDraftSave(true);
+
+  const autoTransfer = elements.clipOptTransferImg ? elements.clipOptTransferImg.checked : true;
+  const autoSummary = elements.clipOptAiSummary ? elements.clipOptAiSummary.checked : true;
+
+  if (autoTransfer && extractedContent) {
+    await handleTransferNoteImages({ silentIfEmpty: true, referer: tab.url || '' });
+  }
+  if (autoSummary && extractedContent && extractedContent.length >= 60) {
+    await handleGenerateNoteAiSummary({ silentEmpty: true });
+  }
+}
+
+function extractRemoteMarkdownImageUrls(markdown, serverUrl) {
+  if (!markdown) return [];
+  let serverOrigin = '';
+  try {
+    serverOrigin = serverUrl ? new URL(serverUrl).origin.toLowerCase() : '';
+  } catch {}
+  const re = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/gi;
+  const found = [];
+  const seen = new Set();
+  let m;
+  while ((m = re.exec(markdown)) !== null) {
+    const rawUrl = m[1];
+    if (!rawUrl || seen.has(rawUrl)) continue;
+    try {
+      const parsed = new URL(rawUrl);
+      if (serverOrigin && parsed.origin.toLowerCase() === serverOrigin && parsed.pathname.startsWith('/api/imgbed/')) {
+        continue;
+      }
+      seen.add(rawUrl);
+      found.push(rawUrl);
+    } catch {}
+  }
+  return found.slice(0, 20);
+}
+
+async function handleTransferNoteImages(options = {}) {
+  const { silentIfEmpty = false, referer = '' } = options || {};
+  const textarea = elements.noteContentInput;
+  if (!textarea || !state.serverUrl || !state.token) return;
+
+  const content = textarea.value || '';
+  const urls = extractRemoteMarkdownImageUrls(content, state.serverUrl);
+  if (urls.length === 0) {
+    if (!silentIfEmpty) {
+      showToast('当前正文中没有需要转存的外链图片');
+    }
+    return;
+  }
+
+  const btn = elements.btnNoteTransferImages;
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = `⏳ 正在转存 ${urls.length} 张外链图...`;
+  }
+
+  try {
+    const resp = await fetch(`${state.serverUrl}/api/imgbed/transfer-url`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.token}`,
+      },
+      body: JSON.stringify({
+        urls,
+        referer: referer || state.lastClippedSourceUrl || (state.activeTab && state.activeTab.url) || undefined,
+      }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) {
+      throw new Error(data.error || `转存请求失败 (${resp.status})`);
+    }
+
+    const base = state.serverUrl.replace(/\/+$/, '');
+    let nextContent = textarea.value;
+    let replaced = 0;
+    for (const item of data.results || []) {
+      if (item.success && item.failoverUrl) {
+        const fullUrl = /^https?:\/\//i.test(item.failoverUrl)
+          ? item.failoverUrl
+          : `${base}${item.failoverUrl}`;
+        nextContent = nextContent.split(item.originalUrl).join(fullUrl);
+        replaced++;
+      }
+    }
+
+    if (replaced > 0) {
+      textarea.value = nextContent;
+      scheduleDraftSave(true);
+      showToast(`🖼 已将 ${replaced}/${urls.length} 张外链图转存至自有图床`);
+    } else if (!silentIfEmpty) {
+      const firstErr = (data.results || []).find((r) => r.error)?.error;
+      showToast(`图片转存未成功：${firstErr || '目标站点拒绝访问'}`);
+    }
+  } catch (err) {
+    if (!silentIfEmpty) {
+      showToast(`图床转存失败：${err.message || '请检查图床配置'}`);
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origLabel || '🖼 转存外链图到图床';
+    }
+  }
+}
+
+async function handleGenerateNoteAiSummary(options = {}) {
+  const { silentEmpty = false } = options || {};
+  const textarea = elements.noteContentInput;
+  if (!textarea || !state.serverUrl || !state.token) return;
+
+  const rawContent = textarea.value.trim();
+  if (!rawContent) {
+    if (!silentEmpty) showToast('请先输入或剪藏正文内容');
+    return;
+  }
+
+  const btn = elements.btnNoteAiSummary;
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = '✨ AI 提炼摘要中...';
+  }
+
+  try {
+    const cleanSource = rawContent
+      .replace(/<!--\s*zenlink-ai-summary-start\s*-->[\s\S]*?<!--\s*zenlink-ai-summary-end\s*-->\s*/g, '')
+      .slice(0, 6000);
+
+    const response = await fetch(`${state.serverUrl}/api/ai/writing-assistant`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${state.token}`,
+      },
+      body: JSON.stringify({
+        action: 'summarize',
+        content: cleanSource,
+        model: state.selectedAiModel || (state.aiSettings && (state.aiSettings.writing_model || state.aiSettings.model)) || undefined,
+      }),
+    });
+
+    if (!response.ok) {
+      throw new Error(`请求失败 (${response.status})`);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    let summaryText = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) continue;
+        const dataStr = trimmed.replace(/^data:\s*/, '');
+        if (dataStr === '[DONE]') break;
+        try {
+          const parsed = JSON.parse(dataStr);
+          if (parsed.error) throw new Error(parsed.error);
+          if (parsed.text) summaryText += parsed.text;
+        } catch (parseErr) {
+          if (parseErr && parseErr.message && parseErr.message !== 'Unexpected end of JSON input') {
+            throw parseErr;
+          }
+        }
+      }
+    }
+
+    const finalSummary = summaryText.trim();
+    if (!finalSummary) {
+      throw new Error('AI 未返回有效摘要');
+    }
+
+    const summaryBlock = `<!-- zenlink-ai-summary-start -->\n### ✨ AI 核心摘要\n\n${finalSummary}\n<!-- zenlink-ai-summary-end -->\n\n`;
+    const curVal = textarea.value;
+    const existingRe = /<!--\s*zenlink-ai-summary-start\s*-->[\s\S]*?<!--\s*zenlink-ai-summary-end\s*-->\s*/;
+
+    if (existingRe.test(curVal)) {
+      textarea.value = curVal.replace(existingRe, summaryBlock);
+    } else {
+      const headerMatch = curVal.match(/^(?:> .*\n)+\n*/);
+      if (headerMatch) {
+        const headerPart = headerMatch[0];
+        textarea.value = `${headerPart}${summaryBlock}${curVal.slice(headerPart.length)}`;
+      } else {
+        textarea.value = `${summaryBlock}${curVal}`;
+      }
+    }
+    scheduleDraftSave(true);
+    showToast('✨ AI 核心摘要已插入文首');
+  } catch (err) {
+    showToast(`AI 摘要生成失败：${err.message || '请检查 AI 配置'}`);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origLabel || '✨ AI 生成核心摘要';
+    }
+  }
 }
 
 // 提交保存笔记
@@ -2979,6 +3191,59 @@ function renderImgbedItems() {
   });
 }
 
+async function compressExtensionImageToWebp(file) {
+  const enabled = elements.imgbedOptWebp ? elements.imgbedOptWebp.checked : true;
+  if (!enabled || !file) return { file, processed: false, originalBytes: file ? file.size : 0, finalBytes: file ? file.size : 0 };
+  const mime = (file.type || '').toLowerCase();
+  if (!['image/jpeg', 'image/jpg', 'image/png', 'image/bmp', 'image/webp'].includes(mime)) {
+    return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+  }
+  if (mime === 'image/webp' && file.size < 8192) {
+    return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+  }
+  let bitmap = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    let w = bitmap.width;
+    let h = bitmap.height;
+    let resized = false;
+    if (Math.max(w, h) > 2048) {
+      const ratio = 2048 / Math.max(w, h);
+      w = Math.max(1, Math.round(w * ratio));
+      h = Math.max(1, Math.round(h * ratio));
+      resized = true;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bitmap, 0, 0, w, h);
+
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+    if (!blob || blob.size === 0 || blob.type !== 'image/webp') {
+      return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+    }
+    if (mime === 'image/webp' && !resized && blob.size >= file.size) {
+      return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+    }
+    if (mime !== 'image/jpeg' && mime !== 'image/jpg' && !resized && blob.size > file.size * 1.2) {
+      return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+    }
+    const baseName = (file.name || 'image').replace(/\.[^.]{1,8}$/, '') || 'image';
+    const nextFile = new File([blob], `${baseName}.webp`, { type: 'image/webp', lastModified: Date.now() });
+    return { file: nextFile, processed: true, originalBytes: file.size, finalBytes: nextFile.size };
+  } catch {
+    return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
+  } finally {
+    if (bitmap && typeof bitmap.close === 'function') {
+      try { bitmap.close(); } catch {}
+    }
+  }
+}
+
 async function uploadImgbedFiles(fileList) {
   const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
   if (!files.length || state.isImgbedUploading) return;
@@ -2990,11 +3255,21 @@ async function uploadImgbedFiles(fileList) {
   state.isImgbedUploading = true;
   let successCount = 0;
   let lastItem = null;
+  let compressedCount = 0;
+  let totalOrigBytes = 0;
+  let totalFinalBytes = 0;
   const warnings = [];
 
   try {
     for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+      const rawFile = files[i];
+      const compressed = await compressExtensionImageToWebp(rawFile);
+      const file = compressed.file;
+      if (compressed.processed) {
+        compressedCount++;
+        totalOrigBytes += compressed.originalBytes;
+        totalFinalBytes += compressed.finalBytes;
+      }
       if (elements.imgbedDropzoneText) {
         elements.imgbedDropzoneText.textContent = `正在同步上传 (${i + 1}/${files.length}): ${file.name}`;
       }
@@ -3037,10 +3312,15 @@ async function uploadImgbedFiles(fileList) {
       Promise.resolve(chrome.storage.local.set({ cachedImgbedItems: state.imgbedItems.slice(0, 60) })).catch(() => {});
       renderImgbedItems();
       updateFooterStat();
+      let compressHint = '';
+      if (compressedCount > 0 && totalOrigBytes > 0) {
+        const pct = Math.round(((totalOrigBytes - totalFinalBytes) / totalOrigBytes) * 100);
+        compressHint = pct > 0 ? `（WebP 省流 ${pct}%）` : '（已转 WebP 清 EXIF）';
+      }
       if (warnings.length > 0) {
         showToast('上传成功（部分同步异常）', 3200);
       } else {
-        showToast(successCount > 1 ? `已成功上传 ${successCount} 个文件` : '上传成功，可一键复制链接');
+        showToast(successCount > 1 ? `已成功上传 ${successCount} 个文件${compressHint}` : `上传成功${compressHint}`);
       }
     }
   } catch (err) {
@@ -3582,9 +3862,45 @@ function bindEvents() {
     });
   }
 
+  if (elements.imgbedOptWebp) {
+    chrome.storage.local.get(['imgbedAutoWebp'], (res) => {
+      if (typeof res.imgbedAutoWebp === 'boolean') {
+        elements.imgbedOptWebp.checked = res.imgbedAutoWebp;
+      }
+    });
+    elements.imgbedOptWebp.addEventListener('change', () => {
+      chrome.storage.local.set({ imgbedAutoWebp: elements.imgbedOptWebp.checked });
+    });
+  }
   // 5. 笔记相关事件
   if (elements.btnQuickClipNote) {
     elements.btnQuickClipNote.addEventListener('click', handleQuickClipNote);
+  }
+  if (elements.clipOptTransferImg || elements.clipOptAiSummary) {
+    chrome.storage.local.get(['clipAutoTransferImages', 'clipAutoAiSummary'], (res) => {
+      if (elements.clipOptTransferImg && typeof res.clipAutoTransferImages === 'boolean') {
+        elements.clipOptTransferImg.checked = res.clipAutoTransferImages;
+      }
+      if (elements.clipOptAiSummary && typeof res.clipAutoAiSummary === 'boolean') {
+        elements.clipOptAiSummary.checked = res.clipAutoAiSummary;
+      }
+    });
+    if (elements.clipOptTransferImg) {
+      elements.clipOptTransferImg.addEventListener('change', () => {
+        chrome.storage.local.set({ clipAutoTransferImages: elements.clipOptTransferImg.checked });
+      });
+    }
+    if (elements.clipOptAiSummary) {
+      elements.clipOptAiSummary.addEventListener('change', () => {
+        chrome.storage.local.set({ clipAutoAiSummary: elements.clipOptAiSummary.checked });
+      });
+    }
+  }
+  if (elements.btnNoteTransferImages) {
+    elements.btnNoteTransferImages.addEventListener('click', () => handleTransferNoteImages({ silentIfEmpty: false }));
+  }
+  if (elements.btnNoteAiSummary) {
+    elements.btnNoteAiSummary.addEventListener('click', () => handleGenerateNoteAiSummary({ silentEmpty: false }));
   }
   if (elements.notesSearchInput) {
     elements.notesSearchInput.addEventListener('input', (e) => {
@@ -4274,6 +4590,11 @@ let editingClipboardId = null;
 let sharingClipboardId = null;
 let pendingClipboardAttachments = [];
 let clipboardAutoRefreshTimer = null;
+let clipboardSseAbort = null;
+let clipboardSseConnected = false;
+let clipboardSseReconnectTimer = null;
+let clipboardSseRefreshDebounce = null;
+let clipboardSseBackoffMs = 3000;
 const clipboardBlobUrlCache = new Map();
 
 async function hydrateClipboardThumbnails() {
@@ -4311,30 +4632,107 @@ function stopClipboardAutoRefreshTimer() {
     clearInterval(clipboardAutoRefreshTimer);
     clipboardAutoRefreshTimer = null;
   }
+  if (clipboardSseReconnectTimer) {
+    clearTimeout(clipboardSseReconnectTimer);
+    clipboardSseReconnectTimer = null;
+  }
+  if (clipboardSseRefreshDebounce) {
+    clearTimeout(clipboardSseRefreshDebounce);
+    clipboardSseRefreshDebounce = null;
+  }
+  if (clipboardSseAbort) {
+    try {
+      clipboardSseAbort.abort();
+    } catch {}
+    clipboardSseAbort = null;
+  }
+  clipboardSseConnected = false;
+}
+
+function shouldKeepClipboardSyncAlive() {
+  return (
+    state.currentView === 'main' &&
+    state.activeModule === 'clipboard' &&
+    Boolean(state.serverUrl) &&
+    Boolean(state.token) &&
+    document.visibilityState !== 'hidden'
+  );
+}
+
+async function startClipboardSseStream() {
+  if (!shouldKeepClipboardSyncAlive() || clipboardSseAbort) return;
+  const ctrl = new AbortController();
+  clipboardSseAbort = ctrl;
+  try {
+    const resp = await fetch(`${state.serverUrl}/api/clipboard/events`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${state.token}`,
+        Accept: 'text/event-stream',
+      },
+      signal: ctrl.signal,
+    });
+    if (!resp.ok || !resp.body) {
+      throw new Error(`SSE HTTP ${resp.status}`);
+    }
+    clipboardSseConnected = true;
+    clipboardSseBackoffMs = 3000;
+
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const blocks = buffer.split('\n\n');
+      buffer = blocks.pop() || '';
+      for (const blk of blocks) {
+        if (blk.includes('event: change')) {
+          if (clipboardSseRefreshDebounce) clearTimeout(clipboardSseRefreshDebounce);
+          clipboardSseRefreshDebounce = setTimeout(() => {
+            clipboardSseRefreshDebounce = null;
+            if (!shouldKeepClipboardSyncAlive()) return;
+            if (elements.clipboardEditModal && !elements.clipboardEditModal.classList.contains('hidden')) return;
+            if (elements.clipboardShareModal && !elements.clipboardShareModal.classList.contains('hidden')) return;
+            loadClipboardData(true);
+          }, 150);
+        }
+      }
+    }
+  } catch {
+    // 忽略主动 abort 与网络闪断
+  } finally {
+    if (clipboardSseAbort === ctrl) {
+      clipboardSseAbort = null;
+    }
+    clipboardSseConnected = false;
+    if (shouldKeepClipboardSyncAlive() && !ctrl.signal.aborted && !clipboardSseReconnectTimer) {
+      const delay = clipboardSseBackoffMs;
+      clipboardSseBackoffMs = Math.min(24000, clipboardSseBackoffMs * 2);
+      clipboardSseReconnectTimer = setTimeout(() => {
+        clipboardSseReconnectTimer = null;
+        startClipboardSseStream();
+      }, delay);
+    }
+  }
 }
 
 function syncClipboardAutoRefreshTimer() {
   stopClipboardAutoRefreshTimer();
-  if (
-    state.currentView === 'main' &&
-    state.activeModule === 'clipboard' &&
-    state.serverUrl &&
-    state.token &&
-    document.visibilityState !== 'hidden'
-  ) {
+  if (shouldKeepClipboardSyncAlive()) {
+    startClipboardSseStream();
+    // 兜底低频轮询（仅在 SSE 断开时执行）
     clipboardAutoRefreshTimer = setInterval(() => {
-      if (
-        state.currentView !== 'main' ||
-        state.activeModule !== 'clipboard' ||
-        document.visibilityState === 'hidden'
-      ) {
+      if (!shouldKeepClipboardSyncAlive()) {
         stopClipboardAutoRefreshTimer();
         return;
       }
+      if (clipboardSseConnected) return;
       if (elements.clipboardEditModal && !elements.clipboardEditModal.classList.contains('hidden')) return;
       if (elements.clipboardShareModal && !elements.clipboardShareModal.classList.contains('hidden')) return;
       loadClipboardData(true);
-    }, 5000);
+    }, 20000);
   }
 }
 
@@ -4398,6 +4796,65 @@ function toLocalDateTimeInput(isoStr) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+async function copyAuthenticatedImageToClipboard(relPath) {
+  if (!state.serverUrl || !state.token || !relPath) return false;
+  if (typeof ClipboardItem === 'undefined' || !navigator.clipboard || !navigator.clipboard.write) {
+    return false;
+  }
+  try {
+    const fullUrl = /^https?:\/\//i.test(relPath) ? relPath : `${state.serverUrl}${relPath}`;
+    const res = await fetch(fullUrl, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!res.ok) return false;
+    const rawBlob = await res.blob();
+    let pngBlob = rawBlob;
+    if (rawBlob.type !== 'image/png') {
+      const bitmap = await createImageBitmap(rawBlob);
+      const canvas = document.createElement('canvas');
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        bitmap.close();
+        return false;
+      }
+      ctx.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      pngBlob = await new Promise((resolve) => canvas.toBlob((b) => resolve(b), 'image/png'));
+      if (!pngBlob) return false;
+    }
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function downloadAuthenticatedClipboardFile(relPath, filename) {
+  if (!state.serverUrl || !state.token || !relPath) return false;
+  try {
+    const baseUrl = /^https?:\/\//i.test(relPath) ? relPath : `${state.serverUrl}${relPath}`;
+    const sep = baseUrl.includes('?') ? '&' : '?';
+    const res = await fetch(`${baseUrl}${sep}download=1`, {
+      headers: { Authorization: `Bearer ${state.token}` },
+    });
+    if (!res.ok) return false;
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename || 'download.bin';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function renderClipboardItems() {
   if (!elements.clipboardList) return;
   const list = state.clipboardItems || [];
@@ -4451,6 +4908,22 @@ function renderClipboardItems() {
       bodyHtml = `<div class="clipboard-card-body">📎 ${escapeHtml(item.filename || '文件')}</div>`;
     }
 
+    const hasTextContent = item.type === 'text' && Boolean((item.content || '').trim());
+    const firstImgAtt = atts.find((a) => a.isImage && a.url);
+    const firstFileAtt = atts.find((a) => !a.isImage && a.url);
+    const isImageAction = !hasTextContent && (item.type === 'image' || Boolean(firstImgAtt));
+    const isFileDownloadAction = !hasTextContent && !isImageAction && (Boolean(item.fileUrl) || Boolean(firstFileAtt));
+    const primaryActionTitle = hasTextContent
+      ? '复制文本'
+      : isImageAction
+        ? '复制图片到剪贴板'
+        : isFileDownloadAction
+          ? '下载文件'
+          : '复制内容';
+    const primaryActionIcon = isFileDownloadAction
+      ? '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>'
+      : '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
+
     html += `
       <div class="clipboard-card" data-clip-id="${escapeHtml(item.id)}">
         <div class="clipboard-card-head">
@@ -4460,8 +4933,8 @@ function renderClipboardItems() {
             ${shareBadge}
           </div>
           <div class="clipboard-card-actions">
-            <button type="button" class="clip-card-icon-btn btn-clip-copy" data-id="${escapeHtml(item.id)}" title="${item.type === 'text' ? '复制内容' : '在网页端查看'}">
-              <svg class="icon-xs" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+            <button type="button" class="clip-card-icon-btn btn-clip-copy" data-id="${escapeHtml(item.id)}" title="${primaryActionTitle}">
+              ${primaryActionIcon}
             </button>
             <button type="button" class="clip-card-icon-btn btn-clip-edit" data-id="${escapeHtml(item.id)}" title="编辑与修改到期日">
               <svg class="icon-xs" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
@@ -4493,15 +4966,44 @@ function renderClipboardItems() {
       const id = btn.dataset.id;
       const target = state.clipboardItems.find((i) => i.id === id);
       if (!target) return;
-      if (target.type === 'text') {
+
+      const textBody = target.type === 'text' ? String(target.content || '') : '';
+      if (textBody.trim()) {
         try {
-          await navigator.clipboard.writeText(target.content || '');
-          showToast('已复制到剪贴板');
+          await navigator.clipboard.writeText(textBody);
+          showToast('已复制文本内容');
         } catch {
           showToast('复制失败');
         }
-      } else if (target.fileUrl) {
-        chrome.tabs.create({ url: `${state.serverUrl}/clipboard` });
+        return;
+      }
+
+      const atts = Array.isArray(target.attachments) ? target.attachments : [];
+      const imgPath =
+        target.type === 'image' && target.fileUrl
+          ? target.fileUrl
+          : (atts.find((a) => a.isImage && a.url) || {}).url || '';
+      const imgFilename =
+        target.type === 'image'
+          ? target.filename || 'clipboard.png'
+          : (atts.find((a) => a.isImage && a.url) || {}).filename || 'clipboard.png';
+
+      if (imgPath) {
+        const copiedImg = await copyAuthenticatedImageToClipboard(imgPath);
+        if (copiedImg) {
+          showToast('已复制图片到剪贴板');
+          return;
+        }
+        const downloaded = await downloadAuthenticatedClipboardFile(imgPath, imgFilename);
+        showToast(downloaded ? '剪贴板写入受限，已改为下载图片' : '复制图片失败');
+        return;
+      }
+
+      const filePath = target.fileUrl || (atts.find((a) => a.url) || {}).url || '';
+      const fileName = target.filename || (atts.find((a) => a.url) || {}).filename || 'download.bin';
+      if (filePath) {
+        const downloaded = await downloadAuthenticatedClipboardFile(filePath, fileName);
+        showToast(downloaded ? `已开始下载：${fileName}` : '下载文件失败');
       }
     });
   });

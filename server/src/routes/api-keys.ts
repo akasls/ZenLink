@@ -11,6 +11,7 @@ import {
   type ApiKeyScope,
 } from '../middleware/auth.js';
 import { recordAuditLog } from '../services/audit-service.js';
+import { revokeClipboardSseConnections } from './clipboard.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_API_KEYS = 50;
@@ -183,6 +184,9 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
       });
 
       const updated = dbHelper.get('SELECT * FROM api_keys WHERE id = ?', [id]);
+      if (!updated?.is_active) {
+        revokeClipboardSseConnections({ apiKeyId: id });
+      }
       return { key: serializeApiKeyRow(updated) };
     }
   );
@@ -207,6 +211,7 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
       }
 
       dbHelper.run('DELETE FROM api_keys WHERE id = ? AND user_id = ?', [id, userId]);
+      revokeClipboardSseConnections({ apiKeyId: id });
       saveDatabase();
 
       recordAuditLog({

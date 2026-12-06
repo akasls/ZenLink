@@ -4,7 +4,7 @@
 
 # ZenLink
 
-**极简、高速、单容器自托管的个人工作台 — 网址导航 · 软件推荐 · 多模型 AI 对话 · Markdown 云笔记 · 多渠道图床 · 待办订阅提醒 · 跨设备闪传 · 浏览器扩展**
+**极简、高速、单容器自托管的个人工作台 — 网址导航 · 多模型 AI 对话 · Markdown 云笔记 · 多渠道图床 · 待办订阅提醒 · 跨设备闪传 · 浏览器扩展**
 
 [![Build Docker Image](https://img.shields.io/github/actions/workflow/status/akasls/ZenLink/docker-build.yml?style=flat-square&label=Docker%20Build&logo=githubactions&logoColor=white)](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml)
 [![Extension Release](https://img.shields.io/github/v/release/akasls/ZenLink?style=flat-square&label=Extension&logo=googlechrome&logoColor=white&color=18181b)](https://github.com/akasls/ZenLink/releases/latest)
@@ -24,7 +24,6 @@
 | 模块 | 亮点说明 |
 | :--- | :--- |
 | 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取、**可配置保留天数的软删回收站**、定期死链巡检与状态筛选、本地毫秒级搜索与 `⌘K` 全局命令面板、Favicon 本地持久化缓存 |
-| 📦 **软件推荐** | 默认 **Windows / iOS / 安卓 / 浏览器插件** 一级菜单与二级分类树（与书签风格一致，支持自定义增删排序）、**AI 智能生成介绍与自动匹配二级分类**、官网/多链接/截图上传、前台卡片拖拽排序与私有分类媒体严格隔离 |
 | 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，四轨模型独立配置，支持 SSE 流式输出、自定义角色、无痕模式、**`@` 挂载我的笔记上下文**与对话内一句话新建待办/提醒 |
 | 📝 **Markdown 云笔记** | 实时双栏编辑、标签/分类归档、本地与 R2 附件存储、**最近 10 版历史快照回滚**、**`[[笔记]]` 站内双链与反向链接**、**统一回收站**与安全短链分享（公开/加密/阅后即焚） |
 | 🖼️ **多渠道极速图床** | 支持本机 / Cloudflare R2 / Telegram Bot / 自定义接口，多渠道冗余与优先级容灾直链（`/api/imgbed/v/:id`），支持分类管理、**软删回收站**、多选批量操作及拖拽/`Ctrl+V` 上传预览 |
@@ -38,7 +37,7 @@
 
 ## 🔌 开放 API 与外部接入
 
-ZenLink 内置细粒度权限控制的开放 RESTful API，可在不暴露管理员登录会话的前提下，将 **书签、云笔记、待办订阅、图床、闪传、软件推荐** 六大模块安全接入 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流：
+ZenLink 内置细粒度权限控制的开放 RESTful API，可在不暴露管理员登录会话的前提下，将 **书签、云笔记、待办订阅、图床、闪传** 五大模块安全接入 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流：
 
 - **完整接口文档与多语言示例**：👉 [**阅读 docs/API.md**](docs/API.md) · [**OpenAPI 3.0 规范 (docs/openapi.json)**](docs/openapi.json)
 - **快速创建密钥**：登录管理员后台 → **系统管理 → 开放 API** → 点击「生成 API Key」，按最小权限勾选所需模块的 `:read` / `:write` 权限与有效期（明文 `zlk_...` 仅展示一次，服务端仅保存不可逆 SHA-256 哈希）。

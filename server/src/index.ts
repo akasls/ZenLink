@@ -35,9 +35,9 @@ import backupRoutes, {
   stopAutoBackupScheduler,
 } from './routes/backup.js';
 import clipboardRoutes from './routes/clipboard.js';
-import softwareRoutes from './routes/software.js';
 import logsRoutes from './routes/logs.js';
 import apiKeysRoutes from './routes/api-keys.js';
+import searchRoutes from './routes/search.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 
@@ -47,12 +47,15 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 await initDatabase();
 const seedResult = seedDatabase();
 
-// 创建 Fastify 实例（收敛可信内网反代 IP，防止伪造 X-Forwarded-For 穿透防爆破限流）
+// 创建 Fastify 实例（收敛可信内网反代 IP，防 Slowloris 慢速连接，同时保留 SSE/AI 流式长连接能力）
 const fastify = Fastify({
   logger: {
     level: process.env.NODE_ENV === 'test' ? 'error' : 'info',
   },
   trustProxy: ['127.0.0.1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1', 'fc00::/7'],
+  connectionTimeout: 15_000,
+  keepAliveTimeout: 65_000,
+  requestTimeout: 0,
 });
 
 import { ZodError } from 'zod';
@@ -255,9 +258,9 @@ await fastify.register(imgbedRoutes);
 await fastify.register(reminderRoutes);
 await fastify.register(backupRoutes);
 await fastify.register(clipboardRoutes);
-await fastify.register(softwareRoutes);
 await fastify.register(logsRoutes);
 await fastify.register(apiKeysRoutes);
+await fastify.register(searchRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')

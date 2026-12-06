@@ -40,6 +40,11 @@ export interface NotifySettings {
   bark_group: string;
   bark_sound: string;
   public_base_url: string;
+  daily_digest_enabled: boolean;
+  daily_digest_time: string;
+  weekly_digest_enabled: boolean;
+  weekly_digest_day: number;
+  weekly_digest_time: string;
 }
 
 export interface CreateReminderInput {
@@ -91,6 +96,16 @@ export function maskBarkUrl(rawUrl: string): string {
   }
 }
 
+function normalizeDigestTime(raw: unknown, fallback = '09:00'): string {
+  const s = String(raw || '').trim();
+  return /^([01]\d|2[0-3]):([0-5]\d)$/.test(s) ? s : fallback;
+}
+
+function normalizeDigestDay(raw: unknown, fallback = 1): number {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n <= 6 ? n : fallback;
+}
+
 export function getRawNotifySettings(): NotifySettings {
   const rows = dbHelper.all('SELECT key, value FROM reminder_notify_settings') as Array<{ key: string; value: string }>;
   const map: Record<string, string> = {};
@@ -107,6 +122,11 @@ export function getRawNotifySettings(): NotifySettings {
     bark_group: map.bark_group || 'ZenLink',
     bark_sound: map.bark_sound || '',
     public_base_url: map.public_base_url || '',
+    daily_digest_enabled: map.daily_digest_enabled === 'true',
+    daily_digest_time: normalizeDigestTime(map.daily_digest_time, '09:00'),
+    weekly_digest_enabled: map.weekly_digest_enabled === 'true',
+    weekly_digest_day: normalizeDigestDay(map.weekly_digest_day, 1),
+    weekly_digest_time: normalizeDigestTime(map.weekly_digest_time, '09:00'),
   };
 }
 
@@ -193,6 +213,23 @@ export function saveNotifySettings(input: Partial<NotifySettings>): NotifySettin
     }
   }
 
+  const nextDailyDigestEnabled =
+    input.daily_digest_enabled !== undefined ? Boolean(input.daily_digest_enabled) : prev.daily_digest_enabled;
+  const nextDailyDigestTime =
+    input.daily_digest_time !== undefined
+      ? normalizeDigestTime(input.daily_digest_time, prev.daily_digest_time)
+      : prev.daily_digest_time;
+  const nextWeeklyDigestEnabled =
+    input.weekly_digest_enabled !== undefined ? Boolean(input.weekly_digest_enabled) : prev.weekly_digest_enabled;
+  const nextWeeklyDigestDay =
+    input.weekly_digest_day !== undefined
+      ? normalizeDigestDay(input.weekly_digest_day, prev.weekly_digest_day)
+      : prev.weekly_digest_day;
+  const nextWeeklyDigestTime =
+    input.weekly_digest_time !== undefined
+      ? normalizeDigestTime(input.weekly_digest_time, prev.weekly_digest_time)
+      : prev.weekly_digest_time;
+
   const entries: Array<[string, string]> = [
     ['tg_enabled', nextTgEnabled ? 'true' : 'false'],
     ['tg_bot_token', nextTgToken],
@@ -203,6 +240,11 @@ export function saveNotifySettings(input: Partial<NotifySettings>): NotifySettin
     ['bark_group', nextBarkGroup],
     ['bark_sound', nextBarkSound],
     ['public_base_url', nextPublicBaseUrl],
+    ['daily_digest_enabled', nextDailyDigestEnabled ? 'true' : 'false'],
+    ['daily_digest_time', nextDailyDigestTime],
+    ['weekly_digest_enabled', nextWeeklyDigestEnabled ? 'true' : 'false'],
+    ['weekly_digest_day', String(nextWeeklyDigestDay)],
+    ['weekly_digest_time', nextWeeklyDigestTime],
   ];
 
   dbHelper.transaction(() => {
@@ -1027,14 +1069,225 @@ export async function runReminderScanOnce(): Promise<number> {
   return notifiedCount;
 }
 
+export interface ReminderDigestSummary {
+  mode: 'daily' | 'weekly';
+  title: string;
+  body: string;
+  hasItems: boolean;
+  stats: {
+    overdueCount: number;
+    dueTodosCount: number;
+    upcomingSubsCount: number;
+  };
+}
+
+function getLocalDateParts(now = new Date()): { dateStr: string; hhmm: string; dayOfWeek: number } {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    weekday: 'short',
+  }).formatToParts(now);
+  const pick = (type: string) => parts.find((p) => p.type === type)?.value || '';
+  const wdMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const hh = pick('hour') === '24' ? '00' : pick('hour');
+  return {
+    dateStr: `${pick('year')}-${pick('month')}-${pick('day')}`,
+    hhmm: `${hh}:${pick('minute')}`,
+    dayOfWeek: wdMap[pick('weekday')] ?? now.getDay(),
+  };
+}
+
+export function buildReminderDigestSummary(mode: 'daily' | 'weekly'): ReminderDigestSummary {
+  const rows = dbHelper.all(
+    `SELECT * FROM reminders WHERE status = 'pending' ORDER BY due_at IS NULL ASC, due_at ASC`
+  );
+  const items = rows.map(serializeReminderRow);
+  const nowMs = Date.now();
+  const { dateStr } = getLocalDateParts(new Date(nowMs));
+  const todoHorizonDays = mode === 'daily' ? 1 : 7;
+  const subHorizonDays = mode === 'daily' ? 7 : 30;
+  const todoHorizonMs = nowMs + todoHorizonDays * 86400_000;
+  const subHorizonMs = nowMs + subHorizonDays * 86400_000;
+
+  const overdueTodos: ReminderItem[] = [];
+  const upcomingTodos: ReminderItem[] = [];
+  const upcomingSubs: ReminderItem[] = [];
+
+  for (const item of items) {
+    const dueMs = item.due_at ? new Date(item.due_at).getTime() : NaN;
+    if (item.type === 'todo') {
+      if (Number.isFinite(dueMs)) {
+        if (dueMs < nowMs) overdueTodos.push(item);
+        else if (dueMs <= todoHorizonMs) upcomingTodos.push(item);
+      }
+    } else if (item.type === 'subscription') {
+      if (Number.isFinite(dueMs) && dueMs <= subHorizonMs) {
+        upcomingSubs.push(item);
+      }
+    }
+  }
+
+  const lines: string[] = [];
+  if (overdueTodos.length > 0) {
+    lines.push(`⚠️ 已逾期未完成（${overdueTodos.length}）`);
+    for (const t of overdueTodos.slice(0, 6)) {
+      lines.push(`• ${t.title}（${formatReminderTimeCn(t.due_at)}）`);
+    }
+  }
+  if (upcomingTodos.length > 0) {
+    lines.push(mode === 'daily' ? `📌 今日待办（${upcomingTodos.length}）` : `📌 近 7 天待办（${upcomingTodos.length}）`);
+    for (const t of upcomingTodos.slice(0, 8)) {
+      lines.push(`• ${t.title}（${formatReminderTimeCn(t.due_at)}）`);
+    }
+  }
+  if (upcomingSubs.length > 0) {
+    const currencyTotals = new Map<string, number>();
+    for (const s of upcomingSubs) {
+      if (typeof s.price === 'number' && Number.isFinite(s.price) && s.price > 0) {
+        const cur = String(s.currency || 'CNY').toUpperCase();
+        currencyTotals.set(cur, (currencyTotals.get(cur) || 0) + s.price);
+      }
+    }
+    const costStr = Array.from(currencyTotals.entries())
+      .map(([c, sum]) => `${c} ${Math.round(sum * 100) / 100}`)
+      .join(' + ');
+    lines.push(
+      `💳 近 ${subHorizonDays} 天待续费订阅（${upcomingSubs.length}${costStr ? `，合计约 ${costStr}` : ''}）`
+    );
+    for (const s of upcomingSubs.slice(0, 8)) {
+      const priceTag = typeof s.price === 'number' ? ` · ${s.currency} ${s.price}` : '';
+      lines.push(`• ${s.title}${priceTag}（${formatReminderTimeCn(s.due_at)}）`);
+    }
+  }
+
+  const hasItems = overdueTodos.length + upcomingTodos.length + upcomingSubs.length > 0;
+  if (!hasItems) {
+    lines.push(
+      mode === 'daily'
+        ? '今日暂无到期或逾期待办，近 7 天暂无待续费订阅，祝今天一切顺利！'
+        : '本周暂无待办与近 30 天待续费订阅，账单与日程均已清空。'
+    );
+  }
+
+  const title =
+    mode === 'daily'
+      ? `ZenLink 每日晨报（${dateStr}）`
+      : `ZenLink 每周待办与订阅简报（${dateStr}）`;
+
+  return {
+    mode,
+    title,
+    body: lines.join('\n'),
+    hasItems,
+    stats: {
+      overdueCount: overdueTodos.length,
+      dueTodosCount: upcomingTodos.length,
+      upcomingSubsCount: upcomingSubs.length,
+    },
+  };
+}
+
+export async function dispatchReminderDigest(
+  mode: 'daily' | 'weekly',
+  options: { previewOnly?: boolean } = {}
+): Promise<{
+  summary: ReminderDigestSummary;
+  sent: NotifyChannel[];
+  warnings: string[];
+}> {
+  const summary = buildReminderDigestSummary(mode);
+  if (options.previewOnly) {
+    return { summary, sent: [], warnings: [] };
+  }
+
+  const cfg = getRawNotifySettings();
+  const sent: NotifyChannel[] = [];
+  const warnings: string[] = [];
+
+  if (cfg.tg_enabled) {
+    try {
+      await sendTelegramPush(summary.title, summary.body);
+      sent.push('telegram');
+    } catch (err: any) {
+      warnings.push(`Telegram: ${err?.message || '推送失败'}`);
+    }
+  }
+  if (cfg.bark_enabled) {
+    try {
+      await sendBarkPush(summary.title, summary.body);
+      sent.push('bark');
+    } catch (err: any) {
+      warnings.push(`Bark: ${err?.message || '推送失败'}`);
+    }
+  }
+  if (!cfg.tg_enabled && !cfg.bark_enabled) {
+    warnings.push('尚未启用任何推送渠道（请先开启 Telegram 或 Bark）');
+  }
+
+  recordSystemLog({
+    category: 'push',
+    level: sent.length > 0 ? 'info' : 'warn',
+    action: mode === 'daily' ? 'daily_digest' : 'weekly_digest',
+    title: summary.title,
+    detail: sent.length > 0 ? `已推送至: ${sent.join(', ')}` : warnings.join('；'),
+  });
+
+  return { summary, sent, warnings };
+}
+
+async function checkAndDispatchScheduledDigests(): Promise<void> {
+  const cfg = getRawNotifySettings();
+  if (!cfg.tg_enabled && !cfg.bark_enabled) return;
+  if (!cfg.daily_digest_enabled && !cfg.weekly_digest_enabled) return;
+
+  const { dateStr, hhmm, dayOfWeek } = getLocalDateParts(new Date());
+
+  const getInternalVal = (k: string): string => {
+    const r = dbHelper.get('SELECT value FROM reminder_notify_settings WHERE key = ?', [k]) as
+      | { value?: string }
+      | undefined;
+    return String(r?.value || '');
+  };
+  const setInternalVal = (k: string, v: string) => {
+    dbHelper.run(
+      `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))`,
+      [k, v]
+    );
+    saveDatabase();
+  };
+
+  if (cfg.daily_digest_enabled && hhmm >= cfg.daily_digest_time) {
+    const lastDate = getInternalVal('internal_daily_digest_last_date');
+    if (lastDate !== dateStr) {
+      setInternalVal('internal_daily_digest_last_date', dateStr);
+      await dispatchReminderDigest('daily').catch(() => {});
+    }
+  }
+
+  if (cfg.weekly_digest_enabled && dayOfWeek === cfg.weekly_digest_day && hhmm >= cfg.weekly_digest_time) {
+    const lastWeekDate = getInternalVal('internal_weekly_digest_last_date');
+    if (lastWeekDate !== dateStr) {
+      setInternalVal('internal_weekly_digest_last_date', dateStr);
+      await dispatchReminderDigest('weekly').catch(() => {});
+    }
+  }
+}
+
 export function startReminderScheduler(): void {
   if (schedulerTimer || process.env.NODE_ENV === 'test') return;
-  // 服务启动 10 秒后首次巡检，之后每 60 秒检查一次到期提醒
+  // 服务启动 10 秒后首次巡检，之后每 60 秒检查一次到期提醒与每日/每周简报
   setTimeout(() => {
     runReminderScanOnce().catch(() => {});
+    checkAndDispatchScheduledDigests().catch(() => {});
   }, 10_000);
   schedulerTimer = setInterval(() => {
     runReminderScanOnce().catch(() => {});
+    checkAndDispatchScheduledDigests().catch(() => {});
   }, 60_000);
   if (schedulerTimer.unref) schedulerTimer.unref();
 

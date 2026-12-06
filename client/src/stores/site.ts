@@ -21,10 +21,58 @@ if (typeof document !== 'undefined') {
   } catch {}
 }
 
-export type SidebarModuleKey = 'home' | 'software' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard';
+export interface SearchEngineItem {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export const DEFAULT_SEARCH_ENGINES: SearchEngineItem[] = [
+  { id: 'google', name: '谷歌', url: 'https://www.google.com/search?q=' },
+  { id: 'bing', name: '必应', url: 'https://cn.bing.com/search?q=' },
+  { id: 'github', name: 'GitHub', url: 'https://github.com/search?q=' },
+];
+
+export function isValidSearchEngineUrl(raw: string): boolean {
+  const v = (raw || '').trim();
+  if (!v || v.length > 500 || /[\r\n"'<>]/.test(v) || !/^https?:\/\//i.test(v)) return false;
+  try {
+    const parsed = new URL(v.replace(/\{q\}/g, 'test'));
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeSearchEngines(raw: unknown): SearchEngineItem[] {
+  let list: unknown[] = [];
+  if (Array.isArray(raw)) list = raw;
+  else if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch {}
+  }
+  const seen = new Set<string>();
+  const out: SearchEngineItem[] = [];
+  for (const item of list) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    const url = typeof obj.url === 'string' ? obj.url.trim() : '';
+    if (!/^[a-zA-Z0-9_-]{1,32}$/.test(id) || seen.has(id)) continue;
+    if (!name || name.length > 20 || !isValidSearchEngineUrl(url)) continue;
+    seen.add(id);
+    out.push({ id, name, url });
+    if (out.length >= 10) break;
+  }
+  return out.length > 0 ? out : DEFAULT_SEARCH_ENGINES.map((e) => ({ ...e }));
+}
+
+export type SidebarModuleKey = 'home' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard';
 export const DEFAULT_SIDEBAR_MODULE_ORDER: SidebarModuleKey[] = [
   'home',
-  'software',
   'ai',
   'notes',
   'imgbed',
@@ -59,6 +107,7 @@ export const useSiteStore = defineStore('site', () => {
   const siteDesc = ref(localStorage.getItem('zl_site_desc') || '简洁高效的个人网址导航与知识工作台');
   const siteLogo = ref(localStorage.getItem('zl_site_logo') || '');
   const defaultEngine = ref(localStorage.getItem('zl_default_engine') || 'google');
+  const searchEngines = ref<SearchEngineItem[]>(normalizeSearchEngines(localStorage.getItem('zl_search_engines')));
   const searchBgMode = ref<'dynamic' | 'custom_image'>((localStorage.getItem('zl_search_bg_mode') as any) || 'dynamic');
   const searchBgImage = ref(localStorage.getItem('zl_search_bg_image') || '');
   const enableAi = ref(localStorage.getItem('zl_enable_ai') !== 'false');
@@ -66,7 +115,6 @@ export const useSiteStore = defineStore('site', () => {
   const enableImgbed = ref(localStorage.getItem('zl_enable_imgbed') !== 'false');
   const enableReminders = ref(localStorage.getItem('zl_enable_reminders') !== 'false');
   const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
-  const enableSoftware = ref(localStorage.getItem('zl_enable_software') !== 'false');
   const sidebarModuleOrder = ref<SidebarModuleKey[]>(
     normalizeSidebarOrder(localStorage.getItem('zl_sidebar_module_order'))
   );
@@ -176,6 +224,10 @@ export const useSiteStore = defineStore('site', () => {
           defaultEngine.value = data.settings.default_engine;
           localStorage.setItem('zl_default_engine', data.settings.default_engine);
         }
+        if (data.settings.search_engines !== undefined) {
+          searchEngines.value = normalizeSearchEngines(data.settings.search_engines);
+          localStorage.setItem('zl_search_engines', JSON.stringify(searchEngines.value));
+        }
         if (data.settings.search_bg_mode) {
           searchBgMode.value = data.settings.search_bg_mode as any;
           localStorage.setItem('zl_search_bg_mode', data.settings.search_bg_mode);
@@ -204,10 +256,6 @@ export const useSiteStore = defineStore('site', () => {
           enableClipboard.value = String(data.settings.enable_clipboard) !== 'false';
           localStorage.setItem('zl_enable_clipboard', String(enableClipboard.value));
         }
-        if (data.settings.enable_software !== undefined) {
-          enableSoftware.value = String(data.settings.enable_software) !== 'false';
-          localStorage.setItem('zl_enable_software', String(enableSoftware.value));
-        }
         if (data.settings.sidebar_module_order !== undefined) {
           sidebarModuleOrder.value = normalizeSidebarOrder(data.settings.sidebar_module_order);
           localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
@@ -233,6 +281,7 @@ export const useSiteStore = defineStore('site', () => {
     site_desc: string;
     site_logo?: string;
     default_engine?: string;
+    search_engines?: SearchEngineItem[];
     search_bg_mode?: string;
     search_bg_image?: string;
     enable_ai?: boolean;
@@ -240,7 +289,6 @@ export const useSiteStore = defineStore('site', () => {
     enable_imgbed?: boolean;
     enable_reminders?: boolean;
     enable_clipboard?: boolean;
-    enable_software?: boolean;
     sidebar_module_order?: SidebarModuleKey[];
     trash_retention_days?: number;
   }) {
@@ -255,6 +303,10 @@ export const useSiteStore = defineStore('site', () => {
 
     if (data.site_logo !== undefined) {
       setSiteLogo(data.site_logo);
+    }
+    if (data.search_engines !== undefined) {
+      searchEngines.value = normalizeSearchEngines(data.search_engines);
+      localStorage.setItem('zl_search_engines', JSON.stringify(searchEngines.value));
     }
     if (data.search_bg_mode) {
       searchBgMode.value = data.search_bg_mode as any;
@@ -284,10 +336,6 @@ export const useSiteStore = defineStore('site', () => {
       enableClipboard.value = data.enable_clipboard;
       localStorage.setItem('zl_enable_clipboard', String(data.enable_clipboard));
     }
-    if (data.enable_software !== undefined) {
-      enableSoftware.value = data.enable_software;
-      localStorage.setItem('zl_enable_software', String(data.enable_software));
-    }
     if (data.sidebar_module_order !== undefined) {
       sidebarModuleOrder.value = normalizeSidebarOrder(data.sidebar_module_order);
       localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
@@ -307,7 +355,6 @@ export const useSiteStore = defineStore('site', () => {
     enableImgbed,
     enableReminders,
     enableClipboard,
-    enableSoftware,
     sidebarModuleOrder,
     trashRetentionDays,
     preferredLoginMethod,
@@ -316,6 +363,7 @@ export const useSiteStore = defineStore('site', () => {
     siteDesc,
     siteLogo,
     defaultEngine,
+    searchEngines,
     searchBgMode,
     searchBgImage,
     fetchSettings,

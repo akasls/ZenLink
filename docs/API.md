@@ -1,6 +1,6 @@
 # ZenLink 开放 API 接入文档
 
-ZenLink 提供基于细粒度权限控制的开放 RESTful API，支持使用独立 **API Key** 对 **书签、云笔记、待办订阅、图床、闪传、软件推荐** 六大模块执行读取、新增、修改与删除操作，适用于 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流集成。
+ZenLink 提供基于细粒度权限控制的开放 RESTful API，支持使用独立 **API Key** 对 **书签、云笔记、待办订阅、图床、闪传** 五大模块执行读取、新增、修改与删除操作，适用于 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流集成。
 
 > **OpenAPI 3.0 规范文件**：可直接导入 Postman / Apifox / Insomnia 或 AI Agent 工具调用 → [`docs/openapi.json`](./openapi.json)
 
@@ -46,11 +46,9 @@ X-API-Key: zlk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 | `reminders:read` | `GET` / `HEAD` | `/api/reminders*`（不含通知渠道密钥与 ICS 令牌） |
 | `reminders:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/reminders*`（不含通知渠道密钥与 ICS 令牌） |
 | `imgbed:read` | `GET` / `HEAD` | `/api/imgbed/items*`、`/api/imgbed/categories*`、`/api/imgbed/trash` |
-| `imgbed:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/imgbed/upload`、`/api/imgbed/items*`、`/api/imgbed/categories*`、`/api/imgbed/trash` |
-| `clipboard:read` | `GET` / `HEAD` | `/api/clipboard`、`/api/clipboard/trash`、`/api/clipboard/file/:id`、`/api/clipboard/asset/:key` |
-| `clipboard:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/clipboard*`（发送、上传附件、编辑、分享、删除） |
-| `software:read` | `GET` / `HEAD` | `/api/software`、`/api/software/:id`、`/api/software/categories`、`/api/software/media/:file` |
-| `software:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/software*`（增删改、分类、图片上传、AI 生成介绍） |
+| `imgbed:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/imgbed/upload`、`/api/imgbed/transfer-url`、`/api/imgbed/items*`、`/api/imgbed/categories*`、`/api/imgbed/trash` |
+| `clipboard:read` | `GET` / `HEAD` | `/api/clipboard`、`/api/clipboard/events`、`/api/clipboard/trash`、`/api/clipboard/file/:id`、`/api/clipboard/asset/:key` |
+| `clipboard:write` | `POST` / `PUT` / `PATCH` / `DELETE` | `/api/clipboard*`（发送、上传附件、二维码生成、编辑、分享、删除） |
 
 ---
 
@@ -68,7 +66,7 @@ X-API-Key: zlk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 ---
 
-## 5. 六大模块接口速查与示例
+## 5. 五大模块接口速查与示例
 
 下文示例均以环境变量表示：
 
@@ -120,6 +118,7 @@ curl -X PUT "$ZENLINK_URL/api/bookmarks/12" \
 | 读取笔记列表 | `GET /api/notes?categoryId=&tag=&search=` | 支持按分类、标签与关键词过滤 |
 | 读取笔记分类 | `GET /api/note-categories` | 返回全部笔记分类 |
 | 新建笔记 | `POST /api/notes` | JSON: `{ title, content, categoryId?, tags?, isPinned? }` |
+| 批量导入 Markdown | `POST /api/notes/import-markdown` | JSON: `{ categoryId?, files: [{ filename, content }] }`（自动解析 Frontmatter 标题与标签，单次最多 100 篇） |
 | 修改笔记 | `PUT /api/notes/:id` | 自动保留最近 10 版历史快照 |
 | 软删除笔记 | `DELETE /api/notes/:id` | 移入回收站并吊销外链分享 |
 
@@ -142,8 +141,10 @@ curl -X POST "$ZENLINK_URL/api/notes" \
 
 | 操作 | 方法与路径 | 说明 |
 | :--- | :--- | :--- |
-| 读取待办列表 | `GET /api/reminders?filter=upcoming\|todo\|subscription\|completed&search=` | 返回 `items` 与统计 `stats` |
+| 读取待办列表 | `GET /api/reminders?filter=upcoming\|todo\|subscription\|completed&search=` | 返回 `reminders` 与多币种账单统计 `stats` |
 | 新建待办/订阅 | `POST /api/reminders` | JSON: `{ type: "todo"\|"subscription", title, notes?, priority?, due_at?, advance_days?, billing_cycle?, price?, currency?, auto_renew?, notify_channels? }` |
+| 自然语言快捷新建 | `POST /api/reminders/quick` | JSON: `{ text, type?: "todo"\|"subscription" }`，自动识别时间与费用 |
+| 读取/覆盖/刷新汇率 | `GET` / `PUT /api/reminders/fx-rates`、`POST /api/reminders/fx-rates/refresh` | 管理多币种订阅折算 CNY 的自定义汇率与参考汇率同步 |
 | 修改待办/订阅 | `PUT /api/reminders/:id` | 支持修改标题、时间、状态 (`pending` / `completed`) 等 |
 | 删除待办/订阅 | `DELETE /api/reminders/:id` | 永久删除 |
 
@@ -170,6 +171,7 @@ curl -X POST "$ZENLINK_URL/api/reminders" \
 | 读取图片列表 | `GET /api/imgbed/items?categoryId=&search=&limit=50&offset=0` | 返回 `items` 与 `total` |
 | 读取图片分类 | `GET /api/imgbed/categories` | 返回分类及计数 |
 | 上传图片/视频 | `POST /api/imgbed/upload` | `multipart/form-data`，字段 `file`（可选 `categoryId`） |
+| 批量外链安全转存 | `POST /api/imgbed/transfer-url` | JSON: `{ urls: string[], referer?, profileId?, categoryId? }`，内置 SSRF 隔离与图片魔数校验（单次最多 20 张） |
 | 修改图片分类 | `PUT /api/imgbed/items/:id` | JSON: `{ categoryId: number \| null }` |
 | 软删除图片 | `DELETE /api/imgbed/items/:id` | 移入图床回收站 |
 
@@ -193,6 +195,8 @@ curl -X PUT "$ZENLINK_URL/api/imgbed/items/<ITEM_UUID>" \
 | 操作 | 方法与路径 | 说明 |
 | :--- | :--- | :--- |
 | 读取闪传列表 | `GET /api/clipboard?search=` | 返回未过期的全部活跃闪传 |
+| 实时同步事件流 (SSE) | `GET /api/clipboard/events` | `text/event-stream`，跨设备新增/修改/删除闪传时秒级推送 `change` 事件 |
+| 生成本地二维码 | `POST /api/clipboard/qr` | JSON: `{ text }`（1~1500 字符），返回 PNG base64 `{ dataUrl }` |
 | 发送文本/图文混排 | `POST /api/clipboard` | JSON: `{ content, ttlMinutes?, isPinned?, attachments? }`（`ttlMinutes=0` 为永久） |
 | 上传混排附件 | `POST /api/clipboard/upload-asset` | `multipart/form-data` 字段 `file`，返回 `asset` 对象可传入 `POST /api/clipboard` 的 `attachments` |
 | 编辑闪传/修改到期日 | `PUT /api/clipboard/:id` | JSON: `{ content?, isPinned?, ttlMinutes?, expiresAt?, attachments? }` |
@@ -212,33 +216,6 @@ curl -X PUT "$ZENLINK_URL/api/clipboard/<CLIP_UUID>" \
   -H "Authorization: Bearer $ZENLINK_KEY" \
   -H "Content-Type: application/json" \
   -d '{"expiresAt": null}'
-```
-
----
-
-### 5.6 软件推荐 (`software:read` / `software:write`)
-
-| 操作 | 方法与路径 | 说明 |
-| :--- | :--- | :--- |
-| 读取软件推荐列表 | `GET /api/software?platform=&categoryId=&q=` | `platform` 可选 `pc` / `ios` / `android` / `extension` |
-| 读取推荐分类树 | `GET /api/software/categories` | 返回一级与二级分类 |
-| AI 智能分析软件 | `POST /api/software/ai-analyze` | JSON: `{ name?, url? }`，自动生成介绍、标签并匹配分类 |
-| 添加软件推荐 | `POST /api/software` | JSON: `{ name, summary?, description?, platforms, categoryId?, url?, icon?, links?, images?, tags?, isPrivate? }` |
-| 修改软件推荐 | `PUT /api/software/:id` | JSON 局部更新 |
-| 删除软件推荐 | `DELETE /api/software/:id` | 删除条目 |
-
-```bash
-# 新增一条软件推荐
-curl -X POST "$ZENLINK_URL/api/software" \
-  -H "Authorization: Bearer $ZENLINK_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "name": "Everything",
-    "summary": "Windows 下极速本地文件搜索引擎，毫秒级实时检索全盘文件",
-    "platforms": ["pc"],
-    "url": "https://www.voidtools.com/",
-    "tags": ["免费", "效率", "搜索"]
-  }'
 ```
 
 ---

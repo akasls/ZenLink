@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import type Sortable from 'sortablejs';
-import BookmarkCard, { type Bookmark } from './BookmarkCard.vue';
+import BookmarkCard, { type Bookmark, type BookmarkDensity } from './BookmarkCard.vue';
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -11,7 +11,16 @@ import {
 } from '@/components/ui/context-menu';
 import { Copy, Pencil, Trash2 } from 'lucide-vue-next';
 
-const props = defineProps<{ bookmarks: Bookmark[]; isLoggedIn: boolean; }>();
+const props = withDefaults(
+  defineProps<{
+    bookmarks: Bookmark[];
+    isLoggedIn: boolean;
+    density?: BookmarkDensity;
+  }>(),
+  {
+    density: 'comfortable',
+  }
+);
 const emit = defineEmits<{
   copy: [bookmark: Bookmark];
   edit: [bookmark: Bookmark];
@@ -85,12 +94,22 @@ watch(() => props.isLoggedIn, () => nextTick(initSort));
 </script>
 
 <template>
-  <div ref="gridRef" class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2 sm:gap-3 md:gap-3.5">
+  <div
+    ref="gridRef"
+    :class="
+      density === 'list'
+        ? 'grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2'
+        : density === 'compact'
+          ? 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2 sm:gap-3'
+          : 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))] gap-x-3 gap-y-3 sm:gap-x-7 sm:gap-y-5'
+    "
+  >
     <template v-if="isLoggedIn">
       <ContextMenu v-for="bm in bookmarks" :key="bm.id">
         <ContextMenuTrigger as-child>
           <BookmarkCard
             :bookmark="bm"
+            :density="density"
             @click="open(bm)"
             @open-current="openInCurrent(bm)"
           />
@@ -121,6 +140,7 @@ watch(() => props.isLoggedIn, () => nextTick(initSort));
         v-for="bm in bookmarks"
         :key="bm.id"
         :bookmark="bm"
+        :density="density"
         @click="open(bm)"
         @open-current="openInCurrent(bm)"
       />
