@@ -13,6 +13,7 @@ import {
 } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { bumpCacheVersion } from '../utils/cache.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -70,8 +71,9 @@ export async function initDatabase(): Promise<void> {
     db = new SQL.Database();
   }
 
-  // 启用外键约束，保证 ON DELETE CASCADE / SET NULL 生效
+  // 启用外键约束与内存临时表，兼顾数据一致性与复杂排序/聚合速度
   db.run('PRAGMA foreign_keys = ON;');
+  db.run('PRAGMA temp_store = MEMORY;');
 
   // 执行建表 SQL
   const schemaPath = existsSync(join(__dirname, 'schema.sql'))
@@ -164,6 +166,8 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE TABLE IF NOT EXISTS drive_shares (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, target_path TEXT NOT NULL, is_dir INTEGER NOT NULL DEFAULT 0, target_name TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', expires_at TEXT DEFAULT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_code ON drive_shares(code);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_created ON drive_shares(created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_expires ON drive_shares(expires_at) WHERE expires_at IS NOT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_ai_conv_proj_status ON ai_conversations(project_id, is_archived, is_pinned DESC, updated_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);
@@ -282,6 +286,19 @@ export function getTrashRetentionDays(): number {
   return 30;
 }
 
+function autoInvalidateCacheForSql(sql: string): void {
+  if (!/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) return;
+  if (/\b(notes|note_categories)\b/i.test(sql)) bumpCacheVersion('notes');
+  if (/\bsnippets\b/i.test(sql)) bumpCacheVersion('snippets');
+  if (/\breminders\b/i.test(sql)) bumpCacheVersion('reminders');
+  if (/\bbookmarks\b/i.test(sql)) bumpCacheVersion('bookmarks');
+  if (/\bcategories\b/i.test(sql)) bumpCacheVersion('categories');
+  if (/\bsystem_settings\b/i.test(sql)) bumpCacheVersion('settings');
+  if (/\bclipboard_items\b/i.test(sql)) bumpCacheVersion('clipboard');
+  if (/\b(image_host_items|image_host_categories|image_host_profiles)\b/i.test(sql)) bumpCacheVersion('imgbed');
+  if (/\b(ai_conversations|ai_projects|ai_messages)\b/i.test(sql)) bumpCacheVersion('ai');
+}
+
 /**
  * 封装常用操作，模拟 better-sqlite3 的同步 API 风格
  */
@@ -316,6 +333,9 @@ export const dbHelper = {
   run(sql: string, params: any[] = []): { changes: number; lastInsertRowid: number } {
     db.run(sql, params);
     const changes = db.getRowsModified();
+    if (changes > 0) {
+      autoInvalidateCacheForSql(sql);
+    }
     let lastInsertRowid = 0;
     if (/^\s*INSERT\b/i.test(sql)) {
       const lastRow = dbHelper.get('SELECT last_insert_rowid() as id');

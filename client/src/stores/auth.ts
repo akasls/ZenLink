@@ -80,6 +80,16 @@ export const useAuthStore = defineStore('auth', () => {
     }
   }
 
+  function applyBootstrappedUser(bootUser: User | null) {
+    if (bootUser) {
+      user.value = bootUser;
+      localStorage.setItem('zenlink_user', JSON.stringify(bootUser));
+    } else if (token.value) {
+      // 本地存有过期/已吊销 token，服务端未识别为有效会话，立即清理本地态
+      clearLocalAuth();
+    }
+  }
+
   async function logout() {
     try {
       await authApi.logout();
@@ -87,5 +97,5 @@ export const useAuthStore = defineStore('auth', () => {
     clearLocalAuth();
   }
 
-  return { user, token, isLoggedIn, login, loginWithPasskey, completeTokenLogin, clearLocalAuth, fetchUser, logout };
+  return { user, token, isLoggedIn, login, loginWithPasskey, completeTokenLogin, clearLocalAuth, fetchUser, applyBootstrappedUser, logout };
 });

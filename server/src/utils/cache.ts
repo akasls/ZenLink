@@ -3,16 +3,33 @@ import crypto from 'crypto';
 /**
  * 轻量内存版本与响应缓存管理（用于 ETag 304 协商缓存及静态 HTML/Manifest 热缓存）
  */
-const versions: Record<string, number> = {
+export type CacheKey =
+  | 'bookmarks'
+  | 'categories'
+  | 'settings'
+  | 'notes'
+  | 'snippets'
+  | 'reminders'
+  | 'clipboard'
+  | 'imgbed'
+  | 'ai';
+
+const versions: Record<CacheKey, number> = {
   bookmarks: 1,
   categories: 1,
   settings: 1,
+  notes: 1,
+  snippets: 1,
+  reminders: 1,
+  clipboard: 1,
+  imgbed: 1,
+  ai: 1,
 };
 
 let renderedIndexCache: { version: number; html: string } | null = null;
 let renderedManifestCache: { version: number; json: string } | null = null;
 
-export function bumpCacheVersion(key: 'bookmarks' | 'categories' | 'settings'): void {
+export function bumpCacheVersion(key: CacheKey): void {
   versions[key] = (versions[key] || 1) + 1;
   if (key === 'settings') {
     renderedIndexCache = null;
@@ -20,11 +37,11 @@ export function bumpCacheVersion(key: 'bookmarks' | 'categories' | 'settings'): 
   }
 }
 
-export function getCacheVersion(key: 'bookmarks' | 'categories' | 'settings'): number {
+export function getCacheVersion(key: CacheKey): number {
   return versions[key] || 1;
 }
 
-export function buildWeakEtag(key: 'bookmarks' | 'categories' | 'settings', scope: string): string {
+export function buildWeakEtag(key: CacheKey, scope: string): string {
   const hash = crypto.createHash('sha1').update(`${key}:${versions[key]}:${scope}`).digest('hex').slice(0, 16);
   return `W/"${hash}"`;
 }

@@ -5107,7 +5107,9 @@ function renderClipboardItems() {
 
   elements.clipboardList.querySelectorAll('.btn-clip-open-web').forEach((btn) => {
     btn.addEventListener('click', () => {
-      chrome.tabs.create({ url: `${state.serverUrl}/clipboard` });
+      if (isSafeHttpUrl(state.serverUrl)) {
+        chrome.tabs.create({ url: `${state.serverUrl}/clipboard` });
+      }
     });
   });
 
@@ -5721,7 +5723,7 @@ function renderDriveEntries(entries, baseDir) {
             body: JSON.stringify({ path: fullPath }),
           });
           const url = resolveDriveFileUrl(res && res.file && res.file.raw_url, true);
-          if (!url) throw new Error('无可用下载链接');
+          if (!url || !isSafeHttpUrl(url)) throw new Error('无可用下载链接');
           chrome.tabs.create({ url });
         } catch (err) {
           showToast(err.message || '获取下载链接失败');

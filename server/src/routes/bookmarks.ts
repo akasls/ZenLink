@@ -57,9 +57,49 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   }
 
   const MAX_DISK_FAVICONS = 5000;
+  const MAX_MEM_FAVICONS = 500;
+  const MAX_MEM_FAVICON_BYTES = 8 * 1024 * 1024;
   const faviconDiskIndex = new Map<string, string>();
   const privateFaviconDiskIndex = new Map<string, string>();
+  const faviconMemCache = new Map<string, { buffer: Buffer; contentType: string; filename: string; etag: string }>();
+  let faviconMemCacheBytes = 0;
   const inFlightFaviconFetches = new Map<string, Promise<{ buffer: Buffer; contentType: string; filename: string }>>();
+
+  function computeFaviconEtag(buffer: Buffer): string {
+    const h = crypto.createHash('sha1').update(buffer).digest('hex').slice(0, 16);
+    return `W/"fav-${h}"`;
+  }
+
+  function getMemFavicon(cacheKey: string) {
+    const hit = faviconMemCache.get(cacheKey);
+    if (!hit) return null;
+    // LRU touch
+    faviconMemCache.delete(cacheKey);
+    faviconMemCache.set(cacheKey, hit);
+    return hit;
+  }
+
+  function setMemFavicon(cacheKey: string, item: { buffer: Buffer; contentType: string; filename: string }) {
+    if (item.buffer.length > 512 * 1024) return;
+    const prev = faviconMemCache.get(cacheKey);
+    if (prev) {
+      faviconMemCacheBytes -= prev.buffer.length;
+      faviconMemCache.delete(cacheKey);
+    }
+    const entry = { ...item, etag: computeFaviconEtag(item.buffer) };
+    while (
+      faviconMemCache.size > 0 &&
+      (faviconMemCache.size >= MAX_MEM_FAVICONS || faviconMemCacheBytes + entry.buffer.length > MAX_MEM_FAVICON_BYTES)
+    ) {
+      const oldestKey = faviconMemCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldestVal = faviconMemCache.get(oldestKey);
+      if (oldestVal) faviconMemCacheBytes -= oldestVal.buffer.length;
+      faviconMemCache.delete(oldestKey);
+    }
+    faviconMemCache.set(cacheKey, entry);
+    faviconMemCacheBytes += entry.buffer.length;
+  }
 
   // 启动时扫描一次磁盘缓存目录建立 O(1) 内存索引，避免每次未命中串行探测文件系统
   try {
@@ -158,7 +198,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return cachedPublicIndex;
   }
 
-  async function getDiskFavicon(key: string, isPrivateScope = false): Promise<{ buffer: Buffer; contentType: string; filename: string } | null> {
+  async function getDiskFavicon(key: string, isPrivateScope = false): Promise<{ buffer: Buffer; contentType: string; filename: string; etag: string } | null> {
+    const memKey = `${isPrivateScope ? 'priv' : 'pub'}:${key}`;
+    const memHit = getMemFavicon(memKey);
+    if (memHit) return memHit;
+
     const targetDir = isPrivateScope ? PRIVATE_FAVICON_DIR : FAVICON_DIR;
     const targetIndex = isPrivateScope ? privateFaviconDiskIndex : faviconDiskIndex;
     const indexedFilename = targetIndex.get(key);
@@ -168,7 +212,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         const buffer = await fsPromises.readFile(filePath);
         if (buffer.length > 0) {
           const ext = indexedFilename.slice(indexedFilename.lastIndexOf('.'));
-          return { buffer, contentType: contentTypeFromExt(ext), filename: indexedFilename };
+          const item = { buffer, contentType: contentTypeFromExt(ext), filename: indexedFilename };
+          setMemFavicon(memKey, item);
+          return { ...item, etag: computeFaviconEtag(buffer) };
         }
       } catch {
         targetIndex.delete(key);
@@ -194,6 +240,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       const filePath = join(targetDir, filename);
       await fsPromises.writeFile(filePath, buffer);
       targetIndex.set(key, filename);
+      setMemFavicon(`${isPrivateScope ? 'priv' : 'pub'}:${key}`, { buffer, contentType, filename });
       return isPrivateScope ? '' : `/api/favicon/${filename}`;
     } catch {
       return '';
@@ -364,15 +411,37 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       return reply.status(404).send({ error: 'Favicon not found' });
     }
 
+    const memKey = `pub:${fileKey}`;
+    const memHit = getMemFavicon(memKey);
+    const cacheCtrl = authedUser && !publicIdx.publicFaviconKeys.has(fileKey)
+      ? 'private, max-age=86400'
+      : 'public, max-age=86400, must-revalidate';
+
+    if (memHit && memHit.filename === safeName) {
+      reply.header('ETag', memHit.etag).header('Cache-Control', cacheCtrl);
+      if (request.headers['if-none-match'] === memHit.etag) {
+        return reply.status(304).send();
+      }
+      return reply
+        .header('Content-Type', memHit.contentType)
+        .header('Content-Security-Policy', memHit.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
+        .send(memHit.buffer);
+    }
+
     const filePath = join(FAVICON_DIR, safeName);
     try {
       const buffer = await fsPromises.readFile(filePath);
       const ext = safeName.split('.').pop()?.toLowerCase() || 'png';
       const contentType = contentTypeFromExt(ext);
+      const etag = computeFaviconEtag(buffer);
+      setMemFavicon(memKey, { buffer, contentType, filename: safeName });
 
+      reply.header('ETag', etag).header('Cache-Control', cacheCtrl);
+      if (request.headers['if-none-match'] === etag) {
+        return reply.status(304).send();
+      }
       return reply
         .header('Content-Type', contentType)
-        .header('Cache-Control', authedUser && !publicIdx.publicFaviconKeys.has(fileKey) ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')
         .header('Content-Security-Policy', contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
         .send(buffer);
     } catch {
@@ -422,19 +491,30 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const isPrivateScope = Boolean(authedUser && (!isPublicHost || (effectiveCustomIcon && !isAllowedPublicIcon)));
     const key = getFaviconKey(targetUrl, domain, effectiveCustomIcon);
 
-    // 3. 优先从对应隔离域磁盘读取（O(1) 索引，0 外部请求，不计入频控）
+    // 3. 优先从对应隔离域内存/磁盘缓存读取（O(1) 命中 + ETag 304 协商，0 外部请求，不计入频控）
     const diskCached = await getDiskFavicon(key, isPrivateScope);
     if (diskCached) {
+      reply
+        .header('ETag', diskCached.etag)
+        .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate');
+      if (request.headers['if-none-match'] === diskCached.etag) {
+        return reply.status(304).send();
+      }
       return reply
         .header('Content-Type', diskCached.contentType)
-        .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')
         .header('Content-Security-Policy', diskCached.contentType.includes('svg') ? "default-src 'none'; style-src 'unsafe-inline'" : "default-src 'none'")
         .send(diskCached.buffer);
     }
 
-    // 4. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次）
+    // 4. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次，带容量保护防内存增长）
     const clientIp = request.ip || 'unknown';
     const now = Date.now();
+    if (faviconRateLimitMap.size > 2000) {
+      for (const [k, v] of faviconRateLimitMap.entries()) {
+        if (v.resetAt <= now) faviconRateLimitMap.delete(k);
+      }
+      if (faviconRateLimitMap.size > 2000) faviconRateLimitMap.clear();
+    }
     const rate = faviconRateLimitMap.get(clientIp);
     if (rate && rate.resetAt > now) {
       if (rate.count >= 60) {

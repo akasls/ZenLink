@@ -8,7 +8,7 @@ import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/i
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
-import { bumpCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 if (!existsSync(IMGBED_DIR)) {
@@ -272,6 +272,32 @@ function checkTransferRateLimit(actorKey: string, limit = 20): boolean {
 // 外部渠道可达性短 TTL 健康缓存 + 并发去重（健康 60s / 失败 15s，避免每张图重复发 HEAD 探测）
 const reachabilityCache = new Map<string, { alive: boolean; expiresAt: number }>();
 const reachabilityInflight = new Map<string, Promise<boolean>>();
+
+const imgbedCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of tgFilePathCache.entries()) {
+    if (v.expiresAt <= now) tgFilePathCache.delete(k);
+  }
+  while (tgFilePathCache.size > 500) {
+    const oldest = tgFilePathCache.keys().next().value;
+    if (!oldest) break;
+    tgFilePathCache.delete(oldest);
+  }
+  for (const [k, v] of reachabilityCache.entries()) {
+    if (v.expiresAt <= now) reachabilityCache.delete(k);
+  }
+  while (reachabilityCache.size > 200) {
+    const oldest = reachabilityCache.keys().next().value;
+    if (!oldest) break;
+    reachabilityCache.delete(oldest);
+  }
+  for (const store of [publicUploadRateLimitMap, transferRateMap]) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
+  }
+}, 60_000);
+imgbedCleanupTimer.unref();
 
 function isMaskedValue(val: unknown): boolean {
   if (typeof val !== 'string') return false;
@@ -1293,7 +1319,12 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return expired.length;
   }
 
-  fastify.get('/api/imgbed/categories', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/imgbed/categories', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const etag = buildWeakEtag('imgbed', 'categories');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const categories = dbHelper.all(
       `SELECT c.id, c.name, c.sort_order, c.created_at,
               COUNT(i.id) as count
@@ -1712,7 +1743,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     });
   });
 
-  fastify.get('/api/imgbed/items', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+  fastify.get('/api/imgbed/items', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const q = (request.query || {}) as {
       categoryId?: string;
       provider?: string;
@@ -1722,6 +1753,12 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     };
     const limit = Math.min(Math.max(parseInt(q.limit || '80', 10) || 80, 1), 200);
     const offset = Math.max(parseInt(q.offset || '0', 10) || 0, 0);
+
+    const etag = buildWeakEtag('imgbed', `items:${q.categoryId || ''}:${q.provider || ''}:${q.search || ''}:${limit}:${offset}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     const conditions: string[] = ['i.deleted_at IS NULL'];
     const params: any[] = [];

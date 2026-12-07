@@ -3,7 +3,7 @@ import { ref, reactive, computed, defineAsyncComponent, onMounted, onUnmounted, 
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
-import { bookmarkApi, categoryApi } from '@/api';
+import { bookmarkApi, categoryApi, bootstrapApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import {
@@ -537,32 +537,36 @@ function getSectionBookmarks(topCatId: number) {
   return sectionBookmarksMap.value.get(topCatId) || EMPTY_LIST;
 }
 
+function applyCategories(list: any[]) {
+  categories.value = list;
+  const subMap = new Map<number, any[]>();
+  for (const c of list) {
+    if (c.parent_id) {
+      let arr = subMap.get(c.parent_id);
+      if (!arr) {
+        arr = [];
+        subMap.set(c.parent_id, arr);
+      }
+      arr.push(c);
+    }
+  }
+  for (const top of list) {
+    if (top.parent_id) continue;
+    const subs = subMap.get(top.id);
+    if (subs && subs.length > 0) {
+      if (!activeSubCategory.value[top.id]) {
+        activeSubCategory.value[top.id] = subs[0].id;
+      }
+    } else {
+      activeSubCategory.value[top.id] = null;
+    }
+  }
+}
+
 async function loadCategories() {
   try {
     const { data } = await categoryApi.getAll();
-    categories.value = data.categories;
-    const subMap = new Map<number, any[]>();
-    for (const c of data.categories) {
-      if (c.parent_id) {
-        let arr = subMap.get(c.parent_id);
-        if (!arr) {
-          arr = [];
-          subMap.set(c.parent_id, arr);
-        }
-        arr.push(c);
-      }
-    }
-    for (const top of data.categories) {
-      if (top.parent_id) continue;
-      const subs = subMap.get(top.id);
-      if (subs && subs.length > 0) {
-        if (!activeSubCategory.value[top.id]) {
-          activeSubCategory.value[top.id] = subs[0].id;
-        }
-      } else {
-        activeSubCategory.value[top.id] = null;
-      }
-    }
+    applyCategories(data.categories || []);
   } catch (e) {
     console.error(e);
   }
@@ -698,11 +702,20 @@ function updateBackToTopVisibility() {
   showBackToTop.value = false;
 }
 
+let scrollRafId: number | null = null;
+function scheduleScrollCheck() {
+  if (scrollRafId !== null || typeof window === 'undefined') return;
+  scrollRafId = window.requestAnimationFrame(() => {
+    scrollRafId = null;
+    if (currentView.value) {
+      viewScrollPositions[currentView.value] = window.scrollY;
+    }
+    updateBackToTopVisibility();
+  });
+}
+
 function onScroll() {
-  if (currentView.value && typeof window !== 'undefined') {
-    viewScrollPositions[currentView.value] = window.scrollY;
-  }
-  updateBackToTopVisibility();
+  scheduleScrollCheck();
 }
 
 function onCaptureScroll(e: Event) {
@@ -712,7 +725,7 @@ function onCaptureScroll(e: Event) {
   }
   const target = e.target;
   if (!target || target === document || target === window) {
-    updateBackToTopVisibility();
+    scheduleScrollCheck();
     return;
   }
   if (!(target instanceof HTMLElement)) return;
@@ -725,8 +738,7 @@ function onCaptureScroll(e: Event) {
     return;
   }
   activeInnerScrollEl = target;
-  const threshold = Math.max(target.clientHeight, 360);
-  showBackToTop.value = target.scrollTop > threshold;
+  scheduleScrollCheck();
 }
 
 function scrollToTop() {
@@ -738,16 +750,29 @@ function scrollToTop() {
   }
 }
 
-onMounted(() => {
-  Promise.all([loadCategories(), loadBookmarks(true)]);
+onMounted(async () => {
   window.addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('scroll', onCaptureScroll, { passive: true, capture: true });
   window.addEventListener('resize', updateBackToTopVisibility, { passive: true });
   window.addEventListener('keydown', handleGlobalShortcuts);
   onScroll();
+
+  loading.value = bookmarks.value.length === 0;
+  const boot = await bootstrapApi.getInitialShared();
+  if (boot && Array.isArray(boot.categories) && Array.isArray(boot.bookmarks)) {
+    applyCategories(boot.categories);
+    bookmarks.value = boot.bookmarks;
+    loading.value = false;
+  } else {
+    await Promise.all([loadCategories(), loadBookmarks(true)]);
+  }
 });
 
 onUnmounted(() => {
+  if (scrollRafId !== null) {
+    cancelAnimationFrame(scrollRafId);
+    scrollRafId = null;
+  }
   window.removeEventListener('scroll', onScroll);
   document.removeEventListener('scroll', onCaptureScroll, true);
   window.removeEventListener('resize', updateBackToTopVisibility);

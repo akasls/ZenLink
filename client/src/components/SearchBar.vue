@@ -55,14 +55,13 @@ watch(
 );
 
 watch(
-  searchEngines,
-  (list) => {
-    if (!list.some((e) => e.id === selectedEngineId.value)) {
+  () => searchEngines.value.map((e) => e.id).join(','),
+  () => {
+    if (!searchEngines.value.some((e) => e.id === selectedEngineId.value)) {
       const fallback = findEngine(siteStore.defaultEngine);
       selectedEngineId.value = fallback.id;
     }
-  },
-  { deep: true }
+  }
 );
 
 const searchPlaceholder = computed(() => {
@@ -140,8 +139,13 @@ let resizeObserver: ResizeObserver | null = null;
 let intersectObserver: IntersectionObserver | null = null;
 let isInViewport = true;
 
+const prefersReducedMotion =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    : false;
+
 function shouldAnimateFx(): boolean {
-  return !useCustomBg.value && props.active && isInViewport && !document.hidden;
+  return !prefersReducedMotion && !useCustomBg.value && props.active && isInViewport && !document.hidden;
 }
 
 interface DotColor {

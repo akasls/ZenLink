@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted } from 'vue';
+import { bootstrapApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { Toaster } from '@/components/ui/sonner';
@@ -9,8 +10,14 @@ import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue';
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 
-onMounted(() => {
-  Promise.all([authStore.fetchUser(), siteStore.fetchSettings()]);
+onMounted(async () => {
+  const boot = await bootstrapApi.getInitialShared();
+  if (boot) {
+    authStore.applyBootstrappedUser(boot.user as any);
+    siteStore.applySettingsPayload(boot.settings);
+    return;
+  }
+  await Promise.all([authStore.fetchUser(), siteStore.fetchSettings()]);
 });
 </script>
 

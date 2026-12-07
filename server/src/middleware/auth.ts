@@ -40,6 +40,22 @@ const apiKeyFailRateByIp = new Map<string, { count: number; resetAt: number }>()
 const API_KEY_RATE_LIMIT_PER_MIN = 120;
 const API_KEY_FAIL_LIMIT_PER_MIN = 30;
 
+const authCacheCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, ts] of sessionTouchCache.entries()) {
+    if (now - ts > 120_000) sessionTouchCache.delete(k);
+  }
+  for (const [k, ts] of apiKeyTouchCache.entries()) {
+    if (now - ts > 120_000) apiKeyTouchCache.delete(k);
+  }
+  for (const store of [apiKeyRateWindow, apiKeyFailRateByIp]) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
+  }
+}, 60_000);
+authCacheCleanupTimer.unref();
+
 function checkWindowRate(
   store: Map<string, { count: number; resetAt: number }>,
   key: string,

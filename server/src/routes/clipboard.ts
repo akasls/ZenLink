@@ -7,6 +7,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { resolve, extname } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { buildWeakEtag } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { saveClipboardAsset, openClipboardAssetStream, deleteClipboardAsset } from '../utils/s3.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
@@ -368,6 +369,16 @@ const publicGetAttemptsByIp = new Map<string, { count: number; resetAt: number }
 const verifyAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
 const verifyAttemptsByCode = new Map<string, { count: number; resetAt: number }>();
 
+const clipboardRateCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const store of [publicGetAttemptsByIp, verifyAttemptsByIp, verifyAttemptsByCode]) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
+  }
+}, 60_000);
+clipboardRateCleanupTimer.unref();
+
 function checkBoundedRateLimit(
   store: Map<string, { count: number; resetAt: number }>,
   key: string,
@@ -557,15 +568,22 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     }
   });
 
-  // 1. 获取云剪贴板有效列表（自动先清理过期项）
-  fastify.get('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
+  // 1. 获取云剪贴板有效列表（自动先清理过期项 + 版本化 ETag 304 协商缓存）
+  fastify.get('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredClipboardItems();
     const q = (request.query || {}) as { type?: string; search?: string };
+    const search = String(q.search || '').trim().toLowerCase();
+    const typeFilter = q.type === 'text' || q.type === 'image' || q.type === 'file' ? q.type : 'all';
+
+    const etag = buildWeakEtag('clipboard', `${typeFilter}:${search}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
+
     const rows = dbHelper.all(
       'SELECT * FROM clipboard_items WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC'
     );
-    const search = String(q.search || '').trim().toLowerCase();
-    const typeFilter = q.type === 'text' || q.type === 'image' || q.type === 'file' ? q.type : 'all';
 
     const items = rows
       .map((r) => serializeClipboardRow(r))

@@ -6,6 +6,9 @@ services:
       dockerfile: Dockerfile
     container_name: zenlink
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
     ports:
       - "3000:3000"
     environment:

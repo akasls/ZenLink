@@ -4,6 +4,7 @@ import crypto from 'crypto';
 import { promisify } from 'util';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
+import { buildWeakEtag } from '../utils/cache.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
@@ -164,13 +165,20 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   // 获取所有笔记 (支持根据 tag 筛选、search 检索与 summary 轻量模式)
-  fastify.get('/api/notes', { preHandler: [authenticate] }, async (request) => {
+  fastify.get('/api/notes', { preHandler: [authenticate] }, async (request, reply) => {
     const { categoryId, tag, search, summary } = request.query as {
       categoryId?: string;
       tag?: string;
       search?: string;
       summary?: string;
     };
+
+    const scope = `${categoryId || ''}:${tag || ''}:${search || ''}:${summary || ''}`;
+    const etag = buildWeakEtag('notes', scope);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     const selectCols = summary === '1'
       ? 'id, title, substr(content, 1, 240) as content, category_id, is_pinned, sort_order, tags, COALESCE(is_encrypted, 0) as is_encrypted, created_at, updated_at'

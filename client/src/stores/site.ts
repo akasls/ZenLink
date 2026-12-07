@@ -224,10 +224,10 @@ export const useSiteStore = defineStore('site', () => {
     updateFavicon();
   }
 
-  async function fetchSettings() {
-    try {
-      const { data } = await settingsApi.get();
-      if (data && data.settings) {
+  function applySettingsPayload(s: Record<string, any> | null | undefined) {
+    if (!s) return;
+    const data = { settings: s };
+    if (data && data.settings) {
         if (data.settings.site_name) {
           siteName.value = data.settings.site_name;
           localStorage.setItem('zl_site_name', data.settings.site_name);
@@ -329,7 +329,13 @@ export const useSiteStore = defineStore('site', () => {
           setPreferredLoginMethod(m === 'passkey' || m === 'telegram' ? m : 'password');
         }
         updateDocumentTitle();
-      }
+    }
+  }
+
+  async function fetchSettings() {
+    try {
+      const { data } = await settingsApi.get();
+      applySettingsPayload(data?.settings);
     } catch {}
   }
 
@@ -465,6 +471,7 @@ export const useSiteStore = defineStore('site', () => {
     searchEngines,
     searchBgMode,
     searchBgImage,
+    applySettingsPayload,
     fetchSettings,
     saveSettings,
     setSiteLogo,

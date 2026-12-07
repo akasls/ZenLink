@@ -13,7 +13,7 @@ import {
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { DATA_DIR } from '../db/index.js';
-import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from './meta-scraper.js';
+import { isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from './meta-scraper.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 export type DriveDriverType =
@@ -105,6 +105,9 @@ export interface DriveStreamResult {
   statusCode?: number;
   contentRange?: string;
   acceptRanges?: string;
+  etag?: string;
+  lastModified?: string;
+  notModified?: boolean;
   filename: string;
 }
 
@@ -122,11 +125,40 @@ const SECRET_CONFIG_KEYS = new Set([
 const oauthTokenCache = new Map<string, { token: string; expiresAt: number }>();
 // 云盘路径 -> 远端 folderId / driveId 短期缓存（60s）
 const gdriveIdCache = new Map<string, { id: string; expiresAt: number }>();
+// 远端网盘目录列表短期热缓存（30s TTL，最多 200 条，写操作自动失效）
+const DRIVE_LIST_CACHE_TTL_MS = 30_000;
+const DRIVE_LIST_CACHE_MAX = 200;
+const driveListCache = new Map<string, { result: DriveListResult; expiresAt: number }>();
+
+const driveCacheCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of oauthTokenCache.entries()) {
+    if (v.expiresAt <= now) oauthTokenCache.delete(k);
+  }
+  for (const [k, v] of gdriveIdCache.entries()) {
+    if (v.expiresAt <= now) gdriveIdCache.delete(k);
+  }
+  for (const [k, v] of driveListCache.entries()) {
+    if (v.expiresAt <= now) driveListCache.delete(k);
+  }
+}, 60_000);
+driveCacheCleanupTimer.unref();
+
+export function invalidateDriveListCache(mountId?: string) {
+  if (!mountId) {
+    driveListCache.clear();
+    return;
+  }
+  for (const k of driveListCache.keys()) {
+    if (k.startsWith(`${mountId}:`)) driveListCache.delete(k);
+  }
+}
 
 export function clearDriveCaches(mountId?: string) {
   if (!mountId) {
     oauthTokenCache.clear();
     gdriveIdCache.clear();
+    driveListCache.clear();
     return;
   }
   for (const k of oauthTokenCache.keys()) {
@@ -135,6 +167,7 @@ export function clearDriveCaches(mountId?: string) {
   for (const k of gdriveIdCache.keys()) {
     if (k.startsWith(`${mountId}:`)) gdriveIdCache.delete(k);
   }
+  invalidateDriveListCache(mountId);
 }
 
 export function normalizePosixPath(raw: string): string {
@@ -448,7 +481,7 @@ function buildOneDriveItemPath(cfg: Record<string, any>, subPath: string): strin
 // 3. S3 / Cloudflare R2 / OSS / MinIO
 // =========================================================================
 
-function createDriveS3Client(cfg: Record<string, any>): { client: S3Client; bucket: string; prefix: string; publicDomain: string } {
+async function createDriveS3Client(cfg: Record<string, any>): Promise<{ client: S3Client; bucket: string; prefix: string; publicDomain: string }> {
   const endpoint = String(cfg.endpoint || '').trim().replace(/\/+$/, '');
   const accessKeyId = String(cfg.access_key_id || '').trim();
   const secretAccessKey = String(cfg.secret_access_key || '').trim();
@@ -457,8 +490,9 @@ function createDriveS3Client(cfg: Record<string, any>): { client: S3Client; buck
   const prefix = String(cfg.prefix || '').trim().replace(/^\/+|\/+$/g, '');
   const publicDomain = String(cfg.public_domain || '').trim().replace(/\/+$/, '');
 
-  if (!endpoint || !isSafeUrl(endpoint)) {
-    throw new Error('S3 Endpoint 地址不合法（禁止内网/环回地址）');
+  // 强制异步 DNS 校验，彻底抵御指向内网/环回/云元数据 IP 的 S3 Endpoint DNS Rebinding SSRF
+  if (!endpoint || !isSafeUrl(endpoint) || !(await isSafeUrlAsync(endpoint))) {
+    throw new Error('S3 Endpoint 地址不合法或解析至受保护内网地址（已拦截 SSRF）');
   }
   if (!accessKeyId || !secretAccessKey || !bucket) {
     throw new Error('S3 存储缺少 Access Key、Secret Key 或 Bucket 名称');
@@ -1056,6 +1090,42 @@ export async function driverList(
   opts: { page: number; perPage: number; password?: string; refresh?: boolean }
 ): Promise<DriveListResult> {
   const cleanSub = normalizePosixPath(subPath);
+  const useCache = mount.driver !== 'local' && !opts.refresh && !opts.password;
+  const cacheKey = `${mount.id}:${cleanSub}:${opts.page}:${opts.perPage}`;
+
+  if (useCache) {
+    const cached = driveListCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.result;
+    }
+  } else if (opts.refresh && mount.driver !== 'local') {
+    invalidateDriveListCache(mount.id);
+  }
+
+  const result = await driverListUncached(mount, cfg, cleanSub, opts);
+  if (useCache) {
+    const now = Date.now();
+    if (driveListCache.size >= DRIVE_LIST_CACHE_MAX) {
+      for (const [k, v] of driveListCache.entries()) {
+        if (v.expiresAt <= now) driveListCache.delete(k);
+      }
+      while (driveListCache.size >= DRIVE_LIST_CACHE_MAX) {
+        const oldest = driveListCache.keys().next().value;
+        if (!oldest) break;
+        driveListCache.delete(oldest);
+      }
+    }
+    driveListCache.set(cacheKey, { result, expiresAt: now + DRIVE_LIST_CACHE_TTL_MS });
+  }
+  return result;
+}
+
+async function driverListUncached(
+  mount: DriveMountRow,
+  cfg: Record<string, any>,
+  cleanSub: string,
+  opts: { page: number; perPage: number; password?: string; refresh?: boolean }
+): Promise<DriveListResult> {
 
   if (mount.driver === 'local') {
     const fullDir = await resolveLocalMountPath(mount.id, cfg, cleanSub);
@@ -1144,7 +1214,7 @@ export async function driverList(
   }
 
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const s3Prefix = buildS3Key(prefix, cleanSub, true);
     const res = await client.send(
       new ListObjectsV2Command({
@@ -1452,7 +1522,7 @@ export async function driverGetFile(
   }
 
   if (mount.driver === 's3') {
-    const { client, bucket, prefix, publicDomain } = createDriveS3Client(cfg);
+    const { client, bucket, prefix, publicDomain } = await createDriveS3Client(cfg);
     const key = buildS3Key(prefix, cleanSub, false);
     const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     const rawUrl =
@@ -1618,7 +1688,8 @@ export async function driverFetchStream(
   mount: DriveMountRow,
   cfg: Record<string, any>,
   subPath: string,
-  rangeHeader?: string
+  rangeHeader?: string,
+  ifNoneMatch?: string
 ): Promise<DriveStreamResult> {
   const cleanSub = normalizePosixPath(subPath);
   const filename = posix.basename(cleanSub);
@@ -1628,6 +1699,20 @@ export async function driverFetchStream(
     const st = await fsPromises.stat(full);
     if (!st.isFile()) throw new Error('目标不是文件');
     const mime = guessMimeType(filename);
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    const lastModified = st.mtime.toUTCString();
+    if (!rangeHeader && ifNoneMatch && ifNoneMatch === etag) {
+      return {
+        stream: Buffer.alloc(0),
+        contentType: mime,
+        contentLength: 0,
+        statusCode: 304,
+        etag,
+        lastModified,
+        notModified: true,
+        filename,
+      };
+    }
     if (st.size > 0 && rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader)) {
       const [startStr, endStr] = rangeHeader.replace(/^bytes=/i, '').split('-');
       let start = 0;
@@ -1649,6 +1734,8 @@ export async function driverFetchStream(
           statusCode: 206,
           contentRange: `bytes ${start}-${end}/${st.size}`,
           acceptRanges: 'bytes',
+          etag,
+          lastModified,
           filename,
         };
       }
@@ -1658,6 +1745,8 @@ export async function driverFetchStream(
       contentType: mime,
       contentLength: st.size,
       acceptRanges: 'bytes',
+      etag,
+      lastModified,
       filename,
     };
   }
@@ -1705,7 +1794,7 @@ export async function driverFetchStream(
   }
 
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const key = buildS3Key(prefix, cleanSub, false);
     const res = await client.send(
       new GetObjectCommand({ Bucket: bucket, Key: key, Range: rangeHeader || undefined })
@@ -1993,6 +2082,7 @@ export async function driverSearch(
 }
 
 export async function driverMkdir(mount: DriveMountRow, cfg: Record<string, any>, subPath: string): Promise<void> {
+  invalidateDriveListCache(mount.id);
   const cleanSub = normalizePosixPath(subPath);
   const name = posix.basename(cleanSub);
   const parent = posix.dirname(cleanSub);
@@ -2038,7 +2128,7 @@ export async function driverMkdir(mount: DriveMountRow, cfg: Record<string, any>
     return;
   }
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const keepKey = `${buildS3Key(prefix, cleanSub, true)}.zenlink_keep`;
     await client.send(new PutObjectCommand({ Bucket: bucket, Key: keepKey, Body: Buffer.alloc(0) }));
     return;
@@ -2142,6 +2232,7 @@ export async function driverMkdir(mount: DriveMountRow, cfg: Record<string, any>
 }
 
 export async function driverRename(mount: DriveMountRow, cfg: Record<string, any>, subPath: string, newName: string): Promise<void> {
+  invalidateDriveListCache(mount.id);
   const cleanSub = normalizePosixPath(subPath);
   const parent = posix.dirname(cleanSub);
   const targetSub = parent === '/' ? `/${newName}` : `${parent}/${newName}`;
@@ -2188,7 +2279,7 @@ export async function driverRename(mount: DriveMountRow, cfg: Record<string, any
     return;
   }
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const srcKey = buildS3Key(prefix, cleanSub, false);
     const dstKey = buildS3Key(prefix, targetSub, false);
     await client.send(
@@ -2311,6 +2402,7 @@ export async function driverRename(mount: DriveMountRow, cfg: Record<string, any
 }
 
 export async function driverRemove(mount: DriveMountRow, cfg: Record<string, any>, subDir: string, names: string[]): Promise<void> {
+  invalidateDriveListCache(mount.id);
   const cleanDir = normalizePosixPath(subDir);
   const joinItem = (n: string) => (cleanDir === '/' ? `/${n}` : `${cleanDir}/${n}`);
 
@@ -2356,7 +2448,7 @@ export async function driverRemove(mount: DriveMountRow, cfg: Record<string, any
     return;
   }
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     for (const n of names) {
       const key = buildS3Key(prefix, joinItem(n), false);
       await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
@@ -2489,6 +2581,7 @@ export async function driverUpload(
   filename: string,
   buf: Buffer
 ): Promise<void> {
+  invalidateDriveListCache(mount.id);
   const cleanDir = normalizePosixPath(subDir);
   const subFile = cleanDir === '/' ? `/${filename}` : `${cleanDir}/${filename}`;
   const mime = guessMimeType(filename);
@@ -2583,7 +2676,7 @@ export async function driverUpload(
     return;
   }
   if (mount.driver === 's3') {
-    const { client, bucket, prefix } = createDriveS3Client(cfg);
+    const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const key = buildS3Key(prefix, subFile, false);
     await client.send(new PutObjectCommand({ Bucket: bucket, Key: key, Body: buf, ContentType: mime }));
     return;

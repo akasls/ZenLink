@@ -253,7 +253,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     temporary: z.boolean().optional().default(false),
   });
 
-  fastify.post('/api/auth/login', async (request, reply) => {
+  fastify.post('/api/auth/login', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const clientIp = request.ip || 'unknown';
     const now = Date.now();
     const attempt = loginAttempts.get(clientIp);
@@ -579,7 +579,7 @@ function getWebAuthnContext(request: any) {
     }
   });
 
-  fastify.post('/api/auth/webauthn/login-options', async (request, reply) => {
+  fastify.post('/api/auth/webauthn/login-options', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const clientIp = request.ip || 'unknown';
     if (!checkWebAuthnRateLimit(`wa_opt:${clientIp}`, 30, 60_000)) {
       return reply.status(429).send({ error: 'Passkey 请求过于频繁，请稍后再试' });
@@ -604,7 +604,7 @@ function getWebAuthnContext(request: any) {
     return options;
   });
 
-  fastify.post('/api/auth/webauthn/login-verify', async (request, reply) => {
+  fastify.post('/api/auth/webauthn/login-verify', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const clientIp = request.ip || 'unknown';
     if (!checkWebAuthnRateLimit(`wa_ver:${clientIp}`, 20, 60_000)) {
       return reply.status(429).send({ error: 'Passkey 验证过于频繁，请稍后再试' });
@@ -838,7 +838,7 @@ function getWebAuthnContext(request: any) {
     pollSecret: z.string().regex(/^[0-9a-f]{64}$/i, '无效的轮询凭据'),
   });
 
-  fastify.post('/api/auth/telegram/request', async (request, reply) => {
+  fastify.post('/api/auth/telegram/request', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const parsed = tgLoginRequestSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
@@ -865,7 +865,7 @@ function getWebAuthnContext(request: any) {
     };
   });
 
-  fastify.post('/api/auth/telegram/poll', async (request, reply) => {
+  fastify.post('/api/auth/telegram/poll', { bodyLimit: 64 * 1024 }, async (request, reply) => {
     const parsed = tgLoginPollSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数无效' });

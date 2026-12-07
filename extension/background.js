@@ -285,6 +285,17 @@ function notify(title, message) {
   }
 }
 
+// 带超时保护的 Fetch 工具（防止远端挂起拖死 MV3 Service Worker）
+async function fetchWithTimeout(url, options = {}, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // 右键选中文字或链接直接静默发送到 ZenLink 闪传
 async function handleContextSendClipboard(rawContent) {
   const content = String(rawContent || '').trim();
@@ -300,14 +311,14 @@ async function handleContextSendClipboard(rawContent) {
     return;
   }
   try {
-    const res = await fetch(`${serverUrl}/api/clipboard`, {
+    const res = await fetchWithTimeout(`${serverUrl}/api/clipboard`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ content: content.slice(0, 200000), ttlMinutes: 0 }),
-    });
+    }, 15000);
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
@@ -336,7 +347,7 @@ async function handleContextSaveSnippet(rawContent, tab) {
   const firstLine = content.split(/\r?\n/)[0].trim().slice(0, 48);
   const title = (firstLine || (tab && tab.title) || '快捷代码片段').slice(0, 80);
   try {
-    const res = await fetch(`${serverUrl}/api/snippets`, {
+    const res = await fetchWithTimeout(`${serverUrl}/api/snippets`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${token}`,
@@ -351,7 +362,7 @@ async function handleContextSaveSnippet(rawContent, tab) {
         tags: ['extension'],
         nexterm_type: 'auto',
       }),
-    });
+    }, 15000);
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
@@ -378,13 +389,20 @@ async function handleContextUploadImage(imageUrl, tab) {
   }
 
   try {
-    const imgRes = await fetch(imageUrl);
+    const imgRes = await fetchWithTimeout(imageUrl, {}, 20000);
     if (!imgRes.ok) {
       throw new Error(`拉取原图失败 (HTTP ${imgRes.status})`);
+    }
+    const contentLen = Number(imgRes.headers.get('content-length') || 0);
+    if (contentLen > 20 * 1024 * 1024) {
+      throw new Error('图片体积超过 20MB 限制');
     }
     const blob = await imgRes.blob();
     if (!blob || blob.size === 0) {
       throw new Error('图片内容为空');
+    }
+    if (blob.size > 20 * 1024 * 1024) {
+      throw new Error('图片体积超过 20MB 限制');
     }
 
     let filename = 'image.png';
@@ -397,11 +415,11 @@ async function handleContextUploadImage(imageUrl, tab) {
     const formData = new FormData();
     formData.append('file', blob, filename);
 
-    const uploadRes = await fetch(`${serverUrl}/api/imgbed/upload`, {
+    const uploadRes = await fetchWithTimeout(`${serverUrl}/api/imgbed/upload`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: formData,
-    });
+    }, 30000);
     const data = await uploadRes.json().catch(() => null);
     if (!uploadRes.ok || !data || !data.url) {
       throw new Error((data && data.error) || `上传失败 (HTTP ${uploadRes.status})`);
@@ -429,8 +447,11 @@ async function handleContextUploadImage(imageUrl, tab) {
   }
 }
 
-// 统一后台代理消息监听 (规避网页跨域与 CSP 限制)
+// 统一后台代理消息监听 (严格校验同扩展来源 + 规避网页跨域与 CSP 限制)
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (!sender || sender.id !== chrome.runtime.id) {
+    return;
+  }
   if (request && request.action === 'TRANSLATE_TEXT') {
     handleTranslate(request)
       .then((res) => sendResponse(res))
@@ -477,14 +498,14 @@ async function handleApiFetchBookmarkMeta(rawUrl) {
 
   const cleanUrl = serverUrl.replace(/\/+$/, '');
   try {
-    const res = await fetch(`${cleanUrl}/api/bookmarks/fetch-meta`, {
+    const res = await fetchWithTimeout(`${cleanUrl}/api/bookmarks/fetch-meta`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({ url: targetUrl }),
-    });
+    }, 20000);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { success: false, error: data.error || data.message || `解析失败 (HTTP ${res.status})` };
@@ -523,7 +544,7 @@ async function handleApiAddBookmark(payload) {
   const endpoint = `${cleanUrl}/api/bookmarks`;
 
   try {
-    const res = await fetch(endpoint, {
+    const res = await fetchWithTimeout(endpoint, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -537,7 +558,7 @@ async function handleApiAddBookmark(payload) {
         categoryId: payload.categoryId ? Number(payload.categoryId) : null,
         isPrivate: !!payload.isPrivate,
       }),
-    });
+    }, 15000);
 
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
@@ -646,7 +667,7 @@ function getProviderLabel(provider) {
  */
 async function translateWithGoogle(text, targetLang) {
   const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
-  const res = await fetch(url);
+  const res = await fetchWithTimeout(url, {}, 10000);
   if (!res.ok) {
     throw new Error(`谷歌翻译请求失败 (${res.status})`);
   }
@@ -672,11 +693,11 @@ async function translateWithMicrosoft(text, targetLang) {
   try {
     const edgeLang = targetLang === 'zh-CN' ? 'zh-Hans' : targetLang;
     const url = `https://api-edge.cognitive.microsofttranslator.com/translate?from=&to=${encodeURIComponent(edgeLang)}&api-version=3.0`;
-    const res = await fetch(url, {
+    const res = await fetchWithTimeout(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify([{ Text: text }]),
-    });
+    }, 10000);
 
     if (!res.ok) {
       throw new Error(`微软服务响应: ${res.status}`);
@@ -704,7 +725,7 @@ async function translateWithBaidu(text, targetLang) {
   try {
     const baiduLang = targetLang === 'zh-CN' ? 'zh' : targetLang;
     const url = `https://fanyi.baidu.com/transapi?from=auto&to=${encodeURIComponent(baiduLang)}&query=${encodeURIComponent(text)}`;
-    const res = await fetch(url);
+    const res = await fetchWithTimeout(url, {}, 10000);
     if (!res.ok) {
       throw new Error(`百度服务响应: ${res.status}`);
     }
@@ -749,7 +770,7 @@ ${text.slice(0, 3000)}`;
   const targetModel = stored.extensionAiModel || stored.selectedAiModel || undefined;
 
   const cleanServerUrl = serverUrl.replace(/\/+$/, '');
-  const res = await fetch(`${cleanServerUrl}/api/ai/chat`, {
+  const res = await fetchWithTimeout(`${cleanServerUrl}/api/ai/chat`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -762,7 +783,7 @@ ${text.slice(0, 3000)}`;
       scene: 'extension',
       model: targetModel,
     }),
-  });
+  }, 45000);
 
   if (!res.ok) {
     throw new Error(`ZenLink AI 接口响应错误 (${res.status})`);

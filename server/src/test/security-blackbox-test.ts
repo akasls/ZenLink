@@ -3581,6 +3581,343 @@ async function runSecurityAudit() {
     }
   });
 
+  await runSecTest('[HARDENING] 现代安全标头、敏感接口禁缓存、网盘分享隐私头及 ETag 304 协商缓存校验', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 全局新增 COOP 与 X-Permitted-Cross-Domain-Policies，且敏感管理接口自动强制 Cache-Control: no-store
+    const authMe = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(authMe.statusCode, 200, '/api/auth/me 应返回 200');
+    assertEqual(authMe.headers['cross-origin-opener-policy'], 'same-origin-allow-popups', '应注入 COOP 标头');
+    assertEqual(authMe.headers['x-permitted-cross-domain-policies'], 'none', '应注入 X-Permitted-Cross-Domain-Policies: none');
+    assert(String(authMe.headers['cache-control'] || '').includes('no-store'), '/api/auth/me 必须强制 no-store');
+
+    const mountsRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/openlist/mounts',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(mountsRes.statusCode, 200, '/api/openlist/mounts 应返回 200');
+    assert(String(mountsRes.headers['cache-control'] || '').includes('no-store'), '敏感网盘挂载配置接口必须强制 no-store');
+
+    // 2. 网盘文件流 ETag 304 缓存 + 加密分享私密头 + .shtml 强制 attachment 防 XSS
+    const mRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/openlist/mounts',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        mount_path: '/SecHardeningDrive',
+        name: '安全加固校验盘',
+        driver: 'local',
+        enabled: true,
+        config: { root_subpath: 'sec_hardening_drive_test' },
+      },
+    });
+    assertEqual(mRes.statusCode, 201, '创建校验盘应成功');
+    const mountId = JSON.parse(mRes.body).mount.id;
+    let pubShareId = '';
+    let privShareId = '';
+    try {
+      const uploadFile = async (name: string, content: string) => {
+        const boundary = '----ZenLinkHarden';
+        const body =
+          `--${boundary}\r\nContent-Disposition: form-data; name="dir"\r\n\r\n/SecHardeningDrive\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: text/plain\r\n\r\n${content}\r\n` +
+          `--${boundary}--\r\n`;
+        return fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/upload',
+          headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+          payload: body,
+        });
+      };
+      assertEqual((await uploadFile('hello.txt', 'hello-etag-304')).statusCode, 200, '上传 hello.txt 应成功');
+      assertEqual((await uploadFile('evil.shtml', '<!--#exec cmd="id"-->')).statusCode, 200, '上传 evil.shtml 应成功');
+
+      // 流式下载支持 ETag 与 If-None-Match 304
+      const stream1 = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/SecHardeningDrive/hello.txt')}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(stream1.statusCode, 200, '首次读取文件流应返回 200');
+      const etag = String(stream1.headers.etag || '');
+      assert(etag.startsWith('W/"'), '本机文件流应下发弱 ETag');
+
+      const stream304 = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/SecHardeningDrive/hello.txt')}`,
+        headers: { authorization: `Bearer ${tok}`, 'if-none-match': etag },
+      });
+      assertEqual(stream304.statusCode, 304, '携带匹配 If-None-Match 应返回 304 Not Modified');
+
+      // .shtml 必须强制 attachment + application/octet-stream
+      const shtmlRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/SecHardeningDrive/evil.shtml')}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(shtmlRes.statusCode, 200, '读取 evil.shtml 应返回 200');
+      assert(String(shtmlRes.headers['content-disposition'] || '').includes('attachment'), '.shtml 必须强制 attachment 下载');
+      assertEqual(shtmlRes.headers['content-type'], 'application/octet-stream', '.shtml 必须降级为 application/octet-stream');
+
+      // 加密分享文件流必须返回 private, no-store + CORP same-origin + noindex
+      const privRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/shares',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecHardeningDrive/hello.txt', password: 'Secret#123', expires_in_hours: 1 },
+      });
+      assertEqual(privRes.statusCode, 201, '创建加密单文件分享应成功');
+      const privShare = JSON.parse(privRes.body).share;
+      privShareId = privShare.id;
+
+      const metaRes = await fastify.inject({ method: 'GET', url: `/api/openlist/share/${privShare.code}` });
+      assertEqual(metaRes.statusCode, 200, '读取加密分享元信息应返回 200');
+      assert(String(metaRes.headers['cache-control'] || '').includes('no-store'), '分享元信息接口必须禁缓存 no-store');
+      assert(String(metaRes.headers['x-robots-tag'] || '').includes('noindex'), '分享接口应注入 noindex 防爬虫收录');
+
+      const unlockRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/openlist/share/${privShare.code}/verify`,
+        payload: { password: 'Secret#123' },
+      });
+      assertEqual(unlockRes.statusCode, 200, '解锁加密分享应成功');
+      const rawSet = unlockRes.headers['set-cookie'];
+      const cookie = Array.isArray(rawSet) ? rawSet[0].split(';')[0] : String(rawSet || '').split(';')[0];
+
+      const privRaw = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/share/${privShare.code}/raw`,
+        headers: { cookie },
+      });
+      assertEqual(privRaw.statusCode, 200, '解锁后读取加密分享文件流应成功');
+      assert(String(privRaw.headers['cache-control'] || '').includes('no-store'), '密码保护分享文件流必须禁止磁盘缓存 (no-store)');
+      assertEqual(privRaw.headers['cross-origin-resource-policy'], 'same-origin', '密码保护分享文件流必须限制 CORP same-origin');
+
+      // 公开单文件直链支持 ETag 304 协商缓存
+      const pubRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/shares',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecHardeningDrive/hello.txt', password: '', expires_in_hours: 1 },
+      });
+      assertEqual(pubRes.statusCode, 201, '创建公开单文件分享应成功');
+      const pubShare = JSON.parse(pubRes.body).share;
+      pubShareId = pubShare.id;
+      const pubRaw1 = await fastify.inject({ method: 'GET', url: pubShare.direct_path });
+      assertEqual(pubRaw1.statusCode, 200, '首次直链访问应返回 200');
+      const pubEtag = String(pubRaw1.headers.etag || '');
+      assert(pubEtag.startsWith('W/"'), '无密码公开直链应返回 ETag');
+      const pubRaw304 = await fastify.inject({
+        method: 'GET',
+        url: pubShare.direct_path,
+        headers: { 'if-none-match': pubEtag },
+      });
+      assertEqual(pubRaw304.statusCode, 304, '公开直链命中 ETag 应返回 304 Not Modified');
+    } finally {
+      if (pubShareId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/shares/${pubShareId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (privShareId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/shares/${privShareId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/remove',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { dir: '/SecHardeningDrive', names: ['hello.txt', 'evil.shtml'] },
+      });
+      await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${mountId}`, headers: { authorization: `Bearer ${tok}` } });
+      saveDatabase();
+    }
+  });
+
+  await runSecTest('[CSP-CSRF-BOOTSTRAP] 纯净 script-src self、Cookie 跨站 CSRF 403、聚合初始化隔离与笔记/片段/待办 ETag 304', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 严格校验 CSP：script-src 绝不可再包含 unsafe-inline 或 unsafe-eval
+    const rootRes = await fastify.inject({ method: 'GET', url: '/api/settings' });
+    const csp = String(rootRes.headers['content-security-policy'] || '');
+    const scriptDirective = csp.split(';').map((s) => s.trim()).find((s) => s.startsWith('script-src')) || '';
+    assert(scriptDirective === "script-src 'self'", `script-src 必须严格收敛为 'self'，实际为: ${scriptDirective}`);
+
+    // 2. 纵深 CSRF 防护：仅携带 Cookie 的跨站 POST 必须被 403 拦截
+    const csrfCrossSite = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: {
+        cookie: `token=${tok}`,
+        'sec-fetch-site': 'cross-site',
+      },
+      payload: { site_name: 'Hacked' },
+    });
+    assertEqual(csrfCrossSite.statusCode, 403, 'Sec-Fetch-Site: cross-site 的 Cookie 写请求必须返回 403');
+
+    const csrfEvilOrigin = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: {
+        cookie: `token=${tok}`,
+        host: 'nav.example.com',
+        origin: 'https://evil.attacker.com',
+      },
+      payload: { site_name: 'Hacked' },
+    });
+    assertEqual(csrfEvilOrigin.statusCode, 403, '恶意外部 Origin 的 Cookie 写请求必须返回 403');
+
+    // 3. /api/bootstrap 公开/私有隔离 + ETag 304 协商缓存
+    const bootAnon1 = await fastify.inject({ method: 'GET', url: '/api/bootstrap' });
+    assertEqual(bootAnon1.statusCode, 200, '匿名 /api/bootstrap 应返回 200');
+    const bootAnonData = JSON.parse(bootAnon1.body);
+    assertEqual(bootAnonData.user, null, '匿名 /api/bootstrap 的 user 必须为 null');
+    assert(!bootAnon1.body.includes('password_hash') && !bootAnon1.body.includes('totp_secret'), '/api/bootstrap 严禁泄露认证密钥字段');
+    assert(Array.isArray(bootAnonData.categories) && Array.isArray(bootAnonData.bookmarks), '/api/bootstrap 应返回 categories 与 bookmarks');
+    const bootAnonEtag = String(bootAnon1.headers.etag || '');
+    assert(bootAnonEtag.startsWith('W/"'), '/api/bootstrap 应返回弱 ETag');
+    const bootAnon304 = await fastify.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { 'if-none-match': bootAnonEtag },
+    });
+    assertEqual(bootAnon304.statusCode, 304, '匿名 /api/bootstrap 命中 ETag 应返回 304');
+
+    const bootAuth1 = await fastify.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { authorization: `Bearer ${tok}` },
+    });
+    assertEqual(bootAuth1.statusCode, 200, '已登录 /api/bootstrap 应返回 200');
+    const bootAuthData = JSON.parse(bootAuth1.body);
+    assert(Boolean(bootAuthData.user?.username), '已登录 /api/bootstrap 应返回用户信息');
+    assert(!bootAuth1.body.includes('password_hash') && !bootAuth1.body.includes('totp_secret'), '已登录 /api/bootstrap 同样不得泄露密码哈希');
+
+    // 4. /api/notes、/api/snippets、/api/reminders 版本化 ETag 304 与写后自动失效
+    for (const ep of ['/api/notes', '/api/snippets', '/api/reminders']) {
+      const r1 = await fastify.inject({ method: 'GET', url: ep, headers: { authorization: `Bearer ${tok}` } });
+      assertEqual(r1.statusCode, 200, `${ep} 首次请求应 200`);
+      const etag = String(r1.headers.etag || '');
+      assert(etag.startsWith('W/"'), `${ep} 应返回弱 ETag`);
+      const r304 = await fastify.inject({
+        method: 'GET',
+        url: ep,
+        headers: { authorization: `Bearer ${tok}`, 'if-none-match': etag },
+      });
+      assertEqual(r304.statusCode, 304, `${ep} 命中 ETag 应返回 304`);
+    }
+
+    // 写入一条代码片段后，旧 ETag 必须立即失效返回 200
+    const snipBefore = await fastify.inject({ method: 'GET', url: '/api/snippets', headers: { authorization: `Bearer ${tok}` } });
+    const oldSnipEtag = String(snipBefore.headers.etag || '');
+    const createdSnip = await fastify.inject({
+      method: 'POST',
+      url: '/api/snippets',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { title: 'ETag失效验证片段', category: 'command', language: 'bash', content: 'echo ok' },
+    });
+    assertEqual(createdSnip.statusCode, 201, '创建片段应返回 201');
+    const snipId = JSON.parse(createdSnip.body).snippet.id;
+    try {
+      const snipAfter = await fastify.inject({
+        method: 'GET',
+        url: '/api/snippets',
+        headers: { authorization: `Bearer ${tok}`, 'if-none-match': oldSnipEtag },
+      });
+      assertEqual(snipAfter.statusCode, 200, '写入新片段后旧 ETag 必须自动失效返回 200');
+      assert(String(snipAfter.headers.etag || '') !== oldSnipEtag, '写入新片段后 ETag 必须更新');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snipId}/permanent`, headers: { authorization: `Bearer ${tok}` } });
+    }
+  });
+
+  await runSecTest('[DEEP-OPT] 64KB 公开接口载荷上限 413、网盘错误磁盘路径零泄露及全工作区 ETag 304 校验', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 未认证公开 POST 接口 64KB bodyLimit 拦截超大载荷 (413)
+    const oversized = JSON.stringify({ username: 'admin', password: 'A'.repeat(70 * 1024) });
+    for (const url of ['/api/auth/login', '/api/shares/nonexistent/verify', '/api/openlist/share/nonexistent/verify']) {
+      const r = await fastify.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': 'application/json' },
+        payload: oversized,
+      });
+      assertEqual(r.statusCode, 413, `${url} 超过 64KB 载荷必须返回 413 Payload Too Large`);
+    }
+
+    // 2. 网盘报错必须脱敏本地绝对磁盘路径与底层 ENOENT 堆栈
+    const mRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/openlist/mounts',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        mount_path: '/SecErrSanitize',
+        name: '错误脱敏盘',
+        driver: 'local',
+        enabled: true,
+        config: { root_subpath: 'sec_err_sanitize_test' },
+      },
+    });
+    assertEqual(mRes.statusCode, 201, '创建错误脱敏校验盘应成功');
+    const mountId = JSON.parse(mRes.body).mount.id;
+    try {
+      const missingRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/get',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecErrSanitize/does-not-exist-file.txt' },
+      });
+      assert(missingRes.statusCode >= 400, '不存在的文件应返回错误状态码');
+      assert(
+        !/[a-zA-Z]:\\|\/app\/|ENOENT:/i.test(missingRes.body),
+        `网盘错误响应严禁泄露本地绝对路径或底层 errno，实际返回: ${missingRes.body}`
+      );
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${mountId}`, headers: { authorization: `Bearer ${tok}` } });
+    }
+
+    // 3. 全工作区接口 (/api/clipboard, /api/imgbed/items, /api/imgbed/categories, /api/ai/conversations, /api/ai/projects) ETag 304 与写后自动失效
+    for (const ep of ['/api/clipboard', '/api/imgbed/items', '/api/imgbed/categories', '/api/ai/conversations', '/api/ai/projects']) {
+      const r1 = await fastify.inject({ method: 'GET', url: ep, headers: { authorization: `Bearer ${tok}` } });
+      assertEqual(r1.statusCode, 200, `${ep} 首次请求应返回 200`);
+      const etag = String(r1.headers.etag || '');
+      assert(etag.startsWith('W/"'), `${ep} 应返回弱 ETag`);
+      const r304 = await fastify.inject({
+        method: 'GET',
+        url: ep,
+        headers: { authorization: `Bearer ${tok}`, 'if-none-match': etag },
+      });
+      assertEqual(r304.statusCode, 304, `${ep} 命中 ETag 应返回 304`);
+    }
+
+    // 写入 AI 项目后旧 ETag 必须立即自动失效
+    const projBefore = await fastify.inject({ method: 'GET', url: '/api/ai/projects', headers: { authorization: `Bearer ${tok}` } });
+    const oldProjEtag = String(projBefore.headers.etag || '');
+    const createdProj = await fastify.inject({
+      method: 'POST',
+      url: '/api/ai/projects',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'ETag自动失效验证项目' },
+    });
+    assertEqual(createdProj.statusCode, 201, '创建验证项目应返回 201');
+    const projId = JSON.parse(createdProj.body).project.id;
+    try {
+      const projAfter = await fastify.inject({
+        method: 'GET',
+        url: '/api/ai/projects',
+        headers: { authorization: `Bearer ${tok}`, 'if-none-match': oldProjEtag },
+      });
+      assertEqual(projAfter.statusCode, 200, '写入新 AI 项目后旧 ETag 必须自动失效返回 200');
+      assert(String(projAfter.headers.etag || '') !== oldProjEtag, '写入新 AI 项目后 ETag 必须变化');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/ai/projects/${projId}`, headers: { authorization: `Bearer ${tok}` } });
+      saveDatabase();
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

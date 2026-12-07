@@ -1,10 +1,12 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
+import { promisify } from 'util';
 import { posix } from 'path';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
+import { recordAuditLog } from '../services/audit-service.js';
 import {
   DRIVE_DRIVER_LABELS,
   type DriveDriverType,
@@ -33,7 +35,49 @@ import {
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_TEXT_PREVIEW_BYTES = 512 * 1024;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DANGEROUS_INLINE_EXTS = new Set(['html', 'htm', 'xhtml', 'svg', 'svgz', 'js', 'mjs', 'cjs', 'xml', 'swf']);
+const DANGEROUS_INLINE_EXTS = new Set([
+  'html', 'htm', 'xhtml', 'shtml', 'phtml', 'mht', 'mhtml',
+  'svg', 'svgz', 'xml', 'xsl', 'xslt',
+  'js', 'mjs', 'cjs', 'swf',
+]);
+
+function isDangerousInlineContentType(contentType: string | undefined): boolean {
+  const ct = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (!ct) return false;
+  return (
+    ct.includes('html') ||
+    ct.includes('svg') ||
+    ct.includes('xml') ||
+    ct.includes('javascript') ||
+    ct.includes('ecmascript') ||
+    ct.includes('x-shockwave-flash')
+  );
+}
+
+/**
+ * 脱敏网盘底层驱动与文件系统错误：拦截绝对磁盘路径与底层 errno 细节泄露给外部客户端
+ */
+function sanitizeDriveError(err: any, fallback: string): string {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  if (code === 'ENOENT') return '目标文件或目录不存在';
+  if (code === 'EACCES' || code === 'EPERM') return '存储目录无访问权限';
+  if (code === 'EISDIR') return '目标是目录而非文件';
+  if (code === 'ENOTDIR') return '路径不是有效目录';
+  if (code === 'EEXIST') return '目标名称已存在';
+  if (code === 'ENOSPC') return '存储空间不足';
+
+  const raw = typeof err?.message === 'string' ? err.message.trim() : '';
+  if (!raw) return fallback;
+  // 若包含本地绝对路径或 Node 底层文件系统调用堆栈前缀，统一收敛为安全提示
+  if (
+    /^(?:ENOENT|EACCES|EPERM|EISDIR|ENOTDIR|EEXIST|EBUSY|EMFILE):/i.test(raw) ||
+    /[a-zA-Z]:\\[^\s'"]+/.test(raw) ||
+    /\/(?:app|home|root|tmp|var|etc|usr|Users|Volumes)\/[^\s'"]+/.test(raw)
+  ) {
+    return fallback;
+  }
+  return raw.slice(0, 240);
+}
 
 const DRIVER_ENUM = z.enum([
   'google_drive',
@@ -231,6 +275,20 @@ const webdavAuthCache = new Map<string, number>();
 const WEBDAV_AUTH_CACHE_TTL_MS = 60_000;
 const WEBDAV_FAIL_LIMIT_PER_MIN = 30;
 
+// 定期清理已过期的限流窗口与 WebDAV 鉴权缓存，防止长时运行内存堆积
+const openlistCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const store of [guestRateMap, guestUploadRateMap, webdavFailRateMap, driveShareGetRateMap, driveShareVerifyFailMap]) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
+  }
+  for (const [k, exp] of webdavAuthCache.entries()) {
+    if (exp <= now) webdavAuthCache.delete(k);
+  }
+}, 60_000);
+openlistCleanupTimer.unref();
+
 function isWindowRateExceeded(
   store: Map<string, { count: number; resetAt: number }>,
   key: string,
@@ -267,10 +325,12 @@ function checkWindowRate(
   return true;
 }
 
-function hashWebDavPassword(plain: string): string {
+const scryptAsync = promisify(crypto.scrypt);
+
+async function hashWebDavPasswordAsync(plain: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(plain, salt, 32).toString('hex');
-  return `scrypt$${salt}$${derived}`;
+  const derived = (await scryptAsync(plain, salt, 32)) as Buffer;
+  return `scrypt$${salt}$${derived.toString('hex')}`;
 }
 
 function verifyWebDavPasswordAsync(plain: string, stored: string, accountId: string): Promise<boolean> {
@@ -548,6 +608,12 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     );
     bumpCacheVersion('settings');
     saveDatabase();
+    recordAuditLog({
+      action: 'drive_mount_create',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip,
+      detail: `挂载 ${mountPath} (${body.driver})`,
+    });
 
     const row = dbHelper.get('SELECT * FROM drive_mounts WHERE id = ?', [id]) as DriveMountRow;
     return reply.status(201).send({ mount: serializeMountForAdmin(row) });
@@ -609,6 +675,12 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     clearDriveCaches(id);
     bumpCacheVersion('settings');
     saveDatabase();
+    recordAuditLog({
+      action: 'drive_mount_delete',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip,
+      detail: `删除挂载点 ${id}`,
+    });
     return { success: true };
   });
 
@@ -622,7 +694,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       const res = await driverList(row, cfg, '/', { page: 1, perPage: 5 });
       return { ok: true, total: res.total, provider: res.provider, message: '连接成功' };
     } catch (err: any) {
-      return reply.status(400).send({ ok: false, error: err?.message || '连接测试失败' });
+      return reply.status(400).send({ ok: false, error: sanitizeDriveError(err, '连接测试失败') });
     }
   });
 
@@ -633,7 +705,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       const result = await exchangeOAuthCodeForRefreshToken(body);
       return { ok: true, refresh_token: result.refresh_token };
     } catch (err: any) {
-      return reply.status(400).send({ ok: false, error: err?.message || '换取 Refresh Token 失败' });
+      return reply.status(400).send({ ok: false, error: sanitizeDriveError(err, '换取 Refresh Token 失败') });
     }
   });
 
@@ -655,7 +727,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     }
     const id = crypto.randomUUID();
     const rootPath = normalizePosixPath(body.root_path || '/');
-    const pwHash = hashWebDavPassword(body.password);
+    const pwHash = await hashWebDavPasswordAsync(body.password);
     dbHelper.run(
       `INSERT INTO drive_webdav_accounts (id, username, password_hash, remark, root_path, allowed_mount_ids, can_read, can_write, can_delete, enabled)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -692,7 +764,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       ]);
       if (dup) return reply.status(409).send({ error: `WebDAV 用户名「${body.username}」已存在` });
     }
-    const nextHash = body.password ? hashWebDavPassword(body.password) : existing.password_hash;
+    const nextHash = body.password ? await hashWebDavPasswordAsync(body.password) : existing.password_hash;
     const nextRoot = body.root_path !== undefined ? normalizePosixPath(body.root_path || '/') : existing.root_path;
     const nextMounts =
       body.allowed_mount_ids !== undefined ? JSON.stringify(body.allowed_mount_ids) : existing.allowed_mount_ids;
@@ -827,7 +899,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
         drives: drivesSummary,
       };
     } catch (err: any) {
-      const msg = err?.message || '读取网盘目录失败';
+      const msg = sanitizeDriveError(err, '读取网盘目录失败');
       if (err?.statusCode === 403 && /password|密码/i.test(msg)) {
         return reply.status(403).send({ error: '该目录受访问密码保护', need_password: true });
       }
@@ -856,7 +928,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       );
       return { file, can_download: true };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '获取文件详情失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '获取文件详情失败') });
     }
   });
 
@@ -881,7 +953,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       const hits = await driverSearch(resolved.mount, resolved.cfg, resolved.subPath, body.keywords);
       return { content: hits.slice(0, body.per_page), total: hits.length };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '搜索失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '搜索失败') });
     }
   });
 
@@ -899,7 +971,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     try {
       return await driverFetchSmallText(resolved.mount, resolved.cfg, resolved.subPath, MAX_TEXT_PREVIEW_BYTES);
     } catch (err: any) {
-      return reply.status(400).send({ error: err?.message || '文本预览加载失败' });
+      return reply.status(400).send({ error: sanitizeDriveError(err, '文本预览加载失败') });
     }
   });
 
@@ -921,10 +993,20 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
     try {
       const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
-      const res = await driverFetchStream(resolved.mount, resolved.cfg, resolved.subPath, rangeHeader);
+      const ifNoneMatch = typeof request.headers['if-none-match'] === 'string' ? request.headers['if-none-match'] : undefined;
+      const res = await driverFetchStream(resolved.mount, resolved.cfg, resolved.subPath, rangeHeader, ifNoneMatch);
+
+      if (res.notModified) {
+        if (res.etag) reply.header('ETag', res.etag);
+        if (res.lastModified) reply.header('Last-Modified', res.lastModified);
+        return reply
+          .code(304)
+          .header('Cache-Control', isAdmin ? 'private, max-age=300' : 'public, max-age=60')
+          .send();
+      }
 
       const ext = res.filename.includes('.') ? res.filename.split('.').pop()?.toLowerCase() || '' : '';
-      const forceDownload = query.dl === '1' || DANGEROUS_INLINE_EXTS.has(ext);
+      const forceDownload = query.dl === '1' || DANGEROUS_INLINE_EXTS.has(ext) || isDangerousInlineContentType(res.contentType);
       const safeName = res.filename.replace(/[\r\n"\\]/g, '_');
 
       reply
@@ -934,6 +1016,8 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
         .header('Cache-Control', isAdmin ? 'private, max-age=300' : 'public, max-age=60')
         .header('Content-Type', forceDownload ? 'application/octet-stream' : res.contentType);
 
+      if (res.etag) reply.header('ETag', res.etag);
+      if (res.lastModified) reply.header('Last-Modified', res.lastModified);
       if (res.acceptRanges) reply.header('Accept-Ranges', res.acceptRanges);
       if (res.contentRange) reply.header('Content-Range', res.contentRange);
       if (res.contentLength !== undefined) reply.header('Content-Length', String(res.contentLength));
@@ -942,7 +1026,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       }
       return reply.send(res.stream);
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '读取文件流失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '读取文件流失败') });
     }
   });
 
@@ -958,7 +1042,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       await driverMkdir(resolved.mount, resolved.cfg, resolved.subPath);
       return { success: true };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '新建文件夹失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '新建文件夹失败') });
     }
   });
 
@@ -972,7 +1056,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       await driverRename(resolved.mount, resolved.cfg, resolved.subPath, body.name);
       return { success: true };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '重命名失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '重命名失败') });
     }
   });
 
@@ -986,7 +1070,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       await driverRemove(resolved.mount, resolved.cfg, resolved.subPath, body.names);
       return { success: true };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '删除失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '删除失败') });
     }
   });
 
@@ -1043,7 +1127,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       const virtualPath = `${resolved.normalizedPath.replace(/\/+$/, '')}/${filename}`;
       return { success: true, path: virtualPath };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '上传失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '上传失败') });
     }
   });
 
@@ -1271,7 +1355,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
           const res = await driverFetchStream(resolved.mount, resolved.cfg!, resolved.subPath, rangeHeader);
           const ext = res.filename.includes('.') ? res.filename.split('.').pop()?.toLowerCase() || '' : '';
-          const forceDownload = DANGEROUS_INLINE_EXTS.has(ext);
+          const forceDownload = DANGEROUS_INLINE_EXTS.has(ext) || isDangerousInlineContentType(res.contentType);
           const safeName = res.filename.replace(/[\r\n"\\]/g, '_');
           reply
             .code(res.statusCode || 200)
@@ -1286,7 +1370,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           if (res.contentLength !== undefined) reply.header('Content-Length', String(res.contentLength));
           return reply.send(res.stream);
         } catch (err: any) {
-          return reply.status(404).send(err?.message || 'Not Found');
+          return reply.status(404).send(sanitizeDriveError(err, 'Not Found'));
         }
       }
 
@@ -1307,7 +1391,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           await driverUpload(resolved.mount, resolved.cfg!, parentDir, filename, bodyBuf);
           return reply.code(201).send();
         } catch (err: any) {
-          return reply.status(502).send(err?.message || 'Upload Failed');
+          return reply.status(502).send(sanitizeDriveError(err, 'Upload Failed'));
         }
       }
 
@@ -1319,7 +1403,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           await driverMkdir(resolved.mount, resolved.cfg!, resolved.subPath);
           return reply.code(201).send();
         } catch (err: any) {
-          return reply.status(502).send(err?.message || 'MKCOL Failed');
+          return reply.status(502).send(sanitizeDriveError(err, 'MKCOL Failed'));
         }
       }
 
@@ -1349,7 +1433,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           await driverRename(resolved.mount, resolved.cfg!, resolved.subPath, newName);
           return reply.code(201).send();
         } catch (err: any) {
-          return reply.status(502).send(err?.message || 'MOVE Failed');
+          return reply.status(502).send(sanitizeDriveError(err, 'MOVE Failed'));
         }
       }
 
@@ -1363,7 +1447,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           await driverRemove(resolved.mount, resolved.cfg!, parentDir, [name]);
           return reply.code(204).send();
         } catch (err: any) {
-          return reply.status(502).send(err?.message || 'DELETE Failed');
+          return reply.status(502).send(sanitizeDriveError(err, 'DELETE Failed'));
         }
       }
 
@@ -1444,18 +1528,20 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return scoped.remotePath;
   }
 
-  // 管理：列出全部分享
+  // 管理：列出全部分享（仅在清理了过期分享时落盘，避免每次只读触发写盘）
   fastify.get('/api/openlist/shares', { preHandler: requireAuth }, async () => {
     const rows = dbHelper.all('SELECT * FROM drive_shares ORDER BY created_at DESC') as DriveShareRow[];
     const active: ReturnType<typeof serializeDriveShare>[] = [];
+    let purged = 0;
     for (const r of rows) {
       if (isDriveShareExpired(r.expires_at)) {
         dbHelper.run('DELETE FROM drive_shares WHERE id = ?', [r.id]);
+        purged++;
       } else {
         active.push(serializeDriveShare(r));
       }
     }
-    saveDatabase();
+    if (purged > 0) saveDatabase();
     return { shares: active };
   });
 
@@ -1489,14 +1575,14 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
         isDir = Boolean(detail.is_dir);
         if (detail.name) targetName = detail.name;
       } catch (err: any) {
-        return reply.status(404).send({ error: err?.message || '目标文件或文件夹不存在' });
+        return reply.status(404).send({ error: sanitizeDriveError(err, '目标文件或文件夹不存在') });
       }
     }
 
     const id = crypto.randomUUID();
     const code = generateDriveShareCode();
     const cleanPass = parsed.data.password.trim();
-    const passwordHash = cleanPass ? hashWebDavPassword(cleanPass) : '';
+    const passwordHash = cleanPass ? await hashWebDavPasswordAsync(cleanPass) : '';
     const expiresAt =
       parsed.data.expires_in_hours > 0
         ? new Date(Date.now() + parsed.data.expires_in_hours * 3600 * 1000).toISOString()
@@ -1508,6 +1594,12 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       [id, code, normPath, isDir ? 1 : 0, targetName, passwordHash, expiresAt]
     );
     saveDatabase();
+    recordAuditLog({
+      action: 'drive_share_create',
+      actor: (request.user as any)?.username || 'admin',
+      ip: request.ip,
+      detail: `${isDir ? '文件夹' : '文件'}分享 ${normPath}${passwordHash ? ' (密码保护)' : ' (公开直链)'}`,
+    });
 
     const row = dbHelper.get('SELECT * FROM drive_shares WHERE id = ?', [id]) as DriveShareRow;
     return reply.status(201).send({ share: serializeDriveShare(row) });
@@ -1528,8 +1620,9 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  // 公开：获取分享元信息（未解锁加密分享不泄露文件详情）
+  // 公开：获取分享元信息（未解锁加密分享不泄露文件详情，禁止缓存与搜索引擎抓取）
   fastify.get('/api/openlist/share/:code', async (request: FastifyRequest, reply: FastifyReply) => {
+    reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');
     const ip = request.ip || 'unknown';
     if (!checkWindowRate(driveShareGetRateMap, ip, 90)) {
       return reply.status(429).send({ error: '请求过于频繁，请稍后再试' });
@@ -1582,7 +1675,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           },
         };
       } catch (err: any) {
-        return reply.status(404).send({ error: err?.message || '原文件已不存在' });
+        return reply.status(404).send({ error: sanitizeDriveError(err, '原文件已不存在') });
       }
     }
 
@@ -1590,11 +1683,17 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   });
 
   // 公开：校验加密分享密码并下发绑定密码哈希的 HttpOnly Cookie
-  fastify.post('/api/openlist/share/:code/verify', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/share/:code/verify', { bodyLimit: 64 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
     const code = String((request.params as any)?.code || '').trim();
     const ip = request.ip || 'unknown';
     const failKey = `${ip}:${code}`;
     if (isWindowRateExceeded(driveShareVerifyFailMap, failKey, 10) || isWindowRateExceeded(driveShareVerifyFailMap, `code:${code}`, 25)) {
+      recordAuditLog({
+        action: 'drive_share_verify',
+        status: 'blocked',
+        ip,
+        detail: `分享码 ${code} 密码爆破触发频控拦截`,
+      });
       return reply.status(429).send({ error: '密码错误次数过多，请 1 分钟后再试' });
     }
     const parsed = driveShareVerifySchema.safeParse(request.body || {});
@@ -1632,7 +1731,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   });
 
   // 公开：列出文件夹分享内部目录（严格限定在 share.target_path 沙箱内）
-  fastify.post('/api/openlist/share/:code/list', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/share/:code/list', { bodyLimit: 64 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = request.ip || 'unknown';
     if (!checkWindowRate(driveShareGetRateMap, ip, 90)) {
       return reply.status(429).send({ error: '请求过于频繁，请稍后再试' });
@@ -1670,12 +1769,12 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
         total: listRes.total || 0,
       };
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '读取分享目录失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '读取分享目录失败') });
     }
   });
 
   // 公开：读取分享内的文本/代码文件内容供在线预览
-  fastify.post('/api/openlist/share/:code/preview-text', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/share/:code/preview-text', { bodyLimit: 64 * 1024 }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = request.ip || 'unknown';
     if (!checkWindowRate(driveShareGetRateMap, ip, 90)) {
       return reply.status(429).send({ error: '请求过于频繁，请稍后再试' });
@@ -1698,7 +1797,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     try {
       return await driverFetchSmallText(resolved.mount, resolved.cfg, resolved.subPath, MAX_TEXT_PREVIEW_BYTES);
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '读取文本失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '读取文本失败') });
     }
   });
 
@@ -1724,9 +1823,24 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
     try {
       const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
-      const res = await driverFetchStream(resolved.mount, resolved.cfg, resolved.subPath, rangeHeader);
+      const ifNoneMatch = !share.password_hash && typeof request.headers['if-none-match'] === 'string'
+        ? request.headers['if-none-match']
+        : undefined;
+      const res = await driverFetchStream(resolved.mount, resolved.cfg, resolved.subPath, rangeHeader, ifNoneMatch);
+
+      reply.header('X-Robots-Tag', 'noindex, nofollow');
+      if (share.password_hash) {
+        reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+      }
+
+      if (res.notModified) {
+        if (res.etag) reply.header('ETag', res.etag);
+        if (res.lastModified) reply.header('Last-Modified', res.lastModified);
+        return reply.code(304).header('Cache-Control', 'public, max-age=300').send();
+      }
+
       const ext = res.filename.includes('.') ? res.filename.split('.').pop()?.toLowerCase() || '' : '';
-      const forceDownload = q.download === '1' || DANGEROUS_INLINE_EXTS.has(ext);
+      const forceDownload = q.download === '1' || DANGEROUS_INLINE_EXTS.has(ext) || isDangerousInlineContentType(res.contentType);
       const safeName = res.filename.replace(/[\r\n"\\]/g, '_');
 
       reply
@@ -1738,13 +1852,15 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
           'Content-Disposition',
           `${forceDownload ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(safeName)}`
         )
-        .header('Cache-Control', share.password_hash ? 'private, max-age=60' : 'public, max-age=300');
+        .header('Cache-Control', share.password_hash ? 'private, no-store' : 'public, max-age=300');
+      if (res.etag && !share.password_hash) reply.header('ETag', res.etag);
+      if (res.lastModified && !share.password_hash) reply.header('Last-Modified', res.lastModified);
       if (res.acceptRanges) reply.header('Accept-Ranges', res.acceptRanges);
       if (res.contentRange) reply.header('Content-Range', res.contentRange);
       if (res.contentLength !== undefined) reply.header('Content-Length', String(res.contentLength));
       return reply.send(res.stream);
     } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '读取分享文件失败' });
+      return reply.status(502).send({ error: sanitizeDriveError(err, '读取分享文件失败') });
     }
   });
 }

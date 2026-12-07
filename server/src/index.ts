@@ -42,6 +42,7 @@ import searchRoutes from './routes/search.js';
 import snippetRoutes from './routes/snippets.js';
 import mcpRoutes from './routes/mcp.js';
 import openlistRoutes from './routes/openlist.js';
+import bootstrapRoutes from './routes/bootstrap.js';
 import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
@@ -66,7 +67,18 @@ const fastify = Fastify({
 
 import { ZodError } from 'zod';
 
-// 全局路径穿越安全拦截：阻断未规范化的 /../、反斜杠与空字节穿越探测
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const GLOBAL_API_RATE_LIMIT = Math.max(120, Number(process.env.GLOBAL_API_RATE_LIMIT || 600));
+const globalApiRateMap = new Map<string, { count: number; resetAt: number }>();
+const globalApiRateCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of globalApiRateMap.entries()) {
+    if (v.resetAt <= now) globalApiRateMap.delete(k);
+  }
+}, 60_000);
+globalApiRateCleanupTimer.unref();
+
+// 全局路径穿越拦截、兜底 API 限流与 Cookie 写请求 CSRF 纵深防护
 fastify.addHook('onRequest', async (request, reply) => {
   const rawUrl = request.raw.url || '';
   const pathname = rawUrl.split('?')[0];
@@ -78,20 +90,93 @@ fastify.addHook('onRequest', async (request, reply) => {
   if (pathname.includes('//') || segments.some((s) => s === '.' || s === '..')) {
     return reply.status(400).send({ error: '非法路径请求' });
   }
+
+  // 全局 API 兜底限流（每 IP 每分钟默认 600 次，防止未覆盖路由遭受扫库/慢速耗尽；健康检查与静态资源除外）
+  if (pathname.startsWith('/api/') && pathname !== '/api/health') {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    const now = Date.now();
+    if (globalApiRateMap.size > 5000) {
+      for (const [k, v] of globalApiRateMap.entries()) {
+        if (v.resetAt <= now) globalApiRateMap.delete(k);
+      }
+      if (globalApiRateMap.size > 5000) globalApiRateMap.clear();
+    }
+    const rec = globalApiRateMap.get(ip);
+    if (!rec || rec.resetAt <= now) {
+      globalApiRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (rec.count >= GLOBAL_API_RATE_LIMIT) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
+    } else {
+      rec.count++;
+    }
+  }
+
+  // 纵深 CSRF 防护：仅携带 Cookie（无显式 Authorization / X-API-Key 头）的跨站写请求直接拒绝
+  if (pathname.startsWith('/api/') && WRITE_METHODS.has(request.method.toUpperCase())) {
+    const hasExplicitAuth = Boolean(request.headers.authorization || request.headers['x-api-key']);
+    const rawCookie = String(request.headers.cookie || '');
+    const hasSessionCookie = /(?:^|;\s*)(?:token|drive_share_[^=]+|share_access|clip_share_access)=/.test(rawCookie);
+    if (!hasExplicitAuth && hasSessionCookie) {
+      const fetchSite = String(request.headers['sec-fetch-site'] || '').trim().toLowerCase();
+      if (fetchSite === 'cross-site') {
+        return reply.status(403).send({ error: '跨站写入请求已被安全策略拦截' });
+      }
+      const origin = String(request.headers.origin || '').trim();
+      if (origin && !configuredOrigins.has(origin)) {
+        let allowedOrigin = false;
+        try {
+          const parsed = new URL(origin);
+          const { host: reqHost, hostname: reqHostname } = parseHostHeader(request.headers.host);
+          const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+          if (reqHost && parsed.host.toLowerCase() === reqHost) {
+            allowedOrigin = true;
+          } else if (isDevOrTestEnv && isLoopbackHost(reqHostname) && isLoopbackHost(originHostname)) {
+            allowedOrigin = true;
+          }
+        } catch {}
+        if (!allowedOrigin) {
+          return reply.status(403).send({ error: '跨站来源写入请求已被安全策略拦截' });
+        }
+      }
+    }
+  }
 });
 
-// 全局现代安全标头（强化 CSP、HSTS、防嗅探、防点击劫持）
+// 敏感/管理接口前缀：若路由未显式设置 Cache-Control，自动强制禁止代理与浏览器缓存
+const NO_STORE_API_PREFIXES = [
+  '/api/auth/',
+  '/api/api-keys',
+  '/api/backup',
+  '/api/system-logs',
+  '/api/storage',
+  '/api/openlist/mounts',
+  '/api/openlist/webdav-accounts',
+  '/api/openlist/shares',
+  '/api/ai/settings',
+  '/api/imgbed/profiles',
+  '/api/reminders/notify-settings',
+];
+
+// 全局现代安全标头（强化 CSP、HSTS、COOP、防嗅探、防点击劫持与敏感接口禁缓存）
 fastify.addHook('onSend', async (request, reply) => {
   reply.header('X-Content-Type-Options', 'nosniff');
   reply.header('X-Frame-Options', 'SAMEORIGIN');
   reply.header('X-XSS-Protection', '1; mode=block');
   reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
   reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  reply.header('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+  reply.header('X-Permitted-Cross-Domain-Policies', 'none');
   if (!reply.hasHeader('content-security-policy')) {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
     );
+  }
+
+  const reqPath = (request.raw.url || '').split('?')[0];
+  if (!reply.hasHeader('cache-control') && NO_STORE_API_PREFIXES.some((p) => reqPath.startsWith(p))) {
+    reply.header('Cache-Control', 'no-store');
+    reply.header('Pragma', 'no-cache');
   }
 
   const isHttps = request.protocol === 'https';
@@ -278,6 +363,7 @@ await fastify.register(searchRoutes);
 await fastify.register(snippetRoutes);
 await fastify.register(mcpRoutes);
 await fastify.register(openlistRoutes);
+await fastify.register(bootstrapRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')
@@ -381,9 +467,12 @@ if (existsSync(clientDist)) {
     root: clientDist,
     prefix: '/',
     wildcard: true,
+    preCompressed: true,
     setHeaders: (reply, path) => {
       if (path.includes('assets') || path.includes('/assets/')) {
         reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (path.endsWith('theme-init.js')) {
+        reply.header('Cache-Control', 'public, max-age=86400');
       } else if (path.endsWith('sw.js') || path.includes('workbox') || path.endsWith('index.html')) {
         reply.header('Cache-Control', 'no-cache, no-store, must-revalidate');
       } else if (path.endsWith('.webmanifest') || path.endsWith('manifest.json')) {

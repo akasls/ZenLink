@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
+import { buildWeakEtag } from '../utils/cache.js';
 import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
 import {
   hasExplicitReminderIntent,
@@ -515,8 +516,13 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 2.1 获取所有项目
+  // 2.1 获取所有项目（版本化 ETag 304 协商缓存）
   fastify.get('/api/ai/projects', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const etag = buildWeakEtag('ai', 'projects');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const projects = dbHelper.all('SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY updated_at DESC, created_at DESC');
     return reply.send({ projects });
   });
@@ -573,9 +579,14 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true });
   });
 
-  // 3. 获取所有会话（置顶优先、按最新活动时间倒序排序）
+  // 3. 获取所有会话（置顶优先、按最新活动时间倒序排序 + 版本化 ETag 304 协商缓存）
   fastify.get('/api/ai/conversations', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { project_id, is_archived } = (request.query as any) || {};
+    const etag = buildWeakEtag('ai', `convs:${project_id || ''}:${is_archived ?? ''}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     let sql = 'SELECT id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at FROM ai_conversations';
     const params: any[] = [];
     const where: string[] = [];

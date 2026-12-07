@@ -21,6 +21,7 @@ const NON_SESSION_401_PATTERNS = [
   /^\/?auth\/telegram\/poll(?:\?|$)/,
   /^\/?shares\/[^/]+\/verify(?:\?|$)/,
   /^\/?clipboard\/public\/[^/]+\/verify(?:\?|$)/,
+  /^\/?openlist\/share\/[^/]+\/(?:verify|list|preview-text)(?:\?|$)/,
 ];
 
 function isNonSession401(rawUrl: unknown): boolean {
@@ -48,6 +49,38 @@ api.interceptors.response.use(
 );
 
 export default api;
+
+// ==================== Bootstrap 聚合初始化 API ====================
+
+export interface BootstrapPayload {
+  user: Record<string, any> | null;
+  settings: Record<string, any>;
+  categories: any[];
+  bookmarks: any[];
+}
+
+let initialBootstrapPromise: Promise<BootstrapPayload | null> | null = null;
+let initialBootstrapStartedAt = 0;
+
+export const bootstrapApi = {
+  get() {
+    return api.get<BootstrapPayload>('/bootstrap');
+  },
+  /**
+   * 首屏单次共享聚合请求（5 秒窗口内复用同一 Promise，将 settings + auth/me + categories + bookmarks 合并为 1 次 RTT）
+   */
+  getInitialShared(): Promise<BootstrapPayload | null> {
+    const now = Date.now();
+    if (!initialBootstrapPromise || now - initialBootstrapStartedAt > 5000) {
+      initialBootstrapStartedAt = now;
+      initialBootstrapPromise = api
+        .get<BootstrapPayload>('/bootstrap')
+        .then((res) => res.data || null)
+        .catch(() => null);
+    }
+    return initialBootstrapPromise;
+  },
+};
 
 // ==================== Auth API ====================
 

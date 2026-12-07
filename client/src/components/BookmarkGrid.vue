@@ -167,6 +167,7 @@ onUnmounted(() => {
     <BookmarkCard
       v-for="bm in bookmarks"
       :key="bm.id"
+      v-memo="[bm.title, bm.url, bm.description, bm.favicon, bm.is_private, density]"
       :bookmark="bm"
       :density="density"
       @click="open(bm)"

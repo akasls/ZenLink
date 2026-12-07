@@ -31,14 +31,7 @@
     <meta name="msapplication-TileImage" content="/pwa-192x192.png" />
 
     <title>ZenLink · 简洁高效的个人网址导航与知识工作台</title>
-    <script>
-      (function() {
-        var m = localStorage.getItem('zenlink_theme') || 'system';
-        var dark = m === 'dark' || (m === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-        if (dark) document.documentElement.classList.add('dark');
-        else document.documentElement.classList.remove('dark');
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="app"></div>

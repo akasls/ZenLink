@@ -1617,8 +1617,16 @@ function copyNoteContent(content?: string, e?: Event) {
   });
 }
 
+const notesSidebarSignature = computed(() =>
+  noteCategoriesWithCount.value.map((c: any) => `${c.id}:${c.name}:${c.count ?? 0}`).join('|') +
+  '::' +
+  availableTags.value.map((t: any) => `${t.name}:${t.count}`).join('|') +
+  '::' +
+  notes.value.length
+);
+
 watch(
-  [notes, availableTags, noteCategories, selectedTag, selectedCategoryId, selectedNote],
+  [notesSidebarSignature, selectedTag, selectedCategoryId, () => selectedNote.value?.id ?? null],
   () => {
     emit('stateChange', {
       notes: notes.value,
@@ -1629,7 +1637,7 @@ watch(
       selectedNoteId: selectedNote.value?.id || null,
     });
   },
-  { deep: true, immediate: true }
+  { immediate: true }
 );
 
 function setSearchQuery(q: string) {

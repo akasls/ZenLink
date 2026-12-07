@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
+import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { safeFetch } from '../services/meta-scraper.js';
 import {
   createReminderRecord,
@@ -199,14 +200,21 @@ const testNotifySchema = z.object({
 });
 
 export default async function reminderRoutes(fastify: FastifyInstance) {
-  // 1. 获取待办与订阅列表及统计
-  fastify.get('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+  // 1. 获取待办与订阅列表及统计（支持版本化 ETag 304 协商缓存）
+  fastify.get('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const q = (request.query || {}) as {
       type?: string;
       status?: string;
       filter?: string;
       search?: string;
     };
+    const timeBucket = Math.floor(Date.now() / 300_000);
+    const scope = `${q.type || ''}:${q.status || ''}:${q.filter || ''}:${q.search || ''}:s${getCacheVersion('settings')}:t${timeBucket}`;
+    const etag = buildWeakEtag('reminders', scope);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
 
     const allRows = dbHelper.all(
       `SELECT * FROM reminders ORDER BY
@@ -638,6 +646,9 @@ function isQuickActionRateLimited(ip: string): boolean {
         quickActionRateMap.delete(k);
       }
     }
+    if (quickActionRateMap.size > 1000) {
+      quickActionRateMap.clear();
+    }
   }
   const list = (quickActionRateMap.get(ip) || []).filter((ts) => now - ts < QUICK_ACTION_WINDOW_MS);
   if (list.length >= QUICK_ACTION_MAX_PER_MIN) {
@@ -768,6 +779,17 @@ function isQuickActionRateLimited(ip: string): boolean {
 
   // 11. 公开只读 iCalendar (.ics) 订阅源（通过高熵私密 Token 鉴权 + 有界频控 + ETag 304，适配 Apple 日历 / Google Calendar）
   const icsRateMap = new Map<string, number[]>();
+  const reminderRateCleanupTimer = setInterval(() => {
+    const now = Date.now();
+    for (const store of [quickActionRateMap, icsRateMap]) {
+      for (const [k, tsList] of store.entries()) {
+        if (!tsList.length || now - tsList[tsList.length - 1] >= QUICK_ACTION_WINDOW_MS) {
+          store.delete(k);
+        }
+      }
+    }
+  }, 60_000);
+  reminderRateCleanupTimer.unref();
   fastify.get('/api/reminders/calendar/:token', async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = request.ip || 'unknown';
     const now = Date.now();

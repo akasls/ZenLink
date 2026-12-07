@@ -167,7 +167,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
   });
 
   // 2. 验证密码并提取分享内容
-  fastify.post('/api/shares/:code/verify', async (request: FastifyRequest<{ Params: { code: string }; Body: { password?: string } }>, reply: FastifyReply) => {
+  fastify.post('/api/shares/:code/verify', { bodyLimit: 64 * 1024 }, async (request: FastifyRequest<{ Params: { code: string }; Body: { password?: string } }>, reply: FastifyReply) => {
     const { code } = request.params;
     const { password = '' } = (request.body as any) || {};
     const clientIp = request.ip || 'unknown';

@@ -3,6 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
+import { buildWeakEtag } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 
@@ -304,14 +305,20 @@ function parseAiSnippetResponse(
 }
 
 export default async function snippetRoutes(fastify: FastifyInstance): Promise<void> {
-  // 1. 获取片段列表（自动过滤回收站，支持分类、Nexterm 类型与关键词检索）
-  fastify.get('/api/snippets', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
+  // 1. 获取片段列表（自动过滤回收站，支持分类、Nexterm 类型与关键词检索 + 版本化 ETag 304）
+  fastify.get('/api/snippets', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredSnippetTrash();
     const { category, search, nextermKind } = (request.query || {}) as {
       category?: string;
       search?: string;
       nextermKind?: string;
     };
+    const scope = `${category || ''}:${search || ''}:${nextermKind || ''}`;
+    const etag = buildWeakEtag('snippets', scope);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const conds: string[] = ['deleted_at IS NULL'];
     const params: any[] = [];
     if (category && category !== 'all') {

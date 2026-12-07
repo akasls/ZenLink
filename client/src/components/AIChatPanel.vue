@@ -142,6 +142,8 @@ interface Conversation {
   role_id?: string;
   icon?: string;
   project_id?: string | null;
+  is_pinned?: number;
+  is_archived?: number;
   created_at: string;
   updated_at: string;
 }
@@ -1053,21 +1055,34 @@ function emitState() {
   });
 }
 
+const aiSidebarSignature = computed(() =>
+  conversations.value
+    .map((c) => `${c.id}:${c.title}:${c.is_pinned ? 1 : 0}:${c.is_archived ? 1 : 0}:${c.project_id ?? ''}`)
+    .join('|') +
+  '::' +
+  projects.value.map((p) => `${p.id}:${p.name}`).join('|')
+);
+
 watch(
-  [conversations, activeConversationId, projects, selectedProjectId, isPrivateMode],
+  [aiSidebarSignature, activeConversationId, selectedProjectId, isPrivateMode],
   () => {
     emitState();
   },
-  { deep: true, immediate: true }
+  { immediate: true }
 );
 
+let initInFlight = false;
 function initData() {
-  if (authStore.isLoggedIn) {
-    loadAiSettings();
-    loadProjects();
-    loadConversations(false);
-    loadCustomRoles();
-  }
+  if (!authStore.isLoggedIn || initInFlight) return;
+  initInFlight = true;
+  Promise.allSettled([
+    loadAiSettings(),
+    loadProjects(),
+    loadConversations(false),
+    loadCustomRoles(),
+  ]).finally(() => {
+    initInFlight = false;
+  });
 }
 
 watch(
@@ -1082,7 +1097,6 @@ watch(
 
 onMounted(() => {
   window.addEventListener('resize', handleResize);
-  initData();
 });
 
 onUnmounted(() => {
