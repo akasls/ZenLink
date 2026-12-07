@@ -46,11 +46,24 @@ const state = {
   selectedImgbedCategoryId: 'all',
   latestImgbedItem: null,
   isImgbedUploading: false,
+  imgbedWebpEnabled: true,
+  imgbedWebpQuality: 0.85,
+  imgbedWebpMaxDimension: 2048,
 
   // 云剪贴板模块
   clipboardItems: [],
   loginMode: 'password',
   tgLoginPending: null,
+
+  // 代码与 Nexterm 片段库模块
+  snippets: [],
+  snippetsSearchQuery: '',
+
+  // 多网盘直连挂载模块
+  drivePath: '/',
+  driveEntries: [],
+  driveConfigured: true,
+  driveSearchKeyword: '',
 
   // 待办与订阅提醒模块
   reminders: [],
@@ -275,6 +288,8 @@ const elements = {
     imgbed: document.getElementById('pane-imgbed'),
     reminders: document.getElementById('pane-reminders'),
     clipboard: document.getElementById('pane-clipboard'),
+    snippets: document.getElementById('pane-snippets'),
+    drive: document.getElementById('pane-drive'),
   },
   toast: document.getElementById('toast'),
 
@@ -294,6 +309,24 @@ const elements = {
   btnTgLoginMode: document.getElementById('btn-tg-login-mode'),
   loginAlert: document.getElementById('login-alert'),
   btnLogin: document.getElementById('btn-login'),
+
+  // 片段库与多网盘 DOM 引用
+  snippetsSearchInput: document.getElementById('snippets-search-input'),
+  snippetsComposer: document.getElementById('snippets-composer'),
+  snippetTitleInput: document.getElementById('snippet-title-input'),
+  snippetCategorySelect: document.getElementById('snippet-category-select'),
+  snippetNextermSelect: document.getElementById('snippet-nexterm-select'),
+  snippetContentInput: document.getElementById('snippet-content-input'),
+  btnSnippetCancel: document.getElementById('btn-snippet-cancel'),
+  btnSnippetSave: document.getElementById('btn-snippet-save'),
+  snippetsList: document.getElementById('snippets-list'),
+  snippetsEmptyState: document.getElementById('snippets-empty-state'),
+  btnDriveUp: document.getElementById('btn-drive-up'),
+  drivePathLabel: document.getElementById('drive-path-label'),
+  driveFileInput: document.getElementById('drive-file-input'),
+  driveSearchInput: document.getElementById('drive-search-input'),
+  driveList: document.getElementById('drive-list'),
+  driveEmptyState: document.getElementById('drive-empty-state'),
 
   // 闪传面板与编辑/分享浮层
   clipboardInput: document.getElementById('clipboard-input'),
@@ -424,7 +457,6 @@ const elements = {
 
   // 图床面板
   imgbedCategorySelect: document.getElementById('imgbed-category-select'),
-  imgbedOptWebp: document.getElementById('imgbed-opt-webp'),
   imgbedDragOverlay: document.getElementById('imgbed-drag-overlay'),
   imgbedFileInput: document.getElementById('imgbed-file-input'),
   imgbedLatestBar: document.getElementById('imgbed-latest-bar'),
@@ -842,7 +874,7 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 // ==================== 模块切换 (左下角 Dock) ====================
 
 function switchModule(modName) {
-  if (!['nav', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'].includes(modName)) modName = 'nav';
+  if (!['nav', 'ai', 'notes', 'snippets', 'imgbed', 'drive', 'reminders', 'clipboard'].includes(modName)) modName = 'nav';
   state.activeModule = modName;
   Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
@@ -883,6 +915,10 @@ function switchModule(modName) {
     loadRemindersData(true);
   } else if (modName === 'clipboard' && state.serverUrl && state.token) {
     loadClipboardData(true);
+  } else if (modName === 'snippets' && state.serverUrl && state.token) {
+    loadSnippetsData();
+  } else if (modName === 'drive' && state.serverUrl && state.token) {
+    loadDriveDirectory(state.drivePath || '/', false);
   }
   syncClipboardAutoRefreshTimer();
 }
@@ -896,12 +932,18 @@ function updateHeaderTitle() {
   } else if (state.activeModule === 'notes') {
     elements.siteTitle.textContent = '我的笔记';
     elements.siteTitle.title = '我的笔记';
+  } else if (state.activeModule === 'snippets') {
+    elements.siteTitle.textContent = '代码片段库';
+    elements.siteTitle.title = '代码与 Nexterm 片段库';
   } else if (state.activeModule === 'ai') {
     elements.siteTitle.textContent = 'AI对话';
     elements.siteTitle.title = 'AI对话';
   } else if (state.activeModule === 'imgbed') {
     elements.siteTitle.textContent = '我的图床';
     elements.siteTitle.title = '我的图床';
+  } else if (state.activeModule === 'drive') {
+    elements.siteTitle.textContent = '我的网盘';
+    elements.siteTitle.title = '多云盘直连挂载';
   } else if (state.activeModule === 'reminders') {
     elements.siteTitle.textContent = '我的待办';
     elements.siteTitle.title = '我的待办';
@@ -949,6 +991,20 @@ function updateMainActionButton() {
     elements.btnMainAction.title = state.selectedReminderFilter === 'subscription' ? '新建订阅提醒' : '新建待办';
     elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
     elements.btnMainAction.classList.remove('hidden');
+  } else if (state.activeModule === 'snippets') {
+    elements.txtMainAction.textContent = '新建片段';
+    elements.btnMainAction.title = '新建代码 / 命令 / Nexterm 片段';
+    elements.iconMainAction.innerHTML = '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/>';
+    elements.btnMainAction.classList.remove('hidden');
+  } else if (state.activeModule === 'drive') {
+    if (state.drivePath && state.drivePath !== '/') {
+      elements.txtMainAction.textContent = '上传文件';
+      elements.btnMainAction.title = `上传至 ${state.drivePath}`;
+      elements.iconMainAction.innerHTML = '<path d="M9 16h6v-6h4l-7-7-7 7h4v6zm-4 2h14v2H5v-2z"/>';
+      elements.btnMainAction.classList.remove('hidden');
+    } else {
+      elements.btnMainAction.classList.add('hidden');
+    }
   } else if (state.activeModule === 'clipboard') {
     // 闪传改为自动刷新，右上角不再显示「刷新闪传」按钮
     elements.btnMainAction.classList.add('hidden');
@@ -963,6 +1019,12 @@ function updateFooterStat() {
   } else if (state.activeModule === 'notes') {
     elements.statCount.textContent = `${state.notes.length}`;
     elements.statCount.title = `共 ${state.notes.length} 篇笔记`;
+  } else if (state.activeModule === 'snippets') {
+    elements.statCount.textContent = `${state.snippets.length}`;
+    elements.statCount.title = `共 ${state.snippets.length} 条片段`;
+  } else if (state.activeModule === 'drive') {
+    elements.statCount.textContent = `${state.driveEntries.length}`;
+    elements.statCount.title = `当前目录 ${state.driveEntries.length} 项`;
   } else if (state.activeModule === 'ai') {
     elements.statCount.textContent = 'AI';
     elements.statCount.title = 'AI 助手已就绪';
@@ -1014,8 +1076,24 @@ async function silentSyncData() {
       state.noteCategories = noteCatRes.categories;
       hasChanges = true;
     }
-    if (settingsRes && settingsRes.settings && settingsRes.settings.site_name) {
-      state.siteName = settingsRes.settings.site_name;
+    if (settingsRes && settingsRes.settings) {
+      if (settingsRes.settings.site_name) state.siteName = settingsRes.settings.site_name;
+      if (settingsRes.settings.imgbed_webp_enabled !== undefined) {
+        state.imgbedWebpEnabled = String(settingsRes.settings.imgbed_webp_enabled) !== 'false';
+      }
+      if (settingsRes.settings.imgbed_webp_quality !== undefined) {
+        const q = Number(settingsRes.settings.imgbed_webp_quality);
+        if (Number.isFinite(q) && q >= 0.5 && q <= 1) state.imgbedWebpQuality = q;
+      }
+      if (settingsRes.settings.imgbed_webp_max_dimension !== undefined) {
+        const d = Number(settingsRes.settings.imgbed_webp_max_dimension);
+        if (Number.isFinite(d) && d >= 0 && d <= 8192) state.imgbedWebpMaxDimension = d;
+      }
+      chrome.storage.local.set({
+        imgbedWebpEnabled: state.imgbedWebpEnabled,
+        imgbedWebpQuality: state.imgbedWebpQuality,
+        imgbedWebpMaxDimension: state.imgbedWebpMaxDimension,
+      }).catch(() => {});
     }
 
     if (hasChanges) {
@@ -1059,23 +1137,41 @@ async function loadData(showSuccessToast = false) {
   if (elements.statCount) elements.statCount.textContent = '同步中...';
 
   try {
-    const [catRes, bmRes, notesRes, noteCatRes] = await Promise.all([
+    const [catRes, bmRes, notesRes, noteCatRes, settingsRes] = await Promise.all([
       request('/api/categories'),
       request('/api/bookmarks'),
       request('/api/notes'),
       request('/api/note-categories').catch(() => ({ categories: [] })),
+      request('/api/settings').catch(() => null),
     ]);
 
     state.categories = (catRes && catRes.categories) || [];
     state.bookmarks = (bmRes && bmRes.bookmarks) || [];
     state.notes = (notesRes && notesRes.notes) || [];
     state.noteCategories = (noteCatRes && noteCatRes.categories) || [];
+    if (settingsRes && settingsRes.settings) {
+      if (settingsRes.settings.site_name) state.siteName = settingsRes.settings.site_name;
+      if (settingsRes.settings.imgbed_webp_enabled !== undefined) {
+        state.imgbedWebpEnabled = String(settingsRes.settings.imgbed_webp_enabled) !== 'false';
+      }
+      if (settingsRes.settings.imgbed_webp_quality !== undefined) {
+        const q = Number(settingsRes.settings.imgbed_webp_quality);
+        if (Number.isFinite(q) && q >= 0.5 && q <= 1) state.imgbedWebpQuality = q;
+      }
+      if (settingsRes.settings.imgbed_webp_max_dimension !== undefined) {
+        const d = Number(settingsRes.settings.imgbed_webp_max_dimension);
+        if (Number.isFinite(d) && d >= 0 && d <= 8192) state.imgbedWebpMaxDimension = d;
+      }
+    }
 
     await chrome.storage.local.set({
       cachedCategories: state.categories,
       cachedBookmarks: state.bookmarks,
       cachedNotes: state.notes,
       cachedNoteCategories: state.noteCategories,
+      imgbedWebpEnabled: state.imgbedWebpEnabled,
+      imgbedWebpQuality: state.imgbedWebpQuality,
+      imgbedWebpMaxDimension: state.imgbedWebpMaxDimension,
     });
 
     renderCategoryPills();
@@ -3192,7 +3288,7 @@ function renderImgbedItems() {
 }
 
 async function compressExtensionImageToWebp(file) {
-  const enabled = elements.imgbedOptWebp ? elements.imgbedOptWebp.checked : true;
+  const enabled = state.imgbedWebpEnabled !== false;
   if (!enabled || !file) return { file, processed: false, originalBytes: file ? file.size : 0, finalBytes: file ? file.size : 0 };
   const mime = (file.type || '').toLowerCase();
   if (!['image/jpeg', 'image/jpg', 'image/png', 'image/bmp', 'image/webp'].includes(mime)) {
@@ -3207,8 +3303,9 @@ async function compressExtensionImageToWebp(file) {
     let w = bitmap.width;
     let h = bitmap.height;
     let resized = false;
-    if (Math.max(w, h) > 2048) {
-      const ratio = 2048 / Math.max(w, h);
+    const maxDim = Number(state.imgbedWebpMaxDimension) || 0;
+    if (maxDim > 0 && Math.max(w, h) > maxDim) {
+      const ratio = maxDim / Math.max(w, h);
       w = Math.max(1, Math.round(w * ratio));
       h = Math.max(1, Math.round(h * ratio));
       resized = true;
@@ -3222,7 +3319,8 @@ async function compressExtensionImageToWebp(file) {
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(bitmap, 0, 0, w, h);
 
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.85));
+    const quality = Number(state.imgbedWebpQuality) || 0.85;
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
     if (!blob || blob.size === 0 || blob.type !== 'image/webp') {
       return { file, processed: false, originalBytes: file.size, finalBytes: file.size };
     }
@@ -3758,6 +3856,19 @@ function bindEvents() {
         if (elements.imgbedFileInput) elements.imgbedFileInput.click();
       } else if (state.activeModule === 'reminders') {
         openReminderEditView(null);
+      } else if (state.activeModule === 'snippets') {
+        if (elements.snippetsComposer) {
+          elements.snippetsComposer.classList.toggle('hidden');
+          if (!elements.snippetsComposer.classList.contains('hidden') && elements.snippetTitleInput) {
+            elements.snippetTitleInput.focus();
+          }
+        }
+      } else if (state.activeModule === 'drive') {
+        if (elements.driveFileInput && state.drivePath && state.drivePath !== '/') {
+          elements.driveFileInput.click();
+        } else {
+          showToast('请先进入具体网盘挂载目录后再上传');
+        }
       } else if (state.activeModule === 'clipboard') {
         loadClipboardData(false);
       }
@@ -3816,6 +3927,45 @@ function bindEvents() {
     elements.btnToSettings.addEventListener('click', openSettingsView);
   }
 
+  // 片段库与多网盘事件绑定
+  if (elements.snippetsSearchInput) {
+    elements.snippetsSearchInput.addEventListener('input', (e) => {
+      state.snippetsSearchQuery = String(e.target.value || '');
+      renderSnippetsList();
+    });
+  }
+  if (elements.btnSnippetCancel) {
+    elements.btnSnippetCancel.addEventListener('click', () => {
+      if (elements.snippetsComposer) elements.snippetsComposer.classList.add('hidden');
+    });
+  }
+  if (elements.btnSnippetSave) {
+    elements.btnSnippetSave.addEventListener('click', handleSaveSnippetInline);
+  }
+  if (elements.btnDriveUp) {
+    elements.btnDriveUp.addEventListener('click', () => {
+      const cur = state.drivePath || '/';
+      if (cur === '/') return;
+      const idx = cur.lastIndexOf('/');
+      loadDriveDirectory(idx > 0 ? cur.slice(0, idx) : '/', false);
+    });
+  }
+  if (elements.driveSearchInput) {
+    elements.driveSearchInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        handleDriveSearch();
+      }
+    });
+  }
+  if (elements.driveFileInput) {
+    elements.driveFileInput.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) await handleDriveUpload(file);
+      e.target.value = '';
+    });
+  }
+
   // 3. 底栏左下角模块切换 Dock
   elements.footerNavTabs.forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -3830,6 +3980,8 @@ function bindEvents() {
       elements.btnRefresh.style.transform = 'rotate(360deg)';
       elements.btnRefresh.style.transition = 'transform 0.5s ease';
       await loadData(true);
+      if (state.activeModule === 'snippets') await loadSnippetsData();
+      else if (state.activeModule === 'drive') await loadDriveDirectory(state.drivePath || '/', true);
       setTimeout(() => {
         elements.btnRefresh.style.transform = '';
         elements.btnRefresh.style.transition = '';
@@ -3862,16 +4014,12 @@ function bindEvents() {
     });
   }
 
-  if (elements.imgbedOptWebp) {
-    chrome.storage.local.get(['imgbedAutoWebp'], (res) => {
-      if (typeof res.imgbedAutoWebp === 'boolean') {
-        elements.imgbedOptWebp.checked = res.imgbedAutoWebp;
-      }
-    });
-    elements.imgbedOptWebp.addEventListener('change', () => {
-      chrome.storage.local.set({ imgbedAutoWebp: elements.imgbedOptWebp.checked });
-    });
-  }
+  // 从本地缓存同步服务端 WebP 压缩配置（由 Web 端「图床渠道设置」统一管理）
+  chrome.storage.local.get(['imgbedWebpEnabled', 'imgbedWebpQuality', 'imgbedWebpMaxDimension'], (res) => {
+    if (typeof res.imgbedWebpEnabled === 'boolean') state.imgbedWebpEnabled = res.imgbedWebpEnabled;
+    if (typeof res.imgbedWebpQuality === 'number') state.imgbedWebpQuality = res.imgbedWebpQuality;
+    if (typeof res.imgbedWebpMaxDimension === 'number') state.imgbedWebpMaxDimension = res.imgbedWebpMaxDimension;
+  });
   // 5. 笔记相关事件
   if (elements.btnQuickClipNote) {
     elements.btnQuickClipNote.addEventListener('click', handleQuickClipNote);
@@ -4080,6 +4228,8 @@ function bindEvents() {
   if (elements.btnSyncAll) {
     elements.btnSyncAll.addEventListener('click', async () => {
       await loadData(true);
+      if (state.activeModule === 'snippets') await loadSnippetsData();
+      else if (state.activeModule === 'drive') await loadDriveDirectory(state.drivePath || '/', true);
     });
   }
   if (elements.btnReloadExt) {
@@ -5274,6 +5424,341 @@ async function stageClipboardAttachment(file) {
     }
   } catch (err) {
     showToast(err.message || '添加附件失败');
+  }
+}
+
+// ==================== 代码与 Nexterm 片段库模块 ====================
+
+function renderSnippetTemplateDefaults(content) {
+  return String(content || '').replace(/\{\{\s*([a-zA-Z0-9_\u4e00-\u9fa5.-]+)(?::([^}]*))?\s*\}\}/g, (_m, k, def) => {
+    const d = (def || '').trim();
+    return d || `{{${k}}}`;
+  });
+}
+
+async function loadSnippetsData() {
+  if (!state.serverUrl || !state.token) return;
+  try {
+    const data = await request('/api/snippets');
+    state.snippets = Array.isArray(data && data.snippets) ? data.snippets : [];
+    renderSnippetsList();
+    updateFooterStat();
+  } catch (err) {
+    showToast(err.message || '加载片段库失败');
+  }
+}
+
+function renderSnippetsList() {
+  if (!elements.snippetsList || !elements.snippetsEmptyState) return;
+  const kw = (state.snippetsSearchQuery || '').trim().toLowerCase();
+  const list = state.snippets.filter((s) => {
+    if (!kw) return true;
+    return (
+      String(s.title || '').toLowerCase().includes(kw) ||
+      String(s.description || '').toLowerCase().includes(kw) ||
+      String(s.content || '').toLowerCase().includes(kw) ||
+      (Array.isArray(s.tags) && s.tags.some((t) => String(t).toLowerCase().includes(kw)))
+    );
+  });
+
+  elements.snippetsList.innerHTML = '';
+  if (list.length === 0) {
+    elements.snippetsEmptyState.classList.remove('hidden');
+    return;
+  }
+  elements.snippetsEmptyState.classList.add('hidden');
+
+  for (const item of list) {
+    const card = document.createElement('div');
+    card.className = 'ext-item-card';
+
+    const head = document.createElement('div');
+    head.className = 'ext-item-head';
+    const title = document.createElement('span');
+    title.className = 'ext-item-title';
+    title.textContent = item.title || '未命名片段';
+    const badge = document.createElement('span');
+    badge.className = 'ext-item-badge';
+    const catLabelMap = { command: '脚本与命令', code: '代码与配置', prompt: 'AI 提示词', sql: '代码与配置', config: '代码与配置', other: '代码与配置' };
+    badge.textContent =
+      item.nexterm_effective_kind === 'script'
+        ? 'Nexterm 脚本'
+        : item.nexterm_effective_kind === 'snippet'
+          ? 'Nexterm 片段'
+          : (catLabelMap[item.category] || '脚本与命令');
+    head.appendChild(title);
+    head.appendChild(badge);
+
+    const code = document.createElement('pre');
+    code.className = 'ext-item-code';
+    code.textContent = item.content || '';
+
+    const actions = document.createElement('div');
+    actions.className = 'ext-item-actions';
+
+    const btnCopy = document.createElement('button');
+    btnCopy.type = 'button';
+    btnCopy.className = 'ext-icon-btn';
+    btnCopy.title = '复制内容';
+    btnCopy.innerHTML = '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>';
+    btnCopy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(renderSnippetTemplateDefaults(item.content));
+        showToast('已复制片段内容');
+      } catch {
+        showToast('复制失败');
+      }
+    });
+
+    const btnDel = document.createElement('button');
+    btnDel.type = 'button';
+    btnDel.className = 'ext-icon-btn danger';
+    btnDel.title = '移入回收站';
+    btnDel.innerHTML = '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>';
+    btnDel.addEventListener('click', async () => {
+      try {
+        await request(`/api/snippets/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
+        state.snippets = state.snippets.filter((x) => x.id !== item.id);
+        renderSnippetsList();
+        updateFooterStat();
+        showToast('已移入回收站');
+      } catch (err) {
+        showToast(err.message || '删除失败');
+      }
+    });
+
+    actions.appendChild(btnCopy);
+    actions.appendChild(btnDel);
+
+    card.appendChild(head);
+    card.appendChild(code);
+    card.appendChild(actions);
+    elements.snippetsList.appendChild(card);
+  }
+}
+
+async function handleSaveSnippetInline() {
+  const title = elements.snippetTitleInput ? elements.snippetTitleInput.value.trim() : '';
+  const content = elements.snippetContentInput ? elements.snippetContentInput.value.trim() : '';
+  const category = elements.snippetCategorySelect ? elements.snippetCategorySelect.value : 'command';
+  const nextermType = elements.snippetNextermSelect ? elements.snippetNextermSelect.value : 'auto';
+  if (!title || !content) {
+    showToast('请填写标题和内容');
+    return;
+  }
+  try {
+    const res = await request('/api/snippets', {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        category,
+        language: category === 'sql' ? 'sql' : 'bash',
+        content,
+        nexterm_type: nextermType,
+      }),
+    });
+    if (res && res.snippet) {
+      state.snippets.unshift(res.snippet);
+      if (elements.snippetTitleInput) elements.snippetTitleInput.value = '';
+      if (elements.snippetContentInput) elements.snippetContentInput.value = '';
+      if (elements.snippetsComposer) elements.snippetsComposer.classList.add('hidden');
+      renderSnippetsList();
+      updateFooterStat();
+      showToast('片段已保存');
+    }
+  } catch (err) {
+    showToast(err.message || '保存片段失败');
+  }
+}
+
+// ==================== 多网盘直连挂载模块 ====================
+
+function formatExtFileSize(bytes) {
+  if (!bytes || bytes <= 0) return '-';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+}
+
+function joinDrivePath(dir, name) {
+  const base = !dir || dir === '/' ? '' : dir.replace(/\/+$/, '');
+  return `${base}/${name}`;
+}
+
+function resolveDriveFileUrl(rawUrl, forceDownload) {
+  if (!rawUrl) return '';
+  let full = /^https?:\/\//i.test(rawUrl) ? rawUrl : `${state.serverUrl}${rawUrl}`;
+  if (forceDownload && full.includes('/api/openlist/stream')) {
+    full += full.includes('?') ? '&dl=1' : '?dl=1';
+  }
+  return full;
+}
+
+async function loadDriveDirectory(path, refresh) {
+  if (!state.serverUrl || !state.token) return;
+  try {
+    const data = await request('/api/openlist/list', {
+      method: 'POST',
+      body: JSON.stringify({ path: path || '/', page: 1, per_page: 80, refresh: Boolean(refresh) }),
+    });
+    state.driveConfigured = Boolean(data && data.configured);
+    state.drivePath = (data && data.path) || '/';
+    state.driveEntries = Array.isArray(data && data.content) ? data.content : [];
+    state.driveSearchKeyword = '';
+    if (elements.driveSearchInput) elements.driveSearchInput.value = '';
+    if (elements.drivePathLabel) {
+      elements.drivePathLabel.textContent = state.drivePath;
+      elements.drivePathLabel.title = state.drivePath;
+    }
+    if (elements.btnDriveUp) {
+      elements.btnDriveUp.disabled = state.drivePath === '/';
+    }
+    updateMainActionButton();
+    renderDriveEntries(state.driveEntries, state.drivePath);
+    updateFooterStat();
+  } catch (err) {
+    showToast(err.message || '加载网盘目录失败');
+  }
+}
+
+async function handleDriveSearch() {
+  const kw = elements.driveSearchInput ? elements.driveSearchInput.value.trim() : '';
+  if (!kw) {
+    await loadDriveDirectory(state.drivePath || '/', false);
+    return;
+  }
+  try {
+    const data = await request('/api/openlist/search', {
+      method: 'POST',
+      body: JSON.stringify({ parent: state.drivePath || '/', keywords: kw, page: 1, per_page: 50 }),
+    });
+    const hits = Array.isArray(data && data.content) ? data.content : [];
+    renderDriveEntries(hits, null);
+  } catch (err) {
+    showToast(err.message || '网盘搜索失败');
+  }
+}
+
+function renderDriveEntries(entries, baseDir) {
+  if (!elements.driveList || !elements.driveEmptyState) return;
+  elements.driveList.innerHTML = '';
+  if (!entries || entries.length === 0) {
+    elements.driveEmptyState.classList.remove('hidden');
+    return;
+  }
+  elements.driveEmptyState.classList.add('hidden');
+
+  for (const item of entries) {
+    const row = document.createElement('div');
+    row.className = 'drive-row';
+    const fullPath = joinDrivePath(baseDir !== null ? baseDir : (item.parent || '/'), item.name);
+
+    const iconWrap = document.createElement('span');
+    iconWrap.className = item.is_dir ? 'drive-row-icon is-dir' : 'drive-row-icon';
+    iconWrap.innerHTML = item.is_dir
+      ? '<svg class="icon-sm" viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>'
+      : '<svg class="icon-sm" viewBox="0 0 24 24"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>';
+
+    const main = document.createElement('div');
+    main.className = 'drive-row-main';
+    const title = document.createElement('div');
+    title.className = 'ext-item-title';
+    title.textContent = item.name;
+    const meta = document.createElement('div');
+    meta.className = 'drive-row-meta';
+    meta.textContent = item.driver
+      ? item.driver
+      : item.is_dir
+        ? (baseDir === null ? item.parent || '/' : '文件夹')
+        : formatExtFileSize(item.size);
+    main.appendChild(title);
+    main.appendChild(meta);
+    row.appendChild(iconWrap);
+    row.appendChild(main);
+
+    if (item.is_dir) {
+      row.addEventListener('click', () => loadDriveDirectory(fullPath, false));
+    } else {
+      const actions = document.createElement('div');
+      actions.className = 'ext-item-actions';
+
+      const btnLink = document.createElement('button');
+      btnLink.type = 'button';
+      btnLink.className = 'ext-icon-btn';
+      btnLink.title = '复制文件直链';
+      btnLink.innerHTML = '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z"/></svg>';
+      btnLink.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          const res = await request('/api/openlist/get', {
+            method: 'POST',
+            body: JSON.stringify({ path: fullPath }),
+          });
+          const url = resolveDriveFileUrl(res && res.file && res.file.raw_url, false);
+          if (!url) throw new Error('无可用直链');
+          await navigator.clipboard.writeText(url);
+          showToast('已复制文件直链');
+        } catch (err) {
+          showToast(err.message || '获取直链失败');
+        }
+      });
+
+      const btnOpen = document.createElement('button');
+      btnOpen.type = 'button';
+      btnOpen.className = 'ext-icon-btn';
+      btnOpen.title = '下载文件';
+      btnOpen.innerHTML = '<svg class="icon-xs" viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>';
+      btnOpen.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        try {
+          const res = await request('/api/openlist/get', {
+            method: 'POST',
+            body: JSON.stringify({ path: fullPath }),
+          });
+          const url = resolveDriveFileUrl(res && res.file && res.file.raw_url, true);
+          if (!url) throw new Error('无可用下载链接');
+          chrome.tabs.create({ url });
+        } catch (err) {
+          showToast(err.message || '获取下载链接失败');
+        }
+      });
+
+      actions.appendChild(btnLink);
+      actions.appendChild(btnOpen);
+      row.appendChild(actions);
+    }
+
+    elements.driveList.appendChild(row);
+  }
+}
+
+async function handleDriveUpload(file) {
+  if (!state.serverUrl || !state.token || !file || !state.drivePath || state.drivePath === '/') return;
+  if (file.size > 50 * 1024 * 1024) {
+    showToast('单文件最大支持 50MB');
+    return;
+  }
+  const formData = new FormData();
+  formData.append('dir', state.drivePath);
+  formData.append('file', file);
+  showToast(`正在上传 ${file.name}...`);
+  try {
+    const resp = await fetch(`${state.serverUrl}/api/openlist/upload`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${state.token}` },
+      body: formData,
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok) throw new Error(data.error || '上传失败');
+    showToast('上传成功');
+    await loadDriveDirectory(state.drivePath, true);
+  } catch (err) {
+    showToast(err.message || '上传失败');
   }
 }
 

@@ -427,13 +427,127 @@
     "/api/snippets": {
       "get": {
         "tags": ["Notes"],
-        "summary": "获取参数化代码 / 命令 / Prompt 片段列表 (notes:read)",
-        "responses": { "200": { "description": "片段列表" } }
+        "summary": "获取参数化代码 / 命令 / Prompt / Nexterm 片段列表 (notes:read)",
+        "responses": { "200": { "description": "片段列表与回收站数量" } }
       },
       "post": {
         "tags": ["Notes"],
-        "summary": "新建参数化代码 / 命令 / Prompt 片段 (notes:write)",
+        "summary": "新建参数化代码 / 命令 / Prompt / Nexterm 片段 (notes:write)",
         "responses": { "201": { "description": "创建成功" } }
+      }
+    },
+    "/api/snippets/trash": {
+      "get": {
+        "tags": ["Notes"],
+        "summary": "获取片段回收站列表 (notes:read)",
+        "responses": { "200": { "description": "回收站片段列表与保留天数" } }
+      },
+      "delete": {
+        "tags": ["Notes"],
+        "summary": "清空片段回收站 (notes:write)",
+        "responses": { "200": { "description": "清空成功" } }
+      }
+    },
+    "/api/snippets/{id}/restore": {
+      "post": {
+        "tags": ["Notes"],
+        "summary": "从回收站恢复片段 (notes:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "恢复成功" } }
+      }
+    },
+    "/api/snippets/{id}/permanent": {
+      "delete": {
+        "tags": ["Notes"],
+        "summary": "彻底删除回收站中的片段 (notes:write)",
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": { "200": { "description": "删除成功" } }
+      }
+    },
+    "/api/snippets/ai-assist": {
+      "post": {
+        "tags": ["Notes"],
+        "summary": "AI 生成或优化脚本片段（仅管理员会话）",
+        "responses": { "200": { "description": "生成或优化后的结构化脚本内容" }, "400": { "description": "参数错误或未配置 AI" } }
+      }
+    },
+    "/api/snippets/nexterm/{token}/NTINDEX": {
+      "get": {
+        "tags": ["Nexterm"],
+        "summary": "Nexterm Custom Source 索引端点（供 gnmyt/Nexterm Settings -> Sources 接入）",
+        "parameters": [{ "name": "token", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "text/plain NTINDEX 索引列表" }, "404": { "description": "未启用或令牌无效" } }
+      }
+    },
+    "/api/imgbed/public/channels": {
+      "get": {
+        "tags": ["Imgbed"],
+        "summary": "公共图床：获取管理员开放的外部直链上传渠道列表（无需鉴权）",
+        "responses": { "200": { "description": "开放渠道白名单与单图上限" } }
+      }
+    },
+    "/api/imgbed/public/upload": {
+      "post": {
+        "tags": ["Imgbed"],
+        "summary": "公共图床：访客上传图片并仅返回所选渠道独立直链（禁止返回本机容灾 URL）",
+        "responses": { "201": { "description": "上传成功，返回渠道直链" }, "403": { "description": "未开启或渠道未开放" }, "429": { "description": "超出单 IP 频控" } }
+      }
+    },
+    "/api/openlist/mounts": {
+      "get": {
+        "tags": ["Drive"],
+        "summary": "列出所有多云盘直连挂载点（含备注与访客上传/下载权限，仅管理员会话）",
+        "responses": { "200": { "description": "脱敏后的挂载点列表" } }
+      },
+      "post": {
+        "tags": ["Drive"],
+        "summary": "新增云盘挂载点（支持 remark / public_download / public_upload，凭据 AES-256-GCM 静态加密，仅管理员会话）",
+        "responses": { "201": { "description": "挂载创建成功" } }
+      }
+    },
+    "/api/openlist/drives": {
+      "get": {
+        "tags": ["Drive"],
+        "summary": "获取当前可见的已挂载网盘列表（供侧边栏展示）",
+        "responses": { "200": { "description": "网盘摘要列表" } }
+      }
+    },
+    "/api/openlist/webdav-accounts": {
+      "get": {
+        "tags": ["Drive"],
+        "summary": "列出独立 WebDAV 服务端账号列表（仅管理员会话）",
+        "responses": { "200": { "description": "WebDAV 账号列表（不含密码哈希）" } }
+      },
+      "post": {
+        "tags": ["Drive"],
+        "summary": "新建独立 WebDAV 账号（指定根路径、允许网盘白名单与读/写/删权限，仅管理员会话）",
+        "responses": { "201": { "description": "账号创建成功" } }
+      }
+    },
+    "/dav/{path}": {
+      "get": {
+        "tags": ["Drive"],
+        "summary": "标准 WebDAV 服务端协议入口（同时支持 OPTIONS/PROPFIND/HEAD/PUT/MKCOL/MOVE/DELETE，HTTP Basic Auth）",
+        "parameters": [{ "name": "path", "in": "path", "required": false, "schema": { "type": "string" } }],
+        "responses": { "200": { "description": "文件流" }, "207": { "description": "PROPFIND Multi-Status XML" }, "401": { "description": "需要 Basic 认证" } }
+      }
+    },
+    "/api/openlist/list": {
+      "post": {
+        "tags": ["Drive"],
+        "summary": "列出虚拟网盘目录（根路径 / 返回全部已挂载云盘）",
+        "responses": { "200": { "description": "目录项列表" } }
+      }
+    },
+    "/api/openlist/stream": {
+      "get": {
+        "tags": ["Drive"],
+        "summary": "安全代理下载或流式预览已挂载云盘文件（支持 HTTP Range 与防 XSS 强制下载）",
+        "parameters": [
+          { "name": "path", "in": "query", "required": true, "schema": { "type": "string" } },
+          { "name": "dl", "in": "query", "required": false, "schema": { "type": "string" } }
+        ],
+        "responses": { "200": { "description": "文件二进制流" }, "206": { "description": "Range 分片流" } }
       }
     },
     "/api/mcp": {

@@ -95,7 +95,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-primary/10">
+  <div class="min-h-screen bg-[#f8f9fa] dark:bg-background text-foreground flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-primary/10">
     <Card class="w-full max-w-3xl border-border shadow-sm">
       <CardContent class="p-5 sm:p-7">
         <!-- 加载中 -->

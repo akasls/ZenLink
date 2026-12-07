@@ -281,10 +281,6 @@
             <select id="imgbed-category-select" class="imgbed-select" title="图片分类筛选">
               <option value="all">全部图片</option>
             </select>
-            <label class="note-clip-opt" title="上传前自动压缩转为 WebP（最大 2048px）并清除 EXIF/GPS 隐私，自动跳过 GIF 与视频">
-              <input type="checkbox" id="imgbed-opt-webp" checked />
-              <span>WebP 压缩</span>
-            </label>
           </div>
 
           <div id="imgbed-latest-bar" class="imgbed-latest-bar hidden">
@@ -373,11 +369,66 @@
           </div>
         </div>
 
+        <!-- ===== Tab Pane 7: 代码与 Nexterm 片段库 ===== -->
+        <div id="pane-snippets" class="tab-pane hidden">
+          <div class="search-bar">
+            <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="text" id="snippets-search-input" placeholder="搜索命令、脚本、Prompt 或标签..." />
+          </div>
+
+          <div id="snippets-composer" class="ext-inline-box hidden">
+            <input type="text" id="snippet-title-input" class="ext-compact-input" placeholder="片段标题（如：Docker 清理缓存）" maxlength="120" />
+            <div class="ext-inline-row">
+              <select id="snippet-category-select" class="ext-compact-select">
+                <option value="command">脚本与命令</option>
+                <option value="code">代码与配置</option>
+                <option value="prompt">AI 提示词</option>
+              </select>
+              <select id="snippet-nexterm-select" class="ext-compact-select">
+                <option value="auto">Nexterm 自动</option>
+                <option value="snippet">Nexterm 片段</option>
+                <option value="script">Nexterm 脚本</option>
+                <option value="none">不同步</option>
+              </select>
+            </div>
+            <textarea id="snippet-content-input" rows="3" class="ext-compact-textarea" placeholder="支持 {{变量:默认值}} 或 @NEXTERM:STEP..."></textarea>
+            <div class="ext-inline-actions">
+              <button type="button" id="btn-snippet-cancel" class="btn btn-xs btn-secondary">取消</button>
+              <button type="button" id="btn-snippet-save" class="btn btn-xs btn-primary">保存片段</button>
+            </div>
+          </div>
+
+          <main id="snippets-list" class="ext-card-list scrollbar-none"></main>
+          <div id="snippets-empty-state" class="empty-state hidden">
+            <p class="empty-text">暂无片段或脚本，点击右上角「新建片段」添加</p>
+          </div>
+        </div>
+
+        <!-- ===== Tab Pane 8: 我的网盘（多云盘挂载） ===== -->
+        <div id="pane-drive" class="tab-pane hidden">
+          <div class="drive-toolbar">
+            <button type="button" id="btn-drive-up" class="btn-icon drive-up-btn" title="返回上级目录" aria-label="返回上级目录">
+              <svg class="icon-sm" viewBox="0 0 24 24"><path d="M12 4l-7 7h4.5v9h5v-9H19l-7-7z"/></svg>
+            </button>
+            <div id="drive-path-label" class="drive-path-label" title="/">/</div>
+            <input type="file" id="drive-file-input" class="hidden" />
+          </div>
+          <div class="search-bar">
+            <svg class="search-icon" viewBox="0 0 24 24"><path d="M15.5 14h-.79l-.28-.27A6.471 6.471 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z"/></svg>
+            <input type="text" id="drive-search-input" placeholder="回车搜索当前网盘..." />
+          </div>
+
+          <main id="drive-list" class="ext-card-list scrollbar-none"></main>
+          <div id="drive-empty-state" class="empty-state hidden">
+            <p class="empty-text">当前目录为空或尚未在 Web 端添加网盘挂载</p>
+          </div>
+        </div>
+
       </div>
 
-      <!-- 底栏：模块切换 (导航 / AI / 笔记 / 图床 / 待办 / 闪传) -->
+      <!-- 底栏：模块切换 (导航 / AI / 笔记 / 片段 / 图床 / 网盘 / 待办 / 闪传) -->
       <footer class="app-footer">
-        <div class="footer-nav-tabs">
+        <div class="footer-nav-tabs scrollbar-none">
           <button class="footer-tab-btn active" data-mod="nav" title="网址导航">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"/></svg>
             <span>导航</span>
@@ -390,9 +441,17 @@
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-5 14H7v-2h7v2zm3-4H7v-2h10v2zm0-4H7V7h10v2z"/></svg>
             <span>笔记</span>
           </button>
+          <button class="footer-tab-btn" data-mod="snippets" title="代码与 Nexterm 片段库">
+            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z"/></svg>
+            <span>片段</span>
+          </button>
           <button class="footer-tab-btn" data-mod="imgbed" title="我的图床">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/></svg>
             <span>图床</span>
+          </button>
+          <button class="footer-tab-btn" data-mod="drive" title="我的网盘（多云盘挂载）">
+            <svg class="icon-sm" viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>
+            <span>网盘</span>
           </button>
           <button class="footer-tab-btn" data-mod="reminders" title="待办提醒">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm-9 14l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>

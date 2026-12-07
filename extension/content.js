@@ -695,6 +695,48 @@
         flex-direction: column !important;
         gap: 5px !important;
       }
+      .zenlink-form-label-row {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 8px !important;
+      }
+      .zenlink-ai-parse-btn {
+        display: inline-flex !important;
+        align-items: center !important;
+        gap: 4px !important;
+        padding: 2px 8px !important;
+        border-radius: 6px !important;
+        border: 1px solid #e4e4e7 !important;
+        background: #f4f4f5 !important;
+        color: #18181b !important;
+        font-size: 11px !important;
+        font-weight: 600 !important;
+        cursor: pointer !important;
+        transition: background 0.15s, opacity 0.15s !important;
+      }
+      .zenlink-ai-parse-btn:hover:not(:disabled) {
+        background: #e4e4e7 !important;
+      }
+      .zenlink-ai-parse-btn:disabled {
+        opacity: 0.6 !important;
+        cursor: not-allowed !important;
+      }
+      .zenlink-ai-parse-btn svg {
+        width: 12px !important;
+        height: 12px !important;
+        fill: currentColor !important;
+      }
+      @media (prefers-color-scheme: dark) {
+        .zenlink-ai-parse-btn {
+          border-color: #27272a !important;
+          background: #27272a !important;
+          color: #fafafa !important;
+        }
+        .zenlink-ai-parse-btn:hover:not(:disabled) {
+          background: #3f3f46 !important;
+        }
+      }
       .zenlink-form-label {
         font-size: 11px !important;
         font-weight: 600 !important;
@@ -908,7 +950,13 @@
         </div>
         <div class="zenlink-modal-body">
           <div class="zenlink-form-item">
-            <label class="zenlink-form-label">网页标题</label>
+            <div class="zenlink-form-label-row">
+              <label class="zenlink-form-label">网页标题</label>
+              <button type="button" id="zenlink-modal-ai-btn" class="zenlink-ai-parse-btn" title="调用服务端 AI 自动提炼精准标题、简介与图标">
+                <svg viewBox="0 0 24 24"><path d="M7.5 5.6L5 7l1.4-2.5L5 2l2.5 1.4L10 2l-1.4 2.5L10 7 7.5 5.6zm12 9.8L17 14l1.4 2.5L17 19l2.5-1.4L22 19l-1.4-2.5L22 14l-2.5 1.4zM22 2l-2.5 1.4L17 2l1.4 2.5L17 7l2.5-1.4L22 7l-1.4-2.5L22 2zm-7.63 5.29c-.39-.39-1.02-.39-1.41 0L1.29 18.96c-.39.39-.39 1.02 0 1.41l2.34 2.34c.39.39 1.02.39 1.41 0L16.7 11.05c.39-.39.39-1.02 0-1.41l-2.33-2.35z"/></svg>
+                <span id="zenlink-modal-ai-text">AI 智能解析</span>
+              </button>
+            </div>
             <input type="text" id="zenlink-bm-title" class="zenlink-modal-input" placeholder="输入书签标题..." />
           </div>
           <div class="zenlink-form-item">
@@ -958,6 +1006,8 @@
     const modalCloseBtn = shadow.getElementById('zenlink-modal-close-btn');
     const modalCancelBtn = shadow.getElementById('zenlink-modal-cancel-btn');
     const modalSubmitBtn = shadow.getElementById('zenlink-modal-submit-btn');
+    const modalAiBtn = shadow.getElementById('zenlink-modal-ai-btn');
+    const modalAiText = shadow.getElementById('zenlink-modal-ai-text');
     const modalTitleInput = shadow.getElementById('zenlink-bm-title');
     const modalUrlInput = shadow.getElementById('zenlink-bm-url');
     const modalCatSelect = shadow.getElementById('zenlink-bm-category');
@@ -1316,6 +1366,8 @@
       modalStatus.className = 'zenlink-modal-status';
       modalSubmitBtn.disabled = false;
       modalSubmitBtn.textContent = '保存书签';
+      if (modalAiBtn) modalAiBtn.disabled = false;
+      if (modalAiText) modalAiText.textContent = 'AI 智能解析';
 
       // 动态填充分类下拉列表
       try {
@@ -1348,6 +1400,40 @@
 
     modalCloseBtn.addEventListener('click', closeBookmarkModal);
     modalCancelBtn.addEventListener('click', closeBookmarkModal);
+
+    if (modalAiBtn) {
+      modalAiBtn.addEventListener('click', () => {
+        const targetUrl = modalUrlInput.value.trim();
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+          modalStatus.className = 'zenlink-modal-status error';
+          modalStatus.textContent = '请先输入有效的 http(s) 网址';
+          return;
+        }
+        modalAiBtn.disabled = true;
+        if (modalAiText) modalAiText.textContent = '解析中...';
+        modalStatus.className = 'zenlink-modal-status';
+        modalStatus.textContent = '正在调用 AI / 元信息解析...';
+
+        chrome.runtime.sendMessage(
+          { action: 'API_FETCH_BOOKMARK_META', url: targetUrl },
+          (res) => {
+            modalAiBtn.disabled = false;
+            if (modalAiText) modalAiText.textContent = 'AI 智能解析';
+            if (chrome.runtime.lastError || !res || !res.success) {
+              modalStatus.className = 'zenlink-modal-status error';
+              modalStatus.textContent = (res && res.error) || '解析失败，请手动填写';
+              return;
+            }
+            const meta = res.meta || {};
+            if (meta.title) modalTitleInput.value = meta.title;
+            if (meta.description) modalDescInput.value = meta.description;
+            if (meta.favicon) currentBookmarkFavicon = meta.favicon;
+            modalStatus.className = 'zenlink-modal-status success';
+            modalStatus.textContent = res.aiUsed ? '✨ AI 已提炼精准标题与简介' : '已自动抓取网站元信息';
+          }
+        );
+      });
+    }
     // 仅当按下和松开均在遮罩背景上时才关闭，防止在输入框内划选文字拖出卡片边界误关闭
     let modalMouseDownOnOverlay = false;
     modalOverlay.addEventListener('mousedown', (e) => {

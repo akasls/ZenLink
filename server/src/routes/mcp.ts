@@ -288,7 +288,8 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
               results.snippets = dbHelper.all(
                 `SELECT id, title, category, language, description, substr(content, 1, 200) AS preview
                    FROM snippets
-                  WHERE title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'
+                  WHERE deleted_at IS NULL
+                    AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
                   ORDER BY is_pinned DESC, updated_at DESC LIMIT ?`,
                 [pat, pat, pat, limit]
               );
@@ -521,12 +522,14 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             const rows = q
               ? dbHelper.all(
                   `SELECT id, title, category, language, description, content, tags FROM snippets
-                    WHERE title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\'
+                    WHERE deleted_at IS NULL
+                      AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
                     ORDER BY is_pinned DESC, updated_at DESC LIMIT ?`,
                   [`%${escapeLike(q)}%`, `%${escapeLike(q)}%`, `%${escapeLike(q)}%`, limit]
                 )
               : dbHelper.all(
                   `SELECT id, title, category, language, description, content, tags FROM snippets
+                    WHERE deleted_at IS NULL
                     ORDER BY is_pinned DESC, updated_at DESC LIMIT ?`,
                   [limit]
                 );

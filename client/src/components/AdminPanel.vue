@@ -17,7 +17,6 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Separator } from '@/components/ui/separator';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -44,7 +43,6 @@ import {
 } from '@/components/ui/select';
 import {
   LogOut,
-  ShieldCheck,
   Search,
   Plus,
   Loader2,
@@ -60,7 +58,6 @@ import {
   ChevronDown,
   RotateCw,
   Key,
-  Check,
   Upload,
   FolderOpen,
   NotebookPen,
@@ -73,13 +70,18 @@ import {
   Compass,
   Bot,
   SquarePen,
+  Terminal,
   Image as ImageIcon,
+  HardDrive,
   CheckSquare,
   Clipboard,
   Recycle,
   ArrowUp,
   ArrowDown,
   RotateCcw,
+  LayoutGrid,
+  Grid3x3,
+  List,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';
@@ -88,6 +90,7 @@ import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 // 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
 const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
 const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
+const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
 const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
 const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
@@ -107,18 +110,23 @@ function loadSortable(): Promise<typeof Sortable> {
 const authStore = useAuthStore();
 const themeStore = useThemeStore();
 const siteStore = useSiteStore();
+type AdminTabKey = 'bookmarks' | 'notes' | 'imgbed' | 'drive' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+
 const props = withDefaults(
   defineProps<{
     categories: any[];
-    activeTab?: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site';
+    activeTab?: AdminTabKey;
+    bookmarkSubTab?: 'list' | 'categories';
   }>(),
   {
     activeTab: 'bookmarks',
+    bookmarkSubTab: 'list',
   }
 );
 const emit = defineEmits<{
   refresh: [];
-  'update:activeTab': [tab: 'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'];
+  'update:activeTab': [tab: AdminTabKey];
+  'update:bookmarkSubTab': [sub: 'list' | 'categories'];
 }>();
 
 const rowImgErrors = ref<Record<number, boolean>>({});
@@ -144,27 +152,44 @@ onUnmounted(() => {
   moduleOrderSortable = null;
 });
 
-const activeTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'ai' | 'notify' | 'security' | 'api' | 'logs' | 'site'>(props.activeTab || 'bookmarks');
+const activeTab = ref<AdminTabKey>(props.activeTab || 'bookmarks');
+const bookmarkSubTab = ref<'list' | 'categories'>(props.bookmarkSubTab || 'list');
+
 watch(() => props.activeTab, (val) => {
-  if (val) activeTab.value = val;
+  if (val && val !== activeTab.value) activeTab.value = val;
 });
 watch(activeTab, (val) => {
-  emit('update:activeTab', val);
+  if (val !== props.activeTab) emit('update:activeTab', val);
+});
+watch(() => props.bookmarkSubTab, (val) => {
+  if (val && val !== bookmarkSubTab.value) bookmarkSubTab.value = val;
+});
+watch(bookmarkSubTab, (val) => {
+  if (val !== props.bookmarkSubTab) emit('update:bookmarkSubTab', val);
+  if (activeTab.value === 'bookmarks') {
+    nextTick(() => {
+      if (val === 'categories') {
+        initCategorySortable();
+      } else {
+        initBookmarkSortable();
+      }
+    });
+  }
 });
 
 const activeTabTitle = computed(() => {
   switch (activeTab.value) {
-    case 'bookmarks': return '书签管理';
-    case 'categories': return '书签分类管理';
-    case 'note_categories': return '笔记分类管理';
-    case 'imgbed': return '图床渠道与分类';
-    case 'ai': return 'AI 模型配置';
-    case 'notify': return '通知推送配置 (TG / Bark)';
-    case 'security': return '安全与认证';
-    case 'api': return '开放 API 与密钥';
+    case 'bookmarks': return '书签设置';
+    case 'notes': return '笔记设置';
+    case 'imgbed': return '图床设置';
+    case 'drive': return '网盘设置';
+    case 'ai': return 'AI 模型';
+    case 'notify': return '通知渠道';
+    case 'site': return '常规设置';
+    case 'security': return '安全认证';
+    case 'api': return '开放 API';
     case 'logs': return '系统日志';
-    case 'site': return '系统常规设置';
-    default: return '系统管理';
+    default: return '系统设置';
   }
 });
 
@@ -808,6 +833,49 @@ const showNoteCategoryDialog = ref(false);
 const editingNoteCategory = ref<any>({ name: '', icon: 'Folder' });
 const noteCategoryListRef = ref<HTMLElement | null>(null);
 let noteCategorySortable: Sortable | null = null;
+const mdImportInputRef = ref<HTMLInputElement | null>(null);
+const mdImportCategoryId = ref<string>('none');
+const importingMarkdown = ref(false);
+
+async function handleBatchMarkdownImport(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const fileList = Array.from(input.files || []);
+  input.value = '';
+  if (fileList.length === 0 || importingMarkdown.value) return;
+
+  const validFiles = fileList.filter((f) => /\.(md|markdown|txt)$/i.test(f.name)).slice(0, 100);
+  if (validFiles.length === 0) {
+    toast.warning('请选择 .md / .markdown / .txt 格式文件');
+    return;
+  }
+
+  importingMarkdown.value = true;
+  try {
+    const entries: Array<{ filename: string; content: string }> = [];
+    for (const file of validFiles) {
+      if (file.size > 500 * 1024) {
+        toast.warning(`已跳过超大文件：${file.name}（上限 500KB）`);
+        continue;
+      }
+      const text = await file.text();
+      entries.push({ filename: file.name, content: text });
+    }
+    if (entries.length === 0) return;
+
+    const targetCatId = mdImportCategoryId.value !== 'none' ? Number(mdImportCategoryId.value) : null;
+    const { data } = await noteApi.importMarkdown({
+      categoryId: targetCatId && Number.isInteger(targetCatId) ? targetCatId : null,
+      files: entries,
+    });
+    toast.success(`已成功批量导入 ${data.imported} 篇 Markdown 笔记`);
+    await loadNoteCategories();
+    emit('refresh');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '批量导入 Markdown 失败');
+  } finally {
+    importingMarkdown.value = false;
+  }
+}
 
 async function loadNoteCategories() {
   loadingNoteCategories.value = true;
@@ -1125,7 +1193,9 @@ const sidebarModuleMeta: Record<SidebarModuleKey, { label: string; icon: any; fi
   home: { label: '网址导航', icon: Compass, fixed: true },
   ai: { label: 'AI 对话', icon: Bot },
   notes: { label: '我的笔记', icon: SquarePen },
+  snippets: { label: '代码片段库', icon: Terminal },
   imgbed: { label: '我的图床', icon: ImageIcon },
+  openlist: { label: '我的网盘', icon: HardDrive },
   reminders: { label: '待办提醒', icon: CheckSquare },
   clipboard: { label: '闪传', icon: Clipboard },
 };
@@ -1147,11 +1217,14 @@ const siteForm = ref({
   searchBgImage: siteStore.searchBgImage || '',
   enableAi: siteStore.enableAi,
   enableNotes: siteStore.enableNotes,
+  enableSnippets: siteStore.enableSnippets,
   enableImgbed: siteStore.enableImgbed,
+  enableOpenlist: siteStore.enableOpenlist,
   enableReminders: siteStore.enableReminders,
   enableClipboard: siteStore.enableClipboard,
   sidebarModuleOrder: [...siteStore.sidebarModuleOrder] as SidebarModuleKey[],
   trashRetentionDays: siteStore.trashRetentionDays,
+  bookmarkViewMode: siteStore.bookmarkViewMode,
 });
 
 function addSearchEngine(preset?: SearchEngineItem) {
@@ -1209,7 +1282,9 @@ function getModuleEnabled(key: SidebarModuleKey): boolean {
     case 'home': return true;
     case 'ai': return siteForm.value.enableAi;
     case 'notes': return siteForm.value.enableNotes;
+    case 'snippets': return siteForm.value.enableSnippets;
     case 'imgbed': return siteForm.value.enableImgbed;
+    case 'openlist': return siteForm.value.enableOpenlist;
     case 'reminders': return siteForm.value.enableReminders;
     case 'clipboard': return siteForm.value.enableClipboard;
   }
@@ -1219,7 +1294,9 @@ function setModuleEnabled(key: SidebarModuleKey, val: boolean) {
   switch (key) {
     case 'ai': siteForm.value.enableAi = val; break;
     case 'notes': siteForm.value.enableNotes = val; break;
+    case 'snippets': siteForm.value.enableSnippets = val; break;
     case 'imgbed': siteForm.value.enableImgbed = val; break;
+    case 'openlist': siteForm.value.enableOpenlist = val; break;
     case 'reminders': siteForm.value.enableReminders = val; break;
     case 'clipboard': siteForm.value.enableClipboard = val; break;
   }
@@ -1259,11 +1336,14 @@ watch(
     siteStore.searchBgImage,
     siteStore.enableAi,
     siteStore.enableNotes,
+    siteStore.enableSnippets,
     siteStore.enableImgbed,
+    siteStore.enableOpenlist,
     siteStore.enableReminders,
     siteStore.enableClipboard,
     siteStore.sidebarModuleOrder.join(','),
     siteStore.trashRetentionDays,
+    siteStore.bookmarkViewMode,
   ],
   () => {
     siteForm.value.siteName = siteStore.siteName;
@@ -1277,11 +1357,14 @@ watch(
     siteForm.value.searchBgImage = siteStore.searchBgImage || '';
     siteForm.value.enableAi = siteStore.enableAi;
     siteForm.value.enableNotes = siteStore.enableNotes;
+    siteForm.value.enableSnippets = siteStore.enableSnippets;
     siteForm.value.enableImgbed = siteStore.enableImgbed;
+    siteForm.value.enableOpenlist = siteStore.enableOpenlist;
     siteForm.value.enableReminders = siteStore.enableReminders;
     siteForm.value.enableClipboard = siteStore.enableClipboard;
     siteForm.value.sidebarModuleOrder = [...siteStore.sidebarModuleOrder];
     siteForm.value.trashRetentionDays = siteStore.trashRetentionDays;
+    siteForm.value.bookmarkViewMode = siteStore.bookmarkViewMode;
   },
   { immediate: true }
 );
@@ -1382,11 +1465,14 @@ async function saveSiteSettings() {
       search_bg_image: siteForm.value.searchBgImage,
       enable_ai: siteForm.value.enableAi,
       enable_notes: siteForm.value.enableNotes,
+      enable_snippets: siteForm.value.enableSnippets,
       enable_imgbed: siteForm.value.enableImgbed,
+      enable_openlist: siteForm.value.enableOpenlist,
       enable_reminders: siteForm.value.enableReminders,
       enable_clipboard: siteForm.value.enableClipboard,
       sidebar_module_order: siteForm.value.sidebarModuleOrder,
       trash_retention_days: days,
+      bookmark_view_mode: siteForm.value.bookmarkViewMode,
     });
     toast.success('站点设置已保存并即时生效');
   } catch {
@@ -1569,7 +1655,7 @@ async function handleImportBookmarks(e: Event) {
         }
         try {
           await confirmBox(
-            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、保险箱、片段库、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
+            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、代码片段库、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
             '确认还原完整项目备份',
             { confirmText: '确认还原' }
           );
@@ -1642,13 +1728,16 @@ function loadTabData(t: string) {
     if (!loadedAdminTabs.has('bookmarks')) {
       loadedAdminTabs.add('bookmarks');
       loadBookmarks();
-    } else {
-      initBookmarkSortable();
     }
-  } else if (t === 'categories') {
-    initCategorySortable();
-  } else if (t === 'note_categories') {
-    loadedAdminTabs.add('note_categories');
+    nextTick(() => {
+      if (bookmarkSubTab.value === 'categories') {
+        initCategorySortable();
+      } else {
+        initBookmarkSortable();
+      }
+    });
+  } else if (t === 'notes') {
+    loadedAdminTabs.add('notes');
     loadNoteCategories();
   } else if (t === 'site') {
     if (!loadedAdminTabs.has('site')) {
@@ -1656,7 +1745,9 @@ function loadTabData(t: string) {
       loadStorageSettings();
       siteStore.fetchSettings();
     }
-    initModuleOrderSortable();
+    nextTick(() => {
+      initModuleOrderSortable();
+    });
   }
 }
 
@@ -1678,10 +1769,10 @@ onMounted(() => {
 
 <template>
   <div class="flex-1 flex flex-col min-h-screen w-full min-w-0 max-w-full bg-[#f8f9fa] dark:bg-background text-foreground">
-    <!-- 1. 顶部控制栏 (高度对齐侧边栏h-11，带底部分割线) -->
+    <!-- 1. 顶部控制栏 (与全站统一 3rem 高度、无硬分割线) -->
     <div
-      class="px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa] dark:bg-background border-b border-sidebar-border"
-      style="min-height: calc(2.75rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
+      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
     >
       <!-- 左上角显示标题 -->
       <div class="flex items-center gap-2 select-none min-w-0">
@@ -1704,27 +1795,78 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 2. 主体自适应工作区 (紧凑顶部留白，整页显示，移动端自适应) -->
-    <div class="flex-1 p-3 sm:p-5 md:p-6 w-full min-w-0 max-w-full box-border">
+    <!-- 2. 主体自适应工作区 (与全站统一 px-4 sm:px-6 pt-2 pb-10) -->
+    <div class="flex-1 px-4 sm:px-6 pt-2 pb-10 w-full min-w-0 max-w-full box-border">
       <!-- 弱口令/初始密码强制改密安全提示横幅 -->
       <div
         v-if="authStore.user?.must_change_password || authStore.user?.mustChangePassword"
-        class="mb-4 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200 shadow-sm"
+        class="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200 shadow-xs"
       >
         <div class="flex items-center gap-2 min-w-0">
           <AlertTriangle class="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
           <span class="truncate">
-            <strong>安全警告：</strong>当前系统管理员正在使用初始随机密码或默认弱口令，极易遭受公网扫描接管，请立即修改密码！
+            <strong>安全警告：</strong>当前管理员使用默认或弱密码，请立即修改。
           </span>
         </div>
         <Button size="sm" variant="default" class="h-7 text-xs shrink-0 bg-amber-600 hover:bg-amber-700 text-white cursor-pointer" @click="openAccountDialog">
-          立即修改密码
+          立即修改
         </Button>
       </div>
 
       <Tabs v-model="activeTab" class="w-full">
-        <!-- Tab 1：书签管理 -->
-        <TabsContent value="bookmarks" class="space-y-3 mt-0">
+        <!-- Tab 1：书签设置（书签列表 + 分类管理合并，卡片式切换与系统日志统一） -->
+        <TabsContent value="bookmarks" class="space-y-4 mt-0">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
+              :class="
+                bookmarkSubTab === 'list'
+                  ? 'border-foreground bg-accent/50 shadow-xs'
+                  : 'border-border bg-card hover:border-foreground/30'
+              "
+              @click="bookmarkSubTab = 'list'"
+            >
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <List class="size-3.5 shrink-0" />
+                  <span>书签列表</span>
+                </div>
+                <p class="text-[11px] text-muted-foreground leading-snug m-0 line-clamp-2">
+                  管理网址书签、死链巡检、批量编辑与回收站
+                </p>
+              </div>
+              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+                {{ bookmarks.length }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
+              :class="
+                bookmarkSubTab === 'categories'
+                  ? 'border-foreground bg-accent/50 shadow-xs'
+                  : 'border-border bg-card hover:border-foreground/30'
+              "
+              @click="bookmarkSubTab = 'categories'"
+            >
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <Folder class="size-3.5 shrink-0" />
+                  <span>分类管理</span>
+                </div>
+                <p class="text-[11px] text-muted-foreground leading-snug m-0 line-clamp-2">
+                  管理一二级导航分类、私密权限与拖拽排序
+                </p>
+              </div>
+              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+                {{ categoryTree.length }}
+              </span>
+            </button>
+          </div>
+
+          <template v-if="bookmarkSubTab === 'list'">
           <!-- 统一工具栏 (移动端单行紧凑排列：搜索 + 分类筛选 + 添加书签) -->
           <div class="flex items-center gap-1.5 sm:gap-2 w-full min-w-0">
             <!-- 1. 搜索框 (自适应弹性撑满) -->
@@ -2081,10 +2223,9 @@ onMounted(() => {
               </div>
             </div>
           </div>
-        </TabsContent>
+          </template>
 
-        <!-- Tab 2：分类管理 -->
-        <TabsContent value="categories" class="space-y-3 mt-0">
+          <template v-else>
           <div class="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
             <Button
               size="sm"
@@ -2107,7 +2248,7 @@ onMounted(() => {
           </div>
 
           <div ref="categoryListRef" class="space-y-2">
-            <div v-for="cat in categoryTree" :key="cat.id" class="rounded-lg border border-border/70 overflow-hidden">
+            <div v-for="cat in categoryTree" :key="cat.id" class="rounded-xl border border-border/70 bg-card overflow-hidden">
               <!-- 一级分类行 -->
               <div class="group flex items-center justify-between px-3 py-2.5 hover:bg-muted/40 transition-colors">
                 <div class="flex items-center gap-2 flex-1 min-w-0 pr-2">
@@ -2207,40 +2348,41 @@ onMounted(() => {
               </div>
             </div>
           </div>
+          </template>
         </TabsContent>
 
-        <!-- Tab: 笔记分类管理 -->
-        <TabsContent value="note_categories" class="space-y-3 mt-0">
-          <div class="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-            <div class="flex items-center gap-2">
+        <!-- Tab: 笔记设置（扁平分段：分类管理 + 批量导入 Markdown） -->
+        <TabsContent value="notes" class="space-y-6 mt-0">
+          <!-- 1. 笔记分类管理 -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2">
+                <h3 class="text-xs font-semibold text-foreground m-0">笔记分类</h3>
+                <Badge variant="secondary" class="text-[10px] px-1.5 py-0">{{ noteCategories.length }}</Badge>
+              </div>
               <Button size="sm" class="h-8 gap-1.5 text-xs font-medium cursor-pointer" @click="openNoteCategoryDialog()">
                 <Plus class="h-3.5 w-3.5" />
-                <span>新建笔记分类</span>
+                <span>新建分类</span>
               </Button>
             </div>
-            <div class="text-xs text-muted-foreground">
-              共 <strong class="text-foreground font-semibold">{{ noteCategories.length }}</strong> 个分类 · 可按住左侧手柄拖拽排序
-            </div>
-          </div>
 
-          <!-- 分类列表 (支持拖拽排序) -->
-          <div class="space-y-2">
+            <!-- 分类列表 (支持拖拽排序) -->
             <div ref="noteCategoryListRef" class="space-y-1.5">
               <div
                 v-for="cat in noteCategories"
                 :key="cat.id"
-                class="group flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-border/70 hover:bg-muted/30 transition-all"
+                class="group flex items-center justify-between px-3 py-2 rounded-lg border border-border/70 bg-background hover:bg-muted/30 transition-colors"
               >
-                <div class="flex items-center gap-3 flex-1 min-w-0 pr-2">
-                  <span class="note-cat-drag text-muted-foreground/60 hover:text-foreground cursor-grab inline-flex items-center p-1 rounded hover:bg-muted transition-colors" title="按住拖拽排序">
-                    <GripVertical class="h-4 w-4" />
+                <div class="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
+                  <span class="note-cat-drag text-muted-foreground/60 hover:text-foreground cursor-grab inline-flex items-center p-0.5 rounded hover:bg-muted transition-colors" title="按住拖拽排序">
+                    <GripVertical class="h-3.5 w-3.5" />
                   </span>
-                  <div class="size-7 rounded-md bg-muted flex items-center justify-center text-foreground/80 shrink-0">
-                    <component :is="mapIcon(cat.icon || 'Folder')" class="size-4" />
+                  <div class="size-6 rounded-md bg-muted flex items-center justify-center text-foreground/80 shrink-0">
+                    <component :is="mapIcon(cat.icon || 'Folder')" class="size-3.5" />
                   </div>
-                  <span class="text-xs sm:text-sm font-medium text-foreground truncate">{{ cat.name }}</span>
-                  <span v-if="cat.count !== undefined" class="text-xs font-mono text-muted-foreground bg-muted/80 px-2 py-0.5 rounded-full">
-                    {{ cat.count }} 篇
+                  <span class="text-xs font-medium text-foreground truncate">{{ cat.name }}</span>
+                  <span v-if="cat.count !== undefined" class="text-[11px] font-mono text-muted-foreground bg-muted/80 px-1.5 py-0.5 rounded-full">
+                    {{ cat.count }}
                   </span>
                 </div>
 
@@ -2267,8 +2409,55 @@ onMounted(() => {
               </div>
             </div>
 
-            <div v-if="noteCategories.length === 0 && !loadingNoteCategories" class="text-center py-16 text-xs text-muted-foreground border border-dashed rounded-lg">
-              暂无笔记分类，点击上方「新建笔记分类」进行添加
+            <div v-if="noteCategories.length === 0 && !loadingNoteCategories" class="text-center py-8 text-xs text-muted-foreground">
+              暂无笔记分类
+            </div>
+          </div>
+
+          <div class="border-t border-border/60" />
+
+          <!-- 2. 批量导入 Markdown 笔记 -->
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-0.5 min-w-0">
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Upload class="size-3.5 text-primary shrink-0" />
+                <span>批量导入 Markdown</span>
+              </div>
+              <p class="text-[11px] text-muted-foreground m-0">
+                支持 .md / .markdown / .txt（单次最多 100 个，单文件 ≤ 500KB）
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
+              <Select :model-value="mdImportCategoryId" @update:model-value="mdImportCategoryId = String($event)">
+                <SelectTrigger class="h-8 w-36 text-xs bg-background">
+                  <SelectValue placeholder="导入至分类" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">未分类</SelectItem>
+                  <SelectItem v-for="cat in noteCategories" :key="cat.id" :value="String(cat.id)">
+                    {{ cat.name }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+              <input
+                ref="mdImportInputRef"
+                type="file"
+                accept=".md,.markdown,.txt"
+                multiple
+                class="hidden"
+                @change="handleBatchMarkdownImport"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs gap-1.5 cursor-pointer"
+                :disabled="importingMarkdown"
+                @click="mdImportInputRef?.click()"
+              >
+                <Loader2 v-if="importingMarkdown" class="size-3.5 animate-spin" />
+                <Upload v-else class="size-3.5" />
+                <span>{{ importingMarkdown ? '导入中...' : '选择文件导入' }}</span>
+              </Button>
             </div>
           </div>
         </TabsContent>
@@ -2278,39 +2467,31 @@ onMounted(() => {
           <AdminAiTab v-if="activeTab === 'ai'" />
         </TabsContent>
 
-        <!-- Tab 4：安全中心 -->
-        <TabsContent value="security" class="space-y-4 mt-0">
-          <!-- 1. 账户信息 (移动端自适应排版) -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2">
-            <div class="space-y-0.5">
-              <h3 class="text-xs font-semibold text-foreground">账户与凭据</h3>
-              <p class="text-xs text-muted-foreground">
-                当前管理账户: <strong class="text-foreground font-semibold">{{ authStore.user?.username }}</strong>
-              </p>
+        <!-- Tab 4：安全认证（扁平分段，参照书签设置风格） -->
+        <TabsContent value="security" class="space-y-6 mt-0">
+          <!-- 1. 账户与多重身份认证 -->
+          <div class="space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div class="space-y-0.5">
+                <h3 class="text-xs font-semibold text-foreground m-0">账户与多重认证</h3>
+                <p class="text-[11px] text-muted-foreground m-0">
+                  当前管理员：<strong class="text-foreground font-semibold">{{ authStore.user?.username }}</strong>
+                </p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                class="h-8 gap-1.5 text-xs font-medium cursor-pointer w-full sm:w-auto"
+                @click="openAccountDialog"
+              >
+                <Pencil class="h-3.5 w-3.5" />
+                <span>修改密码 / 用户名</span>
+              </Button>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-8 gap-1.5 text-xs font-medium cursor-pointer w-full sm:w-auto"
-              @click="openAccountDialog"
-            >
-              <Pencil class="h-3.5 w-3.5" />
-              <span>修改密码 / 用户名</span>
-            </Button>
-          </div>
 
-          <Separator />
-
-          <!-- 2. 多重身份认证 (MFA) -->
-          <div class="space-y-2">
-            <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <ShieldCheck class="size-4 text-primary" />
-              <span>多重身份认证 (MFA)</span>
-            </h3>
-
-            <div class="divide-y divide-border/60">
-              <!-- 上部：两步验证 (TOTP) -->
-              <div class="flex items-center justify-between py-3 gap-2">
+            <div class="divide-y divide-border/60 border-t border-border/60">
+              <!-- 两步验证 (TOTP) -->
+              <div class="flex items-center justify-between py-2.5 first:pt-0 gap-2">
                 <div class="flex items-center gap-2">
                   <span class="text-xs font-medium text-foreground">两步验证 (TOTP)</span>
                   <Badge
@@ -2363,8 +2544,8 @@ onMounted(() => {
                 </div>
               </div>
 
-              <!-- 下部：Passkey 免密登录 -->
-              <div class="flex items-center justify-between py-3 gap-2">
+              <!-- Passkey 免密登录 -->
+              <div class="flex items-center justify-between pt-2.5 gap-2">
                 <div class="flex items-center gap-2">
                   <span class="text-xs font-medium text-foreground">Passkey 硬件免密登录</span>
                   <Badge
@@ -2389,6 +2570,7 @@ onMounted(() => {
           </div>
 
           <AdminSecuritySessions
+            v-if="activeTab === 'security'"
             @go-notify-tab="activeTab = 'notify'"
             @session-revoked-current="emit('refresh')"
           />
@@ -2404,19 +2586,20 @@ onMounted(() => {
           <AdminLogsTab v-if="activeTab === 'logs'" />
         </TabsContent>
 
-        <!-- Tab 5：站点设置 -->
+        <!-- Tab 5：常规设置（单页平铺，无多 Tab 与冗余大卡片包裹） -->
         <TabsContent value="site" class="space-y-6 mt-0">
-          <!-- 1. 站点外观与基本信息 (整页响应式网格) -->
+          <!-- 1. 站点信息与外观 -->
           <div class="space-y-4">
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-              <!-- 外观深浅模式 -->
+            <h3 class="text-xs font-semibold text-foreground m-0">站点信息与外观</h3>
+
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div class="space-y-1.5">
                 <label class="block text-xs font-medium text-foreground">外观主题</label>
                 <Tabs :model-value="themeStore.mode" @update:model-value="(val) => themeStore.setMode(val as any)">
                   <TabsList class="h-8 w-full grid grid-cols-3">
                     <TabsTrigger value="system" class="text-xs px-1.5 cursor-pointer">跟随系统</TabsTrigger>
-                    <TabsTrigger value="light" class="text-xs px-1.5 cursor-pointer">日间浅色</TabsTrigger>
-                    <TabsTrigger value="dark" class="text-xs px-1.5 cursor-pointer">夜间深色</TabsTrigger>
+                    <TabsTrigger value="light" class="text-xs px-1.5 cursor-pointer">浅色</TabsTrigger>
+                    <TabsTrigger value="dark" class="text-xs px-1.5 cursor-pointer">深色</TabsTrigger>
                   </TabsList>
                 </Tabs>
               </div>
@@ -2428,15 +2611,15 @@ onMounted(() => {
 
               <div class="space-y-1.5">
                 <label class="block text-xs font-medium text-foreground">站点描述</label>
-                <Input v-model="siteForm.siteDesc" placeholder="简洁高效的个人网址导航与知识工作台" class="text-xs h-8 bg-background" />
+                <Input v-model="siteForm.siteDesc" placeholder="简洁高效的个人导航与工作台" class="text-xs h-8 bg-background" />
               </div>
             </div>
 
             <!-- 网站 Logo -->
             <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground">网站图标与站标 (Logo / Favicon)</label>
-              <div class="flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-muted/20 w-full">
-                <div class="w-10 h-10 rounded-md bg-muted border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
+              <label class="block text-xs font-medium text-foreground">网站 Logo / Favicon</label>
+              <div class="flex items-center gap-3 w-full">
+                <div class="w-8 h-8 rounded-md bg-muted border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
                   <img v-if="siteForm.siteLogo" :src="siteForm.siteLogo" alt="Logo" class="w-full h-full object-cover" />
                   <img v-else src="/favicon.svg" alt="ZenLink Logo" class="w-full h-full object-contain" />
                   <Button
@@ -2447,219 +2630,243 @@ onMounted(() => {
                     title="清除"
                     @click="clearCustomLogo"
                   >
-                    <Trash2 class="h-4 w-4" />
+                    <Trash2 class="h-3.5 w-3.5" />
                   </Button>
                 </div>
 
-                <div class="flex-1 space-y-1 min-w-0">
-                  <div class="flex items-center gap-2">
-                    <Input
-                      v-model="siteForm.siteLogo"
-                      placeholder="输入图片 URL 或点击右侧上传..."
-                      class="flex-1 text-xs h-8 bg-background"
-                      @input="siteStore.setSiteLogo(siteForm.siteLogo)"
-                    />
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
-                      :disabled="uploadingLogo"
-                      @click="logoUploadInputRef?.click()"
-                    >
-                      <Loader2 v-if="uploadingLogo" class="h-3 w-3 animate-spin text-primary" />
-                      <Upload v-else class="h-3 w-3 text-muted-foreground" />
-                      <span>{{ uploadingLogo ? '上传中...' : '上传' }}</span>
-                    </Button>
-                    <input ref="logoUploadInputRef" type="file" accept="image/*" hidden @change="handleLogoUpload" />
-                  </div>
-                  <p class="text-[11px] text-muted-foreground m-0">支持 PNG/SVG/ICO/JPG 格式</p>
+                <div class="flex-1 flex items-center gap-2 min-w-0">
+                  <Input
+                    v-model="siteForm.siteLogo"
+                    placeholder="输入图片 URL 或上传 (PNG/SVG/ICO/JPG)"
+                    class="flex-1 text-xs h-8 bg-background"
+                    @input="siteStore.setSiteLogo(siteForm.siteLogo)"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
+                    :disabled="uploadingLogo"
+                    @click="logoUploadInputRef?.click()"
+                  >
+                    <Loader2 v-if="uploadingLogo" class="h-3 w-3 animate-spin text-primary" />
+                    <Upload v-else class="h-3 w-3 text-muted-foreground" />
+                    <span>{{ uploadingLogo ? '上传中...' : '上传' }}</span>
+                  </Button>
+                  <input ref="logoUploadInputRef" type="file" accept="image/*" hidden @change="handleLogoUpload" />
                 </div>
               </div>
             </div>
+          </div>
 
-            <!-- 导航页顶部搜索区背景设置 -->
-            <div class="space-y-2">
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-                <div class="space-y-1.5">
-                  <label class="block text-xs font-medium text-foreground">顶部搜索区背景</label>
-                  <Tabs :model-value="siteForm.searchBgMode" @update:model-value="(val) => siteForm.searchBgMode = val === 'custom_image' ? 'custom_image' : 'dynamic'">
-                    <TabsList class="h-8 w-full grid grid-cols-2">
-                      <TabsTrigger value="dynamic" class="text-xs px-1.5 cursor-pointer">动态粒子</TabsTrigger>
-                      <TabsTrigger value="custom_image" class="text-xs px-1.5 cursor-pointer">自定义背景图</TabsTrigger>
-                    </TabsList>
-                  </Tabs>
-                </div>
+          <div class="border-t border-border/60" />
+
+          <!-- 2. 导航搜索与引擎 -->
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-xs font-semibold text-foreground m-0">导航搜索与引擎</h3>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                class="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="resetSearchEngines"
+              >
+                <RotateCcw class="size-3" />
+                <span>恢复默认引擎</span>
+              </Button>
+            </div>
+
+            <!-- 顶部搜索区背景 -->
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+              <div class="space-y-1.5">
+                <label class="block text-xs font-medium text-foreground">顶部搜索区背景</label>
+                <Tabs :model-value="siteForm.searchBgMode" @update:model-value="(val) => siteForm.searchBgMode = val === 'custom_image' ? 'custom_image' : 'dynamic'">
+                  <TabsList class="h-8 w-full grid grid-cols-2">
+                    <TabsTrigger value="dynamic" class="text-xs px-1.5 cursor-pointer">动态粒子</TabsTrigger>
+                    <TabsTrigger value="custom_image" class="text-xs px-1.5 cursor-pointer">自定义背景图</TabsTrigger>
+                  </TabsList>
+                </Tabs>
               </div>
 
-              <div v-if="siteForm.searchBgMode === 'custom_image'" class="space-y-1.5 pt-1">
-                <label class="block text-xs font-medium text-foreground">自定义搜索区背景图</label>
-                <div class="flex items-center gap-3 p-3 rounded-lg border border-border/70 bg-muted/20 w-full">
-                  <div class="w-16 h-10 rounded-md bg-[#1B1D1F] border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
+              <div v-if="siteForm.searchBgMode === 'custom_image'" class="space-y-1.5">
+                <label class="block text-xs font-medium text-foreground">自定义背景图</label>
+                <div class="flex items-center gap-2">
+                  <div class="w-12 h-8 rounded-md bg-[#1B1D1F] border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
                     <img v-if="siteForm.searchBgImage" :src="siteForm.searchBgImage" alt="搜索背景预览" class="w-full h-full object-cover" />
-                    <ImageIcon v-else class="h-4 w-4 text-muted-foreground/60" />
+                    <ImageIcon v-else class="h-3.5 w-3.5 text-muted-foreground/60" />
                     <Button
                       v-if="siteForm.searchBgImage"
                       variant="ghost"
                       size="icon"
                       class="absolute inset-0 w-full h-full bg-black/60 text-white rounded-none hover:bg-black/80 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                      title="清除并恢复动态粒子"
+                      title="清除"
                       @click="clearCustomSearchBg"
                     >
-                      <Trash2 class="h-4 w-4" />
+                      <Trash2 class="h-3.5 w-3.5" />
                     </Button>
                   </div>
-
-                  <div class="flex-1 space-y-1 min-w-0">
-                    <div class="flex items-center gap-2">
-                      <Input
-                        v-model="siteForm.searchBgImage"
-                        placeholder="输入背景图 URL 或点击右侧上传..."
-                        class="flex-1 text-xs h-8 bg-background"
-                      />
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
-                        :disabled="uploadingSearchBg"
-                        @click="searchBgUploadInputRef?.click()"
-                      >
-                        <Loader2 v-if="uploadingSearchBg" class="h-3 w-3 animate-spin text-primary" />
-                        <Upload v-else class="h-3 w-3 text-muted-foreground" />
-                        <span>{{ uploadingSearchBg ? '上传中...' : '上传' }}</span>
-                      </Button>
-                      <input ref="searchBgUploadInputRef" type="file" accept="image/*" hidden @change="handleSearchBgUpload" />
-                    </div>
-                    <p class="text-[11px] text-muted-foreground m-0">留空时自动回退为动态粒子背景，推荐横向高清壁纸</p>
-                  </div>
+                  <Input
+                    v-model="siteForm.searchBgImage"
+                    placeholder="输入横向壁纸 URL 或上传..."
+                    class="flex-1 text-xs h-8 bg-background"
+                  />
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
+                    :disabled="uploadingSearchBg"
+                    @click="searchBgUploadInputRef?.click()"
+                  >
+                    <Loader2 v-if="uploadingSearchBg" class="h-3 w-3 animate-spin text-primary" />
+                    <Upload v-else class="h-3 w-3 text-muted-foreground" />
+                    <span>{{ uploadingSearchBg ? '上传中...' : '上传' }}</span>
+                  </Button>
+                  <input ref="searchBgUploadInputRef" type="file" accept="image/*" hidden @change="handleSearchBgUpload" />
                 </div>
               </div>
             </div>
 
-            <!-- 自定义搜索引擎管理（默认谷歌 / 必应 / GitHub，支持增删、排序与设默认） -->
-            <div class="space-y-2 pt-1">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <label class="block text-xs font-medium text-foreground">搜索引擎管理</label>
+            <!-- 搜索引擎列表 -->
+            <div class="space-y-2">
+              <div
+                v-for="(eng, idx) in siteForm.searchEngines"
+                :key="eng.id"
+                class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap"
+              >
                 <Button
                   type="button"
-                  variant="ghost"
                   size="sm"
-                  class="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="resetSearchEngines"
+                  :variant="siteForm.defaultEngine === eng.id ? 'default' : 'outline'"
+                  class="h-8 px-2 text-[11px] shrink-0 cursor-pointer"
+                  :title="siteForm.defaultEngine === eng.id ? '当前默认搜索引擎' : '设为默认搜索引擎'"
+                  @click="siteForm.defaultEngine = eng.id"
                 >
-                  <RotateCcw class="size-3" />
-                  <span>恢复默认</span>
+                  {{ siteForm.defaultEngine === eng.id ? '默认' : '设默认' }}
+                </Button>
+                <Input
+                  v-model="eng.name"
+                  placeholder="名称"
+                  class="w-24 sm:w-28 h-8 text-xs bg-background shrink-0"
+                />
+                <Input
+                  v-model="eng.url"
+                  placeholder="https://example.com/search?q="
+                  class="flex-1 min-w-[180px] h-8 text-xs font-mono bg-background"
+                />
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 cursor-pointer"
+                    :disabled="idx === 0"
+                    title="上移"
+                    @click="moveSearchEngine(idx, -1)"
+                  >
+                    <ArrowUp class="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 cursor-pointer"
+                    :disabled="idx === siteForm.searchEngines.length - 1"
+                    title="下移"
+                    @click="moveSearchEngine(idx, 1)"
+                  >
+                    <ArrowDown class="size-3.5" />
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    class="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                    title="删除"
+                    @click="removeSearchEngine(idx)"
+                  >
+                    <Trash2 class="size-3.5" />
+                  </Button>
+                </div>
+              </div>
+
+              <div class="pt-1 flex flex-wrap items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                  @click="addSearchEngine()"
+                >
+                  <Plus class="size-3.5" />
+                  <span>新增引擎</span>
+                </Button>
+                <Button
+                  v-for="preset in SEARCH_ENGINE_PRESETS"
+                  :key="preset.id"
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  class="h-6 px-2 text-[11px] cursor-pointer"
+                  @click="addSearchEngine(preset)"
+                >
+                  + {{ preset.name }}
                 </Button>
               </div>
-              <div class="p-3 rounded-lg border border-border/70 bg-muted/20 space-y-2.5">
-                <div
-                  v-for="(eng, idx) in siteForm.searchEngines"
-                  :key="eng.id"
-                  class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap"
-                >
-                  <Button
-                    type="button"
-                    size="sm"
-                    :variant="siteForm.defaultEngine === eng.id ? 'default' : 'outline'"
-                    class="h-8 px-2 text-[11px] shrink-0 cursor-pointer"
-                    :title="siteForm.defaultEngine === eng.id ? '当前默认搜索引擎' : '设为默认搜索引擎'"
-                    @click="siteForm.defaultEngine = eng.id"
-                  >
-                    {{ siteForm.defaultEngine === eng.id ? '默认' : '设默认' }}
-                  </Button>
-                  <Input
-                    v-model="eng.name"
-                    placeholder="名称"
-                    class="w-24 sm:w-28 h-8 text-xs bg-background shrink-0"
-                  />
-                  <Input
-                    v-model="eng.url"
-                    placeholder="https://example.com/search?q="
-                    class="flex-1 min-w-[180px] h-8 text-xs font-mono bg-background"
-                  />
-                  <div class="flex items-center gap-0.5 shrink-0">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 cursor-pointer"
-                      :disabled="idx === 0"
-                      title="上移"
-                      @click="moveSearchEngine(idx, -1)"
-                    >
-                      <ArrowUp class="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 cursor-pointer"
-                      :disabled="idx === siteForm.searchEngines.length - 1"
-                      title="下移"
-                      @click="moveSearchEngine(idx, 1)"
-                    >
-                      <ArrowDown class="size-3.5" />
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      class="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                      title="删除"
-                      @click="removeSearchEngine(idx)"
-                    >
-                      <Trash2 class="size-3.5" />
-                    </Button>
-                  </div>
-                </div>
+            </div>
+          </div>
 
-                <div class="pt-1 flex flex-wrap items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-                    @click="addSearchEngine()"
-                  >
-                    <Plus class="size-3.5" />
-                    <span>新增引擎</span>
-                  </Button>
-                  <span class="text-[11px] text-muted-foreground ml-1">快速添加：</span>
-                  <Button
-                    v-for="preset in SEARCH_ENGINE_PRESETS"
-                    :key="preset.id"
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    class="h-6 px-2 text-[11px] cursor-pointer"
-                    @click="addSearchEngine(preset)"
-                  >
-                    + {{ preset.name }}
-                  </Button>
-                </div>
-                <p class="text-[11px] text-muted-foreground m-0">
-                  搜索词会自动拼接至链接末尾，也可用 <code class="px-1 py-0.5 rounded bg-muted text-[11px]">{q}</code> 指定占位位置；点击下方「保存站点设置」后全端同步生效。
-                </p>
+          <div class="border-t border-border/60" />
+
+          <!-- 3. 模块与显示偏好 -->
+          <div class="space-y-4">
+            <h3 class="text-xs font-semibold text-foreground m-0">模块与显示偏好</h3>
+
+            <!-- 导航书签默认展示视图 -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="space-y-0.5">
+                <label class="block text-xs font-medium text-foreground">书签展示视图</label>
+                <p class="text-[11px] text-muted-foreground m-0">导航首页默认的书签卡片排列密度</p>
               </div>
+              <Tabs
+                :model-value="siteForm.bookmarkViewMode"
+                class="w-full sm:w-72 shrink-0"
+                @update:model-value="(val) => (siteForm.bookmarkViewMode = val as any)"
+              >
+                <TabsList class="h-8 w-full grid grid-cols-3">
+                  <TabsTrigger value="comfortable" class="text-xs px-2 gap-1 cursor-pointer">
+                    <LayoutGrid class="size-3 shrink-0" />
+                    <span>舒适</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="compact" class="text-xs px-2 gap-1 cursor-pointer">
+                    <Grid3x3 class="size-3 shrink-0" />
+                    <span>紧凑</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="list" class="text-xs px-2 gap-1 cursor-pointer">
+                    <List class="size-3 shrink-0" />
+                    <span>列表</span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
             </div>
 
             <!-- 功能模块显隐开关与拖拽排序 -->
-            <div class="space-y-2 pt-1">
+            <div class="space-y-1.5">
               <div class="flex items-center justify-between gap-2">
-                <label class="block text-xs font-medium text-foreground">侧边栏功能模块开关与排序</label>
-                <span class="text-[11px] text-muted-foreground">拖拽左侧手柄调整侧边栏图标顺序</span>
+                <label class="block text-xs font-medium text-foreground">侧边栏模块开关与排序</label>
+                <span class="text-[11px] text-muted-foreground">拖拽左侧手柄排序</span>
               </div>
-              <div ref="moduleOrderListRef" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div ref="moduleOrderListRef" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <div
                   v-for="modKey in siteForm.sidebarModuleOrder"
                   :key="modKey"
-                  class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg border border-border/70 bg-muted/20 text-xs select-none"
+                  class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-border/70 bg-background text-xs select-none"
                 >
-                  <div class="flex items-center gap-2 min-w-0">
+                  <div class="flex items-center gap-1.5 min-w-0">
                     <GripVertical class="module-drag-handle size-3.5 text-muted-foreground/60 hover:text-foreground cursor-grab shrink-0" />
                     <component :is="sidebarModuleMeta[modKey].icon" class="size-3.5 text-muted-foreground shrink-0" />
                     <span class="truncate text-foreground">{{ sidebarModuleMeta[modKey].label }}</span>
                   </div>
-                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[11px] text-muted-foreground shrink-0">常驻开启</span>
+                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[10px] text-muted-foreground shrink-0">常驻</span>
                   <Switch
                     v-else
                     :checked="getModuleEnabled(modKey)"
@@ -2670,8 +2877,8 @@ onMounted(() => {
             </div>
 
             <!-- 回收站保留天数 -->
-            <div class="space-y-2 pt-1">
-              <label class="block text-xs font-medium text-foreground">回收站保留天数</label>
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <label class="text-xs font-medium text-foreground">回收站保留天数</label>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="flex items-center gap-1.5">
                   <Input
@@ -2679,7 +2886,7 @@ onMounted(() => {
                     type="number"
                     min="1"
                     max="365"
-                    class="w-24 h-8 text-xs bg-background"
+                    class="w-20 h-8 text-xs bg-background"
                   />
                   <span class="text-xs text-muted-foreground">天</span>
                 </div>
@@ -2697,147 +2904,127 @@ onMounted(() => {
                   </Button>
                 </div>
               </div>
-              <p class="text-[11px] text-muted-foreground m-0">
-                统一控制书签、笔记、图床与闪传回收站的自动清理周期（支持 1 ~ 365 天，默认 30 天）
-              </p>
             </div>
 
-            <div class="flex justify-end pt-2">
-              <Button
-                size="sm"
-                class="cursor-pointer"
-                @click="saveSiteSettings"
-              >
+            <div class="flex justify-end">
+              <Button size="sm" class="cursor-pointer" @click="saveSiteSettings">
                 <span>保存站点设置</span>
               </Button>
             </div>
           </div>
 
-          <Separator class="my-5" />
+          <div class="border-t border-border/60" />
 
-          <!-- 2. 存储驱动设置 -->
-          <div class="space-y-3">
-            <div class="space-y-1">
-              <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                <Cloud class="size-4 text-primary" />
-                <span>附件存储驱动设置</span>
-              </h3>
-              <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
-                以下模块的上传文件将统一存放至下方选择的存储位置：<span class="text-foreground/90 font-medium">笔记附件</span>、<span class="text-foreground/90 font-medium">AI 对话附件</span>、<span class="text-foreground/90 font-medium">站点自定义图标</span>、<span class="text-foreground/90 font-medium">闪传图片与文件</span>（切换驱动后历史文件仍可自动兼容读取；「我的图床」由独立的「图床渠道」管理）。
-              </p>
+          <!-- 4. 附件存储驱动 -->
+          <div class="space-y-4">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-0.5 min-w-0">
+                <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5 m-0">
+                  <Cloud class="size-3.5 text-primary shrink-0" />
+                  <span>附件存储驱动</span>
+                </h3>
+                <p class="text-[11px] text-muted-foreground m-0">
+                  {{ storageSettings.storage_type === 'r2' ? '使用 Cloudflare R2 对象存储（支持 CDN 加速）' : '保存在本机 data/uploads 与 data/clipboard 目录' }}
+                </p>
+              </div>
+
+              <Tabs
+                :model-value="storageSettings.storage_type"
+                class="w-full sm:w-64 shrink-0"
+                @update:model-value="(val) => (storageSettings.storage_type = val === 'r2' ? 'r2' : 'local')"
+              >
+                <TabsList class="h-8 w-full grid grid-cols-2">
+                  <TabsTrigger value="local" class="text-xs px-2 gap-1 cursor-pointer">
+                    <FolderOpen class="size-3 shrink-0" />
+                    <span>本地存储</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="r2" class="text-xs px-2 gap-1 cursor-pointer">
+                    <Cloud class="size-3 shrink-0" />
+                    <span>Cloudflare R2</span>
+                  </TabsTrigger>
+                </TabsList>
+              </Tabs>
             </div>
 
-            <div class="space-y-3">
-              <div>
-                <label class="block text-xs font-medium text-foreground mb-2">选择存储位置</label>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div
-                    class="p-3 rounded-lg border cursor-pointer transition-colors flex items-center justify-between"
-                    :class="storageSettings.storage_type === 'local' ? 'border-primary bg-primary/5 text-foreground' : 'border-border/70 bg-muted/20 text-muted-foreground hover:border-border'"
-                    @click="storageSettings.storage_type = 'local'"
-                  >
-                    <div class="flex items-center gap-2.5">
-                      <FolderOpen class="h-5 w-5 text-primary" />
-                      <div>
-                        <div class="text-xs font-medium text-foreground">本地服务器存储 (Local)</div>
-                        <div class="text-[11px] text-muted-foreground">保存在 data/uploads 与 data/clipboard 目录</div>
-                      </div>
-                    </div>
-                    <Check v-if="storageSettings.storage_type === 'local'" class="h-4 w-4 text-primary" />
-                  </div>
-
-                  <div
-                    class="p-3 rounded-lg border cursor-pointer transition-colors flex items-center justify-between"
-                    :class="storageSettings.storage_type === 'r2' ? 'border-primary bg-primary/5 text-foreground' : 'border-border/70 bg-muted/20 text-muted-foreground hover:border-border'"
-                    @click="storageSettings.storage_type = 'r2'"
-                  >
-                    <div class="flex items-center gap-2.5">
-                      <Cloud class="h-5 w-5 text-primary" />
-                      <div>
-                        <div class="text-xs font-medium text-foreground">Cloudflare R2 对象存储</div>
-                        <div class="text-[11px] text-muted-foreground">全球 CDN 直链加速</div>
-                      </div>
-                    </div>
-                    <Check v-if="storageSettings.storage_type === 'r2'" class="h-4 w-4 text-primary" />
-                  </div>
-                </div>
-              </div>
-
-              <!-- R2 参数 -->
-              <div v-if="storageSettings.storage_type === 'r2'" class="space-y-3.5 p-3.5 rounded-lg border border-border/70 bg-muted/20">
-                <div class="flex items-center justify-between pb-2 border-b border-border/60">
-                  <span class="text-xs font-medium text-foreground">Cloudflare R2 凭据配置</span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-7 px-2 text-xs font-medium gap-1 cursor-pointer"
-                    :disabled="testingR2"
-                    @click="testR2"
-                  >
-                    <Loader2 v-if="testingR2" class="h-3 w-3 animate-spin text-primary" />
-                    <Network v-else class="h-3 w-3 text-muted-foreground" />
-                    <span>{{ testingR2 ? '测试中...' : '测试连接' }}</span>
-                  </Button>
-                </div>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div class="space-y-1.5">
-                    <label class="block text-xs font-medium text-foreground">Cloudflare Account ID</label>
-                    <Input v-model="storageSettings.r2_account_id" placeholder="例如：a1b2c3d4e5f6..." class="text-xs h-8 bg-background" />
-                  </div>
-
-                  <div class="space-y-1.5">
-                    <label class="block text-xs font-medium text-foreground">R2 存储桶名称 (Bucket Name)</label>
-                    <Input v-model="storageSettings.r2_bucket_name" placeholder="例如：zenlink-notes" class="text-xs h-8 bg-background" />
-                  </div>
-
-                  <div class="space-y-1.5">
-                    <label class="block text-xs font-medium text-foreground">Access Key ID</label>
-                    <Input v-model="storageSettings.r2_access_key_id" placeholder="R2 Access Key ID" class="text-xs h-8 bg-background" />
-                  </div>
-
-                  <div class="space-y-1.5">
-                    <label class="block text-xs font-medium text-foreground">Secret Access Key</label>
-                    <Input
-                      v-model="storageSettings.r2_secret_access_key"
-                      type="password"
-                      class="text-xs h-8 bg-background"
-                      :placeholder="storageSettings.r2_secret_access_key_masked ? `已配置 (${storageSettings.r2_secret_access_key_masked})，输入新密钥可覆盖` : 'R2 Secret Access Key'"
-                    />
-                  </div>
-
-                  <div class="space-y-1.5 md:col-span-2">
-                    <label class="block text-xs font-medium text-foreground">公开访问域名 / 自定义 CDN 域名 (可选)</label>
-                    <Input v-model="storageSettings.r2_public_domain" placeholder="https://pub-xxxx.r2.dev 或 https://cdn.yourdomain.com" class="text-xs h-8 bg-background" />
-                  </div>
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between pt-2">
-                <span class="text-xs text-muted-foreground">当前存储驱动：<strong class="text-foreground font-semibold">{{ storageSettings.storage_type === 'r2' ? 'Cloudflare R2' : '本地服务器' }}</strong></span>
+            <!-- R2 参数 -->
+            <div v-if="storageSettings.storage_type === 'r2'" class="space-y-3.5 p-3.5 rounded-lg border border-border/70 bg-background">
+              <div class="flex items-center justify-between pb-2 border-b border-border/60">
+                <span class="text-xs font-medium text-foreground">Cloudflare R2 凭据</span>
                 <Button
+                  variant="outline"
                   size="sm"
-                  class="cursor-pointer"
-                  :disabled="savingStorage"
-                  @click="saveStorage"
+                  class="h-7 px-2 text-xs font-medium gap-1 cursor-pointer"
+                  :disabled="testingR2"
+                  @click="testR2"
                 >
-                  <Loader2 v-if="savingStorage" class="h-3.5 w-3.5 animate-spin mr-1.5" />
-                  <span>{{ savingStorage ? '保存中...' : '保存存储设置' }}</span>
+                  <Loader2 v-if="testingR2" class="h-3 w-3 animate-spin text-primary" />
+                  <Network v-else class="h-3 w-3 text-muted-foreground" />
+                  <span>{{ testingR2 ? '测试中...' : '测试连接' }}</span>
                 </Button>
               </div>
+
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium text-foreground">Account ID</label>
+                  <Input v-model="storageSettings.r2_account_id" placeholder="例如：a1b2c3d4e5f6..." class="text-xs h-8 bg-background" />
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium text-foreground">Bucket Name</label>
+                  <Input v-model="storageSettings.r2_bucket_name" placeholder="例如：zenlink-notes" class="text-xs h-8 bg-background" />
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium text-foreground">Access Key ID</label>
+                  <Input v-model="storageSettings.r2_access_key_id" placeholder="R2 Access Key ID" class="text-xs h-8 bg-background" />
+                </div>
+
+                <div class="space-y-1.5">
+                  <label class="block text-xs font-medium text-foreground">Secret Access Key</label>
+                  <Input
+                    v-model="storageSettings.r2_secret_access_key"
+                    type="password"
+                    class="text-xs h-8 bg-background"
+                    :placeholder="storageSettings.r2_secret_access_key_masked ? `已配置 (${storageSettings.r2_secret_access_key_masked})，留空不变` : 'R2 Secret Access Key'"
+                  />
+                </div>
+
+                <div class="space-y-1.5 md:col-span-2">
+                  <label class="block text-xs font-medium text-foreground">公开访问域名 / 自定义 CDN（可选）</label>
+                  <Input v-model="storageSettings.r2_public_domain" placeholder="https://pub-xxxx.r2.dev 或 https://cdn.yourdomain.com" class="text-xs h-8 bg-background" />
+                </div>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between">
+              <span class="text-xs text-muted-foreground">当前驱动：<strong class="text-foreground font-semibold">{{ storageSettings.storage_type === 'r2' ? 'Cloudflare R2' : '本地服务器' }}</strong></span>
+              <Button
+                size="sm"
+                class="cursor-pointer"
+                :disabled="savingStorage"
+                @click="saveStorage"
+              >
+                <Loader2 v-if="savingStorage" class="h-3.5 w-3.5 animate-spin mr-1.5" />
+                <span>{{ savingStorage ? '保存中...' : '保存存储设置' }}</span>
+              </Button>
             </div>
           </div>
 
-          <Separator class="my-5" />
+          <div class="border-t border-border/60" />
 
-          <!-- 3. 数据备份与导入 -->
-          <div class="space-y-3">
-            <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-              <Download class="size-4 text-primary" />
-              <span>数据备份与导入</span>
-            </h3>
+          <!-- 5. 备份与恢复 -->
+          <div class="space-y-4">
+            <div class="space-y-0.5">
+              <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5 m-0">
+                <Download class="size-3.5 text-primary" />
+                <span>数据备份与导入</span>
+              </h3>
+              <p class="text-[11px] text-muted-foreground m-0">
+                支持全站数据打包导出、密码加密导出，以及完整备份 / 书签 JSON / 浏览器 HTML 导入。
+              </p>
+            </div>
 
-            <div class="flex gap-2.5 flex-wrap pt-1">
+            <div class="flex gap-2 flex-wrap">
               <Button
                 size="sm"
                 class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
@@ -2845,7 +3032,7 @@ onMounted(() => {
                 @click="exportFullBackup"
               >
                 <Download class="h-3.5 w-3.5" />
-                <span>{{ exportingFullBackup ? '正在打包备份...' : '导出完整备份' }}</span>
+                <span>{{ exportingFullBackup ? '正在打包...' : '导出完整备份' }}</span>
               </Button>
               <Button
                 variant="outline"
@@ -2855,7 +3042,7 @@ onMounted(() => {
                 @click="exportEncryptedFullBackup"
               >
                 <Lock class="h-3.5 w-3.5 text-primary" />
-                <span>加密导出完整备份</span>
+                <span>加密导出</span>
               </Button>
               <Button
                 variant="outline"
@@ -2874,26 +3061,28 @@ onMounted(() => {
                 @click="importInputRef?.click()"
               >
                 <Upload class="h-3.5 w-3.5" />
-                <span>{{ importingBackup ? '正在导入还原...' : '导入数据 (备份 / HTML / JSON)' }}</span>
+                <span>{{ importingBackup ? '正在导入...' : '导入数据' }}</span>
               </Button>
               <input ref="importInputRef" type="file" accept=".json,.html,.htm" hidden @change="handleImportBookmarks" />
             </div>
-            <p class="text-[11px] text-muted-foreground m-0">
-              「导出完整备份」包含全站书签与分类、笔记及分享、AI 会话与模型配置、图床渠道与本地图片、待办与推送配置以及系统常规设置（不含登录密码凭据）；导入会自动识别完整项目备份、书签 JSON 或浏览器 HTML 文件并严格保持原有排序。
-            </p>
 
             <AdminAutoBackupCard v-if="activeTab === 'site'" />
           </div>
         </TabsContent>
 
-        <!-- Tab 8：图床渠道配置与优先级排序 -->
+        <!-- Tab：图床设置 -->
         <TabsContent value="imgbed" class="space-y-4 mt-0">
-          <AdminImgbedTab @changed="emit('refresh')" />
+          <AdminImgbedTab v-if="activeTab === 'imgbed'" @changed="emit('refresh')" />
         </TabsContent>
 
-        <!-- Tab 8：消息通知推送配置 (Telegram / Bark) -->
+        <!-- Tab：网盘设置 -->
+        <TabsContent value="drive" class="space-y-4 mt-0">
+          <AdminOpenListTab v-if="activeTab === 'drive'" @changed="emit('refresh')" />
+        </TabsContent>
+
+        <!-- Tab：通知渠道 -->
         <TabsContent value="notify" class="space-y-4 mt-0">
-          <AdminNotifyTab />
+          <AdminNotifyTab v-if="activeTab === 'notify'" />
         </TabsContent>
       </Tabs>
     </div>
@@ -2942,8 +3131,8 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[360px]">
         <DialogHeader>
           <DialogTitle>关闭 TOTP 两步验证</DialogTitle>
-          <DialogDescription class="text-xs text-muted-foreground">
-            关闭两步验证将降低账户安全级别。请输入当前管理员登录密码以确认操作：
+          <DialogDescription class="sr-only">
+            请输入当前管理员登录密码以确认关闭两步验证
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2">
@@ -3178,12 +3367,12 @@ onMounted(() => {
       <DialogContent class="w-[calc(100%-2rem)] max-w-[540px]">
         <DialogHeader>
           <DialogTitle>书签回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
-          <DialogDescription class="text-xs text-muted-foreground">
-            已删除的书签会在回收站暂存 {{ siteStore.trashRetentionDays }} 天，支持随时恢复或彻底删除。
+          <DialogDescription class="sr-only">
+            已删除书签在回收站暂存 {{ siteStore.trashRetentionDays }} 天
           </DialogDescription>
         </DialogHeader>
 
-        <div class="max-h-[55vh] overflow-y-auto space-y-2 py-1 scrollbar-none">
+        <div class="max-h-[55vh] overflow-y-auto space-y-2 py-1 px-0.5 scrollbar-none">
           <div v-if="loadingBookmarkTrash" class="py-10 text-center text-xs text-muted-foreground">
             正在加载回收站...
           </div>

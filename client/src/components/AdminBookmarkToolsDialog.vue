@@ -151,8 +151,8 @@ async function handleHtmlFileChange(e: Event) {
             <CopyCheck class="size-4" />
             <span>重复书签扫描与清理</span>
           </DialogTitle>
-          <DialogDescription>
-            自动忽略末尾斜杠、www、http/https 与常见追踪参数，识别指向同一页面的重复收藏。
+          <DialogDescription class="sr-only">
+            扫描并清理指向同一页面的重复书签
           </DialogDescription>
         </DialogHeader>
 

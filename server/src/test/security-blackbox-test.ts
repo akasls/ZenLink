@@ -2851,45 +2851,21 @@ async function runSecurityAudit() {
     }
   });
 
-  await runSecTest('[VAULT & E2EE-ISOLATION] 零知识加密保险箱禁止 API Key 访问、明文拒写与加密笔记 MCP 隔离', async () => {
-    const unauthVault = await fastify.inject({ method: 'GET', url: '/api/vault/meta' });
-    assert(unauthVault.statusCode === 401, '未鉴权访问 /api/vault/meta 必须返回 401');
-
+  await runSecTest('[E2EE-ISOLATION & NEXTERM-SEC] 加密笔记 MCP 隔离、Nexterm 订阅令牌防护与源导入 SSRF 拦截', async () => {
     const tok = await getReminderSecToken();
     const keyRes = await fastify.inject({
       method: 'POST',
       url: '/api/api-keys',
       headers: { authorization: `Bearer ${tok}` },
       payload: {
-        name: 'FullScopeVaultProbeKey',
+        name: 'FullScopeSecProbeKey',
         scopes: ['bookmarks:read', 'bookmarks:write', 'notes:read', 'notes:write', 'reminders:read', 'clipboard:read'],
       },
     });
     const keyData = JSON.parse(keyRes.body);
     let encNoteId = 0;
     try {
-      const apiVaultMeta = await fastify.inject({
-        method: 'GET',
-        url: '/api/vault/meta',
-        headers: { authorization: `Bearer ${keyData.plainKey}` },
-      });
-      assert(apiVaultMeta.statusCode === 403, '全权限 API Key 访问 /api/vault/meta 必须被严格拒绝 (403)');
-
-      const apiVaultItems = await fastify.inject({
-        method: 'GET',
-        url: '/api/vault/items',
-        headers: { authorization: `Bearer ${keyData.plainKey}` },
-      });
-      assert(apiVaultItems.statusCode === 403, '全权限 API Key 访问 /api/vault/items 必须被严格拒绝 (403)');
-
-      const plainVaultWrite = await fastify.inject({
-        method: 'POST',
-        url: '/api/vault/items',
-        headers: { authorization: `Bearer ${tok}` },
-        payload: { category: 'note', title_cipher: 'plaintext-not-allowed', payload_cipher: 'plaintext-secret' },
-      });
-      assert(plainVaultWrite.statusCode === 400, '保险箱写入非 $zlk_e2ee$v1$ 密文格式必须返回 400');
-
+      // 1. 加密笔记严禁通过 MCP 暴露密文
       const fakeCipher = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEy$YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=';
       const nRes = await fastify.inject({
         method: 'POST',
@@ -2913,6 +2889,33 @@ async function runSecurityAudit() {
       const mcpParsed = JSON.parse(mcpGetEnc.body);
       assert(mcpParsed.result?.isError === true, 'MCP zenlink_get_note 严禁返回端到端加密笔记密文');
       assert(!mcpGetEnc.body.includes('$zlk_e2ee$'), 'MCP 响应绝不得泄露加密笔记原始密文');
+
+      // 2. Nexterm 订阅源安全边界：API Key 禁改配置与导入、无效 Token 404、源导入内网 SSRF 400
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/snippets/nexterm-settings', headers: { authorization: `Bearer ${keyData.plainKey}` } })).statusCode,
+        403,
+        'API Key 严禁读取 Nexterm 订阅源密钥配置 (403)'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/snippets/nexterm/import', headers: { authorization: `Bearer ${tok}` }, payload: { url: 'https://source.nexterm.dev' } })).statusCode,
+        404,
+        '已移除外部 Nexterm 源导入接口，访问应返回 404'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/snippets/ai-assist', payload: { mode: 'generate', prompt: 'ls' } })).statusCode,
+        401,
+        '未鉴权调用 AI 脚本助手必须返回 401'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/snippets/ai-assist', headers: { authorization: `Bearer ${keyData.plainKey}` }, payload: { mode: 'generate', prompt: 'ls' } })).statusCode,
+        403,
+        'API Key 严禁调用片段库 AI 脚本助手消耗管理员 AI 额度 (403)'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/snippets/nexterm/fake_invalid_token_123456/NTINDEX' })).statusCode,
+        404,
+        '非法 Nexterm 订阅令牌必须返回 404'
+      );
     } finally {
       if (encNoteId) {
         await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}`, headers: { authorization: `Bearer ${tok}` } });
@@ -2983,6 +2986,598 @@ async function runSecurityAudit() {
           headers: { authorization: `Bearer ${tok}` },
         });
       }
+    }
+  });
+
+  await runSecTest('[PUBLIC-IMGBED] 公共图床防越权、SVG/XSS 载荷拦截、禁选非白名单渠道与禁用容灾直链', async () => {
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/imgbed/public-settings' })).statusCode, 401, '未鉴权读取公共图床设置必须 401');
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/imgbed/public-settings', payload: { enabled: true, profileIds: [] } })).statusCode,
+      401,
+      '未鉴权修改公共图床设置必须 401'
+    );
+
+    const tok = await getReminderSecToken();
+    const keyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'ImgbedWriteKeySec', scopes: ['imgbed:read', 'imgbed:write'] },
+    });
+    const keyData = JSON.parse(keyRes.body);
+    let customId = '';
+    try {
+      const apiKeyForbid = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${keyData.plainKey}` },
+        payload: { enabled: true, profileIds: [] },
+      });
+      assertEqual(apiKeyForbid.statusCode, 403, 'API Key 严禁修改公共图床开放策略 (403)');
+
+      const profRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/profiles',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          name: '黑盒安全公共外链',
+          provider: 'custom',
+          enabled: true,
+          config: { endpoint: 'https://upload.example.com/img', headers_json: '{"X-Secret":"topsecret"}' },
+        },
+      });
+      customId = JSON.parse(profRes.body).profile.id;
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { enabled: true, profileIds: [customId], maxSizeMb: 1, ratePerHour: 50 },
+      });
+
+      // 1. 公共上传指定未开放的 local 渠道必须 403
+      const png1x1 = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        'base64'
+      );
+      const bnd1 = '----SecPubLocal';
+      const localPayload = Buffer.concat([
+        Buffer.from(`--${bnd1}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\nlocal\r\n`),
+        Buffer.from(`--${bnd1}\r\nContent-Disposition: form-data; name="file"; filename="a.png"\r\nContent-Type: image/png\r\n\r\n`),
+        png1x1,
+        Buffer.from(`\r\n--${bnd1}--\r\n`),
+      ]);
+      const localBlock = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public/upload',
+        remoteAddress: '198.51.100.71',
+        headers: { 'content-type': `multipart/form-data; boundary=${bnd1}` },
+        payload: localPayload,
+      });
+      assertEqual(localBlock.statusCode, 403, '公共上传强制指定本机 local 渠道必须被 403 拦截');
+
+      // 2. 公共上传 SVG/HTML 恶意脚本载荷必须 400
+      const bnd2 = '----SecPubSvg';
+      const svgPayload = Buffer.concat([
+        Buffer.from(`--${bnd2}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\n${customId}\r\n`),
+        Buffer.from(`--${bnd2}\r\nContent-Disposition: form-data; name="file"; filename="xss.svg"\r\nContent-Type: image/svg+xml\r\n\r\n`),
+        Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+        Buffer.from(`\r\n--${bnd2}--\r\n`),
+      ]);
+      const svgBlock = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public/upload',
+        remoteAddress: '198.51.100.72',
+        headers: { 'content-type': `multipart/form-data; boundary=${bnd2}` },
+        payload: svgPayload,
+      });
+      assertEqual(svgBlock.statusCode, 400, '公共上传 SVG XSS 载荷必须被魔数校验拦截 (400)');
+
+      // 3. 公共上传超限体积 (>1MB) 必须 400
+      const bnd3 = '----SecPubOversize';
+      const bigBuf = Buffer.concat([png1x1, Buffer.alloc(1024 * 1024 + 512, 0x41)]);
+      const bigPayload = Buffer.concat([
+        Buffer.from(`--${bnd3}\r\nContent-Disposition: form-data; name="profileId"\r\n\r\n${customId}\r\n`),
+        Buffer.from(`--${bnd3}\r\nContent-Disposition: form-data; name="file"; filename="big.png"\r\nContent-Type: image/png\r\n\r\n`),
+        bigBuf,
+        Buffer.from(`\r\n--${bnd3}--\r\n`),
+      ]);
+      const bigBlock = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public/upload',
+        remoteAddress: '198.51.100.73',
+        headers: { 'content-type': `multipart/form-data; boundary=${bnd3}` },
+        payload: bigPayload,
+      });
+      assertEqual(bigBlock.statusCode, 400, '公共上传超过管理员设定大小上限必须返回 400');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { enabled: false, profileIds: [], maxSizeMb: 5, ratePerHour: 20 },
+      });
+      if (customId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/imgbed/profiles/${customId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (keyData?.apiKey?.id) {
+        await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${keyData.apiKey.id}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+    }
+  });
+
+  await runSecTest('[DRIVE-MOUNT-SEC] 多网盘直连挂载 SSRF 拦截、API Key 越权禁止、防 XSS 强制下载与凭据零泄露', async () => {
+    // 1. 未鉴权不可访问配置、挂载与写接口
+    assertEqual((await fastify.inject({ method: 'GET', url: '/api/openlist/mounts' })).statusCode, 401, '未鉴权读取挂载列表必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/openlist/mkdir', payload: { path: '/x' } })).statusCode, 401, '未鉴权 mkdir 必须 401');
+    assertEqual((await fastify.inject({ method: 'POST', url: '/api/openlist/remove', payload: { dir: '/', names: ['x'] } })).statusCode, 401, '未鉴权 remove 必须 401');
+
+    const tok = await getReminderSecToken();
+    const keyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { name: 'DriveMountForbidKey', scopes: ['bookmarks:read', 'notes:write'] },
+    });
+    const keyData = JSON.parse(keyRes.body);
+    let secLocalMountId = '';
+    let secGdMountId = '';
+    try {
+      // 2. API Key 严禁访问网盘挂载配置与写接口
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/openlist/mounts', headers: { authorization: `Bearer ${keyData.plainKey}` } })).statusCode,
+        403,
+        'API Key 严禁读取网盘挂载列表 (403)'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/openlist/mkdir', headers: { authorization: `Bearer ${keyData.plainKey}` }, payload: { path: '/hack' } })).statusCode,
+        403,
+        'API Key 严禁调用网盘写接口 (403)'
+      );
+
+      // 3. SSRF 攻击面：WebDAV / S3 / OpenList 指向内网、环回与云元数据必须全部拦截 400
+      for (const evilUrl of ['http://127.0.0.1:5244', 'http://169.254.169.254', 'http://192.168.1.10:5244', 'http://[::1]:5244']) {
+        const davSsrf = await fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/mounts',
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { name: 'evil-dav', mount_path: '/EvilDav', driver: 'webdav', config: { url: evilUrl } },
+        });
+        assertEqual(davSsrf.statusCode, 400, `WebDAV 挂载内网地址 ${evilUrl} 必须被 SSRF 拦截 (400)`);
+        const s3Ssrf = await fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/mounts',
+          headers: { authorization: `Bearer ${tok}` },
+          payload: { name: 'evil-s3', mount_path: '/EvilS3', driver: 's3', config: { endpoint: evilUrl, bucket: 'b', access_key_id: 'a', secret_access_key: 's' } },
+        });
+        assertEqual(s3Ssrf.statusCode, 400, `S3 挂载内网地址 ${evilUrl} 必须被 SSRF 拦截 (400)`);
+      }
+
+      // 4. 本地挂载路径穿越必须拒绝 (400)
+      const travLocal = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { name: 'evil-local', mount_path: '/EvilLocal', driver: 'local', config: { root_subpath: '../../etc' } },
+      });
+      assertEqual(travLocal.statusCode, 400, '本地挂载目录路径穿越必须被拦截 (400)');
+
+      // 5. 上传 HTML 恶意脚本至本地挂载，验证 /api/openlist/stream 强制降级 attachment + sandbox CSP 防 XSS
+      const locRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { name: 'sec-local', mount_path: '/SecLocal', driver: 'local', enabled: true, public_visible: false, config: { root_subpath: 'sec_xss_test' } },
+      });
+      secLocalMountId = JSON.parse(locRes.body).mount.id;
+
+      const bnd = '----SecDriveHtml';
+      const htmlBuf = Buffer.concat([
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="dir"\r\n\r\n/SecLocal\r\n`),
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="file"; filename="evil.html"\r\nContent-Type: text/html\r\n\r\n<script>alert(1)</script>`),
+        Buffer.from(`\r\n--${bnd}--\r\n`),
+      ]);
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/upload',
+        headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${bnd}` },
+        payload: htmlBuf,
+      });
+      const streamHtml = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/SecLocal/evil.html')}`,
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(streamHtml.statusCode, 200, '流接口返回 HTML 文件应受控');
+      assertEqual(streamHtml.headers['content-type'], 'application/octet-stream', 'HTML/SVG 必须强制降级 application/octet-stream');
+      assert(String(streamHtml.headers['content-disposition'] || '').startsWith('attachment;'), 'HTML 必须强制 attachment 下载防 XSS');
+      assert(String(streamHtml.headers['content-security-policy'] || '').includes('sandbox'), '必须携带 sandbox CSP');
+
+      // 6. 凭据零泄露：Google Drive & 夸克网盘密钥/Cookie 绝不出现在 /api/openlist/mounts 或 /api/settings
+      const gdRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          name: 'sec-gd',
+          mount_path: '/SecGD',
+          driver: 'google_drive',
+          config: { client_id: 'cid', client_secret: 'SecGD_UltraSecret_888', refresh_token: 'SecGD_Refresh_999' },
+        },
+      });
+      secGdMountId = JSON.parse(gdRes.body).mount.id;
+      const quarkRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          name: 'sec-quark',
+          mount_path: '/SecQuark',
+          driver: 'quark',
+          config: { cookie: 'SecQuark_SuperCookie_777' },
+        },
+      });
+      const secQuarkId = JSON.parse(quarkRes.body).mount?.id || '';
+      try {
+        const listMounts = await fastify.inject({ method: 'GET', url: '/api/openlist/mounts', headers: { authorization: `Bearer ${tok}` } });
+        assert(
+          !listMounts.body.includes('SecGD_UltraSecret_888') &&
+            !listMounts.body.includes('SecGD_Refresh_999') &&
+            !listMounts.body.includes('SecQuark_SuperCookie_777'),
+          '挂载列表严禁泄露明文密钥或 Cookie'
+        );
+        const pubSettingsRes = await fastify.inject({ method: 'GET', url: '/api/settings' });
+        assert(!pubSettingsRes.body.includes('SecGD_UltraSecret') && !pubSettingsRes.body.includes('SecQuark_SuperCookie'), '/api/settings 严禁泄露任何网盘凭据');
+      } finally {
+        if (secQuarkId) {
+          await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${secQuarkId}`, headers: { authorization: `Bearer ${tok}` } });
+        }
+      }
+      // 7. 独立 WebDAV 服务端安全边界：未鉴权 401+Basic 质询、API Key 禁管账号 403、跨网盘越权访问拦截 404
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/openlist/webdav-accounts' })).statusCode,
+        401,
+        '未鉴权读取 WebDAV 账号列表必须 401'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/openlist/webdav-accounts', headers: { authorization: `Bearer ${keyData.plainKey}` } })).statusCode,
+        403,
+        'API Key 严禁管理 WebDAV 服务端账号 (403)'
+      );
+      const unauthDav = await fastify.inject({ method: 'PROPFIND' as any, url: '/dav/' });
+      assertEqual(unauthDav.statusCode, 401, '未携带 Basic 凭据访问 /dav/ 必须返回 401');
+      assert(String(unauthDav.headers['www-authenticate'] || '').startsWith('Basic '), 'WebDAV 401 必须返回 Basic 质询头');
+
+      const davSecAccRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/webdav-accounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          username: 'sec_isolated_dav',
+          password: 'SecDavPass999',
+          root_path: '/',
+          allowed_mount_ids: [secLocalMountId],
+          can_read: true,
+          can_write: false,
+          can_delete: false,
+        },
+      });
+      const secDavId = JSON.parse(davSecAccRes.body).account?.id || '';
+      try {
+        const badPassDav = await fastify.inject({
+          method: 'PROPFIND' as any,
+          url: '/dav/',
+          headers: { authorization: `Basic ${Buffer.from('sec_isolated_dav:WrongPass').toString('base64')}` },
+        });
+        assertEqual(badPassDav.statusCode, 401, '错误密码访问 WebDAV 必须返回 401');
+
+        const crossMountDav = await fastify.inject({
+          method: 'PROPFIND' as any,
+          url: '/dav/SecGD/',
+          headers: { authorization: `Basic ${Buffer.from('sec_isolated_dav:SecDavPass999').toString('base64')}` },
+        });
+        assertEqual(crossMountDav.statusCode, 404, 'WebDAV 账号严禁越权探测未授权网盘挂载点 (404)');
+      } finally {
+        if (secDavId) {
+          await fastify.inject({ method: 'DELETE', url: `/api/openlist/webdav-accounts/${secDavId}`, headers: { authorization: `Bearer ${tok}` } });
+        }
+      }
+    } finally {
+      if (secLocalMountId) {
+        await fastify.inject({ method: 'POST', url: '/api/openlist/remove', headers: { authorization: `Bearer ${tok}` }, payload: { dir: '/SecLocal', names: ['evil.html'] } });
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${secLocalMountId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (secGdMountId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${secGdMountId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (keyData?.apiKey?.id) {
+        await fastify.inject({ method: 'DELETE', url: `/api/api-keys/${keyData.apiKey.id}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      saveDatabase();
+    }
+  });
+
+  await runSecTest('[WEBDAV-XSS & RANGE & NEXTERM-RL] WebDAV 防同源 XSS 强制下载、非法 Range 防崩溃与 Nexterm/WebDAV 令牌防爆破 429', async () => {
+    const tok = await getReminderSecToken();
+    let mountId = '';
+    let davAccId = '';
+    try {
+      const mRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          mount_path: '/SecDavXss',
+          name: 'SecDavXss',
+          driver: 'local',
+          enabled: true,
+          config: { root_subpath: 'sec_dav_xss_dir' },
+        },
+      });
+      assertEqual(mRes.statusCode, 201, '创建本地盘挂载应成功');
+      mountId = JSON.parse(mRes.body).mount.id;
+
+      const accRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/webdav-accounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          username: 'sec_dav_xss_user',
+          password: 'SecDavXssPass123',
+          root_path: '/',
+          allowed_mount_ids: [mountId],
+          can_read: true,
+          can_write: true,
+          can_delete: true,
+        },
+      });
+      assertEqual(accRes.statusCode, 201, '创建 WebDAV 账号应成功');
+      davAccId = JSON.parse(accRes.body).account.id;
+      const davAuth = `Basic ${Buffer.from('sec_dav_xss_user:SecDavXssPass123').toString('base64')}`;
+
+      // 1. 通过 WebDAV PUT 上传危险 HTML，GET 下载必须强制 application/octet-stream + attachment + sandbox CSP
+      const putRes = await fastify.inject({
+        method: 'PUT',
+        url: '/dav/SecDavXss/xss.html',
+        headers: { authorization: davAuth, 'content-type': 'text/html' },
+        payload: '<script>alert(document.domain)</script>',
+      });
+      assertEqual(putRes.statusCode, 201, 'WebDAV PUT 写入测试文件应成功');
+
+      const getHtmlRes = await fastify.inject({
+        method: 'GET',
+        url: '/dav/SecDavXss/xss.html',
+        headers: { authorization: davAuth },
+      });
+      assertEqual(getHtmlRes.statusCode, 200, 'WebDAV GET 应返回 200');
+      assert(
+        String(getHtmlRes.headers['content-type'] || '').includes('application/octet-stream'),
+        'WebDAV GET 危险 HTML 必须强制 application/octet-stream 防同源 XSS'
+      );
+      assert(
+        String(getHtmlRes.headers['content-disposition'] || '').includes('attachment'),
+        'WebDAV GET 危险 HTML 必须携带 attachment 下载头'
+      );
+      assert(
+        String(getHtmlRes.headers['content-security-policy'] || '').includes('sandbox'),
+        'WebDAV GET 必须注入严格 CSP sandbox'
+      );
+
+      // 2. 畸形倒置 Range (bytes=999-10) 不得引发 502/RangeError 崩溃
+      const badRangeRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/openlist/stream?path=%2FSecDavXss%2Fxss.html',
+        headers: { authorization: `Bearer ${tok}`, range: 'bytes=999-10' },
+      });
+      assertEqual(badRangeRes.statusCode, 200, '非法倒置 Range 应平滑回退 200 而非崩溃 502');
+
+      // 3. Nexterm 订阅源非法 Token 单 IP 防爆破 429
+      let nextermGot429 = false;
+      for (let i = 0; i < 32; i++) {
+        const r = await fastify.inject({
+          method: 'GET',
+          url: `/api/snippets/nexterm/badtoken${i.toString().padStart(32, '0')}/NTINDEX`,
+          remoteAddress: '10.220.4.99',
+        });
+        if (r.statusCode === 429) {
+          nextermGot429 = true;
+          break;
+        }
+      }
+      assert(nextermGot429, 'Nexterm 非法 Token 连续探测必须触发 429 频控');
+
+      // 4. WebDAV 错误凭据连续爆破必须触发 429（且在 scrypt 之前短路拦截）
+      let davGot429 = false;
+      for (let i = 0; i < 32; i++) {
+        const r = await fastify.inject({
+          method: 'PROPFIND' as any,
+          url: '/dav/',
+          remoteAddress: '10.220.4.88',
+          headers: { authorization: `Basic ${Buffer.from(`sec_dav_xss_user:wrong_${i}`).toString('base64')}` },
+        });
+        if (r.statusCode === 429) {
+          davGot429 = true;
+          break;
+        }
+      }
+      assert(davGot429, 'WebDAV 错误凭据连续爆破必须触发 429 频控');
+    } finally {
+      if (mountId) {
+        await fastify.inject({ method: 'POST', url: '/api/openlist/remove', headers: { authorization: `Bearer ${tok}` }, payload: { dir: '/SecDavXss', names: ['xss.html'] } });
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${mountId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (davAccId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/webdav-accounts/${davAccId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      saveDatabase();
+    }
+  });
+
+  await runSecTest('[DRIVE-SHARE-SEC] 网盘文件与文件夹分享鉴权、密码隔离、目录防逃逸与直链防 XSS', async () => {
+    assertEqual(
+      (await fastify.inject({ method: 'GET', url: '/api/openlist/shares' })).statusCode,
+      401,
+      '未鉴权列出网盘分享必须返回 401'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/openlist/shares', payload: { path: '/a' } })).statusCode,
+      401,
+      '未鉴权创建网盘分享必须返回 401'
+    );
+
+    const tok = await getReminderSecToken();
+    let mountId = '';
+    let folderShareId = '';
+    let fileShareId = '';
+
+    try {
+      const mRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: {
+          mount_path: '/SecDriveShare',
+          name: '分享安全测试盘',
+          driver: 'local',
+          enabled: true,
+          public_visible: false,
+          config: { root_subpath: 'sec_drive_share_test' },
+        },
+      });
+      assertEqual(mRes.statusCode, 201, '创建测试本地网盘应成功');
+      mountId = JSON.parse(mRes.body).mount.id;
+
+      // 创建目录结构：/SecDriveShare/secret.txt（分享外）与 /SecDriveShare/sub/xss.html（分享内）
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mkdir',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecDriveShare/sub' },
+      });
+      const uploadOne = async (dir: string, name: string, content: string) => {
+        const boundary = '----ZenLinkShareSec';
+        const body =
+          `--${boundary}\r\nContent-Disposition: form-data; name="dir"\r\n\r\n${dir}\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${name}"\r\nContent-Type: text/plain\r\n\r\n${content}\r\n` +
+          `--${boundary}--\r\n`;
+        return fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/upload',
+          headers: { authorization: `Bearer ${tok}`, 'content-type': `multipart/form-data; boundary=${boundary}` },
+          payload: body,
+        });
+      };
+      assertEqual((await uploadOne('/SecDriveShare', 'secret.txt', 'TOP_SECRET')).statusCode, 200, '上传外部机密文件应成功');
+      assertEqual((await uploadOne('/SecDriveShare/sub', 'xss.html', '<script>alert(1)</script>')).statusCode, 200, '上传内嵌 XSS 文件应成功');
+
+      // 1. 创建带密码的文件夹分享 /SecDriveShare/sub
+      const fsRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/shares',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecDriveShare/sub', password: 'SharePass#99', expires_in_hours: 24 },
+      });
+      assertEqual(fsRes.statusCode, 201, '创建加密文件夹分享应返回 201');
+      const fShare = JSON.parse(fsRes.body).share;
+      folderShareId = fShare.id;
+      assertEqual(fShare.is_dir, true, '文件夹分享 is_dir 应为 true');
+      assertEqual(fShare.has_password, true, '加密分享 has_password 应为 true');
+      assertEqual(fShare.direct_path, null, '文件夹分享不应暴露单文件直链');
+
+      // 未解锁时列目录与下载必须 401
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: `/api/openlist/share/${fShare.code}/list`, payload: { subpath: '/' } })).statusCode,
+        401,
+        '未解锁加密文件夹分享列目录必须 401'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: `/api/openlist/share/${fShare.code}/raw?subpath=/xss.html` })).statusCode,
+        401,
+        '未解锁加密分享下载文件必须 401'
+      );
+
+      // 错误密码 401，正确密码 200 下发 HttpOnly Cookie
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: `/api/openlist/share/${fShare.code}/verify`, payload: { password: 'wrong' } })).statusCode,
+        401,
+        '错误密码校验必须返回 401'
+      );
+      const okVerify = await fastify.inject({
+        method: 'POST',
+        url: `/api/openlist/share/${fShare.code}/verify`,
+        payload: { password: 'SharePass#99' },
+      });
+      assertEqual(okVerify.statusCode, 200, '正确密码应解锁返回 200');
+      const rawSetCookie = okVerify.headers['set-cookie'];
+      const shareCookie = Array.isArray(rawSetCookie) ? rawSetCookie[0].split(';')[0] : String(rawSetCookie || '').split(';')[0];
+      assert(shareCookie.startsWith(`drive_share_${fShare.code}=`), '应签发绑定分享码的 HttpOnly Cookie');
+
+      // 解锁后允许列目录
+      const listOk = await fastify.inject({
+        method: 'POST',
+        url: `/api/openlist/share/${fShare.code}/list`,
+        headers: { cookie: shareCookie },
+        payload: { subpath: '/' },
+      });
+      assertEqual(listOk.statusCode, 200, '解锁后应可列出分享目录');
+      assert(listOk.body.includes('xss.html'), '分享目录应包含 xss.html');
+
+      // 严禁路径穿越逃出分享目录读取 ../secret.txt
+      const escapeList = await fastify.inject({
+        method: 'POST',
+        url: `/api/openlist/share/${fShare.code}/list`,
+        headers: { cookie: shareCookie },
+        payload: { subpath: '/../' },
+      });
+      assertEqual(escapeList.statusCode, 403, '文件夹分享列目录 .. 越权必须返回 403');
+      const escapeRaw = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/share/${fShare.code}/raw?subpath=${encodeURIComponent('/../secret.txt')}`,
+        headers: { cookie: shareCookie },
+      });
+      assertEqual(escapeRaw.statusCode, 403, '文件夹分享下载 .. 越权读取父目录机密文件必须返回 403');
+
+      // 2. 无密码单文件分享支持直链且 HTML 强制 attachment + sandbox CSP 防 XSS
+      const sRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/shares',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { path: '/SecDriveShare/sub/xss.html', password: '', expires_in_hours: 0 },
+      });
+      assertEqual(sRes.statusCode, 201, '创建无密码单文件分享应返回 201');
+      const fileShare = JSON.parse(sRes.body).share;
+      fileShareId = fileShare.id;
+      assert(Boolean(fileShare.direct_path), '无密码单文件分享应返回直链 direct_path');
+
+      const directRes = await fastify.inject({ method: 'GET', url: fileShare.direct_path });
+      assertEqual(directRes.statusCode, 200, '无密码文件直链应匿名可访问 200');
+      assert(String(directRes.headers['content-disposition'] || '').includes('attachment'), 'HTML 直链必须强制 attachment 防止同源 XSS');
+      assert(String(directRes.headers['content-security-policy'] || '').includes('sandbox'), '文件直链必须注入严格 CSP sandbox');
+
+      // 3. 撤销分享后旧 Cookie 立即失效 404
+      assertEqual(
+        (await fastify.inject({ method: 'DELETE', url: `/api/openlist/shares/${folderShareId}`, headers: { authorization: `Bearer ${tok}` } })).statusCode,
+        200,
+        '撤销分享应成功'
+      );
+      folderShareId = '';
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: `/api/openlist/share/${fShare.code}/list`, headers: { cookie: shareCookie }, payload: { subpath: '/' } })).statusCode,
+        404,
+        '撤销分享后原 Cookie 访问必须立即 404'
+      );
+    } finally {
+      if (folderShareId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/shares/${folderShareId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (fileShareId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/shares/${fileShareId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      if (mountId) {
+        await fastify.inject({ method: 'POST', url: '/api/openlist/remove', headers: { authorization: `Bearer ${tok}` }, payload: { dir: '/SecDriveShare/sub', names: ['xss.html'] } });
+        await fastify.inject({ method: 'POST', url: '/api/openlist/remove', headers: { authorization: `Bearer ${tok}` }, payload: { dir: '/SecDriveShare', names: ['sub', 'secret.txt'] } });
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${mountId}`, headers: { authorization: `Bearer ${tok}` } });
+      }
+      saveDatabase();
     }
   });
 

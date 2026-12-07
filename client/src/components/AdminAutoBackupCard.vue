@@ -197,16 +197,16 @@ onMounted(loadAutoBackup);
 </script>
 
 <template>
-  <div class="rounded-xl border border-border/80 bg-muted/20 p-4 space-y-3.5">
+  <div class="pt-4 border-t border-border/60 space-y-3.5">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
       <div class="space-y-0.5 min-w-0">
         <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
           <Clock class="size-3.5 text-primary shrink-0" />
-          <span>定时自动全站备份</span>
-          <span class="text-[11px] font-normal text-muted-foreground">· 最近执行：{{ formatTime(lastRunAt) }}</span>
+          <span>定时自动备份</span>
+          <span class="text-[11px] font-normal text-muted-foreground">· 最近：{{ formatTime(lastRunAt) }}</span>
         </div>
         <p class="text-[11px] text-muted-foreground m-0">
-          按周期自动生成完整备份快照并滚动淘汰旧档，执行记录同步写入「系统日志」，失败时自动通过 TG/Bark 告警。
+          按周期自动打包快照并滚动清理旧档，失败时自动推送告警。
         </p>
       </div>
       <div class="flex items-center gap-2.5 shrink-0">

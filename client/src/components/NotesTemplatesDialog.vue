@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { FilePlus, Plus, Trash2, Loader2 } from 'lucide-vue-next';
+import { FilePlus, Plus, ArrowLeft, Trash2, Loader2 } from 'lucide-vue-next';
 
 export interface NoteTemplateItem {
   id: string;
@@ -66,14 +66,21 @@ const BUILTIN_TEMPLATES: NoteTemplateItem[] = [
   },
 ];
 
-const props = defineProps<{
-  open: boolean;
-  categoryId?: number | null;
-}>();
+const props = withDefaults(
+  defineProps<{
+    open: boolean;
+    categoryId?: number | null;
+    mode?: 'create' | 'apply';
+  }>(),
+  {
+    mode: 'create',
+  }
+);
 
 const emit = defineEmits<{
   'update:open': [val: boolean];
   created: [note: any];
+  apply: [payload: { title: string; content: string; tags: string[] }];
 }>();
 
 const customTemplates = ref<NoteTemplateItem[]>([]);
@@ -150,11 +157,19 @@ function removeCustomTemplate(id: string) {
 
 async function applyTemplate(tpl: NoteTemplateItem) {
   if (creatingId.value) return;
+  const date = todayStr();
+  const content = tpl.content.replace(/\{\{date\}\}/g, date);
+  const title = `${tpl.name} · ${date}`;
+
+  if (props.mode === 'apply') {
+    emit('apply', { title, content, tags: tpl.tags });
+    emit('update:open', false);
+    toast.success(`已套用模板「${tpl.name}」`);
+    return;
+  }
+
   creatingId.value = tpl.id;
   try {
-    const date = todayStr();
-    const content = tpl.content.replace(/\{\{date\}\}/g, date);
-    const title = `${tpl.name} · ${date}`;
     const { data } = await noteApi.create({
       title,
       content,
@@ -174,25 +189,22 @@ async function applyTemplate(tpl: NoteTemplateItem) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[560px] p-0 gap-0 overflow-hidden max-h-[82vh] flex flex-col">
-      <DialogHeader class="px-5 py-4 border-b border-border shrink-0">
-        <div class="flex items-center justify-between gap-2 pr-6">
-          <div>
-            <DialogTitle class="text-sm font-semibold">从模板新建笔记</DialogTitle>
-            <DialogDescription class="text-xs text-muted-foreground mt-0.5">
-              点击模板一键生成结构化笔记，支持保存你的专属自定义模板
-            </DialogDescription>
-          </div>
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-7 px-2.5 text-xs gap-1 cursor-pointer shrink-0"
-            @click="showCreateCustom = !showCreateCustom"
-          >
-            <Plus class="size-3.5" />
-            <span>{{ showCreateCustom ? '返回列表' : '自定义模板' }}</span>
-          </Button>
-        </div>
+    <DialogContent class="w-[calc(100%-2rem)] sm:max-w-[560px] p-0 gap-0 overflow-hidden max-h-[82vh] flex flex-col">
+      <!-- 右上角纯图标按钮，与关闭图标 (right-4 top-4) 严格等高对齐 -->
+      <button
+        type="button"
+        class="absolute right-10 top-4 inline-flex items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer text-muted-foreground hover:text-foreground"
+        :title="showCreateCustom ? '返回模板列表' : '新建自定义模板'"
+        @click="showCreateCustom = !showCreateCustom"
+      >
+        <ArrowLeft v-if="showCreateCustom" class="h-4 w-4" />
+        <Plus v-else class="h-4 w-4" />
+        <span class="sr-only">{{ showCreateCustom ? '返回模板列表' : '新建自定义模板' }}</span>
+      </button>
+
+      <DialogHeader class="px-5 py-3.5 border-b border-border shrink-0 pr-16">
+        <DialogTitle class="text-sm font-semibold">{{ mode === 'apply' ? '套用笔记模板' : '从模板新建笔记' }}</DialogTitle>
+        <DialogDescription class="sr-only">选择模板填入或新建笔记</DialogDescription>
       </DialogHeader>
 
       <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">

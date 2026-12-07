@@ -60,6 +60,7 @@ import {
   Sparkles,
   Loader2,
   Image as ImageIcon,
+  HardDrive,
   Upload,
   CheckSquare,
   Bell,
@@ -70,6 +71,9 @@ import {
   ScrollText,
   KeyRound,
   Terminal,
+  Link2,
+  Code2,
+  FileCode,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -129,7 +133,7 @@ const props = withDefaults(
   defineProps<{
     categories: Category[];
     selectedCategoryId: number | null;
-    currentView: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard';
+    currentView: 'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard';
     isLoggedIn: boolean;
     bookmarks?: any[];
     notes?: NoteItem[];
@@ -162,6 +166,33 @@ const props = withDefaults(
       imageCount: number;
       fileCount: number;
       activeType: 'all' | 'text' | 'image' | 'file';
+    };
+    driveState?: {
+      configured: boolean;
+      path: string;
+      activeMountPath: string;
+      total: number;
+      provider: string;
+      canUpload?: boolean;
+      drives: Array<{
+        id: string;
+        mount_path: string;
+        name: string;
+        remark: string;
+        driver: string;
+        driver_label: string;
+        public_visible: boolean;
+        public_download: boolean;
+        public_upload: boolean;
+      }>;
+    };
+    snippetState?: {
+      total: number;
+      categoryFilter: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other';
+      nextermFilter: 'all' | 'script' | 'snippet';
+      categoryCounts: Record<'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other', number>;
+      nextermScriptCount: number;
+      nextermSnippetCount: number;
     };
   }>(),
   {
@@ -197,17 +228,32 @@ const props = withDefaults(
       fileCount: 0,
       activeType: 'all',
     }),
+    driveState: () => ({
+      configured: true,
+      path: '/',
+      activeMountPath: '',
+      total: 0,
+      provider: '',
+      canUpload: false,
+      drives: [],
+    }),
+    snippetState: () => ({
+      total: 0,
+      categoryFilter: 'all',
+      nextermFilter: 'all',
+      categoryCounts: { all: 0, command: 0, code: 0, prompt: 0, sql: 0, config: 0, other: 0 },
+      nextermScriptCount: 0,
+      nextermSnippetCount: 0,
+    }),
   }
 );
 
 const emit = defineEmits<{
   selectCategory: [id: number];
   selectSubCategory: [topId: number, subId: number];
-  changeView: [view: 'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'];
+  changeView: [view: 'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard'];
   login: [targetView?: string];
   openCommandPalette: [];
-  openVault: [];
-  openSnippets: [];
   createNote: [];
   selectNote: [note: NoteItem];
   filterNoteTag: [tag: string | null];
@@ -238,6 +284,15 @@ const emit = defineEmits<{
   selectClipboardType: [type: 'all' | 'text' | 'image' | 'file'];
   searchClipboard: [query: string];
   uploadClipboard: [];
+  selectDriveMount: [mountPath: string];
+  searchDrive: [query: string];
+  driveUpload: [];
+  driveOpenSettings: [];
+  selectSnippetCategory: [cat: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other'];
+  selectSnippetNexterm: [nf: 'all' | 'script' | 'snippet'];
+  searchSnippet: [query: string];
+  createSnippet: [];
+  openSnippetNexterm: [];
 }>();
 
 // ===================== PC 侧边栏展开/收起状态记忆与模式切换逻辑 =====================
@@ -259,8 +314,12 @@ function savePcSidebarPref(val: boolean): void {
 const pcSidebarOpenPref = ref<boolean>(readPcSidebarPref());
 let isSyncingViewSidebar = false;
 
+const isSecondaryDrawerHidden = computed(
+  () => props.currentView === 'clipboard' || (props.currentView === 'imgbed' && !props.isLoggedIn)
+);
+
 function handleToggleSidebarButton() {
-  if (props.currentView === 'clipboard') return;
+  if (isSecondaryDrawerHidden.value) return;
   if (isMobile.value) {
     toggleSidebar();
     return;
@@ -271,27 +330,30 @@ function handleToggleSidebarButton() {
   setOpen(nextVal);
 }
 
-// 同步键盘快捷键 (Ctrl+B / ⌘B) 或拖拽边缘切换的 PC 侧边栏偏好（闪传临时隐藏不覆盖用户偏好）
+// 同步键盘快捷键 (Ctrl+B / ⌘B) 或拖拽边缘切换的 PC 侧边栏偏好（闪传/公共图床临时隐藏不覆盖用户偏好）
 watch(open, (val) => {
-  if (isSyncingViewSidebar || isMobile.value || props.currentView === 'clipboard') return;
+  if (isSyncingViewSidebar || isMobile.value || isSecondaryDrawerHidden.value) return;
   pcSidebarOpenPref.value = val;
   savePcSidebarPref(val);
 });
 
-function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard' | 'admin') {
-  if (mode !== 'home' && !props.isLoggedIn && mode !== 'admin') {
+function canGuestOpenMode(mode: string): boolean {
+  if (mode === 'home') return true;
+  if (mode === 'imgbed' && siteStore.publicImgbedEnabled) return true;
+  if (mode === 'openlist' && siteStore.openlistPublicEnabled) return true;
+  return false;
+}
+
+function handleSwitchMode(mode: 'home' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'admin') {
+  if (!props.isLoggedIn && !canGuestOpenMode(mode)) {
     emit('login', mode);
-    return;
-  }
-  if (mode === 'admin' && !props.isLoggedIn) {
-    emit('login', 'admin');
     return;
   }
   emit('changeView', mode);
 
   isSyncingViewSidebar = true;
-  if (mode === 'clipboard') {
-    // 闪传模式不显示副侧边栏，临时收起但不覆盖用户记忆的 PC 侧边栏偏好
+  if (mode === 'clipboard' || (mode === 'imgbed' && !props.isLoggedIn)) {
+    // 闪传模式与访客公共图床不显示副侧边栏，临时收起但不覆盖用户记忆的 PC 侧边栏偏好
     setOpen(false);
   } else if (isMobile.value) {
     // 移动端切换功能页面：保持抽屉关闭
@@ -306,10 +368,10 @@ function handleSwitchMode(mode: 'home' | 'notes' | 'ai' | 'imgbed' | 'reminders'
 }
 
 watch(
-  () => props.currentView,
-  (view) => {
+  [() => props.currentView, () => props.isLoggedIn],
+  () => {
     isSyncingViewSidebar = true;
-    if (view === 'clipboard') {
+    if (isSecondaryDrawerHidden.value) {
       setOpen(false);
     } else if (!isMobile.value) {
       setOpen(pcSidebarOpenPref.value);
@@ -411,6 +473,50 @@ function closeReminderSearch() {
   emit('searchReminder', '');
 }
 
+// 我的网盘搜索
+const isDriveSearchOpen = ref(false);
+const driveSearchInputRef = ref<HTMLInputElement | null>(null);
+
+function openDriveSearch() {
+  isDriveSearchOpen.value = true;
+  nextTick(() => {
+    driveSearchInputRef.value?.focus();
+  });
+}
+
+function closeDriveSearch() {
+  isDriveSearchOpen.value = false;
+  searchInputQuery.value = '';
+  emit('searchDrive', '');
+}
+
+function handleDriveUpload() {
+  emit('driveUpload');
+  if (isMobile.value) setOpen(false);
+}
+
+// 代码片段库搜索
+const isSnippetsSearchOpen = ref(false);
+const snippetsSearchInputRef = ref<HTMLInputElement | null>(null);
+
+function openSnippetsSearch() {
+  isSnippetsSearchOpen.value = true;
+  nextTick(() => {
+    snippetsSearchInputRef.value?.focus();
+  });
+}
+
+function closeSnippetsSearch() {
+  isSnippetsSearchOpen.value = false;
+  searchInputQuery.value = '';
+  emit('searchSnippet', '');
+}
+
+function handleCreateSnippet() {
+  emit('createSnippet');
+  if (isMobile.value) setOpen(false);
+}
+
 let noteSearchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(searchInputQuery, (q) => {
   if (props.currentView === 'notes') {
@@ -423,10 +529,20 @@ watch(searchInputQuery, (q) => {
     noteSearchTimer = setTimeout(() => {
       emit('searchImgbed', q);
     }, 180);
+  } else if (props.currentView === 'openlist') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchDrive', q);
+    }, 220);
   } else if (props.currentView === 'reminders') {
     if (noteSearchTimer) clearTimeout(noteSearchTimer);
     noteSearchTimer = setTimeout(() => {
       emit('searchReminder', q);
+    }, 180);
+  } else if (props.currentView === 'snippets') {
+    if (noteSearchTimer) clearTimeout(noteSearchTimer);
+    noteSearchTimer = setTimeout(() => {
+      emit('searchSnippet', q);
     }, 180);
   } else if (props.currentView === 'clipboard') {
     if (noteSearchTimer) clearTimeout(noteSearchTimer);
@@ -443,11 +559,15 @@ watch(
     isNotesSearchOpen.value = false;
     isAiSearchOpen.value = false;
     isImgbedSearchOpen.value = false;
+    isDriveSearchOpen.value = false;
+    isSnippetsSearchOpen.value = false;
     isReminderSearchOpen.value = false;
     bookmarkSearchQuery.value = '';
     isBookmarkSearchOpen.value = false;
     emit('searchBookmark', '');
     emit('searchImgbed', '');
+    emit('searchDrive', '');
+    emit('searchSnippet', '');
     emit('searchReminder', '');
   }
 );
@@ -605,25 +725,42 @@ async function handleSaveEditConversation() {
   }
 }
 
-// ===================== 系统设置 Tabs =====================
-const adminTabs = [
-  { value: 'bookmarks', label: '书签管理', icon: Bookmark },
-  { value: 'categories', label: '书签分类', icon: Folder },
-  { value: 'note_categories', label: '笔记分类', icon: SquarePen },
-  { value: 'imgbed', label: '图床渠道', icon: ImageIcon },
-  { value: 'notify', label: '通知提醒', icon: Bell },
-  { value: 'ai', label: 'AI 模型配置', icon: Cpu },
-  { value: 'security', label: '安全与认证', icon: ShieldCheck },
-  { value: 'api', label: '开放 API', icon: KeyRound },
-  { value: 'logs', label: '系统日志', icon: ScrollText },
-  { value: 'site', label: '系统常规设置', icon: Settings },
+// ===================== 系统设置分组导航（按使用频率与职能分组） =====================
+const adminTabGroups = [
+  {
+    label: '内容管理',
+    items: [
+      { value: 'bookmarks', label: '书签设置', icon: Bookmark },
+      { value: 'notes', label: '笔记设置', icon: SquarePen },
+      { value: 'imgbed', label: '图床设置', icon: ImageIcon },
+      { value: 'drive', label: '网盘设置', icon: HardDrive },
+    ],
+  },
+  {
+    label: '智能与通知',
+    items: [
+      { value: 'ai', label: 'AI 模型', icon: Cpu },
+      { value: 'notify', label: '通知渠道', icon: Bell },
+    ],
+  },
+  {
+    label: '系统与安全',
+    items: [
+      { value: 'site', label: '常规设置', icon: Settings },
+      { value: 'security', label: '安全认证', icon: ShieldCheck },
+      { value: 'api', label: '开放 API', icon: KeyRound },
+      { value: 'logs', label: '系统日志', icon: ScrollText },
+    ],
+  },
 ];
 
 const sidebarModuleRegistry = {
   home: { label: '网址导航', icon: Compass },
   ai: { label: 'AI 对话', icon: Bot },
   notes: { label: '我的笔记', icon: SquarePen },
+  snippets: { label: '代码片段库', icon: Terminal },
   imgbed: { label: '我的图床', icon: ImageIcon },
+  openlist: { label: '我的网盘', icon: HardDrive },
   reminders: { label: '待办提醒', icon: CheckSquare },
   clipboard: { label: '闪传', icon: Clipboard },
 } as const;
@@ -633,7 +770,9 @@ const visibleSidebarModules = computed(() => {
     home: true,
     ai: siteStore.enableAi,
     notes: siteStore.enableNotes,
+    snippets: siteStore.enableSnippets,
     imgbed: siteStore.enableImgbed,
+    openlist: siteStore.enableOpenlist,
     reminders: siteStore.enableReminders,
     clipboard: siteStore.enableClipboard,
   };
@@ -641,7 +780,10 @@ const visibleSidebarModules = computed(() => {
     .filter((key) => enabledMap[key])
     .map((key) => ({
       key,
-      label: sidebarModuleRegistry[key].label,
+      label:
+        key === 'imgbed' && !props.isLoggedIn && siteStore.publicImgbedEnabled
+          ? '公共图床'
+          : sidebarModuleRegistry[key].label,
       icon: sidebarModuleRegistry[key].icon,
     }));
 });
@@ -695,20 +837,20 @@ function handleUploadImgbed() {
               type="button"
               class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 touch-manipulation"
               :class="
-                currentView === 'clipboard'
+                isSecondaryDrawerHidden
                   ? 'text-muted-foreground/35 cursor-not-allowed'
                   : state === 'expanded'
                     ? 'text-foreground bg-muted/40 cursor-pointer hover:bg-muted/70 active:scale-95'
                     : 'text-muted-foreground cursor-pointer hover:bg-muted/70 active:scale-95'
               "
-              :disabled="currentView === 'clipboard'"
+              :disabled="isSecondaryDrawerHidden"
               @click="handleToggleSidebarButton()"
             >
               <PanelLeft :size="19" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">
-            {{ currentView === 'clipboard' ? '闪传无副侧边栏' : state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
+            {{ isSecondaryDrawerHidden ? '当前页面无副侧边栏' : state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
           </TooltipContent>
         </Tooltip>
 
@@ -749,32 +891,6 @@ function handleUploadImgbed() {
           </TooltipTrigger>
           <TooltipContent side="right">全局搜索 (⌘K / Ctrl+K)</TooltipContent>
         </Tooltip>
-        <!-- 参数化代码/Prompt 片段库 -->
-        <Tooltip v-if="isLoggedIn" :delay-duration="0">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
-              @click="emit('openSnippets')"
-            >
-              <Terminal :size="18" :stroke-width="1.8" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">参数化代码 / Prompt 片段库</TooltipContent>
-        </Tooltip>
-        <!-- 零知识端到端加密保险箱 -->
-        <Tooltip v-if="isLoggedIn" :delay-duration="0">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-primary hover:bg-primary/10 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
-              @click="emit('openVault')"
-            >
-              <ShieldCheck :size="18" :stroke-width="1.8" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">零知识加密保险箱 & 2FA</TooltipContent>
-        </Tooltip>
         <!-- 主题切换按钮 -->
         <Tooltip :delay-duration="0">
           <TooltipTrigger as-child>
@@ -811,9 +927,9 @@ function handleUploadImgbed() {
       </div>
     </Sidebar>
 
-    <!-- 第二轨: 弹性内容抽屉 (Content Drawer，闪传模式隐藏) -->
+    <!-- 第二轨: 弹性内容抽屉 (Content Drawer，闪传与访客公共图床模式隐藏) -->
     <Sidebar
-      v-if="currentView !== 'clipboard'"
+      v-if="!isSecondaryDrawerHidden"
       collapsible="none"
       class="flex flex-1 md:flex overflow-hidden transition-opacity duration-150 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:pointer-events-none bg-sidebar"
     >
@@ -855,7 +971,7 @@ function handleUploadImgbed() {
             <!-- 常规标题行 -->
             <div v-else class="flex w-full items-center justify-between">
               <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-                导航书签
+                网址导航
               </div>
             <div class="flex items-center gap-1">
               <Button
@@ -1041,6 +1157,111 @@ function handleUploadImgbed() {
           </div>
         </div>
 
+        <!-- 4.1 代码与脚本片段库模式：标题 + 左侧搜索与右侧新建（与书签/笔记/待办/网盘完全统一） -->
+        <div v-else-if="currentView === 'snippets'" class="w-full">
+          <div v-if="isSnippetsSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+            <div class="relative flex-1 flex items-center">
+              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
+              <input
+                ref="snippetsSearchInputRef"
+                v-model="searchInputQuery"
+                type="text"
+                placeholder="搜索片段..."
+                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                @keydown.esc="closeSnippetsSearch"
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              title="关闭搜索"
+              @click="closeSnippetsSearch"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div v-else class="flex w-full items-center justify-between">
+            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              代码片段库
+            </div>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="搜索片段"
+                @click="openSnippetsSearch"
+              >
+                <Search class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="新建片段"
+                @click="handleCreateSnippet"
+              >
+                <Plus class="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4.2 我的网盘模式：标题 + 左侧搜索与右侧上传（与图床/笔记/闪传完全统一） -->
+        <div v-else-if="currentView === 'openlist'" class="w-full">
+          <div v-if="isDriveSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
+            <div class="relative flex-1 flex items-center">
+              <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
+              <input
+                ref="driveSearchInputRef"
+                v-model="searchInputQuery"
+                type="text"
+                placeholder="搜索网盘文件..."
+                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                @keydown.esc="closeDriveSearch"
+              />
+            </div>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              title="关闭搜索"
+              @click="closeDriveSearch"
+            >
+              <X class="h-3.5 w-3.5" />
+            </Button>
+          </div>
+
+          <div v-else class="flex w-full items-center justify-between">
+            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              我的网盘
+            </div>
+            <div class="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="搜索当前目录"
+                @click="openDriveSearch"
+              >
+                <Search class="h-3.5 w-3.5" />
+              </Button>
+              <Button
+                v-if="driveState.canUpload"
+                variant="ghost"
+                size="icon"
+                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                title="上传文件到当前目录"
+                @click="handleDriveUpload"
+              >
+                <Upload class="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
         <!-- 4.5 待办提醒模式：标题 + 搜索与新建 -->
         <div v-else-if="currentView === 'reminders'" class="w-full">
           <div v-if="isReminderSearchOpen" class="flex w-full items-center gap-1 animate-in fade-in-0 duration-150">
@@ -1068,7 +1289,7 @@ function handleUploadImgbed() {
 
           <div v-else class="flex w-full items-center justify-between">
             <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-              我的待办
+              待办提醒
             </div>
             <div class="flex items-center gap-1">
               <Button
@@ -1093,10 +1314,10 @@ function handleUploadImgbed() {
           </div>
         </div>
 
-        <!-- 5. 系统管理模式：仅标题 -->
+        <!-- 5. 系统设置模式：仅标题 -->
         <div v-else-if="currentView === 'admin'" class="flex w-full items-center justify-between">
           <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
-            系统管理
+            系统设置
           </div>
         </div>
       </SidebarHeader>
@@ -1366,6 +1587,114 @@ function handleUploadImgbed() {
           </div>
         </SidebarGroup>
 
+        <!-- 4.1 代码与脚本片段库模式：精简分类与 Nexterm 筛选 -->
+        <SidebarGroup v-else-if="currentView === 'snippets'" class="p-1.5 space-y-1">
+          <button
+            v-for="cat in ([
+              { key: 'all', label: '全部片段', icon: Terminal },
+              { key: 'command', label: '脚本与命令', icon: Terminal },
+              { key: 'code', label: '代码与配置', icon: Code2 },
+              { key: 'prompt', label: 'AI 提示词', icon: Sparkles },
+            ] as const)"
+            :key="cat.key"
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              snippetState.categoryFilter === cat.key && snippetState.nextermFilter === 'all'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="emit('selectSnippetNexterm', 'all'); emit('selectSnippetCategory', cat.key)"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <component :is="cat.icon" class="size-3.5 shrink-0 text-muted-foreground" />
+              <span class="truncate">{{ cat.label }}</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ snippetState.categoryCounts[cat.key] || 0 }}
+            </span>
+          </button>
+
+          <div class="pt-2.5 pb-0.5 px-2 flex items-center justify-between text-[10px] font-medium text-muted-foreground/75 uppercase tracking-wider">
+            <span>Nexterm 订阅源</span>
+            <button
+              type="button"
+              class="p-0.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors cursor-pointer"
+              title="配置 Nexterm 订阅源"
+              @click="emit('openSnippetNexterm')"
+            >
+              <Link2 class="size-3" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              snippetState.nextermFilter === 'script'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="emit('selectSnippetCategory', 'all'); emit('selectSnippetNexterm', snippetState.nextermFilter === 'script' ? 'all' : 'script')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <FileCode class="size-3.5 shrink-0 text-emerald-500" />
+              <span class="truncate">Nexterm 脚本</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ snippetState.nextermScriptCount }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              snippetState.nextermFilter === 'snippet'
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="emit('selectSnippetCategory', 'all'); emit('selectSnippetNexterm', snippetState.nextermFilter === 'snippet' ? 'all' : 'snippet')"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Terminal class="size-3.5 shrink-0 text-sky-500" />
+              <span class="truncate">Nexterm 片段</span>
+            </div>
+            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              {{ snippetState.nextermSnippetCount }}
+            </span>
+          </button>
+        </SidebarGroup>
+
+        <!-- 4.2 我的网盘模式：已挂载网盘列表 -->
+        <SidebarGroup v-else-if="currentView === 'openlist'" class="p-1.5 space-y-1">
+          <div
+            v-if="!driveState.drives || driveState.drives.length === 0"
+            class="py-6 text-center text-xs text-muted-foreground"
+          >
+            暂无可用网盘
+          </div>
+
+          <button
+            v-for="d in driveState.drives"
+            :key="d.id"
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            :class="
+              driveState.activeMountPath === d.mount_path
+                ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
+                : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50'
+            "
+            @click="emit('selectDriveMount', d.mount_path)"
+          >
+            <HardDrive
+              class="size-4 shrink-0"
+              :class="driveState.activeMountPath === d.mount_path ? 'text-primary' : 'text-muted-foreground'"
+            />
+            <span class="truncate font-medium flex-1">{{ d.name }}</span>
+          </button>
+        </SidebarGroup>
+
         <!-- 4.5 待办提醒模式：近期待办 (14天内) / 待办事项 / 订阅续费 / 已完成 -->
         <SidebarGroup v-else-if="currentView === 'reminders'" class="p-1.5 space-y-1">
           <button
@@ -1445,23 +1774,28 @@ function handleUploadImgbed() {
           </button>
         </SidebarGroup>
 
-        <!-- 5. 系统管理模式：Tab 列表 -->
-        <SidebarGroup v-else-if="currentView === 'admin'" class="p-1.5 space-y-1">
-          <button
-            v-for="tab in adminTabs"
-            :key="tab.value"
-            type="button"
-            class="w-full flex items-center gap-2.5 px-3 py-2 text-xs rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
-            :class="
-              selectedAdminTab === tab.value
-                ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
-                : 'text-muted-foreground'
-            "
-            @click="handleSelectAdminTab(tab.value)"
-          >
-            <component :is="tab.icon" class="h-4 w-4 shrink-0" />
-            <span>{{ tab.label }}</span>
-          </button>
+        <!-- 5. 系统设置模式：分组导航列表 -->
+        <SidebarGroup v-else-if="currentView === 'admin'" class="px-2 py-2 space-y-4">
+          <div v-for="group in adminTabGroups" :key="group.label" class="space-y-0.5">
+            <div class="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/70 select-none">
+              {{ group.label }}
+            </div>
+            <button
+              v-for="tab in group.items"
+              :key="tab.value"
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
+              :class="
+                selectedAdminTab === tab.value
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
+                  : 'text-muted-foreground'
+              "
+              @click="handleSelectAdminTab(tab.value)"
+            >
+              <component :is="tab.icon" class="h-3.5 w-3.5 shrink-0" />
+              <span>{{ tab.label }}</span>
+            </button>
+          </div>
         </SidebarGroup>
       </SidebarContent>
       </div>

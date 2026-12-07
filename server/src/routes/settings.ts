@@ -17,7 +17,7 @@ function isSafeImageSettingUrl(val: string): boolean {
   return false;
 }
 
-const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'] as const;
+const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'snippets', 'imgbed', 'openlist', 'reminders', 'clipboard'] as const;
 const DEFAULT_SIDEBAR_ORDER = JSON.stringify(ALLOWED_SIDEBAR_MODULES);
 
 const DEFAULT_SEARCH_ENGINES = [
@@ -117,11 +117,17 @@ const settingsUpdateSchema = z.object({
   theme_primary_color: z.string().max(32).regex(/^#[0-9a-fA-F]{3,8}$/, '主题色格式不合法').optional(),
   enable_ai: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_notes: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_snippets: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_imgbed: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  enable_openlist: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_reminders: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_clipboard: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   sidebar_module_order: z.union([z.string().max(500), z.array(z.string().max(32)).max(20)]).optional(),
   trash_retention_days: z.union([z.number().int().min(1).max(365), z.string().regex(/^\d{1,3}$/)]).optional(),
+  bookmark_view_mode: z.enum(['comfortable', 'compact', 'list']).optional(),
+  imgbed_webp_enabled: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  imgbed_webp_quality: z.union([z.number().min(0.5).max(1), z.string().regex(/^(0\.\d{1,2}|1(\.0{1,2})?)$/)]).optional(),
+  imgbed_webp_max_dimension: z.union([z.number().int().min(0).max(8192), z.string().regex(/^\d{1,4}$/)]).optional(),
 });
 
 const storageSettingsSchema = z.object({
@@ -153,11 +159,19 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'theme_primary_color',
     'enable_ai',
     'enable_notes',
+    'enable_snippets',
     'enable_imgbed',
+    'enable_openlist',
     'enable_reminders',
     'enable_clipboard',
+    'public_imgbed_enabled',
+    'openlist_public_enabled',
     'sidebar_module_order',
     'trash_retention_days',
+    'bookmark_view_mode',
+    'imgbed_webp_enabled',
+    'imgbed_webp_quality',
+    'imgbed_webp_max_dimension',
     'preferred_login_method',
   ]);
 
@@ -190,11 +204,19 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       theme_primary_color: '#18181b',
       enable_ai: 'true',
       enable_notes: 'true',
+      enable_snippets: 'true',
       enable_imgbed: 'true',
+      enable_openlist: 'true',
       enable_reminders: 'true',
       enable_clipboard: 'true',
+      public_imgbed_enabled: 'false',
+      openlist_public_enabled: 'false',
       sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
       trash_retention_days: '30',
+      bookmark_view_mode: 'comfortable',
+      imgbed_webp_enabled: 'true',
+      imgbed_webp_quality: '0.85',
+      imgbed_webp_max_dimension: '2048',
       preferred_login_method: 'password',
     };
     let tgLoginEnabled = false;
@@ -230,11 +252,17 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       theme_primary_color,
       enable_ai,
       enable_notes,
+      enable_snippets,
       enable_imgbed,
+      enable_openlist,
       enable_reminders,
       enable_clipboard,
       sidebar_module_order,
       trash_retention_days,
+      bookmark_view_mode,
+      imgbed_webp_enabled,
+      imgbed_webp_quality,
+      imgbed_webp_max_dimension,
     } = body;
 
     if (site_name !== undefined) {
@@ -271,8 +299,14 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     if (enable_notes !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_notes', String(enable_notes)]);
     }
+    if (enable_snippets !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_snippets', String(enable_snippets)]);
+    }
     if (enable_imgbed !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_imgbed', String(enable_imgbed)]);
+    }
+    if (enable_openlist !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_openlist', String(enable_openlist)]);
     }
     if (enable_reminders !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_reminders', String(enable_reminders)]);
@@ -293,6 +327,24 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
         return reply.status(400).send({ error: '回收站保留天数必须在 1~365 天之间' });
       }
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['trash_retention_days', String(days)]);
+    }
+    if (bookmark_view_mode !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['bookmark_view_mode', bookmark_view_mode]);
+    }
+    if (imgbed_webp_enabled !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_enabled', String(imgbed_webp_enabled)]);
+    }
+    if (imgbed_webp_quality !== undefined) {
+      const q = Number(imgbed_webp_quality);
+      if (Number.isFinite(q) && q >= 0.5 && q <= 1) {
+        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_quality', String(Number(q.toFixed(2)))]);
+      }
+    }
+    if (imgbed_webp_max_dimension !== undefined) {
+      const dim = Number(imgbed_webp_max_dimension);
+      if (Number.isInteger(dim) && dim >= 0 && dim <= 8192) {
+        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_max_dimension', String(dim)]);
+      }
     }
 
     bumpCacheVersion('settings');

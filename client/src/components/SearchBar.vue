@@ -4,6 +4,14 @@ import { Search, X } from 'lucide-vue-next';
 import { useSiteStore, DEFAULT_SEARCH_ENGINES, isValidSearchEngineUrl, type SearchEngineItem } from '@/stores/site';
 
 const modelValue = defineModel<string>({ default: '' });
+const props = withDefaults(
+  defineProps<{
+    active?: boolean;
+  }>(),
+  {
+    active: true,
+  }
+);
 const siteStore = useSiteStore();
 
 const ENGINE_ACTIVE_KEY = 'zenlink_search_hero_engine';
@@ -129,6 +137,12 @@ watch(customBgUrl, () => {
 // ===== 轻量稀疏彩色微星粒子连线 Canvas（低密度、柔和连线、支持鼠标跟随与低功耗暂停） =====
 let animFrameId: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let intersectObserver: IntersectionObserver | null = null;
+let isInViewport = true;
+
+function shouldAnimateFx(): boolean {
+  return !useCustomBg.value && props.active && isInViewport && !document.hidden;
+}
 
 interface DotColor {
   r: number;
@@ -306,50 +320,65 @@ function initParticleNetworkFx(canvasEl: HTMLCanvasElement) {
       ctx!.fill();
     }
 
-    if (!document.hidden) {
+    if (shouldAnimateFx()) {
       animFrameId = requestAnimationFrame(animateFrame);
     } else {
       animFrameId = null;
     }
   }
 
-  animFrameId = requestAnimationFrame(animateFrame);
+  if (shouldAnimateFx()) {
+    animFrameId = requestAnimationFrame(animateFrame);
+  }
 }
 
 function syncFxState() {
-  if (useCustomBg.value) {
-    stopFx();
+  if (!shouldAnimateFx()) {
+    if (animFrameId !== null) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+    if (useCustomBg.value) {
+      stopFx();
+    }
     return;
   }
   nextTick(() => {
-    if (!useCustomBg.value && fxCanvasRef.value && !document.hidden) {
+    if (shouldAnimateFx() && fxCanvasRef.value && animFrameId === null) {
       initParticleNetworkFx(fxCanvasRef.value);
     }
   });
 }
 
 function handleVisibilityChange() {
-  if (document.hidden) {
-    if (animFrameId !== null) {
-      cancelAnimationFrame(animFrameId);
-      animFrameId = null;
-    }
-  } else if (!useCustomBg.value && fxCanvasRef.value && animFrameId === null) {
-    initParticleNetworkFx(fxCanvasRef.value);
-  }
+  syncFxState();
 }
 
-watch(useCustomBg, () => {
+watch([useCustomBg, () => props.active], () => {
   syncFxState();
 });
 
 onMounted(() => {
+  if (typeof IntersectionObserver !== 'undefined' && heroContainerRef.value) {
+    intersectObserver = new IntersectionObserver(
+      (entries) => {
+        isInViewport = entries.some((entry) => entry.isIntersecting);
+        syncFxState();
+      },
+      { threshold: 0 }
+    );
+    intersectObserver.observe(heroContainerRef.value);
+  }
   syncFxState();
   document.addEventListener('visibilitychange', handleVisibilityChange);
 });
 
 onUnmounted(() => {
   stopFx();
+  if (intersectObserver) {
+    intersectObserver.disconnect();
+    intersectObserver = null;
+  }
   document.removeEventListener('visibilitychange', handleVisibilityChange);
 });
 </script>

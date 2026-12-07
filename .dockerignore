@@ -13,6 +13,7 @@ server/data/favicons/*
 server/data/favicons_private
 server/data/imgbed/
 server/data/clipboard/
+server/data/drive/
 server/data/software/
 server/data/software_media/
 server/data/backups/

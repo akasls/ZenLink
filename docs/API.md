@@ -1,6 +1,6 @@
 # ZenLink 开放 API 接入文档
 
-ZenLink 提供基于细粒度权限控制的开放 RESTful API，支持使用独立 **API Key** 对 **书签、云笔记、待办订阅、图床、闪传** 五大模块执行读取、新增、修改与删除操作，适用于 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流集成。
+ZenLink 提供基于细粒度权限控制的开放 RESTful API 与标准 **MCP Server (`/api/mcp`)**，支持使用独立 **API Key** 对 **书签、云笔记、代码片段库、待办订阅、图床、闪传** 等模块执行安全读取与写入，适用于 Cursor / Claude / Windsurf、Raycast、iOS 快捷指令、浏览器脚本与自动化工作流集成。
 
 > **OpenAPI 3.0 规范文件**：可直接导入 Postman / Apifox / Insomnia 或 AI Agent 工具调用 → [`docs/openapi.json`](./openapi.json)
 
@@ -9,7 +9,7 @@ ZenLink 提供基于细粒度权限控制的开放 RESTful API，支持使用独
 ## 1. 生成与管理 API Key
 
 1. 使用管理员账号登录 ZenLink Web 端；
-2. 进入左侧底部 **系统管理 → 开放 API**；
+2. 进入左侧底部 **系统设置 → 开放 API**；
 3. 点击 **「生成 API Key」**，填写密钥名称、有效期，按最小权限原则勾选所需模块的 **读取 (`:read`) / 写入 (`:write`)** 权限；
 4. 创建成功后页面将**仅此一次**展示完整明文密钥（格式：`zlk_<48位十六进制>`），请立即复制保存。服务端仅持久化其不可逆 SHA-256 哈希。
 
@@ -31,7 +31,7 @@ X-API-Key: zlk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 > **安全约定**
 > - **严禁**通过 URL 查询参数（如 `?token=...` 或 `?api_key=...`）传递密钥，服务端不会接受 query 鉴权。
-> - API Key **严格禁止访问高危管理与凭据接口**：包括 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/bookmarks/check-settings*`，无论勾选何种权限均返回 `403 Forbidden`。
+> - API Key **严格禁止访问高危管理与凭据接口**：包括 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/imgbed/public-settings*`、`/api/openlist*`、`/api/snippets/nexterm-settings*`、`/api/snippets/nexterm/import`、`/api/bookmarks/check-settings*`，无论勾选何种权限均返回 `403 Forbidden`。
 
 ---
 
@@ -121,8 +121,11 @@ curl -X PUT "$ZENLINK_URL/api/bookmarks/12" \
 | 批量导入 Markdown | `POST /api/notes/import-markdown` | JSON: `{ categoryId?, files: [{ filename, content }] }`（自动解析 Frontmatter 标题与标签，单次最多 100 篇） |
 | 修改笔记 | `PUT /api/notes/:id` | 自动保留最近 10 版历史快照；支持 `isEncrypted: true` 标记前端 E2EE 密文笔记 |
 | 软删除笔记 | `DELETE /api/notes/:id` | 移入回收站并吊销外链分享 |
-| 参数化片段库 | `GET / POST / PUT / DELETE /api/snippets` | 管理 `{{var}}` / `{{var:default}}` 代码、命令与 Prompt 片段 |
-| MCP Server 协议端点 | `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0，按 API Key 权限开放 11 个标准工具供外部 AI 直连（零知识保险箱与 E2EE 笔记永不暴露） |
+| 参数化片段库 | `GET / POST / PUT / DELETE /api/snippets` | 管理 `{{var}}` / `{{var:default}}` 代码、命令与 Prompt 片段，支持 `nexterm_type` (`auto`/`snippet`/`script`/`none`) 与 `os_filter`；`DELETE` 为软删除移入回收站 |
+| 片段库回收站 | `GET /api/snippets/trash`、`POST /api/snippets/:id/restore`、`DELETE /api/snippets/:id/permanent`、`DELETE /api/snippets/trash` | 查看回收站、一键恢复、彻底删除或清空片段回收站（按系统回收站保留天数自动清理） |
+| 片段库 AI 脚本助手 | `POST /api/snippets/ai-assist` | 仅管理员会话可用：JSON `{ mode: "generate"\|"optimize"\|"nexterm", prompt?, content?, title?, category?, language? }`，复用系统 AI 配置生成或优化脚本 |
+| Nexterm 订阅源（供 Nexterm 接入） | `GET /api/snippets/nexterm/:token/NTINDEX` & `/:folder/:filename`、`GET / POST /api/snippets/nexterm-settings` | 完整实现 [gnmyt/Nexterm](https://github.com/gnmyt/Nexterm) Custom Sources 协议（仅管理员开关与重置令牌），在 Nexterm「Settings → Sources」填入 `https://<域名>/api/snippets/nexterm/<token>` 即可同步 |
+| MCP Server 协议端点 | `POST /api/mcp` | Streamable HTTP JSON-RPC 2.0，按 API Key 权限开放标准工具供外部 AI 直连（端到端加密笔记永不暴露） |
 
 ```bash
 # 新建 Markdown 笔记
@@ -173,6 +176,9 @@ curl -X POST "$ZENLINK_URL/api/reminders" \
 | 读取图片列表 | `GET /api/imgbed/items?categoryId=&search=&limit=50&offset=0` | 返回 `items` 与 `total` |
 | 读取图片分类 | `GET /api/imgbed/categories` | 返回分类及计数 |
 | 上传图片/视频 | `POST /api/imgbed/upload` | `multipart/form-data`，字段 `file`（可选 `categoryId`） |
+| 公共图床开放渠道 | `GET /api/imgbed/public/channels` | 无需登录：返回管理员开放的独立外链渠道白名单与单图上限（绝不暴露密钥） |
+| 公共图床访客上传 | `POST /api/imgbed/public/upload` | 无需登录：`multipart/form-data`（`file` + 可选 `profileId`），**仅返回目标渠道直链 URL，严格禁止返回或访问本机容灾 `/api/imgbed/v/:id`** |
+| 公共图床策略配置 | `GET / POST /api/imgbed/public-settings` | 仅管理员会话可用：配置启用状态、白名单直链渠道、体积上限与单 IP 每小时频控 |
 | 批量外链安全转存 | `POST /api/imgbed/transfer-url` | JSON: `{ urls: string[], referer?, profileId?, categoryId? }`，内置 SSRF 隔离与图片魔数校验（单次最多 20 张） |
 | 修改图片分类 | `PUT /api/imgbed/items/:id` | JSON: `{ categoryId: number \| null }` |
 | 软删除图片 | `DELETE /api/imgbed/items/:id` | 移入图床回收站 |
@@ -218,6 +224,39 @@ curl -X PUT "$ZENLINK_URL/api/clipboard/<CLIP_UUID>" \
   -H "Authorization: Bearer $ZENLINK_KEY" \
   -H "Content-Type: application/json" \
   -d '{"expiresAt": null}'
+```
+
+---
+
+### 5.6 多网盘直连挂载（Google Drive / OneDrive / Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / WebDAV / S3 / Local / OpenList）
+
+> 挂载配置、OAuth2 令牌换取与写操作接口仅限管理员登录会话调用（禁止 API Key 调用）；读接口支持管理员会话或在管理员开启「访客只读」后免登访问标记了「访客可见」的挂载点。
+
+| 操作 | 方法与路径 | 说明 |
+| :--- | :--- | :--- |
+| 挂载点 CRUD | `GET / POST /api/openlist/mounts`、`PUT / DELETE /api/openlist/mounts/:id` | 支持 `google_drive` / `onedrive` / `dropbox` / `aliyundrive` / `baidu_netdisk` / `pan123` / `quark` / `webdav`（Basic & Bearer）/ `s3` / `local` / `openlist` 共 11 种驱动，支持自定义名称、备注 `remark`、访客可见/下载/上传细粒度开关，凭据 AES-256-GCM 静态加密 |
+| 可见网盘列表 | `GET /api/openlist/drives` | 返回当前登录态可见的已挂载网盘列表（名称、备注、驱动类型、访客读写权限，零密钥） |
+| 独立 WebDAV 账号管理 | `GET / POST /api/openlist/webdav-accounts`、`PUT / DELETE /api/openlist/webdav-accounts/:id` | 仅管理员会话可用：创建独立 WebDAV 账号（`scrypt` 加盐哈希密码），按账号限定 `root_path`、允许网盘白名单 `allowed_mount_ids` 与 `can_read` / `can_write` / `can_delete` 权限 |
+| WebDAV 服务端协议 | `OPTIONS / PROPFIND / GET / HEAD / PUT / MKCOL / MOVE / DELETE /dav/*` | HTTP Basic Auth 鉴权，直接接入 Windows / macOS Finder / Infuse / nPlayer / RaiDrive / Rclone 等客户端 |
+| 测试挂载连通性 | `POST /api/openlist/mounts/:id/test` | 实时校验目标云盘凭据与目录读取能力 |
+| OAuth2 授权码换取令牌 | `POST /api/openlist/oauth/exchange` | 辅助 Google Drive / Microsoft OneDrive / Dropbox 授权回调 `code` 一键换取 `refresh_token` |
+| 列出目录 / 获取详情 / 搜索 | `POST /api/openlist/list`、`/api/openlist/get`、`/api/openlist/search` | 统一虚拟根 `/` 聚合所有启用挂载点 |
+| 文本预览与安全文件流 | `POST /api/openlist/preview-text`、`GET /api/openlist/stream?path=&dl=` | 支持图片、音乐、视频 Range 拖拽播放、512KB 文本预览与 HTML/SVG 强制附件下载防 XSS |
+| 文件管理与上传 | `POST /api/openlist/mkdir`、`/rename`、`/remove`、`/upload` | 管理员全权操作；`/upload` 另支持在开启公开模式且网盘开启 `public_upload` 时允许访客上传（单 IP 频控 + 最大 50MB） |
+| 分享管理（管理员） | `GET / POST /api/openlist/shares`、`DELETE /api/openlist/shares/:id` | 创建/查看/撤销文件或文件夹分享；`POST` 入参 `{ path, password?, expires_in_hours? }`，返回分享页 `/d/:code` 与单文件无密码直链 `direct_path` |
+| 公开分享访问与密码解锁 | `GET /api/openlist/share/:code`、`POST /api/openlist/share/:code/verify` | 获取公开分享元信息（未解锁加密分享不泄露内容）；验密成功签发绑定密码哈希的 HttpOnly Cookie（含单 IP/单分享码防爆破频控） |
+| 公开文件夹浏览与文本预览 | `POST /api/openlist/share/:code/list`、`POST /api/openlist/share/:code/preview-text` | 文件夹分享内路径严格限定于分享根沙箱，阻断 `..` 路径逃逸 |
+| 公开文件直链与流式下载 | `GET /api/openlist/share/:code/raw?subpath=&download=1` | 无密码单文件分享可直接作为永久外链直链使用；支持 Range 流媒体拖拽播放，HTML/SVG 等高危后缀强制 `attachment` 与 `CSP: sandbox` 防 XSS |
+
+```bash
+# 管理员创建无密码文件分享并获取公开直链（使用管理员 JWT Cookie / Bearer）
+curl -X POST "$ZENLINK_URL/api/openlist/shares" \
+  -H "Authorization: Bearer <管理员JWT>" \
+  -H "Content-Type: application/json" \
+  -d '{"path": "/媒体素材/设计稿/banner.png", "password": "", "expires_in_hours": 0}'
+
+# 匿名直接下载/引用无密码单文件直链
+curl -L "$ZENLINK_URL/api/openlist/share/<SHARE_CODE>/raw" -o banner.png
 ```
 
 ---

@@ -101,7 +101,7 @@ async function restoreSelectedRevision() {
     <DialogContent class="sm:max-w-[780px]">
       <DialogHeader>
         <DialogTitle>历史版本快照（最近 10 版）</DialogTitle>
-        <DialogDescription>每次修改标题或正文自动留存快照，点击即可预览并一键回滚</DialogDescription>
+        <DialogDescription class="sr-only">查看笔记历史版本快照并支持一键回滚</DialogDescription>
       </DialogHeader>
       <div v-if="loading" class="py-12 text-center text-xs text-muted-foreground">
         <Loader2 class="size-5 animate-spin mx-auto mb-2" />

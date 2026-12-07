@@ -6,9 +6,7 @@ import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
 import {
   Select,
@@ -43,8 +41,6 @@ import {
   X,
   RotateCcw,
   Recycle,
-  SlidersHorizontal,
-  ShieldCheck,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -69,31 +65,11 @@ const emit = defineEmits<{
 
 const profiles = ref<ImgbedProfile[]>([]);
 
-const COMPRESS_STORAGE_KEY = 'zenlink_imgbed_compress_v1';
-function loadCompressConfig(): ImageCompressOptions {
-  try {
-    const raw = localStorage.getItem(COMPRESS_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      return {
-        enabled: typeof parsed.enabled === 'boolean' ? parsed.enabled : true,
-        quality: [0.75, 0.85, 0.92].includes(Number(parsed.quality)) ? Number(parsed.quality) : 0.85,
-        maxDimension: [0, 1280, 1600, 2048].includes(Number(parsed.maxDimension)) ? Number(parsed.maxDimension) : 2048,
-      };
-    }
-  } catch {}
-  return { enabled: true, quality: 0.85, maxDimension: 2048 };
-}
-const compressCfg = ref<ImageCompressOptions>(loadCompressConfig());
-watch(
-  compressCfg,
-  (val) => {
-    try {
-      localStorage.setItem(COMPRESS_STORAGE_KEY, JSON.stringify(val));
-    } catch {}
-  },
-  { deep: true }
-);
+const compressCfg = computed<ImageCompressOptions>(() => ({
+  enabled: siteStore.imgbedWebpEnabled,
+  quality: siteStore.imgbedWebpQuality,
+  maxDimension: siteStore.imgbedWebpMaxDimension,
+}));
 const profilesLoaded = ref(false);
 const categories = ref<ImgbedCategory[]>([]);
 const totalCount = ref(0);
@@ -173,8 +149,11 @@ function isVideo(item: ImgbedItem): boolean {
   return (item.mime_type || '').startsWith('video/');
 }
 
-// 统一返回本站域名容灾跳转链接（访问时自动按渠道排序跳转，失效自动切下一渠道）
+// 管理员上传统一返回本站域名容灾跳转链接；公共图床上传仅返回渠道独立直链
 function getCopyUrl(item: ImgbedItem): string {
+  if (item.is_public_upload) {
+    return resolveFullUrl(item.url);
+  }
   return resolveFullUrl(item.failover_url || `/api/imgbed/v/${item.id}`);
 }
 
@@ -225,7 +204,12 @@ async function copyText(text: string, label = '链接') {
 }
 
 async function copyFormat(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode') {
-  const labels = { url: '本站容灾直链', markdown: 'Markdown', html: 'HTML', bbcode: 'BBCode' };
+  const labels = {
+    url: item.is_public_upload ? '渠道直链' : '本站容灾直链',
+    markdown: 'Markdown',
+    html: 'HTML',
+    bbcode: 'BBCode',
+  };
   await copyText(formatSnippet(item, format), labels[format]);
 }
 
@@ -406,7 +390,7 @@ async function loadItems() {
 function triggerUpload() {
   if (uploading.value) return;
   if (profilesLoaded.value && enabledProfilesCount.value === 0) {
-    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床渠道」启用');
+    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床设置」启用');
     return;
   }
   fileInputRef.value?.click();
@@ -416,7 +400,7 @@ async function uploadFiles(fileList: File[] | FileList) {
   const files = Array.from(fileList || []).filter((f) => f && f.size > 0);
   if (!files.length || uploading.value) return;
   if (profilesLoaded.value && enabledProfilesCount.value === 0) {
-    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床渠道」启用');
+    toast.warning('当前没有已启用的上传渠道，请前往「系统设置 → 图床设置」启用');
     return;
   }
 
@@ -886,73 +870,6 @@ onUnmounted(() => {
             <span>{{ uploadText }}</span>
           </div>
 
-          <!-- 客户端 WebP 压缩与 EXIF 清理设置 -->
-          <Popover>
-            <PopoverTrigger as-child>
-              <Button
-                size="sm"
-                variant="ghost"
-                class="h-8 px-2 rounded-lg text-xs gap-1 cursor-pointer"
-                :class="compressCfg.enabled ? 'text-primary bg-primary/10 hover:bg-primary/15' : 'text-muted-foreground hover:text-foreground'"
-                title="上传前压缩转 WebP 与清除 EXIF 设置"
-              >
-                <SlidersHorizontal class="size-3.5" />
-                <span class="hidden sm:inline">{{ compressCfg.enabled ? 'WebP 压缩' : '原图直传' }}</span>
-              </Button>
-            </PopoverTrigger>
-            <PopoverContent align="end" class="w-72 p-3.5 space-y-3">
-              <div class="flex items-center justify-between gap-2">
-                <div class="space-y-0.5">
-                  <div class="text-xs font-semibold text-foreground flex items-center gap-1.5">
-                    <ShieldCheck class="size-3.5 text-primary" />
-                    <span>自动压缩转 WebP &amp; 清除 EXIF</span>
-                  </div>
-                  <p class="text-[11px] text-muted-foreground m-0">本地重绘抹除 GPS/相机信息，自动跳过 GIF 与视频</p>
-                </div>
-                <Switch
-                  :checked="compressCfg.enabled"
-                  @update:checked="(v: boolean) => { compressCfg.enabled = Boolean(v); }"
-                />
-              </div>
-
-              <div v-if="compressCfg.enabled" class="grid grid-cols-2 gap-2 pt-1 border-t border-border/60">
-                <div class="space-y-1">
-                  <label class="text-[11px] text-muted-foreground">压缩画质</label>
-                  <Select
-                    :model-value="String(compressCfg.quality)"
-                    @update:model-value="(v) => { compressCfg.quality = Number(v); }"
-                  >
-                    <SelectTrigger class="h-7 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="0.92">92% 高画质</SelectItem>
-                      <SelectItem value="0.85">85% 均衡</SelectItem>
-                      <SelectItem value="0.75">75% 省流</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div class="space-y-1">
-                  <label class="text-[11px] text-muted-foreground">最大边长</label>
-                  <Select
-                    :model-value="String(compressCfg.maxDimension)"
-                    @update:model-value="(v) => { compressCfg.maxDimension = Number(v); }"
-                  >
-                    <SelectTrigger class="h-7 text-xs">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="0">保持原尺寸</SelectItem>
-                      <SelectItem value="2048">2048 px</SelectItem>
-                      <SelectItem value="1600">1600 px</SelectItem>
-                      <SelectItem value="1280">1280 px</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </PopoverContent>
-          </Popover>
-
           <Tooltip v-if="items.length > 0">
             <TooltipTrigger as-child>
               <Button
@@ -998,7 +915,7 @@ onUnmounted(() => {
             searchQuery.trim()
               ? '未找到匹配图片'
               : profilesLoaded && enabledProfilesCount === 0
-                ? '暂无已启用上传渠道，请先前往「系统设置 → 图床渠道」启用'
+                ? '暂无已启用上传渠道，请先前往「系统设置 → 图床设置」启用'
                 : '暂无图片，点击左侧上传按钮、直接拖入页面或 Ctrl+V 粘贴上传'
           }}
         </span>
@@ -1229,7 +1146,7 @@ onUnmounted(() => {
       <DialogContent class="sm:max-w-[580px]">
         <DialogHeader>
           <DialogTitle>图床回收站</DialogTitle>
-          <DialogDescription>已删除图片保留 {{ trashRetentionDays }} 天（可在系统常规设置调整），超期自动清理；移入回收站的图片外链已暂停访问</DialogDescription>
+          <DialogDescription class="sr-only">已删除图片保留 {{ trashRetentionDays }} 天，超期自动清理</DialogDescription>
         </DialogHeader>
 
         <div v-if="trashLoading" class="py-10 text-center text-xs text-muted-foreground">

@@ -122,6 +122,8 @@ export function migratePlaintextSecretsAtRest(): number {
   upgradeKv('reminder_notify_settings', 'bark_url');
   upgradeKv('system_settings', 'auto_backup_webdav_password');
   upgradeKv('system_settings', 'auto_backup_encrypt_password');
+  upgradeKv('system_settings', 'openlist_token');
+  upgradeKv('system_settings', 'openlist_password');
 
   try {
     const users = dbHelper.all('SELECT id, totp_secret FROM users WHERE totp_secret IS NOT NULL AND totp_secret != ""') as Array<{

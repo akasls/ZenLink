@@ -26,8 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('zenlink:unauthorized', () => {
-      user.value = null;
-      token.value = null;
+      clearLocalAuth();
     });
   }
 

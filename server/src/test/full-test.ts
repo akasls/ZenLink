@@ -19,6 +19,7 @@ import {
   handleTelegramLoginCallback,
   resetTgLoginTestState,
 } from '../services/tg-auth-service.js';
+import { resolveScopedOpenListPath } from '../routes/openlist.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -2802,7 +2803,7 @@ async function runTests() {
 
   await test('系统常规设置：侧边栏模块排序与回收站保留天数持久化', async () => {
     const beforeSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
-    const customOrder = ['home', 'notes', 'ai', 'clipboard', 'imgbed', 'reminders'];
+    const customOrder = ['home', 'notes', 'snippets', 'ai', 'openlist', 'clipboard', 'imgbed', 'reminders'];
     try {
       const saveRes = await fastify.inject({
         method: 'POST',
@@ -2811,12 +2812,20 @@ async function runTests() {
         payload: {
           sidebar_module_order: customOrder,
           trash_retention_days: 45,
+          bookmark_view_mode: 'compact',
+          imgbed_webp_enabled: false,
+          imgbed_webp_quality: 0.75,
+          imgbed_webp_max_dimension: 1600,
         },
       });
       assertEqual(saveRes.statusCode, 200, '保存模块排序与回收站天数应返回 200');
 
       const afterSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
       assertEqual(afterSettings.trash_retention_days, '45', 'trash_retention_days 应持久化为 45');
+      assertEqual(afterSettings.bookmark_view_mode, 'compact', 'bookmark_view_mode 应持久化为 compact');
+      assertEqual(afterSettings.imgbed_webp_enabled, 'false', 'imgbed_webp_enabled 应持久化为 false');
+      assertEqual(afterSettings.imgbed_webp_quality, '0.75', 'imgbed_webp_quality 应持久化为 0.75');
+      assertEqual(afterSettings.imgbed_webp_max_dimension, '1600', 'imgbed_webp_max_dimension 应持久化为 1600');
       assertEqual(afterSettings.sidebar_module_order, JSON.stringify(customOrder), 'sidebar_module_order 应准确持久化');
     } finally {
       await fastify.inject({
@@ -2826,8 +2835,12 @@ async function runTests() {
         payload: {
           sidebar_module_order: beforeSettings.sidebar_module_order
             ? JSON.parse(beforeSettings.sidebar_module_order)
-            : ['home', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'],
+            : ['home', 'ai', 'notes', 'snippets', 'imgbed', 'openlist', 'reminders', 'clipboard'],
           trash_retention_days: Number(beforeSettings.trash_retention_days) || 30,
+          bookmark_view_mode: beforeSettings.bookmark_view_mode || 'comfortable',
+          imgbed_webp_enabled: beforeSettings.imgbed_webp_enabled !== 'false',
+          imgbed_webp_quality: Number(beforeSettings.imgbed_webp_quality) || 0.85,
+          imgbed_webp_max_dimension: beforeSettings.imgbed_webp_max_dimension !== undefined ? Number(beforeSettings.imgbed_webp_max_dimension) : 2048,
         },
       });
     }
@@ -4187,37 +4200,16 @@ async function runTests() {
     assertEqual(badImport.statusCode, 400, '使用错误口令还原加密备份必须返回 400');
   });
 
-  await test('零知识加密保险箱 CRUD 闭环与单篇端到端加密笔记隔离保护', async () => {
-    const prevMeta = dbHelper.all('SELECT key, value FROM vault_meta') as Array<{ key: string; value: string }>;
-    const fakeCipher1 = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEy$YWJjZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXo=';
+  await test('单篇端到端加密笔记隔离保护（且零知识保险箱路由已彻底移除）', async () => {
     const fakeCipher2 = '$zlk_e2ee$v1$MTIzNDU2Nzg5MDEz$MTIzNDU2Nzg5MDEyMzQ1Njc4OTAxMjM0NTY=';
-    let vaultItemId = '';
     let encNoteId = 0;
     try {
-      const setupRes = await fastify.inject({
-        method: 'POST',
-        url: '/api/vault/setup',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { salt: 'YWJjZGVmZ2hpamtsbW5vcA==', verifier: fakeCipher1, iterations: 210000, confirmReset: true },
-      });
-      assertEqual(setupRes.statusCode, 200, '初始化零知识保险箱应返回 200');
-
-      const addItem = await fastify.inject({
-        method: 'POST',
-        url: '/api/vault/items',
-        headers: { authorization: `Bearer ${adminToken}` },
-        payload: { category: 'totp', title_cipher: fakeCipher1, payload_cipher: fakeCipher2, is_pinned: true },
-      });
-      assertEqual(addItem.statusCode, 201, '新增加密保险箱条目应返回 201');
-      vaultItemId = JSON.parse(addItem.body).item.id;
-
-      const listItems = await fastify.inject({
+      const vaultGone = await fastify.inject({
         method: 'GET',
-        url: '/api/vault/items',
+        url: '/api/vault/meta',
         headers: { authorization: `Bearer ${adminToken}` },
       });
-      assertEqual(listItems.statusCode, 200, '获取加密保险箱列表应返回 200');
-      assert(JSON.parse(listItems.body).items.some((x: any) => x.id === vaultItemId), '列表应包含新建的加密条目');
+      assertEqual(vaultGone.statusCode, 404, '零知识保险箱接口移除后应返回 404');
 
       // 创建端到端加密笔记 -> 禁止公开分享，搜索不得泄露密文
       const nRes = await fastify.inject({
@@ -4246,18 +4238,137 @@ async function runTests() {
       assert(Boolean(hit), '按标题检索可定位加密笔记');
       assert(!String(hit.snippet || '').includes('$zlk_e2ee$'), '搜索摘要绝不得输出原始密文');
     } finally {
-      if (vaultItemId) {
-        await fastify.inject({ method: 'DELETE', url: `/api/vault/items/${vaultItemId}`, headers: { authorization: `Bearer ${adminToken}` } });
-      }
       if (encNoteId) {
         await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}`, headers: { authorization: `Bearer ${adminToken}` } });
         await fastify.inject({ method: 'DELETE', url: `/api/notes/${encNoteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
       }
-      dbHelper.run('DELETE FROM vault_meta');
-      for (const m of prevMeta) {
-        dbHelper.run("INSERT OR REPLACE INTO vault_meta (key, value, updated_at) VALUES (?, ?, datetime('now'))", [m.key, m.value]);
-      }
       saveDatabase();
+    }
+  });
+
+  await test('片段库 Nexterm Custom Source (NTINDEX + 脚本/片段拉取 + MD5 校验) 完整协议闭环', async () => {
+    let scriptId = '';
+    let snippetId = '';
+    try {
+      const s1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          title: 'Nexterm更新脚本',
+          category: 'command',
+          language: 'bash',
+          description: '自动更新 Debian 系统包',
+          content: '#!/bin/bash\n@NEXTERM:STEP "更新软件源"\napt update && apt upgrade -y',
+          nexterm_type: 'script',
+          os_filter: 'Ubuntu, Debian',
+        },
+      });
+      assertEqual(s1.statusCode, 201, '创建 Nexterm 脚本应返回 201');
+      scriptId = JSON.parse(s1.body).snippet.id;
+
+      const s2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          title: '查看磁盘占用',
+          category: 'command',
+          language: 'bash',
+          description: '人类可读磁盘统计',
+          content: 'df -hT',
+          nexterm_type: 'snippet',
+          os_filter: 'Linux',
+        },
+      });
+      assertEqual(s2.statusCode, 201, '创建 Nexterm 片段应返回 201');
+      snippetId = JSON.parse(s2.body).snippet.id;
+
+      const enableRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets/nexterm-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: true },
+      });
+      assertEqual(enableRes.statusCode, 200, '开启 Nexterm 订阅源应返回 200');
+      const { token, sourcePath } = JSON.parse(enableRes.body);
+      assert(!!token && sourcePath.includes(token), '应返回合法的 Nexterm 订阅源路径');
+
+      const indexRes = await fastify.inject({ method: 'GET', url: `${sourcePath}/NTINDEX` });
+      assertEqual(indexRes.statusCode, 200, '获取 NTINDEX 应返回 200');
+      const lines = indexRes.body.split('\n').filter((l) => l.trim() && !l.startsWith('#'));
+      const scriptLine = lines.find((l) => l.startsWith(`scripts/${scriptId}.bash@`));
+      const snippetLine = lines.find((l) => l.startsWith(`snippets/${snippetId}.snippet@`));
+      assert(!!scriptLine && !!snippetLine, 'NTINDEX 必须包含对应的 scripts/*.bash 与 snippets/*.snippet 条目');
+
+      const [scriptPath, scriptHash] = scriptLine!.split('@');
+      const scriptFileRes = await fastify.inject({ method: 'GET', url: `${sourcePath}/${scriptPath}` });
+      assertEqual(scriptFileRes.statusCode, 200, '拉取 Nexterm 脚本文件应返回 200');
+      assert(scriptFileRes.body.includes('# @name: Nexterm更新脚本') && scriptFileRes.body.includes('# @os: Ubuntu, Debian'), '脚本文件应包含标准 Nexterm 元数据头');
+
+      const { createHash } = await import('crypto');
+      const actualScriptHash = createHash('md5').update(scriptFileRes.body, 'utf8').digest('hex');
+      assertEqual(actualScriptHash, scriptHash, '脚本文件 MD5 必须与 NTINDEX 完全一致');
+
+      const [snipPath] = snippetLine!.split('@');
+      const snipFileRes = await fastify.inject({ method: 'GET', url: `${sourcePath}/${snipPath}` });
+      assertEqual(snipFileRes.statusCode, 200, '拉取 Nexterm 片段文件应返回 200');
+      assert(snipFileRes.body.includes('# @name: 查看磁盘占用') && snipFileRes.body.includes('df -hT'), '片段文件内容应符合 Nexterm 规范');
+
+      // 回收站闭环验证：软删除后从列表与 NTINDEX 消失 -> 出现在回收站 -> 恢复 -> 再次软删除并彻底删除
+      const softDelRes = await fastify.inject({
+        method: 'DELETE',
+        url: `/api/snippets/${snippetId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(softDelRes.statusCode, 200, '软删除片段应返回 200');
+
+      const afterDelIndex = await fastify.inject({ method: 'GET', url: `${sourcePath}/NTINDEX` });
+      assert(!afterDelIndex.body.includes(snippetId), '移入回收站的片段严禁继续出现在 Nexterm NTINDEX 中');
+
+      const trashRes = await fastify.inject({
+        method: 'GET',
+        url: '/api/snippets/trash',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(trashRes.statusCode, 200, '读取片段回收站应返回 200');
+      const trashBody = JSON.parse(trashRes.body);
+      assert(trashBody.snippets.some((s: any) => s.id === snippetId), '软删除的片段应出现在回收站中');
+
+      const restoreRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/snippets/${snippetId}/restore`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(restoreRes.statusCode, 200, '从回收站恢复片段应返回 200');
+      const afterRestoreList = JSON.parse(
+        (await fastify.inject({ method: 'GET', url: '/api/snippets', headers: { authorization: `Bearer ${adminToken}` } })).body
+      );
+      assert(afterRestoreList.snippets.some((s: any) => s.id === snippetId), '恢复后的片段应重新回到列表');
+
+      // AI 脚本助手入参校验（未传需求描述应返回 400）
+      const aiBad = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets/ai-assist',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { mode: 'generate', prompt: '' },
+      });
+      assertEqual(aiBad.statusCode, 400, 'AI 生成模式空 prompt 必须返回 400');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets/nexterm-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: false },
+      });
+      if (scriptId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${scriptId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${scriptId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (snippetId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
     }
   });
 
@@ -4314,7 +4425,455 @@ async function runTests() {
     } finally {
       if (snippetId) {
         await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
       }
+    }
+  });
+
+  await test('公共图床配置、直链渠道白名单校验及禁用本机容灾链接闭环', async () => {
+    let customProfileId = '';
+    const pubItemId = '11111111-2222-4333-8444-555555555555';
+    try {
+      // 1. 默认关闭状态下游客上传应返回 403
+      const disabledCh = await fastify.inject({ method: 'GET', url: '/api/imgbed/public/channels' });
+      assertEqual(disabledCh.statusCode, 200, '读取公共渠道列表应返回 200');
+      assertEqual(JSON.parse(disabledCh.body).enabled, false, '默认公共图床应为关闭');
+
+      const disabledUp = await fastify.inject({ method: 'POST', url: '/api/imgbed/public/upload' });
+      assertEqual(disabledUp.statusCode, 403, '未开启公共图床时上传必须返回 403');
+
+      // 2. 尝试将本机 local 渠道设为公共直链渠道必须被拒绝 (400)
+      const badLocal = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: true, profileIds: ['local'], maxSizeMb: 5, ratePerHour: 20 },
+      });
+      assertEqual(badLocal.statusCode, 400, '本机渠道不可开放为公共直链渠道，应返回 400');
+
+      // 3. 创建一个合规自定义外部图床渠道并开放为公共直链渠道
+      const createProf = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/profiles',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '公共测试外链图床',
+          provider: 'custom',
+          enabled: true,
+          config: {
+            endpoint: 'https://img.example.com/api/upload',
+            method: 'POST',
+            file_field: 'file',
+            headers_json: JSON.stringify({ Authorization: 'Bearer super-secret-img-token' }),
+          },
+        },
+      });
+      assertEqual(createProf.statusCode, 201, '创建自定义图床渠道应返回 201');
+      customProfileId = JSON.parse(createProf.body).profile.id;
+
+      const getPubCfg = await fastify.inject({
+        method: 'GET',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(getPubCfg.statusCode, 200, '管理员读取公共图床配置应返回 200');
+      const pubCfgBody = JSON.parse(getPubCfg.body);
+      const localEval = pubCfgBody.profiles.find((p: any) => p.id === 'local');
+      const customEval = pubCfgBody.profiles.find((p: any) => p.id === customProfileId);
+      assertEqual(localEval?.eligible, false, '本机存储应被标记为不支持公共直链');
+      assertEqual(customEval?.eligible, true, '合法自定义外链渠道应被标记为支持公共直链');
+
+      const savePubCfg = await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: true, profileIds: [customProfileId], maxSizeMb: 8, ratePerHour: 30 },
+      });
+      assertEqual(savePubCfg.statusCode, 200, '保存合法公共图床配置应返回 200');
+
+      const pubChRes = await fastify.inject({ method: 'GET', url: '/api/imgbed/public/channels' });
+      const pubCh = JSON.parse(pubChRes.body);
+      assertEqual(pubCh.enabled, true, '公共图床应已开启');
+      assertEqual(pubCh.maxSizeMb, 8, '单图上限应同步为 8MB');
+      assertEqual(pubCh.channels.length, 1, '应返回 1 个开放渠道');
+      assertEqual(pubCh.channels[0].id, customProfileId, '开放渠道 ID 应匹配');
+      assert(!pubChRes.body.includes('super-secret-img-token') && !pubChRes.body.includes('img.example.com'), '公共渠道接口严禁泄露密钥或上传端点');
+
+      // 4. 验证公共上传记录严禁通过本站容灾链接 /api/imgbed/v/:id 访问
+      const directUrl = 'https://cdn.example.com/public/test-direct.png';
+      dbHelper.run(
+        `INSERT INTO image_host_items (id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, is_public_upload)
+         VALUES (?, ?, 'custom', NULL, 'test-direct.png', ?, ?, ?, 'image/png', 128, 1)`,
+        [
+          pubItemId,
+          customProfileId,
+          directUrl,
+          directUrl,
+          JSON.stringify([{ profile_id: customProfileId, provider: 'custom', profile_name: '公共测试外链图床', storage_key: directUrl, url: directUrl }]),
+        ]
+      );
+      saveDatabase();
+
+      const failoverBlock = await fastify.inject({ method: 'GET', url: `/api/imgbed/v/${pubItemId}` });
+      assertEqual(failoverBlock.statusCode, 403, '公共图床上传的图片禁止通过 /api/imgbed/v/:id 容灾地址访问 (403)');
+
+      const adminList = await fastify.inject({
+        method: 'GET',
+        url: '/api/imgbed/items?search=test-direct.png',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const found = JSON.parse(adminList.body).items.find((x: any) => x.id === pubItemId);
+      assert(!!found, '管理员图库应可审计公共上传记录');
+      assertEqual(found.is_public_upload, true, '记录应标记为公共上传');
+      assertEqual(found.failover_url, '', '公共上传记录 failover_url 必须为空');
+      assertEqual(found.url, directUrl, '公共上传记录 url 必须保持渠道直链');
+    } finally {
+      dbHelper.run('DELETE FROM image_host_items WHERE id = ?', [pubItemId]);
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/imgbed/public-settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { enabled: false, profileIds: [], maxSizeMb: 5, ratePerHour: 20 },
+      });
+      if (customProfileId) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/imgbed/profiles/${customProfileId}`,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+      saveDatabase();
+    }
+  });
+
+  await test('多网盘直连挂载（Google Drive / OneDrive / 本地存储）：凭据静态加密、文件全生命周期与访客隔离', async () => {
+    let gdMountId = '';
+    let localMountId = '';
+    try {
+      // 1. 路径沙箱防穿越校验
+      const scoped1 = resolveScopedOpenListPath('/share', '/../../etc/passwd');
+      assertEqual(scoped1.remotePath, '/share/etc/passwd', '路径穿越不可逃逸配置的 root_path');
+
+      // 2. 添加 Google Drive 挂载并校验凭据经 AES-256-GCM 静态加密且返回严格脱敏
+      const gdRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '测试谷歌网盘',
+          mount_path: '/TestGDrive',
+          driver: 'google_drive',
+          enabled: true,
+          public_visible: false,
+          config: {
+            client_id: 'gd-client-id.apps.googleusercontent.com',
+            client_secret: 'GOCSPX-ultra-secret-gd-key',
+            refresh_token: '1//0g-ultra-secret-refresh-token',
+            root_folder_id: 'root',
+          },
+        },
+      });
+      assertEqual(gdRes.statusCode, 201, '创建 Google Drive 挂载应返回 201');
+      gdMountId = JSON.parse(gdRes.body).mount.id;
+      assert(!gdRes.body.includes('GOCSPX-ultra-secret-gd-key') && !gdRes.body.includes('1//0g-ultra-secret'), '挂载响应严禁返回明文 client_secret 或 refresh_token');
+
+      const rawGdRow = dbHelper.get('SELECT config FROM drive_mounts WHERE id = ?', [gdMountId]) as { config: string };
+      assert(rawGdRow.config.includes('$zlk_enc$v1$') && !rawGdRow.config.includes('GOCSPX-ultra-secret-gd-key'), 'drive_mounts 中的密钥落盘必须经过 AES-256-GCM 静态加密');
+
+      // 3. 添加本地目录挂载并完成 mkdir -> upload -> list -> get -> preview-text -> stream -> rename -> remove 全链路
+      const localRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mounts',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          name: '测试本地网盘',
+          mount_path: '/TestLocalDrive',
+          driver: 'local',
+          enabled: true,
+          public_visible: true,
+          config: { root_subpath: 'test_local_e2e' },
+        },
+      });
+      assertEqual(localRes.statusCode, 201, '创建本地目录挂载应返回 201');
+      localMountId = JSON.parse(localRes.body).mount.id;
+
+      // 虚拟根目录应列出已挂载网盘
+      const rootList = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/list',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { path: '/' },
+      });
+      assertEqual(rootList.statusCode, 200, '列出虚拟根目录应返回 200');
+      const rootData = JSON.parse(rootList.body);
+      assert(rootData.content.some((x: any) => x.name === 'TestGDrive' && x.driver === 'Google Drive'), '根目录应包含 Google Drive 挂载');
+      assert(rootData.content.some((x: any) => x.name === 'TestLocalDrive'), '根目录应包含本地存储挂载');
+
+      // 新建目录
+      const mkdirRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/mkdir',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { path: '/TestLocalDrive/docs' },
+      });
+      assertEqual(mkdirRes.statusCode, 200, '挂载目录内新建文件夹应返回 200');
+
+      // 上传文件
+      const bnd = '----DriveUploadTest';
+      const upPayload = Buffer.concat([
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="dir"\r\n\r\n/TestLocalDrive/docs\r\n`),
+        Buffer.from(`--${bnd}\r\nContent-Disposition: form-data; name="file"; filename="hello.md"\r\nContent-Type: text/markdown\r\n\r\n# Hello Multi-Cloud Drive\n`),
+        Buffer.from(`\r\n--${bnd}--\r\n`),
+      ]);
+      const upRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/upload',
+        headers: { authorization: `Bearer ${adminToken}`, 'content-type': `multipart/form-data; boundary=${bnd}` },
+        payload: upPayload,
+      });
+      assertEqual(upRes.statusCode, 200, '上传文件至本地挂载目录应返回 200');
+
+      // 文本预览 + 流式下载
+      const previewRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/preview-text',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { path: '/TestLocalDrive/docs/hello.md' },
+      });
+      assertEqual(previewRes.statusCode, 200, '文本预览应返回 200');
+      assert(JSON.parse(previewRes.body).content.includes('Hello Multi-Cloud Drive'), '文本预览内容应准确返回');
+
+      const streamRes = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/TestLocalDrive/docs/hello.md')}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(streamRes.statusCode, 200, '文件流读取应返回 200');
+      assert(streamRes.body.includes('Hello Multi-Cloud Drive'), '文件流内容应一致');
+
+      // 重命名 + 删除
+      const renameRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/rename',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { path: '/TestLocalDrive/docs/hello.md', name: 'renamed.md' },
+      });
+      assertEqual(renameRes.statusCode, 200, '文件重命名应返回 200');
+
+      const rmRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/remove',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { dir: '/TestLocalDrive', names: ['docs'] },
+      });
+      assertEqual(rmRes.statusCode, 200, '删除目录应返回 200');
+
+      // 访客隔离校验：默认关闭 -> 401；开启后仅见 public_visible = true 的挂载点
+      assertEqual((await fastify.inject({ method: 'POST', url: '/api/openlist/list', payload: { path: '/' } })).statusCode, 401, '关闭访客开关时游客访问应 401');
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { public_enabled: true },
+      });
+      const guestRoot = JSON.parse((await fastify.inject({ method: 'POST', url: '/api/openlist/list', payload: { path: '/' } })).body);
+      assert(guestRoot.content.some((x: any) => x.name === 'TestLocalDrive'), '开启访客只读后应可见 public_visible=true 挂载');
+      assert(!guestRoot.content.some((x: any) => x.name === 'TestGDrive'), '访客绝不可见未公开的 Google Drive 挂载');
+
+      // 3.5 备注、访客细粒度上传/下载权限、网盘侧边栏列表 & 独立 WebDAV 服务端多账号协议闭环
+      const updLocalPerm = await fastify.inject({
+        method: 'PUT',
+        url: `/api/openlist/mounts/${localMountId}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { remark: '公开演示网盘备注', public_download: false, public_upload: true },
+      });
+      assertEqual(updLocalPerm.statusCode, 200, '更新网盘备注与访客上传下载权限应返回 200');
+      const updMount = JSON.parse(updLocalPerm.body).mount;
+      assertEqual(updMount.remark, '公开演示网盘备注', '网盘备注应正确持久化');
+      assertEqual(updMount.public_download, false, 'public_download 应更新为 false');
+      assertEqual(updMount.public_upload, true, 'public_upload 应更新为 true');
+
+      const drivesRes = await fastify.inject({ method: 'GET', url: '/api/openlist/drives' });
+      assertEqual(drivesRes.statusCode, 200, '访客读取可见网盘列表 /api/openlist/drives 应返回 200');
+      const drivesBody = JSON.parse(drivesRes.body);
+      assert(drivesBody.drives.some((d: any) => d.id === localMountId && d.remark === '公开演示网盘备注'), '侧边栏网盘列表应包含名称与备注');
+
+      // 访客允许上传（public_upload = true）
+      const gBnd = '----GuestUploadTest';
+      const gUpPayload = Buffer.concat([
+        Buffer.from(`--${gBnd}\r\nContent-Disposition: form-data; name="dir"\r\n\r\n/TestLocalDrive\r\n`),
+        Buffer.from(`--${gBnd}\r\nContent-Disposition: form-data; name="file"; filename="guest.txt"\r\nContent-Type: text/plain\r\n\r\nGuest Hello`),
+        Buffer.from(`\r\n--${gBnd}--\r\n`),
+      ]);
+      const gUpRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/upload',
+        headers: { 'content-type': `multipart/form-data; boundary=${gBnd}` },
+        payload: gUpPayload,
+      });
+      assertEqual(gUpRes.statusCode, 200, '开启 public_upload 后访客上传应返回 200');
+
+      // 访客禁止下载/预览（public_download = false）
+      const gStreamDeny = await fastify.inject({
+        method: 'GET',
+        url: `/api/openlist/stream?path=${encodeURIComponent('/TestLocalDrive/guest.txt')}`,
+      });
+      assertEqual(gStreamDeny.statusCode, 403, '关闭 public_download 后访客访问文件流必须返回 403');
+
+      // 独立 WebDAV 服务端账号创建与协议闭环（PROPFIND / MKCOL / PUT / GET / DELETE & 权限隔离）
+      let davRoId = '';
+      let davRwId = '';
+      try {
+        const roRes = await fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/webdav-accounts',
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: {
+            username: 'dav_ro_user',
+            password: 'StrongDavPass123',
+            remark: '只读网盘测试',
+            root_path: '/',
+            allowed_mount_ids: [localMountId],
+            can_read: true,
+            can_write: false,
+            can_delete: false,
+          },
+        });
+        assertEqual(roRes.statusCode, 201, '创建只读 WebDAV 账号应返回 201');
+        davRoId = JSON.parse(roRes.body).account.id;
+        assert(!roRes.body.includes('StrongDavPass123') && !roRes.body.includes('scrypt$'), 'WebDAV 账号响应绝不可返回密码或哈希');
+
+        const rwRes = await fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/webdav-accounts',
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: {
+            username: 'dav_rw_user',
+            password: 'StrongDavWrite456',
+            root_path: '/TestLocalDrive',
+            allowed_mount_ids: [localMountId],
+            can_read: true,
+            can_write: true,
+            can_delete: true,
+          },
+        });
+        assertEqual(rwRes.statusCode, 201, '创建读写删 WebDAV 账号应返回 201');
+        davRwId = JSON.parse(rwRes.body).account.id;
+
+        const roAuth = `Basic ${Buffer.from('dav_ro_user:StrongDavPass123').toString('base64')}`;
+        const rwAuth = `Basic ${Buffer.from('dav_rw_user:StrongDavWrite456').toString('base64')}`;
+
+        const optRes = await fastify.inject({ method: 'OPTIONS', url: '/dav/' });
+        assertEqual(optRes.statusCode, 200, 'WebDAV OPTIONS 应返回 200');
+        assert(String(optRes.headers.dav || '').includes('1'), 'WebDAV OPTIONS 应携带 DAV 响应头');
+
+        const propRo = await fastify.inject({
+          method: 'PROPFIND' as any,
+          url: '/dav/',
+          headers: { authorization: roAuth, depth: '1' },
+        });
+        assertEqual(propRo.statusCode, 207, '只读账号 PROPFIND /dav/ 应返回 207 Multi-Status');
+        assert(propRo.body.includes('TestLocalDrive') && !propRo.body.includes('TestGDrive'), 'WebDAV 白名单账号仅可见授权网盘');
+
+        const putRoDeny = await fastify.inject({
+          method: 'PUT',
+          url: '/dav/TestLocalDrive/forbid.txt',
+          headers: { authorization: roAuth },
+          payload: Buffer.from('nope'),
+        });
+        assertEqual(putRoDeny.statusCode, 403, '只读 WebDAV 账号 PUT 上传必须返回 403');
+
+        const putRw = await fastify.inject({
+          method: 'PUT',
+          url: '/dav/dav_uploaded.txt',
+          headers: { authorization: rwAuth, 'content-type': 'text/plain' },
+          payload: Buffer.from('Hello From WebDAV Server'),
+        });
+        assertEqual(putRw.statusCode, 201, '读写账号基于 root_path=/TestLocalDrive 执行 PUT 上传应返回 201');
+
+        const getRw = await fastify.inject({
+          method: 'GET',
+          url: '/dav/dav_uploaded.txt',
+          headers: { authorization: rwAuth },
+        });
+        assertEqual(getRw.statusCode, 200, 'WebDAV GET 读取上传文件应返回 200');
+        assertEqual(getRw.body, 'Hello From WebDAV Server', 'WebDAV GET 内容应与上传一致');
+
+        const delRw = await fastify.inject({
+          method: 'DELETE',
+          url: '/dav/dav_uploaded.txt',
+          headers: { authorization: rwAuth },
+        });
+        assertEqual(delRw.statusCode, 204, '带删除权限 WebDAV 账号 DELETE 应返回 204');
+      } finally {
+        if (davRoId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/webdav-accounts/${davRoId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        if (davRwId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/webdav-accounts/${davRwId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({
+          method: 'POST',
+          url: '/api/openlist/remove',
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: { dir: '/TestLocalDrive', names: ['guest.txt'] },
+        });
+      }
+
+      // 4. 校验新增多云盘驱动（Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / WebDAV Bearer）挂载与加密存储
+      const extraMounts: Array<{ id?: string; payload: any; secret: string }> = [
+        {
+          payload: { name: '测试Dropbox', mount_path: '/TestDropbox', driver: 'dropbox', config: { access_token: 'sl.dropbox_secret_tok' } },
+          secret: 'sl.dropbox_secret_tok',
+        },
+        {
+          payload: { name: '测试阿里云盘', mount_path: '/TestAliyun', driver: 'aliyundrive', config: { access_token: 'ali_secret_tok', drive_type: 'resource' } },
+          secret: 'ali_secret_tok',
+        },
+        {
+          payload: { name: '测试百度网盘', mount_path: '/TestBaidu', driver: 'baidu_netdisk', config: { access_token: 'baidu_secret_tok', root_path: '/' } },
+          secret: 'baidu_secret_tok',
+        },
+        {
+          payload: { name: '测试123云盘', mount_path: '/TestPan123', driver: 'pan123', config: { client_id: 'cid123', client_secret: 'pan123_secret_key' } },
+          secret: 'pan123_secret_key',
+        },
+        {
+          payload: { name: '测试夸克', mount_path: '/TestQuark', driver: 'quark', config: { cookie: '__puus=quark_secret_cookie_val' } },
+          secret: 'quark_secret_cookie_val',
+        },
+        {
+          payload: { name: '测试WebDAV', mount_path: '/TestWebDAV', driver: 'webdav', config: { url: 'https://dav.jianguoyun.com/dav/', auth_type: 'bearer', token: 'dav_bearer_secret' } },
+          secret: 'dav_bearer_secret',
+        },
+      ];
+      try {
+        for (const item of extraMounts) {
+          const r = await fastify.inject({
+            method: 'POST',
+            url: '/api/openlist/mounts',
+            headers: { authorization: `Bearer ${adminToken}` },
+            payload: item.payload,
+          });
+          assertEqual(r.statusCode, 201, `创建 ${item.payload.driver} 挂载应返回 201`);
+          assert(!r.body.includes(item.secret), `${item.payload.driver} 挂载响应不得泄露明文凭据`);
+          item.id = JSON.parse(r.body).mount.id;
+          const dbRow = dbHelper.get('SELECT config FROM drive_mounts WHERE id = ?', [item.id]) as { config: string };
+          assert(dbRow.config.includes('$zlk_enc$v1$') && !dbRow.config.includes(item.secret), `${item.payload.driver} 凭据必须经 AES-256-GCM 静态加密`);
+        }
+      } finally {
+        for (const item of extraMounts) {
+          if (item.id) {
+            await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${item.id}`, headers: { authorization: `Bearer ${adminToken}` } });
+          }
+        }
+      }
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/openlist/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { public_enabled: false },
+      });
+      if (gdMountId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${gdMountId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      if (localMountId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${localMountId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      saveDatabase();
     }
   });
 

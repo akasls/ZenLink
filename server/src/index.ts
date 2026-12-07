@@ -10,6 +10,7 @@ import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from 'fs';
 import { isIP } from 'net';
 import crypto from 'crypto';
+import { constants as zlibConstants } from 'zlib';
 
 import dbHelper, { initDatabase, flushAndCloseDatabase, DATA_DIR } from './db/index.js';
 import { seedDatabase, EPHEMERAL_INITIAL_PASSWORD_FILE } from './db/seed.js';
@@ -38,9 +39,9 @@ import clipboardRoutes from './routes/clipboard.js';
 import logsRoutes from './routes/logs.js';
 import apiKeysRoutes from './routes/api-keys.js';
 import searchRoutes from './routes/search.js';
-import vaultRoutes from './routes/vault.js';
 import snippetRoutes from './routes/snippets.js';
 import mcpRoutes from './routes/mcp.js';
+import openlistRoutes from './routes/openlist.js';
 import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
@@ -116,10 +117,18 @@ fastify.setErrorHandler((error, request, reply) => {
   reply.send(error);
 });
 
-// 动态响应 Payload 极限压缩（Brotli / Gzip，节省 70%+ 网络传输带宽）
+// 动态响应 Payload 压缩（Brotli 质量 4 / Gzip 6：兼顾高压缩率与亚毫秒级低 CPU 延迟）
 await fastify.register(compress, {
   global: true,
   threshold: 1024,
+  brotliOptions: {
+    params: {
+      [zlibConstants.BROTLI_PARAM_QUALITY]: 4,
+    },
+  },
+  zlibOptions: {
+    level: 6,
+  },
 });
 
 // CORS 配置：严格来源白名单，生产/域名部署下禁止向环回源反射凭据，且固定允许请求头白名单防预检头反射
@@ -266,9 +275,9 @@ await fastify.register(clipboardRoutes);
 await fastify.register(logsRoutes);
 await fastify.register(apiKeysRoutes);
 await fastify.register(searchRoutes);
-await fastify.register(vaultRoutes);
 await fastify.register(snippetRoutes);
 await fastify.register(mcpRoutes);
+await fastify.register(openlistRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')
@@ -384,11 +393,11 @@ if (existsSync(clientDist)) {
     },
   });
 
-  // SPA fallback: 仅对 GET/HEAD 的前端页面路由回退 index.html，非 GET/HEAD 返回 405，/api/ 与静态文件扩展名返回 404
+  // SPA fallback: 仅对 GET/HEAD 的前端页面路由回退 index.html，非 GET/HEAD 返回 405，/api/、/dav 与静态文件扩展名返回 404
   fastify.setNotFoundHandler((request, reply) => {
     const pathname = request.url.split('?')[0];
     const hasFileExt = /\.[a-z0-9]{1,10}$/i.test(pathname);
-    if (!request.url.startsWith('/api/') && !hasFileExt) {
+    if (!request.url.startsWith('/api/') && pathname !== '/dav' && !pathname.startsWith('/dav/') && !hasFileExt) {
       if (request.method === 'GET' || request.method === 'HEAD') {
         return reply
           .type('text/html; charset=utf-8')

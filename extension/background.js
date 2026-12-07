@@ -90,6 +90,14 @@ function setupContextMenus() {
       }, () => {
         if (chrome.runtime.lastError) {}
       });
+
+      chrome.contextMenus.create({
+        id: 'zenlink_save_snippet',
+        title: '保存选中代码/文本到 ZenLink 片段库',
+        contexts: ['selection'],
+      }, () => {
+        if (chrome.runtime.lastError) {}
+      });
     });
   } catch (e) {
     console.error('注册右键菜单失败', e);
@@ -182,6 +190,12 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   if (info.menuItemId === 'zenlink_send_clipboard') {
     const content = String(info.selectionText || info.linkUrl || '').trim();
     await handleContextSendClipboard(content);
+    return;
+  }
+
+  if (info.menuItemId === 'zenlink_save_snippet') {
+    const content = String(info.selectionText || '').trim();
+    await handleContextSaveSnippet(content, tab);
     return;
   }
 
@@ -305,6 +319,49 @@ async function handleContextSendClipboard(rawContent) {
   }
 }
 
+// 右键选中代码或命令快速保存到 ZenLink 片段库
+async function handleContextSaveSnippet(rawContent, tab) {
+  const content = String(rawContent || '').trim();
+  if (!content) {
+    notify('保存片段失败', '未获取到选中的文本内容');
+    return;
+  }
+  const stored = await chrome.storage.local.get(['serverUrl', 'authToken']);
+  const serverUrl = (stored.serverUrl || '').trim().replace(/\/+$/, '');
+  const token = stored.authToken || '';
+  if (!serverUrl || !token || !/^https?:\/\//i.test(serverUrl)) {
+    notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
+    return;
+  }
+  const firstLine = content.split(/\r?\n/)[0].trim().slice(0, 48);
+  const title = (firstLine || (tab && tab.title) || '快捷代码片段').slice(0, 80);
+  try {
+    const res = await fetch(`${serverUrl}/api/snippets`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        title,
+        category: 'command',
+        language: 'bash',
+        description: (tab && tab.url) ? `来源: ${tab.url}` : '',
+        content: content.slice(0, 100000),
+        tags: ['extension'],
+        nexterm_type: 'auto',
+      }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      throw new Error((data && data.error) || `HTTP ${res.status}`);
+    }
+    notify('已保存到 ZenLink 片段库', title);
+  } catch (err) {
+    notify('保存片段失败', (err && err.message) || '请检查网络连接与登录状态');
+  }
+}
+
 // 右键网页图片直接上传至 ZenLink 图床并自动复制直链
 async function handleContextUploadImage(imageUrl, tab) {
   if (!imageUrl || !/^https?:\/\//i.test(imageUrl.trim())) {
@@ -391,7 +448,57 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       });
     return true; // 保持异步响应管道开放
   }
+
+  if (request && request.action === 'API_FETCH_BOOKMARK_META') {
+    handleApiFetchBookmarkMeta(request.url)
+      .then((res) => sendResponse(res))
+      .catch((err) => {
+        sendResponse({ success: false, error: err.message || 'AI 解析失败' });
+      });
+    return true;
+  }
 });
+
+// 在 Background 后台代理调用服务端 AI/元信息抓取接口（免疫任意网页 CSP 与 CORS 限制）
+async function handleApiFetchBookmarkMeta(rawUrl) {
+  const targetUrl = String(rawUrl || '').trim();
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    return { success: false, error: '仅支持解析 http:// 或 https:// 网址' };
+  }
+  const stored = await chrome.storage.local.get(['serverUrl', 'authToken']);
+  const serverUrl = stored.serverUrl;
+  const token = stored.authToken;
+  if (!serverUrl || !token) {
+    return { success: false, error: '请先打开 ZenLink 插件登录并连接您的服务' };
+  }
+  if (!/^https?:\/\//i.test(String(serverUrl).trim())) {
+    return { success: false, error: '服务端地址协议不合法' };
+  }
+
+  const cleanUrl = serverUrl.replace(/\/+$/, '');
+  try {
+    const res = await fetch(`${cleanUrl}/api/bookmarks/fetch-meta`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ url: targetUrl }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { success: false, error: data.error || data.message || `解析失败 (HTTP ${res.status})` };
+    }
+    return {
+      success: true,
+      meta: data.meta || data,
+      aiUsed: Boolean(data.aiUsed),
+      scraped: Boolean(data.scraped),
+    };
+  } catch (err) {
+    return { success: false, error: err.message || '网络连接异常，无法连接到服务端' };
+  }
+}
 
 // 在 Background 后台代理向服务端添加书签 (免疫任意网页 CSP 与 CORS 限制)
 async function handleApiAddBookmark(payload) {

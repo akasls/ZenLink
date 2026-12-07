@@ -70,12 +70,14 @@ function normalizeSearchEngines(raw: unknown): SearchEngineItem[] {
   return out.length > 0 ? out : DEFAULT_SEARCH_ENGINES.map((e) => ({ ...e }));
 }
 
-export type SidebarModuleKey = 'home' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard';
+export type SidebarModuleKey = 'home' | 'ai' | 'notes' | 'snippets' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard';
 export const DEFAULT_SIDEBAR_MODULE_ORDER: SidebarModuleKey[] = [
   'home',
   'ai',
   'notes',
+  'snippets',
   'imgbed',
+  'openlist',
   'reminders',
   'clipboard',
 ];
@@ -112,14 +114,31 @@ export const useSiteStore = defineStore('site', () => {
   const searchBgImage = ref(localStorage.getItem('zl_search_bg_image') || '');
   const enableAi = ref(localStorage.getItem('zl_enable_ai') !== 'false');
   const enableNotes = ref(localStorage.getItem('zl_enable_notes') !== 'false');
+  const enableSnippets = ref(localStorage.getItem('zl_enable_snippets') !== 'false');
   const enableImgbed = ref(localStorage.getItem('zl_enable_imgbed') !== 'false');
+  const enableOpenlist = ref(localStorage.getItem('zl_enable_openlist') !== 'false');
   const enableReminders = ref(localStorage.getItem('zl_enable_reminders') !== 'false');
   const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
+  const publicImgbedEnabled = ref(localStorage.getItem('zl_public_imgbed_enabled') === 'true');
+  const openlistPublicEnabled = ref(localStorage.getItem('zl_openlist_public_enabled') === 'true');
   const sidebarModuleOrder = ref<SidebarModuleKey[]>(
     normalizeSidebarOrder(localStorage.getItem('zl_sidebar_module_order'))
   );
   const trashRetentionDays = ref<number>(
     Math.min(365, Math.max(1, Number(localStorage.getItem('zl_trash_retention_days')) || 30))
+  );
+  const rawViewMode = localStorage.getItem('zl_bookmark_view_mode') || localStorage.getItem('zenlink_bm_density');
+  const bookmarkViewMode = ref<'comfortable' | 'compact' | 'list'>(
+    rawViewMode === 'compact' || rawViewMode === 'list' ? rawViewMode : 'comfortable'
+  );
+  const imgbedWebpEnabled = ref<boolean>(localStorage.getItem('zl_imgbed_webp_enabled') !== 'false');
+  const rawWebpQuality = Number(localStorage.getItem('zl_imgbed_webp_quality'));
+  const imgbedWebpQuality = ref<number>(
+    [0.75, 0.85, 0.92].includes(rawWebpQuality) ? rawWebpQuality : 0.85
+  );
+  const rawWebpDim = localStorage.getItem('zl_imgbed_webp_max_dimension');
+  const imgbedWebpMaxDimension = ref<number>(
+    rawWebpDim !== null && [0, 1280, 1600, 2048].includes(Number(rawWebpDim)) ? Number(rawWebpDim) : 2048
   );
   const rawPreferred = localStorage.getItem('zl_preferred_login_method');
   const preferredLoginMethod = ref<PreferredLoginMethod>(
@@ -244,9 +263,17 @@ export const useSiteStore = defineStore('site', () => {
           enableNotes.value = String(data.settings.enable_notes) !== 'false';
           localStorage.setItem('zl_enable_notes', String(enableNotes.value));
         }
+        if (data.settings.enable_snippets !== undefined) {
+          enableSnippets.value = String(data.settings.enable_snippets) !== 'false';
+          localStorage.setItem('zl_enable_snippets', String(enableSnippets.value));
+        }
         if (data.settings.enable_imgbed !== undefined) {
           enableImgbed.value = String(data.settings.enable_imgbed) !== 'false';
           localStorage.setItem('zl_enable_imgbed', String(enableImgbed.value));
+        }
+        if (data.settings.enable_openlist !== undefined) {
+          enableOpenlist.value = String(data.settings.enable_openlist) !== 'false';
+          localStorage.setItem('zl_enable_openlist', String(enableOpenlist.value));
         }
         if (data.settings.enable_reminders !== undefined) {
           enableReminders.value = String(data.settings.enable_reminders) !== 'false';
@@ -255,6 +282,14 @@ export const useSiteStore = defineStore('site', () => {
         if (data.settings.enable_clipboard !== undefined) {
           enableClipboard.value = String(data.settings.enable_clipboard) !== 'false';
           localStorage.setItem('zl_enable_clipboard', String(enableClipboard.value));
+        }
+        if (data.settings.public_imgbed_enabled !== undefined) {
+          publicImgbedEnabled.value = String(data.settings.public_imgbed_enabled) === 'true';
+          localStorage.setItem('zl_public_imgbed_enabled', String(publicImgbedEnabled.value));
+        }
+        if (data.settings.openlist_public_enabled !== undefined) {
+          openlistPublicEnabled.value = String(data.settings.openlist_public_enabled) === 'true';
+          localStorage.setItem('zl_openlist_public_enabled', String(openlistPublicEnabled.value));
         }
         if (data.settings.sidebar_module_order !== undefined) {
           sidebarModuleOrder.value = normalizeSidebarOrder(data.settings.sidebar_module_order);
@@ -266,6 +301,28 @@ export const useSiteStore = defineStore('site', () => {
             trashRetentionDays.value = days;
             localStorage.setItem('zl_trash_retention_days', String(days));
           }
+        }
+        if (data.settings.bookmark_view_mode !== undefined) {
+          const vm = data.settings.bookmark_view_mode;
+          const cleanVm = vm === 'compact' || vm === 'list' ? vm : 'comfortable';
+          bookmarkViewMode.value = cleanVm;
+          localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+        }
+        if (data.settings.imgbed_webp_enabled !== undefined) {
+          imgbedWebpEnabled.value = String(data.settings.imgbed_webp_enabled) !== 'false';
+          localStorage.setItem('zl_imgbed_webp_enabled', String(imgbedWebpEnabled.value));
+        }
+        if (data.settings.imgbed_webp_quality !== undefined) {
+          const q = Number(data.settings.imgbed_webp_quality);
+          const cleanQ = [0.75, 0.85, 0.92].includes(q) ? q : 0.85;
+          imgbedWebpQuality.value = cleanQ;
+          localStorage.setItem('zl_imgbed_webp_quality', String(cleanQ));
+        }
+        if (data.settings.imgbed_webp_max_dimension !== undefined) {
+          const d = Number(data.settings.imgbed_webp_max_dimension);
+          const cleanD = [0, 1280, 1600, 2048].includes(d) ? d : 2048;
+          imgbedWebpMaxDimension.value = cleanD;
+          localStorage.setItem('zl_imgbed_webp_max_dimension', String(cleanD));
         }
         if (data.settings.preferred_login_method !== undefined) {
           const m = data.settings.preferred_login_method;
@@ -286,11 +343,14 @@ export const useSiteStore = defineStore('site', () => {
     search_bg_image?: string;
     enable_ai?: boolean;
     enable_notes?: boolean;
+    enable_snippets?: boolean;
     enable_imgbed?: boolean;
+    enable_openlist?: boolean;
     enable_reminders?: boolean;
     enable_clipboard?: boolean;
     sidebar_module_order?: SidebarModuleKey[];
     trash_retention_days?: number;
+    bookmark_view_mode?: 'comfortable' | 'compact' | 'list';
   }) {
     const engine = data.default_engine || defaultEngine.value || 'google';
     await settingsApi.save({ ...data, default_engine: engine });
@@ -324,9 +384,17 @@ export const useSiteStore = defineStore('site', () => {
       enableNotes.value = data.enable_notes;
       localStorage.setItem('zl_enable_notes', String(data.enable_notes));
     }
+    if (data.enable_snippets !== undefined) {
+      enableSnippets.value = data.enable_snippets;
+      localStorage.setItem('zl_enable_snippets', String(data.enable_snippets));
+    }
     if (data.enable_imgbed !== undefined) {
       enableImgbed.value = data.enable_imgbed;
       localStorage.setItem('zl_enable_imgbed', String(data.enable_imgbed));
+    }
+    if (data.enable_openlist !== undefined) {
+      enableOpenlist.value = data.enable_openlist;
+      localStorage.setItem('zl_enable_openlist', String(data.enable_openlist));
     }
     if (data.enable_reminders !== undefined) {
       enableReminders.value = data.enable_reminders;
@@ -345,18 +413,49 @@ export const useSiteStore = defineStore('site', () => {
       trashRetentionDays.value = days;
       localStorage.setItem('zl_trash_retention_days', String(days));
     }
+    if (data.bookmark_view_mode !== undefined) {
+      const cleanVm = data.bookmark_view_mode === 'compact' || data.bookmark_view_mode === 'list' ? data.bookmark_view_mode : 'comfortable';
+      bookmarkViewMode.value = cleanVm;
+      localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+    }
 
     updateDocumentTitle();
+  }
+
+  async function saveImgbedCompressSettings(opts: { enabled: boolean; quality: number; maxDimension: number }) {
+    const cleanEnabled = Boolean(opts.enabled);
+    const cleanQuality = [0.75, 0.85, 0.92].includes(Number(opts.quality)) ? Number(opts.quality) : 0.85;
+    const cleanDim = [0, 1280, 1600, 2048].includes(Number(opts.maxDimension)) ? Number(opts.maxDimension) : 2048;
+    await settingsApi.save({
+      imgbed_webp_enabled: cleanEnabled,
+      imgbed_webp_quality: cleanQuality,
+      imgbed_webp_max_dimension: cleanDim,
+    });
+    imgbedWebpEnabled.value = cleanEnabled;
+    imgbedWebpQuality.value = cleanQuality;
+    imgbedWebpMaxDimension.value = cleanDim;
+    localStorage.setItem('zl_imgbed_webp_enabled', String(cleanEnabled));
+    localStorage.setItem('zl_imgbed_webp_quality', String(cleanQuality));
+    localStorage.setItem('zl_imgbed_webp_max_dimension', String(cleanDim));
   }
 
   return {
     enableAi,
     enableNotes,
+    enableSnippets,
     enableImgbed,
+    enableOpenlist,
     enableReminders,
     enableClipboard,
+    publicImgbedEnabled,
+    openlistPublicEnabled,
     sidebarModuleOrder,
     trashRetentionDays,
+    bookmarkViewMode,
+    imgbedWebpEnabled,
+    imgbedWebpQuality,
+    imgbedWebpMaxDimension,
+    saveImgbedCompressSettings,
     preferredLoginMethod,
     setPreferredLoginMethod,
     siteName,

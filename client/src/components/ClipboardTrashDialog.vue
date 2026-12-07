@@ -108,9 +108,9 @@ async function emptyTrash() {
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="sm:max-w-[560px]">
       <DialogHeader>
-        <DialogTitle>闪传回收站</DialogTitle>
-        <DialogDescription>
-          已删除的闪传保留 {{ trashRetentionDays }} 天，超期自动清理；可随时恢复或彻底删除。
+        <DialogTitle>闪传回收站（保留 {{ trashRetentionDays }} 天）</DialogTitle>
+        <DialogDescription class="sr-only">
+          已删除的闪传保留 {{ trashRetentionDays }} 天，可随时恢复或彻底删除
         </DialogDescription>
       </DialogHeader>
 

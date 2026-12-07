@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { Separator } from '@/components/ui/separator';
 import {
   Send,
   Clock,
@@ -181,7 +180,7 @@ async function handleSelectPreferredLoginMethod(method: PreferredLoginMethod) {
 
 async function handleToggleTgLogin(checked: boolean) {
   if (checked && !settingsForm.tg_bot_configured) {
-    toast.warning('请先在「通知提醒」中启用并配置 Telegram Bot Token 与 Chat ID');
+    toast.warning('请先在「通知渠道」中启用并配置 Telegram Bot Token 与 Chat ID');
     return;
   }
   settingsForm.tg_login_enabled = checked;
@@ -193,7 +192,7 @@ async function handleToggleTgLogin(checked: boolean) {
 
 async function handleToggleTgBotCommands(checked: boolean) {
   if (checked && !settingsForm.tg_bot_configured) {
-    toast.warning('请先在「通知提醒」中启用并配置 Telegram Bot Token 与 Chat ID');
+    toast.warning('请先在「通知渠道」中启用并配置 Telegram Bot Token 与 Chat ID');
     return;
   }
   settingsForm.tg_bot_commands_enabled = checked;
@@ -202,7 +201,7 @@ async function handleToggleTgBotCommands(checked: boolean) {
 
 async function handleToggleLoginAlert(checked: boolean) {
   if (checked && !settingsForm.notify_any_configured) {
-    toast.warning('请先在「通知提醒」中启用并配置 Telegram 或 Bark 通知渠道');
+    toast.warning('请先在「通知渠道」中启用并配置 Telegram 或 Bark 通知渠道');
     return;
   }
   settingsForm.login_alert_enabled = checked;
@@ -331,192 +330,166 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
-    <Separator />
+  <div class="space-y-6">
+    <div class="border-t border-border/60" />
 
-    <!-- 2.5 优先登录方式选择 -->
-    <div class="space-y-2.5">
-      <div>
-        <h3 class="text-xs font-semibold text-foreground m-0">优先登录方式</h3>
-        <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
-          控制打开登录页或登录弹窗时默认展示的首选登录方式（仍可随时手动切换其他方式）
-        </p>
-      </div>
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <button
-          v-for="opt in LOGIN_METHOD_OPTIONS"
-          :key="opt.value"
-          type="button"
-          class="flex items-start justify-between gap-2 p-3 rounded-lg border text-left transition-colors cursor-pointer"
-          :class="
-            settingsForm.preferred_login_method === opt.value
-              ? 'border-primary bg-primary/5 text-foreground'
-              : 'border-border/70 bg-muted/20 text-muted-foreground hover:border-border hover:text-foreground'
-          "
-          :disabled="savingSettings || loadingSettings"
-          @click="handleSelectPreferredLoginMethod(opt.value)"
-        >
-          <div class="flex items-start gap-2 min-w-0">
-            <component :is="opt.icon" class="size-4 mt-0.5 text-primary shrink-0" />
-            <div class="min-w-0">
-              <div class="text-xs font-medium text-foreground">{{ opt.label }}</div>
-              <div class="text-[11px] text-muted-foreground leading-snug mt-0.5">{{ opt.desc }}</div>
-            </div>
-          </div>
-          <Check v-if="settingsForm.preferred_login_method === opt.value" class="size-3.5 text-primary shrink-0 mt-0.5" />
-        </button>
-      </div>
-    </div>
-
-    <Separator />
-
-    <!-- 3. Telegram 审批登录 & 临时会话时长设置 -->
-    <div class="space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <Send class="size-4 text-primary shrink-0" />
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <h3 class="text-xs font-semibold text-foreground m-0">Telegram 数字匹配审批登录</h3>
-              <Badge
-                :variant="settingsForm.tg_bot_configured ? 'secondary' : 'outline'"
-                class="text-[10px] px-1.5 py-0"
-              >
-                {{ settingsForm.tg_bot_configured ? 'Bot 已就绪' : '未配置 Bot' }}
-              </Badge>
-            </div>
-            <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
-              新设备仅输入用户名发起审批，在您的 Telegram 点击对应 2 位数字确认放行（防误触、防轰炸、防枚举）
-            </p>
-          </div>
+    <!-- 2. 登录方式与安全策略 -->
+    <div class="space-y-4">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="space-y-0.5">
+          <h3 class="text-xs font-semibold text-foreground m-0">优先登录方式</h3>
+          <p class="text-[11px] text-muted-foreground m-0">登录页默认展示的首选验证方式</p>
         </div>
-        <Switch
-          :checked="settingsForm.tg_login_enabled"
-          :disabled="savingSettings || loadingSettings"
-          @update:checked="handleToggleTgLogin"
-        />
-      </div>
-
-      <div
-        v-if="!settingsForm.tg_bot_configured"
-        class="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground"
-      >
-        <span class="flex items-center gap-1.5">
-          <ShieldAlert class="h-3.5 w-3.5 shrink-0 text-amber-500" />
-          <span>需先在「通知提醒」中启用并填写 Telegram Bot Token 与 Chat ID</span>
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          class="h-6 px-2 text-[11px] shrink-0 cursor-pointer"
-          @click="emit('goNotifyTab')"
-        >
-          前往配置
-        </Button>
-      </div>
-
-      <!-- Telegram 双向随手记指令开关 -->
-      <div class="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-xs font-medium text-foreground">Telegram 双向随手记 / 随手存</span>
-            <Badge
-              :variant="settingsForm.tg_bot_configured ? 'secondary' : 'outline'"
-              class="text-[10px] px-1.5 py-0"
-            >
-              {{ settingsForm.tg_bot_configured ? 'Bot 已就绪' : '未配置 Bot' }}
-            </Badge>
-          </div>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
-            严格绑定您的 Chat ID：直接向 Bot 发链接存书签，发 /note 记笔记、/todo 建待办、/clip 或图片同步闪传
-          </p>
-        </div>
-        <Switch
-          :checked="settingsForm.tg_bot_commands_enabled"
-          :disabled="savingSettings || loadingSettings"
-          @update:checked="handleToggleTgBotCommands"
-        />
-      </div>
-
-      <!-- 新设备登录即时告警开关 -->
-      <div class="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2.5">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-xs font-medium text-foreground">新设备登录即时告警</span>
-            <Badge
-              :variant="settingsForm.notify_any_configured ? 'secondary' : 'outline'"
-              class="text-[10px] px-1.5 py-0"
-            >
-              {{ settingsForm.notify_any_configured ? '通知就绪' : '未配通知' }}
-            </Badge>
-          </div>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
-            任意设备通过密码、Passkey 或 TG 登录成功时，自动通过 Telegram / Bark 推送设备与来源 IP
-          </p>
-        </div>
-        <Switch
-          :checked="settingsForm.login_alert_enabled"
-          :disabled="savingSettings || loadingSettings"
-          @update:checked="handleToggleLoginAlert"
-        />
-      </div>
-
-      <!-- 临时会话时长设置 -->
-      <div class="rounded-lg border border-border/70 bg-muted/20 p-3 space-y-2.5">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5">
-            <Clock class="h-3.5 w-3.5 text-muted-foreground" />
-            <span class="text-xs font-medium text-foreground">临时会话有效期</span>
-            <span class="text-[11px] text-muted-foreground">
-              （当前：{{ formatDurationLabel(settingsForm.temp_session_minutes) }}）
-            </span>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <Input
-              v-model.number="settingsForm.temp_session_minutes"
-              type="number"
-              min="5"
-              max="10080"
-              class="h-7 w-24 text-xs font-mono"
-            />
-            <span class="text-[11px] text-muted-foreground">分钟</span>
-            <Button
-              size="sm"
-              variant="outline"
-              class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-              :disabled="savingSettings"
-              @click="saveSecuritySettings"
-            >
-              <Loader2 v-if="savingSettings" class="h-3 w-3 animate-spin" />
-              <Check v-else class="h-3 w-3" />
-              <span>保存</span>
-            </Button>
-          </div>
-        </div>
-
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <Button
-            v-for="preset in TEMP_DURATION_PRESETS"
-            :key="preset.minutes"
+        <div class="inline-grid grid-cols-3 rounded-lg bg-muted p-0.5 border border-border/50 w-full sm:w-auto sm:min-w-[280px] shrink-0">
+          <button
+            v-for="opt in LOGIN_METHOD_OPTIONS"
+            :key="opt.value"
             type="button"
-            size="sm"
-            :variant="settingsForm.temp_session_minutes === preset.minutes ? 'default' : 'outline'"
-            class="h-6 px-2 text-[11px] cursor-pointer"
-            @click="settingsForm.temp_session_minutes = preset.minutes"
+            class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
+            :class="
+              settingsForm.preferred_login_method === opt.value
+                ? 'bg-background text-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            :disabled="savingSettings || loadingSettings"
+            @click="handleSelectPreferredLoginMethod(opt.value)"
           >
-            {{ preset.label }}
+            <component :is="opt.icon" class="size-3 shrink-0" />
+            <span class="truncate">{{ opt.label }}</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-border/60 space-y-2.5">
+        <div
+          v-if="!settingsForm.tg_bot_configured"
+          class="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground"
+        >
+          <span class="flex items-center gap-1.5">
+            <ShieldAlert class="h-3.5 w-3.5 shrink-0 text-amber-500" />
+            <span>启用 Telegram 相关功能需先在「通知渠道」配置 Bot</span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-6 px-2 text-[11px] shrink-0 cursor-pointer"
+            @click="emit('goNotifyTab')"
+          >
+            前往配置
           </Button>
         </div>
+
+        <div class="divide-y divide-border/60">
+          <!-- Telegram 审批登录 -->
+          <div class="flex items-center justify-between py-2.5 first:pt-0 gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-medium text-foreground">Telegram 数字审批登录</span>
+                <Badge :variant="settingsForm.tg_bot_configured ? 'secondary' : 'outline'" class="text-[10px] px-1.5 py-0">
+                  {{ settingsForm.tg_bot_configured ? 'Bot 就绪' : '未配置' }}
+                </Badge>
+              </div>
+              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+                新设备仅输用户名，在 Telegram 点击匹配数字放行
+              </p>
+            </div>
+            <Switch
+              :checked="settingsForm.tg_login_enabled"
+              :disabled="savingSettings || loadingSettings"
+              @update:checked="handleToggleTgLogin"
+            />
+          </div>
+
+          <!-- Telegram 双向指令 -->
+          <div class="flex items-center justify-between py-2.5 gap-2">
+            <div class="min-w-0">
+              <span class="text-xs font-medium text-foreground">Telegram 双向随手记</span>
+              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+                向 Bot 发链接存书签，发 /note /todo /clip 快捷同步
+              </p>
+            </div>
+            <Switch
+              :checked="settingsForm.tg_bot_commands_enabled"
+              :disabled="savingSettings || loadingSettings"
+              @update:checked="handleToggleTgBotCommands"
+            />
+          </div>
+
+          <!-- 新设备登录告警 -->
+          <div class="flex items-center justify-between py-2.5 gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-medium text-foreground">新设备登录告警</span>
+                <Badge :variant="settingsForm.notify_any_configured ? 'secondary' : 'outline'" class="text-[10px] px-1.5 py-0">
+                  {{ settingsForm.notify_any_configured ? '通知就绪' : '未配置' }}
+                </Badge>
+              </div>
+              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+                任意设备登录成功时自动推送设备信息与 IP
+              </p>
+            </div>
+            <Switch
+              :checked="settingsForm.login_alert_enabled"
+              :disabled="savingSettings || loadingSettings"
+              @update:checked="handleToggleLoginAlert"
+            />
+          </div>
+
+          <!-- 临时会话时长 -->
+          <div class="pt-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <Clock class="h-3.5 w-3.5 text-muted-foreground" />
+                <span class="text-xs font-medium text-foreground">临时会话有效期</span>
+                <span class="text-[11px] text-muted-foreground">({{ formatDurationLabel(settingsForm.temp_session_minutes) }})</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <Input
+                  v-model.number="settingsForm.temp_session_minutes"
+                  type="number"
+                  min="5"
+                  max="10080"
+                  class="h-7 w-20 text-xs font-mono bg-background"
+                />
+                <span class="text-[11px] text-muted-foreground">分钟</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                  :disabled="savingSettings"
+                  @click="saveSecuritySettings"
+                >
+                  <Loader2 v-if="savingSettings" class="h-3 w-3 animate-spin" />
+                  <Check v-else class="h-3 w-3" />
+                  <span>保存</span>
+                </Button>
+              </div>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <Button
+                v-for="preset in TEMP_DURATION_PRESETS"
+                :key="preset.minutes"
+                type="button"
+                size="sm"
+                :variant="settingsForm.temp_session_minutes === preset.minutes ? 'default' : 'outline'"
+                class="h-6 px-2 text-[11px] cursor-pointer"
+                @click="settingsForm.temp_session_minutes = preset.minutes"
+              >
+                {{ preset.label }}
+              </Button>
+            </div>
+          </div>
+        </div>
       </div>
     </div>
 
-    <Separator />
+    <div class="border-t border-border/60" />
 
-    <!-- 4. 已登录设备管理与独立踢下线 -->
-    <div class="space-y-2.5">
+    <!-- 3. 已登录设备管理 -->
+    <div class="space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
-          <Monitor class="size-4 text-primary" />
+          <Monitor class="size-3.5 text-primary" />
           <h3 class="text-xs font-semibold text-foreground m-0">已登录设备</h3>
           <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
             {{ sessions.length }} 台在线
@@ -552,11 +525,11 @@ onMounted(() => {
         正在加载在线设备...
       </div>
 
-      <div v-else-if="sessions.length === 0" class="py-4 text-center text-xs text-muted-foreground rounded-lg border border-dashed border-border">
-        暂无独立会话记录（重新登录后自动纳入设备管理）
+      <div v-else-if="sessions.length === 0" class="py-4 text-center text-xs text-muted-foreground">
+        暂无独立会话记录
       </div>
 
-      <div v-else class="divide-y divide-border/60 rounded-lg border border-border/70 bg-card overflow-hidden">
+      <div v-else class="divide-y divide-border/60 rounded-lg border border-border/60 bg-background/60 overflow-hidden">
         <div
           v-for="sess in sessions"
           :key="sess.id"
@@ -602,13 +575,13 @@ onMounted(() => {
       </div>
     </div>
 
-    <Separator />
+    <div class="border-t border-border/60" />
 
-    <!-- 5. 安全审计日志（保留最近 200 条） -->
-    <div class="space-y-2.5">
+    <!-- 4. 安全审计日志 -->
+    <div class="space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
-          <History class="size-4 text-primary" />
+          <History class="size-3.5 text-primary" />
           <h3 class="text-xs font-semibold text-foreground m-0">安全审计日志</h3>
           <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
             最近 {{ auditLogs.length }} 条
@@ -638,11 +611,11 @@ onMounted(() => {
         </div>
       </div>
 
-      <div v-if="auditLogs.length === 0" class="py-4 text-center text-xs text-muted-foreground rounded-lg border border-dashed border-border">
+      <div v-if="auditLogs.length === 0" class="py-4 text-center text-xs text-muted-foreground">
         暂无安全审计记录
       </div>
 
-      <div v-else class="divide-y divide-border/60 rounded-lg border border-border/70 bg-card max-h-64 overflow-y-auto scrollbar-none">
+      <div v-else class="divide-y divide-border/60 rounded-lg border border-border/60 bg-background/60 max-h-60 overflow-y-auto scrollbar-none">
         <div
           v-for="log in auditLogs"
           :key="log.id"

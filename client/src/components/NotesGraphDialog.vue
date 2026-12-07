@@ -8,7 +8,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
-import { Network, ZoomIn, ZoomOut, RotateCcw } from 'lucide-vue-next';
+import { Badge } from '@/components/ui/badge';
+import { Network, ZoomIn, ZoomOut, RotateCcw, Search, ExternalLink, X } from 'lucide-vue-next';
 
 interface GraphNoteInput {
   id: number;
@@ -21,7 +22,9 @@ interface GraphNoteInput {
 interface GraphNode {
   id: number;
   title: string;
+  tags: string[];
   degree: number;
+  wikiDegree: number;
   x: number;
   y: number;
   isEncrypted: boolean;
@@ -45,7 +48,10 @@ const emit = defineEmits<{
 }>();
 
 const showTagEdges = ref(true);
+const hideIsolated = ref(false);
+const searchQuery = ref('');
 const hoveredNodeId = ref<number | null>(null);
+const selectedNodeId = ref<number | null>(null);
 const zoom = ref(1);
 const panX = ref(0);
 const panY = ref(0);
@@ -53,13 +59,20 @@ let isPanning = false;
 let panStartX = 0;
 let panStartY = 0;
 
-const WIDTH = 760;
-const HEIGHT = 480;
+const WIDTH = 960;
+const HEIGHT = 560;
 
-const graphData = computed<{ nodes: GraphNode[]; edges: GraphEdge[]; wikiEdgeCount: number; isolatedCount: number }>(() => {
-  const list = (props.notes || []).slice(0, 140);
+const graphData = computed<{
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  wikiEdgeCount: number;
+  tagEdgeCount: number;
+  isolatedCount: number;
+  totalNotes: number;
+}>(() => {
+  const list = (props.notes || []).slice(0, 150);
   if (list.length === 0) {
-    return { nodes: [], edges: [], wikiEdgeCount: 0, isolatedCount: 0 };
+    return { nodes: [], edges: [], wikiEdgeCount: 0, tagEdgeCount: 0, isolatedCount: 0, totalNotes: 0 };
   }
 
   const titleToId = new Map<string, number>();
@@ -70,6 +83,7 @@ const graphData = computed<{ nodes: GraphNode[]; edges: GraphEdge[]; wikiEdgeCou
 
   const edgeMap = new Map<string, GraphEdge>();
   let wikiEdgeCount = 0;
+  let tagEdgeCount = 0;
 
   // 1. 解析 [[双链]] 强连接
   for (const n of list) {
@@ -91,7 +105,7 @@ const graphData = computed<{ nodes: GraphNode[]; edges: GraphEdge[]; wikiEdgeCou
     }
   }
 
-  // 2. 可选：同标签弱连接（每个标签最多串联前 12 篇，避免满屏蜘蛛网）
+  // 2. 同标签关联（星型串联避免蜘蛛网）
   if (showTagEdges.value) {
     const tagGroups = new Map<string, number[]>();
     for (const n of list) {
@@ -105,7 +119,7 @@ const graphData = computed<{ nodes: GraphNode[]; edges: GraphEdge[]; wikiEdgeCou
     }
     for (const [tag, ids] of tagGroups.entries()) {
       if (ids.length < 2) continue;
-      const capped = ids.slice(0, 12);
+      const capped = ids.slice(0, 10);
       const hub = capped[0];
       for (let i = 1; i < capped.length; i++) {
         const a = Math.min(hub, capped[i]);
@@ -113,90 +127,128 @@ const graphData = computed<{ nodes: GraphNode[]; edges: GraphEdge[]; wikiEdgeCou
         const key = `${a}-${b}`;
         if (!edgeMap.has(key)) {
           edgeMap.set(key, { source: hub, target: capped[i], kind: 'tag', label: `#${tag}` });
+          tagEdgeCount++;
         }
       }
     }
   }
 
-  const edges = Array.from(edgeMap.values());
+  const allEdges = Array.from(edgeMap.values());
   const degreeMap = new Map<number, number>();
-  for (const e of edges) {
+  const wikiDegreeMap = new Map<number, number>();
+  for (const e of allEdges) {
     degreeMap.set(e.source, (degreeMap.get(e.source) || 0) + 1);
     degreeMap.set(e.target, (degreeMap.get(e.target) || 0) + 1);
+    if (e.kind === 'wikilink') {
+      wikiDegreeMap.set(e.source, (wikiDegreeMap.get(e.source) || 0) + 1);
+      wikiDegreeMap.set(e.target, (wikiDegreeMap.get(e.target) || 0) + 1);
+    }
   }
 
-  // 初始环形分布 + 轻量级力导向迭代（90 次，纯数学无外部依赖）
+  const isolatedCount = list.filter((n) => (degreeMap.get(n.id) || 0) === 0).length;
+  const visibleList = hideIsolated.value
+    ? list.filter((n) => (degreeMap.get(n.id) || 0) > 0)
+    : list;
+
+  if (visibleList.length === 0) {
+    return { nodes: [], edges: [], wikiEdgeCount, tagEdgeCount, isolatedCount, totalNotes: list.length };
+  }
+
+  const visibleIdSet = new Set(visibleList.map((n) => n.id));
+  const edges = allEdges.filter((e) => visibleIdSet.has(e.source) && visibleIdSet.has(e.target));
+
+  // 分区初始布局：有连接的节点聚在中心，孤立节点均匀排列在外环，大幅提升清晰度
   const cx = WIDTH / 2;
   const cy = HEIGHT / 2;
-  const initRadius = Math.min(WIDTH, HEIGHT) * 0.36;
-  const nodes: GraphNode[] = list.map((n, idx) => {
-    const angle = (idx / list.length) * Math.PI * 2;
-    const r = initRadius * (0.65 + ((idx * 37) % 35) / 100);
-    return {
+  const connected = visibleList.filter((n) => (degreeMap.get(n.id) || 0) > 0);
+  const isolated = visibleList.filter((n) => (degreeMap.get(n.id) || 0) === 0);
+
+  const nodes: GraphNode[] = [];
+  connected.forEach((n, idx) => {
+    const angle = (idx / Math.max(1, connected.length)) * Math.PI * 2;
+    const r = Math.min(WIDTH, HEIGHT) * (connected.length <= 6 ? 0.22 : 0.30);
+    nodes.push({
       id: n.id,
       title: n.title || '未命名笔记',
+      tags: Array.isArray(n.tags) ? n.tags : [],
       degree: degreeMap.get(n.id) || 0,
+      wikiDegree: wikiDegreeMap.get(n.id) || 0,
       x: cx + Math.cos(angle) * r,
       y: cy + Math.sin(angle) * r,
       isEncrypted: Boolean(n.is_encrypted),
-    };
+    });
   });
 
-  const nodeById = new Map<number, GraphNode>(nodes.map((n) => [n.id, n]));
-  const vx = new Float64Array(nodes.length);
-  const vy = new Float64Array(nodes.length);
-  const idxById = new Map<number, number>(nodes.map((n, i) => [n.id, i]));
+  // 孤立节点整齐排布在外圈，不遮挡中心关联图
+  isolated.forEach((n, idx) => {
+    const angle = (idx / Math.max(1, isolated.length)) * Math.PI * 2 - Math.PI / 2;
+    const rx = connected.length > 0 ? WIDTH * 0.43 : WIDTH * 0.36;
+    const ry = connected.length > 0 ? HEIGHT * 0.42 : HEIGHT * 0.35;
+    nodes.push({
+      id: n.id,
+      title: n.title || '未命名笔记',
+      tags: Array.isArray(n.tags) ? n.tags : [],
+      degree: 0,
+      wikiDegree: 0,
+      x: cx + Math.cos(angle) * rx,
+      y: cy + Math.sin(angle) * ry,
+      isEncrypted: Boolean(n.is_encrypted),
+    });
+  });
 
-  const kRepel = 2200;
-  const kSpring = 0.045;
-  const kCenter = 0.015;
+  // 对有连接的节点执行更宽松的力导向布局 + 防重叠最小距离约束
+  const connectedNodes = nodes.filter((n) => n.degree > 0);
+  if (connectedNodes.length > 1) {
+    const vx = new Float64Array(connectedNodes.length);
+    const vy = new Float64Array(connectedNodes.length);
+    const idxById = new Map<number, number>(connectedNodes.map((n, i) => [n.id, i]));
 
-  for (let iter = 0; iter < 85; iter++) {
-    // 排斥力
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const dx = nodes[i].x - nodes[j].x;
-        const dy = nodes[i].y - nodes[j].y;
-        const distSq = dx * dx + dy * dy + 25;
-        const dist = Math.sqrt(distSq);
-        const force = kRepel / distSq;
-        const fx = (dx / dist) * force;
-        const fy = (dy / dist) * force;
+    const kRepel = 4600;
+    const kSpring = 0.04;
+    const kCenter = 0.012;
+
+    for (let iter = 0; iter < 110; iter++) {
+      for (let i = 0; i < connectedNodes.length; i++) {
+        for (let j = i + 1; j < connectedNodes.length; j++) {
+          const dx = connectedNodes[i].x - connectedNodes[j].x;
+          const dy = connectedNodes[i].y - connectedNodes[j].y;
+          const distSq = dx * dx + dy * dy + 64;
+          const dist = Math.sqrt(distSq);
+          const force = kRepel / distSq;
+          const fx = (dx / dist) * force;
+          const fy = (dy / dist) * force;
+          vx[i] += fx;
+          vy[i] += fy;
+          vx[j] -= fx;
+          vy[j] -= fy;
+        }
+      }
+      for (const e of edges) {
+        const i = idxById.get(e.source);
+        const j = idxById.get(e.target);
+        if (i === undefined || j === undefined) continue;
+        const dx = connectedNodes[j].x - connectedNodes[i].x;
+        const dy = connectedNodes[j].y - connectedNodes[i].y;
+        const dist = Math.sqrt(dx * dx + dy * dy) || 1;
+        const targetLen = e.kind === 'wikilink' ? 115 : 150;
+        const diff = (dist - targetLen) * kSpring;
+        const fx = (dx / dist) * diff;
+        const fy = (dy / dist) * diff;
         vx[i] += fx;
         vy[i] += fy;
         vx[j] -= fx;
         vy[j] -= fy;
       }
-    }
-    // 弹簧引力
-    for (const e of edges) {
-      const i = idxById.get(e.source);
-      const j = idxById.get(e.target);
-      if (i === undefined || j === undefined) continue;
-      const dx = nodes[j].x - nodes[i].x;
-      const dy = nodes[j].y - nodes[i].y;
-      const dist = Math.sqrt(dx * dx + dy * dy) || 1;
-      const targetLen = e.kind === 'wikilink' ? 78 : 115;
-      const diff = (dist - targetLen) * kSpring;
-      const fx = (dx / dist) * diff;
-      const fy = (dy / dist) * diff;
-      vx[i] += fx;
-      vy[i] += fy;
-      vx[j] -= fx;
-      vy[j] -= fy;
-    }
-    // 向心力 + 阻尼更新
-    for (let i = 0; i < nodes.length; i++) {
-      vx[i] = (vx[i] + (cx - nodes[i].x) * kCenter) * 0.78;
-      vy[i] = (vy[i] + (cy - nodes[i].y) * kCenter) * 0.78;
-      nodes[i].x = Math.max(36, Math.min(WIDTH - 36, nodes[i].x + vx[i]));
-      nodes[i].y = Math.max(36, Math.min(HEIGHT - 36, nodes[i].y + vy[i]));
+      for (let i = 0; i < connectedNodes.length; i++) {
+        vx[i] = (vx[i] + (cx - connectedNodes[i].x) * kCenter) * 0.78;
+        vy[i] = (vy[i] + (cy - connectedNodes[i].y) * kCenter) * 0.78;
+        connectedNodes[i].x = Math.max(90, Math.min(WIDTH - 90, connectedNodes[i].x + vx[i]));
+        connectedNodes[i].y = Math.max(60, Math.min(HEIGHT - 70, connectedNodes[i].y + vy[i]));
+      }
     }
   }
 
-  const isolatedCount = nodes.filter((n) => n.degree === 0).length;
-  void nodeById;
-  return { nodes, edges, wikiEdgeCount, isolatedCount };
+  return { nodes, edges, wikiEdgeCount, tagEdgeCount, isolatedCount, totalNotes: list.length };
 });
 
 const nodeLookup = computed(() => {
@@ -205,19 +257,68 @@ const nodeLookup = computed(() => {
   return m;
 });
 
+const activeFocusId = computed(() => hoveredNodeId.value ?? selectedNodeId.value);
+
+const searchMatchedIds = computed<Set<number>>(() => {
+  const kw = searchQuery.value.trim().toLowerCase();
+  if (!kw) return new Set();
+  const out = new Set<number>();
+  for (const n of graphData.value.nodes) {
+    if (n.title.toLowerCase().includes(kw) || n.tags.some((t) => t.toLowerCase().includes(kw))) {
+      out.add(n.id);
+    }
+  }
+  return out;
+});
+
 const neighborSet = computed(() => {
   const set = new Set<number>();
-  if (hoveredNodeId.value === null) return set;
-  set.add(hoveredNodeId.value);
+  const targetId = activeFocusId.value;
+  if (targetId === null) return set;
+  set.add(targetId);
   for (const e of graphData.value.edges) {
-    if (e.source === hoveredNodeId.value) set.add(e.target);
-    if (e.target === hoveredNodeId.value) set.add(e.source);
+    if (e.source === targetId) set.add(e.target);
+    if (e.target === targetId) set.add(e.source);
   }
   return set;
 });
 
+const selectedNodeDetail = computed(() => {
+  if (selectedNodeId.value === null) return null;
+  const node = nodeLookup.value.get(selectedNodeId.value);
+  if (!node) return null;
+  const neighbors: Array<{ id: number; title: string; kind: 'wikilink' | 'tag'; label?: string }> = [];
+  for (const e of graphData.value.edges) {
+    if (e.source === node.id || e.target === node.id) {
+      const otherId = e.source === node.id ? e.target : e.source;
+      const other = nodeLookup.value.get(otherId);
+      if (other) neighbors.push({ id: other.id, title: other.title, kind: e.kind, label: e.label });
+    }
+  }
+  return { node, neighbors };
+});
+
 function nodeRadius(degree: number): number {
-  return Math.min(14, 5.5 + Math.sqrt(degree) * 2.5);
+  return Math.min(15, 6.5 + Math.sqrt(degree) * 2.6);
+}
+
+function shortLabel(title: string): string {
+  return title.length > 12 ? title.slice(0, 12) + '…' : title;
+}
+
+function pillWidth(title: string): number {
+  const s = shortLabel(title);
+  let width = 14;
+  for (const ch of s) {
+    width += ch.charCodeAt(0) > 255 ? 10.5 : 6.2;
+  }
+  return Math.min(156, Math.max(46, Math.round(width)));
+}
+
+function isNodeHighlighted(nodeId: number): boolean {
+  if (searchMatchedIds.value.size > 0) return searchMatchedIds.value.has(nodeId);
+  if (activeFocusId.value !== null) return neighborSet.value.has(nodeId);
+  return true;
 }
 
 function resetView() {
@@ -245,11 +346,19 @@ function onSvgMouseUp() {
 
 function onWheel(e: WheelEvent) {
   e.preventDefault();
-  const delta = e.deltaY < 0 ? 0.12 : -0.12;
-  zoom.value = Math.min(2.4, Math.max(0.5, Number((zoom.value + delta).toFixed(2))));
+  const delta = e.deltaY < 0 ? 0.14 : -0.14;
+  zoom.value = Math.min(2.6, Math.max(0.45, Number((zoom.value + delta).toFixed(2))));
 }
 
-function handleClickNode(nodeId: number) {
+function handleSelectNode(nodeId: number) {
+  if (selectedNodeId.value === nodeId) {
+    openNote(nodeId);
+  } else {
+    selectedNodeId.value = nodeId;
+  }
+}
+
+function openNote(nodeId: number) {
   emit('selectNote', nodeId);
   emit('update:open', false);
 }
@@ -259,6 +368,8 @@ watch(
   (val) => {
     if (val) {
       hoveredNodeId.value = null;
+      selectedNodeId.value = null;
+      searchQuery.value = '';
       resetView();
     }
   }
@@ -267,27 +378,54 @@ watch(
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[820px] p-0 gap-0 overflow-hidden flex flex-col">
-      <DialogHeader class="px-5 py-3.5 border-b border-border shrink-0">
-        <div class="flex items-center justify-between gap-2 pr-7 flex-wrap">
-          <div class="flex items-center gap-2 min-w-0">
+    <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[920px] p-0 gap-0 overflow-hidden flex flex-col max-h-[90vh]">
+      <DialogHeader class="px-4 sm:px-5 pt-4 pb-3 border-b border-border shrink-0 space-y-2.5">
+        <div class="pr-8">
+          <DialogTitle class="text-sm font-semibold flex items-center gap-2">
             <Network class="size-4 text-primary shrink-0" />
-            <div>
-              <DialogTitle class="text-sm font-semibold">笔记知识图谱</DialogTitle>
-              <DialogDescription class="text-[11px] text-muted-foreground mt-0.5">
-                共 {{ graphData.nodes.length }} 篇笔记 · {{ graphData.wikiEdgeCount }} 条 [[双链]] · {{ graphData.isolatedCount }} 篇孤岛笔记（点击节点直达）
-              </DialogDescription>
+            <span>笔记知识图谱</span>
+          </DialogTitle>
+          <DialogDescription class="text-[11px] text-muted-foreground mt-0.5">
+            {{ graphData.totalNotes }} 篇笔记 · {{ graphData.wikiEdgeCount }} 条双链 · {{ graphData.tagEdgeCount }} 条标签关联
+          </DialogDescription>
+        </div>
+
+        <!-- 清晰独立的第二行工具栏（搜索、过滤开关与缩放控制） -->
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex items-center">
+              <Search class="size-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
+              <input
+                v-model="searchQuery"
+                type="text"
+                placeholder="定位笔记或标签..."
+                class="h-7 w-40 sm:w-48 pl-8 pr-6 rounded-md border border-border/70 bg-muted/40 focus:bg-background text-xs outline-none"
+              />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="absolute right-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="searchQuery = ''"
+              >
+                <X class="size-3" />
+              </button>
             </div>
-          </div>
-          <div class="flex items-center gap-1.5">
-            <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground mr-2 cursor-pointer select-none">
-              <input v-model="showTagEdges" type="checkbox" class="rounded" />
-              <span>显示同标签关联</span>
+
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none">
+              <input v-model="showTagEdges" type="checkbox" class="rounded accent-primary cursor-pointer" />
+              <span>同标签关联</span>
             </label>
-            <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="放大" @click="zoom = Math.min(2.4, Number((zoom + 0.2).toFixed(2)))">
+            <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none">
+              <input v-model="hideIsolated" type="checkbox" class="rounded accent-primary cursor-pointer" />
+              <span>隐藏孤立笔记 ({{ graphData.isolatedCount }})</span>
+            </label>
+          </div>
+
+          <div class="flex items-center gap-1">
+            <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="放大" @click="zoom = Math.min(2.6, Number((zoom + 0.2).toFixed(2)))">
               <ZoomIn class="size-3.5" />
             </Button>
-            <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="缩小" @click="zoom = Math.max(0.5, Number((zoom - 0.2).toFixed(2)))">
+            <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="缩小" @click="zoom = Math.max(0.45, Number((zoom - 0.2).toFixed(2)))">
               <ZoomOut class="size-3.5" />
             </Button>
             <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="重置视图" @click="resetView">
@@ -297,13 +435,16 @@ watch(
         </div>
       </DialogHeader>
 
-      <div class="relative bg-muted/20 overflow-hidden select-none" style="height: 480px;">
+      <div class="relative bg-muted/20 overflow-hidden select-none h-[58vh] sm:h-[520px]">
         <div
           v-if="graphData.nodes.length === 0"
-          class="h-full flex flex-col items-center justify-center text-muted-foreground text-xs"
+          class="h-full flex flex-col items-center justify-center text-muted-foreground text-xs px-6 text-center space-y-1.5"
         >
-          <Network class="size-8 mb-2 opacity-40" />
-          <p class="m-0">暂无笔记可生成知识图谱，试试在笔记中使用 [[笔记标题]] 建立双链</p>
+          <Network class="size-8 opacity-40" />
+          <p class="m-0 font-medium text-foreground/80">
+            {{ hideIsolated && graphData.totalNotes > 0 ? '当前没有已建立关联的笔记' : '暂无笔记可生成知识图谱' }}
+          </p>
+          <p class="m-0 text-[11px]">在正文中使用 <code class="px-1 rounded bg-muted">[[笔记标题]]</code> 建立双链，或为相关笔记添加相同标签即可连线成图</p>
         </div>
 
         <svg
@@ -315,73 +456,135 @@ watch(
           @mouseup="onSvgMouseUp"
           @mouseleave="onSvgMouseUp"
           @wheel="onWheel"
+          @click.self="selectedNodeId = null"
         >
           <g :transform="`translate(${panX}, ${panY}) scale(${zoom})`" style="transform-origin: center;">
-            <!-- 连线 -->
-            <line
-              v-for="(edge, idx) in graphData.edges"
-              :key="`e-${idx}`"
-              :x1="nodeLookup.get(edge.source)?.x || 0"
-              :y1="nodeLookup.get(edge.source)?.y || 0"
-              :x2="nodeLookup.get(edge.target)?.x || 0"
-              :y2="nodeLookup.get(edge.target)?.y || 0"
-              :stroke="edge.kind === 'wikilink' ? 'currentColor' : 'currentColor'"
-              :stroke-dasharray="edge.kind === 'tag' ? '3 3' : undefined"
-              :stroke-width="edge.kind === 'wikilink' ? 1.5 : 1"
-              :class="
-                hoveredNodeId !== null && (edge.source === hoveredNodeId || edge.target === hoveredNodeId)
-                  ? 'text-primary opacity-90'
-                  : hoveredNodeId !== null
-                    ? 'text-muted-foreground opacity-15'
+            <!-- 连线层 -->
+            <g>
+              <line
+                v-for="(edge, idx) in graphData.edges"
+                :key="`e-${idx}`"
+                :x1="nodeLookup.get(edge.source)?.x || 0"
+                :y1="nodeLookup.get(edge.source)?.y || 0"
+                :x2="nodeLookup.get(edge.target)?.x || 0"
+                :y2="nodeLookup.get(edge.target)?.y || 0"
+                stroke="currentColor"
+                :stroke-dasharray="edge.kind === 'tag' ? '4 4' : undefined"
+                :stroke-width="
+                  activeFocusId !== null && (edge.source === activeFocusId || edge.target === activeFocusId)
+                    ? 2.2
                     : edge.kind === 'wikilink'
-                      ? 'text-primary/50'
-                      : 'text-muted-foreground/30'
-              "
-            />
+                      ? 1.7
+                      : 1.1
+                "
+                :class="
+                  activeFocusId !== null && (edge.source === activeFocusId || edge.target === activeFocusId)
+                    ? edge.kind === 'wikilink'
+                      ? 'text-primary opacity-95'
+                      : 'text-sky-500 opacity-90'
+                    : activeFocusId !== null
+                      ? 'text-muted-foreground opacity-10'
+                      : edge.kind === 'wikilink'
+                        ? 'text-primary/65'
+                        : 'text-muted-foreground/35'
+                "
+              />
+            </g>
 
-            <!-- 节点 -->
+            <!-- 节点 + 清晰防遮挡标签胶囊层 -->
             <g
               v-for="node in graphData.nodes"
               :key="node.id"
               :data-node-id="node.id"
               :transform="`translate(${node.x}, ${node.y})`"
               class="cursor-pointer transition-opacity duration-150"
-              :style="{
-                opacity: hoveredNodeId === null || neighborSet.has(node.id) ? 1 : 0.22,
-              }"
+              :style="{ opacity: isNodeHighlighted(node.id) ? 1 : 0.16 }"
               @mouseenter="hoveredNodeId = node.id"
               @mouseleave="hoveredNodeId = null"
-              @click="handleClickNode(node.id)"
+              @click.stop="handleSelectNode(node.id)"
+              @dblclick.stop="openNote(node.id)"
             >
+              <!-- 选中外圈光环 -->
+              <circle
+                v-if="selectedNodeId === node.id || hoveredNodeId === node.id || searchMatchedIds.has(node.id)"
+                :r="nodeRadius(node.degree) + 4.5"
+                class="fill-primary/15 stroke-primary/60"
+                stroke-width="1.2"
+              />
               <circle
                 :r="nodeRadius(node.degree)"
                 :class="
-                  hoveredNodeId === node.id
+                  selectedNodeId === node.id || hoveredNodeId === node.id
                     ? 'fill-primary stroke-background stroke-2'
                     : node.isEncrypted
-                      ? 'fill-amber-500/80 stroke-background stroke-1'
-                      : node.degree > 0
-                        ? 'fill-primary/80 stroke-background stroke-1'
-                        : 'fill-muted-foreground/55 stroke-background stroke-1'
+                      ? 'fill-amber-500 stroke-background stroke-[1.5]'
+                      : node.wikiDegree > 0
+                        ? 'fill-primary stroke-background stroke-[1.5]'
+                        : node.degree > 0
+                          ? 'fill-sky-500 stroke-background stroke-[1.5]'
+                          : 'fill-muted-foreground/60 stroke-background stroke-[1.5]'
                 "
               />
+              <!-- 带背景胶囊的文字，彻底解决与连线重叠看不清的问题 -->
+              <rect
+                :x="-pillWidth(node.title) / 2"
+                :y="nodeRadius(node.degree) + 5"
+                :width="pillWidth(node.title)"
+                height="18"
+                rx="5"
+                class="fill-background/90 stroke-border/70 pointer-events-none"
+                stroke-width="0.8"
+              />
               <text
-                :y="nodeRadius(node.degree) + 12"
+                :y="nodeRadius(node.degree) + 17.5"
                 text-anchor="middle"
                 class="fill-foreground text-[10px] pointer-events-none"
-                :class="hoveredNodeId === node.id ? 'font-semibold' : 'opacity-80'"
+                :class="selectedNodeId === node.id || hoveredNodeId === node.id ? 'font-semibold' : 'font-normal'"
               >
-                {{ node.title.length > 14 ? node.title.slice(0, 14) + '…' : node.title }}
+                {{ shortLabel(node.title) }}
               </text>
             </g>
           </g>
         </svg>
 
         <!-- 左下角图例 -->
-        <div class="absolute bottom-2.5 left-3 flex items-center gap-3 text-[10px] text-muted-foreground bg-background/85 backdrop-blur px-2.5 py-1 rounded-md border border-border/60">
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-0.5 bg-primary/70" /> [[双链]]</span>
-          <span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-0.5 border-t border-dashed border-muted-foreground" /> 同标签</span>
-          <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-amber-500/80" /> 加密笔记</span>
+        <div class="absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground bg-background/90 backdrop-blur px-2.5 py-1.5 rounded-lg border border-border/70 shadow-xs">
+          <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-primary" /> 双链核心</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-sky-500" /> 标签关联</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-amber-500" /> 加密笔记</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block w-3 h-0.5 bg-primary" /> [[双链]]</span>
+          <span class="inline-flex items-center gap-1"><span class="inline-block w-3 border-t border-dashed border-muted-foreground" /> 同标签</span>
+        </div>
+
+        <!-- 选中节点详情浮条（单击节点展示关系与直达按钮） -->
+        <div
+          v-if="selectedNodeDetail"
+          class="absolute bottom-2.5 right-3 left-3 sm:left-auto sm:max-w-sm rounded-lg border border-border bg-background/95 backdrop-blur p-3 shadow-md space-y-2 text-xs"
+        >
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="font-semibold text-foreground truncate">{{ selectedNodeDetail.node.title }}</div>
+              <div class="text-[11px] text-muted-foreground mt-0.5">
+                关联 {{ selectedNodeDetail.neighbors.length }} 篇笔记
+                <span v-if="selectedNodeDetail.node.tags.length"> · {{ selectedNodeDetail.node.tags.map((t) => `#${t}`).join(' ') }}</span>
+              </div>
+            </div>
+            <Button size="sm" class="h-7 px-2.5 text-[11px] gap-1 shrink-0 cursor-pointer" @click="openNote(selectedNodeDetail.node.id)">
+              <ExternalLink class="size-3" />
+              <span>打开</span>
+            </Button>
+          </div>
+          <div v-if="selectedNodeDetail.neighbors.length > 0" class="flex flex-wrap gap-1 pt-1 border-t border-border/60">
+            <Badge
+              v-for="nb in selectedNodeDetail.neighbors.slice(0, 6)"
+              :key="nb.id"
+              variant="secondary"
+              class="text-[10px] h-5 px-1.5 cursor-pointer hover:bg-primary/15"
+              @click="selectedNodeId = nb.id"
+            >
+              {{ nb.kind === 'wikilink' ? '[[ ' + nb.title + ' ]]' : `${nb.title} (${nb.label})` }}
+            </Badge>
+          </div>
         </div>
       </div>
     </DialogContent>

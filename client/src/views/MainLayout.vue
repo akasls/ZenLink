@@ -13,11 +13,7 @@ import {
 import {
   Loader2,
   FolderOpen,
-  LayoutGrid,
-  Grid3x3,
-  List,
-  ChevronsDownUp,
-  ChevronsUpDown,
+  ArrowUp,
 } from 'lucide-vue-next';
 import type { BookmarkDensity } from '@/components/BookmarkCard.vue';
 
@@ -33,13 +29,14 @@ const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditB
 const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.vue'));
 const AdminPanel = defineAsyncComponent(() => import('@/components/AdminPanel.vue'));
 const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vue'));
+const SnippetsPanel = defineAsyncComponent(() => import('@/components/SnippetsPanel.vue'));
 const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
 const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
+const PublicImgbedPanel = defineAsyncComponent(() => import('@/components/PublicImgbedPanel.vue'));
+const OpenListPanel = defineAsyncComponent(() => import('@/components/OpenListPanel.vue'));
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
-const VaultDialog = defineAsyncComponent(() => import('@/components/VaultDialog.vue'));
-const SnippetsDialog = defineAsyncComponent(() => import('@/components/SnippetsDialog.vue'));
 
 const router = useRouter();
 const route = useRoute();
@@ -47,17 +44,25 @@ const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
-const showVaultDialog = ref(false);
-const showSnippetsDialog = ref(false);
 const pendingTargetView = ref<string>('');
 
-const currentView = ref<'home' | 'admin' | 'notes' | 'ai' | 'imgbed' | 'reminders' | 'clipboard'>(
+const currentView = ref<'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard'>(
   (route.meta.view as any) || 'home'
 );
-const visitedViews = reactive<{ notes: boolean; ai: boolean; imgbed: boolean; reminders: boolean; clipboard: boolean }>({
+const visitedViews = reactive<{
+  notes: boolean;
+  snippets: boolean;
+  ai: boolean;
+  imgbed: boolean;
+  openlist: boolean;
+  reminders: boolean;
+  clipboard: boolean;
+}>({
   notes: currentView.value === 'notes',
+  snippets: currentView.value === 'snippets',
   ai: currentView.value === 'ai',
   imgbed: currentView.value === 'imgbed',
+  openlist: currentView.value === 'openlist',
   reminders: currentView.value === 'reminders',
   clipboard: currentView.value === 'clipboard',
 });
@@ -78,15 +83,92 @@ async function onLoginSuccess(targetView?: string) {
 const viewScrollPositions: Record<string, number> = {
   home: 0,
   notes: 0,
+  snippets: 0,
   ai: 0,
   imgbed: 0,
+  openlist: 0,
   reminders: 0,
   clipboard: 0,
   admin: 0,
 };
 
+function canGuestAccessView(v: string): boolean {
+  if (v === 'home') return true;
+  if (v === 'imgbed' && siteStore.publicImgbedEnabled) return true;
+  if (v === 'openlist' && siteStore.openlistPublicEnabled) return true;
+  return false;
+}
+
+export type AdminTabKey = 'bookmarks' | 'notes' | 'imgbed' | 'drive' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+
+function normalizeAdminTab(raw: unknown): { tab: AdminTabKey; bookmarkSub?: 'list' | 'categories' } {
+  const s = String(raw || '').trim().toLowerCase();
+  switch (s) {
+    case 'categories':
+      return { tab: 'bookmarks', bookmarkSub: 'categories' };
+    case 'notes':
+    case 'note_categories':
+      return { tab: 'notes' };
+    case 'imgbed':
+      return { tab: 'imgbed' };
+    case 'drive':
+    case 'openlist':
+      return { tab: 'drive' };
+    case 'ai':
+      return { tab: 'ai' };
+    case 'notify':
+      return { tab: 'notify' };
+    case 'site':
+      return { tab: 'site' };
+    case 'security':
+      return { tab: 'security' };
+    case 'api':
+      return { tab: 'api' };
+    case 'logs':
+      return { tab: 'logs' };
+    case 'bookmarks':
+    default:
+      return { tab: 'bookmarks' };
+  }
+}
+
+const initialAdminRoute = normalizeAdminTab(route.params.tab);
+const selectedAdminTab = ref<AdminTabKey>(initialAdminRoute.tab);
+const selectedBookmarkSubTab = ref<'list' | 'categories'>(
+  route.query.sub === 'categories' || initialAdminRoute.bookmarkSub === 'categories' ? 'categories' : 'list'
+);
+
+function getAdminCanonicalQuery(tab: AdminTabKey): Record<string, string> {
+  if (tab === 'bookmarks' && selectedBookmarkSubTab.value === 'categories') {
+    return { sub: 'categories' };
+  }
+  return {};
+}
+
+function navigateAdminTab(tabRaw: string, sub?: string) {
+  const norm = normalizeAdminTab(tabRaw);
+  selectedAdminTab.value = norm.tab;
+  if (norm.tab === 'bookmarks') {
+    const targetSub = (sub === 'categories' || sub === 'list' ? sub : norm.bookmarkSub) || 'list';
+    selectedBookmarkSubTab.value = targetSub;
+  }
+  const targetPath = `/admin/${norm.tab}`;
+  const targetQuery = getAdminCanonicalQuery(norm.tab);
+  const needPush =
+    route.path !== targetPath ||
+    (route.query.sub || '') !== (targetQuery.sub || '');
+  if (!authStore.token) {
+    onOpenLogin('admin');
+    return;
+  }
+  currentView.value = 'admin';
+  if (needPush) {
+    router.push({ path: targetPath, query: targetQuery });
+  }
+}
+
 function onChangeAppView(v: string) {
-  if (v !== 'home' && !authStore.token) {
+  if (!authStore.token && !canGuestAccessView(v)) {
     onOpenLogin(v);
     return;
   }
@@ -94,18 +176,29 @@ function onChangeAppView(v: string) {
     viewScrollPositions[currentView.value] = window.scrollY;
   }
   if (v === 'notes') visitedViews.notes = true;
+  if (v === 'snippets') visitedViews.snippets = true;
   if (v === 'ai') visitedViews.ai = true;
   if (v === 'imgbed') visitedViews.imgbed = true;
+  if (v === 'openlist') visitedViews.openlist = true;
   if (v === 'reminders') visitedViews.reminders = true;
   if (v === 'clipboard') visitedViews.clipboard = true;
   currentView.value = v as any;
   selectedCategoryId.value = null;
+  if (v === 'admin') {
+    const targetPath = `/admin/${selectedAdminTab.value}`;
+    const targetQuery = getAdminCanonicalQuery(selectedAdminTab.value);
+    if (route.path !== targetPath || (route.query.sub || '') !== (targetQuery.sub || '')) {
+      router.push({ path: targetPath, query: targetQuery });
+    }
+    return;
+  }
   const routes: Record<string, string> = {
     home: '/',
-    admin: '/admin',
     notes: '/notes',
+    snippets: '/snippets',
     ai: '/ai',
     imgbed: '/imgbed',
+    openlist: '/drive',
     reminders: '/reminders',
     clipboard: '/clipboard',
   };
@@ -117,8 +210,10 @@ function onChangeAppView(v: string) {
 // 监听视图切换，独立隔离与恢复各模块的滚动位置，互不影响
 watch(currentView, (newView, oldView) => {
   if (newView === 'notes') visitedViews.notes = true;
+  if (newView === 'snippets') visitedViews.snippets = true;
   if (newView === 'ai') visitedViews.ai = true;
   if (newView === 'imgbed') visitedViews.imgbed = true;
+  if (newView === 'openlist') visitedViews.openlist = true;
   if (newView === 'reminders') visitedViews.reminders = true;
   if (newView === 'clipboard') visitedViews.clipboard = true;
   if (oldView && typeof window !== 'undefined') {
@@ -129,10 +224,13 @@ watch(currentView, (newView, oldView) => {
     return;
   }
   nextTick(() => {
+    activeInnerScrollEl = null;
     const targetY = viewScrollPositions[newView] ?? 0;
     window.scrollTo({ top: targetY, behavior: 'instant' });
+    updateBackToTopVisibility();
     requestAnimationFrame(() => {
       window.scrollTo({ top: targetY, behavior: 'instant' });
+      updateBackToTopVisibility();
     });
   });
 });
@@ -161,6 +259,12 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
     } else if (e.key === '6' && siteStore.enableClipboard) {
       e.preventDefault();
       onChangeAppView('clipboard');
+    } else if (e.key === '7' && siteStore.enableOpenlist) {
+      e.preventDefault();
+      onChangeAppView('openlist');
+    } else if (e.key === '8' && siteStore.enableSnippets) {
+      e.preventDefault();
+      onChangeAppView('snippets');
     } else if (e.key === ',') {
       e.preventDefault();
       onChangeAppView('admin');
@@ -168,16 +272,41 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
   }
 }
 
-// 监听路由同步视图状态 (若无登录 Token 则仅放行公开的 home 视图)
+// 监听路由同步视图与系统设置子页面状态 (刷新浏览器/前进后退精准保持所在页面)
+let settingsResolvedForGuest = false;
 watch(
-  () => route.meta.view,
-  (newView) => {
-    if (newView && newView !== 'home' && !authStore.token) {
+  [() => route.meta.view, () => route.params.tab, () => route.query.sub],
+  async ([newView, rawTab, rawSub]) => {
+    const viewName = (newView as string) || 'home';
+    if (viewName === 'admin') {
+      const norm = normalizeAdminTab(rawTab);
+      selectedAdminTab.value = norm.tab;
+      if (norm.tab === 'bookmarks') {
+        selectedBookmarkSubTab.value =
+          rawSub === 'categories' || norm.bookmarkSub === 'categories' ? 'categories' : 'list';
+      }
+    }
+    if (!authStore.token && !canGuestAccessView(viewName)) {
+      if ((viewName === 'imgbed' || viewName === 'openlist') && !settingsResolvedForGuest) {
+        settingsResolvedForGuest = true;
+        await siteStore.fetchSettings();
+        if (canGuestAccessView(viewName)) {
+          currentView.value = viewName as any;
+          return;
+        }
+      }
       currentView.value = 'home';
       router.replace('/');
-      onOpenLogin(newView as string);
+      onOpenLogin(viewName);
     } else {
-      currentView.value = (newView as any) || 'home';
+      currentView.value = viewName as any;
+      if (viewName === 'admin') {
+        const canonicalPath = `/admin/${selectedAdminTab.value}`;
+        const canonicalQuery = getAdminCanonicalQuery(selectedAdminTab.value);
+        if (route.path !== canonicalPath || (route.query.sub || '') !== (canonicalQuery.sub || '')) {
+          router.replace({ path: canonicalPath, query: canonicalQuery });
+        }
+      }
     }
   },
   { immediate: true }
@@ -190,78 +319,62 @@ const loading = ref(false);
 const activeSubCategory = ref<Record<number, number | null>>({});
 const selectedCategoryId = ref<number | null>(null);
 
-// 书签视图密度（舒适 / 紧凑 / 列表）与分类折叠状态本地持久化
-const bookmarkDensity = ref<BookmarkDensity>((() => {
-  if (typeof window === 'undefined') return 'comfortable';
-  const saved = localStorage.getItem('zenlink_bm_density');
-  return saved === 'compact' || saved === 'list' ? saved : 'comfortable';
-})());
-
-function setBookmarkDensity(mode: BookmarkDensity) {
-  bookmarkDensity.value = mode;
-  try {
-    localStorage.setItem('zenlink_bm_density', mode);
-  } catch {}
-}
-
-const collapsedCategoryIds = ref<Record<number, boolean>>((() => {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = localStorage.getItem('zenlink_collapsed_cats');
-    const arr = raw ? JSON.parse(raw) : [];
-    const map: Record<number, boolean> = {};
-    if (Array.isArray(arr)) {
-      for (const id of arr) {
-        const n = Number(id);
-        if (Number.isInteger(n) && n > 0) map[n] = true;
-      }
-    }
-    return map;
-  } catch {
-    return {};
-  }
-})());
-
-function persistCollapsedCategories() {
-  try {
-    const ids = Object.keys(collapsedCategoryIds.value)
-      .filter((k) => collapsedCategoryIds.value[Number(k)])
-      .map((k) => Number(k));
-    localStorage.setItem('zenlink_collapsed_cats', JSON.stringify(ids));
-  } catch {}
-}
-
-function toggleCategoryCollapse(catId: number) {
-  collapsedCategoryIds.value = {
-    ...collapsedCategoryIds.value,
-    [catId]: !collapsedCategoryIds.value[catId],
-  };
-  persistCollapsedCategories();
-}
-
-const allTopCategoriesCollapsed = computed(() =>
-  topCategories.value.length > 0 && topCategories.value.every((c) => !!collapsedCategoryIds.value[c.id])
-);
-
-function toggleAllCategoriesCollapse() {
-  const nextCollapsed = !allTopCategoriesCollapsed.value;
-  const nextMap: Record<number, boolean> = {};
-  if (nextCollapsed) {
-    for (const c of topCategories.value) nextMap[c.id] = true;
-  }
-  collapsedCategoryIds.value = nextMap;
-  persistCollapsedCategories();
-}
+// 书签视图密度由「系统设置 → 系统常规设置」统一配置
+const bookmarkDensity = computed<BookmarkDensity>(() => siteStore.bookmarkViewMode);
 
 const showAddDialog = ref(false);
 const showEditDialog = ref(false);
 const editingBookmark = ref<any>(null);
 
 const notesPanelRef = ref<any>(null);
+const snippetsPanelRef = ref<any>(null);
 const aiChatPanelRef = ref<any>(null);
 const imageHostPanelRef = ref<any>(null);
+const openListPanelRef = ref<any>(null);
 const remindersPanelRef = ref<any>(null);
 const clipboardPanelRef = ref<any>(null);
+const snippetData = ref<{
+  total: number;
+  categoryFilter: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other';
+  nextermFilter: 'all' | 'script' | 'snippet';
+  categoryCounts: Record<'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other', number>;
+  nextermScriptCount: number;
+  nextermSnippetCount: number;
+}>({
+  total: 0,
+  categoryFilter: 'all',
+  nextermFilter: 'all',
+  categoryCounts: { all: 0, command: 0, code: 0, prompt: 0, sql: 0, config: 0, other: 0 },
+  nextermScriptCount: 0,
+  nextermSnippetCount: 0,
+});
+const driveData = ref<{
+  configured: boolean;
+  path: string;
+  activeMountPath: string;
+  total: number;
+  provider: string;
+  canUpload?: boolean;
+  drives: Array<{
+    id: string;
+    mount_path: string;
+    name: string;
+    remark: string;
+    driver: string;
+    driver_label: string;
+    public_visible: boolean;
+    public_download: boolean;
+    public_upload: boolean;
+  }>;
+}>({
+  configured: true,
+  path: '/',
+  activeMountPath: '',
+  total: 0,
+  provider: '',
+  canUpload: false,
+  drives: [],
+});
 const clipboardData = ref<{
   total: number;
   textCount: number;
@@ -327,8 +440,6 @@ const aiData = ref<{
   selectedProjectId: null,
   isPrivateMode: false,
 });
-
-const selectedAdminTab = ref<'bookmarks' | 'categories' | 'note_categories' | 'imgbed' | 'notify' | 'ai' | 'security' | 'api' | 'logs' | 'site'>('bookmarks');
 
 function onNotesStateChange(state: any) {
   notesData.value = state;
@@ -475,7 +586,7 @@ async function loadBookmarks(showSpinner = false) {
 watch(
   () => authStore.isLoggedIn,
   (isLogged) => {
-    if (!isLogged && currentView.value !== 'home') {
+    if (!isLogged && !canGuestAccessView(currentView.value)) {
       currentView.value = 'home';
       router.push('/');
     }
@@ -485,10 +596,6 @@ watch(
 
 function onSelectTopCategory(id: number) {
   selectedCategoryId.value = id;
-  if (collapsedCategoryIds.value[id]) {
-    collapsedCategoryIds.value = { ...collapsedCategoryIds.value, [id]: false };
-    persistCollapsedCategories();
-  }
   if (currentView.value !== 'home') {
     skipNextScrollRestore = true;
     currentView.value = 'home';
@@ -507,10 +614,6 @@ function onSelectTopCategory(id: number) {
 function onSelectSubCategory(topId: number, subId: number) {
   selectedCategoryId.value = topId;
   activeSubCategory.value[topId] = subId;
-  if (collapsedCategoryIds.value[topId]) {
-    collapsedCategoryIds.value = { ...collapsedCategoryIds.value, [topId]: false };
-    persistCollapsedCategories();
-  }
   if (currentView.value !== 'home') {
     skipNextScrollRestore = true;
     currentView.value = 'home';
@@ -572,21 +675,82 @@ async function onReorder(items: any[]) {
   }
 }
 
+const showBackToTop = ref(false);
+let activeInnerScrollEl: HTMLElement | null = null;
+
+function updateBackToTopVisibility() {
+  if (typeof window === 'undefined' || currentView.value === 'ai') {
+    showBackToTop.value = false;
+    return;
+  }
+  const winThreshold = window.innerHeight || 720;
+  if (window.scrollY > winThreshold) {
+    activeInnerScrollEl = null;
+    showBackToTop.value = true;
+    return;
+  }
+  if (activeInnerScrollEl && document.contains(activeInnerScrollEl) && activeInnerScrollEl.offsetParent !== null) {
+    const innerThreshold = Math.max(activeInnerScrollEl.clientHeight, 360);
+    showBackToTop.value = activeInnerScrollEl.scrollTop > innerThreshold;
+    return;
+  }
+  activeInnerScrollEl = null;
+  showBackToTop.value = false;
+}
+
 function onScroll() {
   if (currentView.value && typeof window !== 'undefined') {
     viewScrollPositions[currentView.value] = window.scrollY;
+  }
+  updateBackToTopVisibility();
+}
+
+function onCaptureScroll(e: Event) {
+  if (currentView.value === 'ai') {
+    showBackToTop.value = false;
+    return;
+  }
+  const target = e.target;
+  if (!target || target === document || target === window) {
+    updateBackToTopVisibility();
+    return;
+  }
+  if (!(target instanceof HTMLElement)) return;
+  // 忽略侧边栏、弹窗、下拉菜单、输入框等小容器滚动
+  if (
+    target.closest('[data-slot="sidebar"], [role="dialog"], [role="listbox"], [role="menu"]') ||
+    target.tagName === 'TEXTAREA' ||
+    target.clientHeight < 300
+  ) {
+    return;
+  }
+  activeInnerScrollEl = target;
+  const threshold = Math.max(target.clientHeight, 360);
+  showBackToTop.value = target.scrollTop > threshold;
+}
+
+function scrollToTop() {
+  if (activeInnerScrollEl && document.contains(activeInnerScrollEl) && activeInnerScrollEl.scrollTop > 0) {
+    activeInnerScrollEl.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  if (typeof window !== 'undefined' && window.scrollY > 0) {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 }
 
 onMounted(() => {
   Promise.all([loadCategories(), loadBookmarks(true)]);
   window.addEventListener('scroll', onScroll, { passive: true });
+  document.addEventListener('scroll', onCaptureScroll, { passive: true, capture: true });
+  window.addEventListener('resize', updateBackToTopVisibility, { passive: true });
   window.addEventListener('keydown', handleGlobalShortcuts);
   onScroll();
 });
 
 onUnmounted(() => {
   window.removeEventListener('scroll', onScroll);
+  document.removeEventListener('scroll', onCaptureScroll, true);
+  window.removeEventListener('resize', updateBackToTopVisibility);
   window.removeEventListener('keydown', handleGlobalShortcuts);
 });
 </script>
@@ -615,13 +779,13 @@ onUnmounted(() => {
       :reminder-stats="reminderData.stats"
       :selected-reminder-filter="reminderData.activeFilter"
       :clipboard-stats="clipboardData"
+      :drive-state="driveData"
+      :snippet-state="snippetData"
       @select-category="onSelectTopCategory"
       @select-sub-category="onSelectSubCategory"
       @change-view="onChangeAppView"
       @login="onOpenLogin"
       @open-command-palette="showCommandPalette = true"
-      @open-vault="showVaultDialog = true"
-      @open-snippets="showSnippetsDialog = true"
       @create-note="notesPanelRef?.createNote()"
       @select-note="(n) => notesPanelRef?.selectNote(n)"
       @filter-note-tag="(t) => notesPanelRef?.filterByTag(t)"
@@ -632,7 +796,7 @@ onUnmounted(() => {
       @delete-ai-chat="(id) => aiChatPanelRef?.deleteConversation(id)"
       @rename-ai-chat="(id, title, icon) => { const c = aiData.conversations.find((x: any) => x.id === id); if (c) { c.title = title; if (icon !== undefined) c.icon = icon; } }"
       @refresh-ai-chat="aiChatPanelRef?.loadConversations()"
-      @select-admin-tab="(tab) => selectedAdminTab = (tab as any)"
+      @select-admin-tab="(tab) => navigateAdminTab(tab)"
       @add-bookmark="showAddDialog = true"
       @search-bookmark="(q) => searchQuery = q"
       @search-note="(q) => notesPanelRef?.setSearchQuery(q)"
@@ -648,6 +812,15 @@ onUnmounted(() => {
       @select-clipboard-type="(t) => clipboardPanelRef?.selectType(t)"
       @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
       @upload-clipboard="clipboardPanelRef?.triggerUpload()"
+      @select-drive-mount="(mp) => openListPanelRef?.navigateTo(mp)"
+      @search-drive="(q) => openListPanelRef?.setSearchQuery(q)"
+      @drive-upload="openListPanelRef?.triggerUpload()"
+      @drive-open-settings="navigateAdminTab('drive')"
+      @select-snippet-category="(c) => snippetsPanelRef?.setCategoryFilter(c)"
+      @select-snippet-nexterm="(nf) => snippetsPanelRef?.setNextermFilter(nf)"
+      @search-snippet="(q) => snippetsPanelRef?.setSearchQuery(q)"
+      @create-snippet="snippetsPanelRef?.openCreate()"
+      @open-snippet-nexterm="snippetsPanelRef?.openNextermModal()"
     />
 
     <!-- Canonical Shadcn Vue Inset Main Content -->
@@ -659,64 +832,11 @@ onUnmounted(() => {
         <!-- 1. 网址导航功能主视图 -->
         <div v-show="currentView === 'home'" class="flex flex-col min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-background">
             <!-- 顶部星空粒子渐变搜索 Hero（支持站内实时检索 + 多搜索引擎 + 自定义背景图） -->
-            <SearchBar v-model="searchQuery" />
+            <SearchBar v-model="searchQuery" :active="currentView === 'home'" />
 
             <!-- Bookmarks & Categories Container（全宽自适应，大屏自动扩展列数） -->
             <div class="flex-1 px-4 sm:px-7 lg:px-8 pt-4 pb-8 w-full min-w-0 max-w-full overflow-x-hidden box-border">
               <div v-if="!loading">
-                <!-- 轻量视图密度切换与分类折叠控制栏 -->
-                <div
-                  v-if="topCategories.length || uncategorizedBookmarks.length"
-                  class="flex items-center justify-end gap-2 mb-4 select-none"
-                >
-                  <button
-                    v-if="!searchQuery.trim() && topCategories.length > 1"
-                    type="button"
-                    class="h-7 px-2 rounded-md border border-border/60 bg-card/70 hover:bg-accent text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    :title="allTopCategoriesCollapsed ? '展开全部分类' : '折叠全部分类'"
-                    @click="toggleAllCategoriesCollapse"
-                  >
-                    <component :is="allTopCategoriesCollapsed ? ChevronsUpDown : ChevronsDownUp" class="size-3.5" />
-                    <span class="hidden sm:inline">{{ allTopCategoriesCollapsed ? '展开全部' : '折叠全部' }}</span>
-                  </button>
-                  <div
-                    class="inline-flex items-center rounded-md border border-border/60 bg-card/70 p-0.5 gap-0.5"
-                    role="group"
-                    aria-label="书签视图密度"
-                  >
-                    <button
-                      type="button"
-                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      :class="bookmarkDensity === 'comfortable' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
-                      title="舒适卡片视图"
-                      @click="setBookmarkDensity('comfortable')"
-                    >
-                      <LayoutGrid class="size-3" />
-                      <span class="hidden sm:inline">舒适</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      :class="bookmarkDensity === 'compact' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
-                      title="紧凑高密度视图"
-                      @click="setBookmarkDensity('compact')"
-                    >
-                      <Grid3x3 class="size-3" />
-                      <span class="hidden sm:inline">紧凑</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="h-6 px-2 rounded-[4px] text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                      :class="bookmarkDensity === 'list' ? 'bg-primary text-primary-foreground font-medium' : 'text-muted-foreground hover:text-foreground'"
-                      title="极简列表视图"
-                      @click="setBookmarkDensity('list')"
-                    >
-                      <List class="size-3" />
-                      <span class="hidden sm:inline">列表</span>
-                    </button>
-                  </div>
-                </div>
-
                 <!-- 搜索状态结果 -->
                 <div v-if="searchQuery.trim()">
                   <div class="flex items-center gap-2 mb-4">
@@ -753,8 +873,6 @@ onUnmounted(() => {
                     :bookmarks="getSectionBookmarks(cat.id)"
                     :is-logged-in="authStore.isLoggedIn"
                     :density="bookmarkDensity"
-                    :collapsed="!!collapsedCategoryIds[cat.id]"
-                    @toggle-collapse="toggleCategoryCollapse"
                     @select-sub="onSelectSub"
                     @copy="onCopy"
                     @edit="onEdit"
@@ -800,7 +918,7 @@ onUnmounted(() => {
                       v-if="authStore.isLoggedIn"
                       type="button"
                       class="h-8 px-3.5 rounded-md border border-border bg-card text-foreground text-xs font-medium hover:bg-accent transition-colors cursor-pointer"
-                      @click="selectedAdminTab = 'categories'; onChangeAppView('admin')"
+                      @click="navigateAdminTab('bookmarks', 'categories')"
                     >
                       管理分类
                     </button>
@@ -852,8 +970,10 @@ onUnmounted(() => {
             v-if="currentView === 'admin'"
             :categories="categories"
             :active-tab="selectedAdminTab"
-            @update:active-tab="(tab) => selectedAdminTab = tab"
-            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload()"
+            :bookmark-sub-tab="selectedBookmarkSubTab"
+            @update:active-tab="(tab) => navigateAdminTab(tab)"
+            @update:bookmark-sub-tab="(sub) => navigateAdminTab('bookmarks', sub)"
+            @refresh="loadCategories(); loadBookmarks(false); notesPanelRef?.loadCategories(); imageHostPanelRef?.reload(); openListPanelRef?.reload()"
           />
           <NotesPanel
             v-if="visitedViews.notes"
@@ -861,6 +981,13 @@ onUnmounted(() => {
             v-show="currentView === 'notes'"
             :active="currentView === 'notes'"
             @state-change="onNotesStateChange"
+          />
+          <SnippetsPanel
+            v-if="visitedViews.snippets"
+            ref="snippetsPanelRef"
+            v-show="currentView === 'snippets'"
+            :active="currentView === 'snippets'"
+            @state-change="(s) => snippetData = s"
           />
           <AIChatPanel
             v-if="visitedViews.ai"
@@ -870,11 +997,24 @@ onUnmounted(() => {
             @state-change="onAiStateChange"
           />
           <ImageHostPanel
-            v-if="visitedViews.imgbed"
+            v-if="visitedViews.imgbed && authStore.isLoggedIn"
             ref="imageHostPanelRef"
             v-show="currentView === 'imgbed'"
             :active="currentView === 'imgbed'"
             @state-change="(s) => imgbedData = s"
+          />
+          <PublicImgbedPanel
+            v-else-if="visitedViews.imgbed && !authStore.isLoggedIn"
+            v-show="currentView === 'imgbed'"
+            :active="currentView === 'imgbed'"
+          />
+          <OpenListPanel
+            v-if="visitedViews.openlist"
+            ref="openListPanelRef"
+            v-show="currentView === 'openlist'"
+            :active="currentView === 'openlist'"
+            @state-change="(s) => driveData = s"
+            @open-settings="navigateAdminTab('drive')"
           />
           <RemindersPanel
             v-if="visitedViews.reminders"
@@ -893,6 +1033,28 @@ onUnmounted(() => {
         </div>
       </SidebarInset>
 
+      <!-- 全局返回顶部悬浮按钮（AI 对话页面除外，下滑超过一屏自动显现） -->
+      <Transition
+        enter-active-class="transition duration-200 ease-out"
+        enter-from-class="opacity-0 translate-y-2 scale-95"
+        enter-to-class="opacity-100 translate-y-0 scale-100"
+        leave-active-class="transition duration-150 ease-in"
+        leave-from-class="opacity-100 translate-y-0 scale-100"
+        leave-to-class="opacity-0 translate-y-2 scale-95"
+      >
+        <button
+          v-if="currentView !== 'ai' && showBackToTop"
+          type="button"
+          class="fixed right-4 sm:right-6 z-40 size-10 rounded-full border border-border/80 bg-card/90 backdrop-blur-md text-foreground/85 hover:text-foreground hover:bg-card shadow-md hover:shadow-lg hover:-translate-y-0.5 active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+          style="bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));"
+          title="返回顶部"
+          aria-label="返回顶部"
+          @click="scrollToTop"
+        >
+          <ArrowUp class="size-4" />
+        </button>
+      </Transition>
+
       <!-- 弹窗列表（按需挂载异步组件） -->
       <AddBookmarkDialog v-if="showAddDialog" v-model:visible="showAddDialog" :categories="categories" @saved="onSaved" />
       <EditBookmarkDialog v-if="showEditDialog" v-model:visible="showEditDialog" :bookmark="editingBookmark" :categories="categories" @saved="onSaved" />
@@ -903,8 +1065,6 @@ onUnmounted(() => {
         @navigate="(v) => onChangeAppView(v)"
         @open-note="(n) => notesPanelRef?.selectNote(n)"
         @open-add-bookmark="showAddDialog = true"
-        @open-vault="showVaultDialog = true"
-        @open-snippets="showSnippetsDialog = true"
         @created="(mod) => {
           if (mod === 'bookmarks') loadBookmarks(false);
           else if (mod === 'notes') notesPanelRef?.loadNotes?.();
@@ -912,7 +1072,5 @@ onUnmounted(() => {
           else if (mod === 'clipboard') clipboardPanelRef?.loadItems?.();
         }"
       />
-      <VaultDialog v-if="showVaultDialog" v-model:open="showVaultDialog" />
-      <SnippetsDialog v-if="showSnippetsDialog" v-model:open="showSnippetsDialog" />
   </SidebarProvider>
 </template>

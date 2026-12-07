@@ -6,10 +6,11 @@ const NotesTrashDialog = defineAsyncComponent(() => import('@/components/NotesTr
 const NotesRevisionsDialog = defineAsyncComponent(() => import('@/components/NotesRevisionsDialog.vue'));
 const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/NotesTemplatesDialog.vue'));
 const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
-const VaultDialog = defineAsyncComponent(() => import('@/components/VaultDialog.vue'));
 import {
   isE2EECiphertext,
   getUnlockedVaultKey,
+  setUnlockedVaultKey,
+  deriveVaultKey,
   encryptTextE2EE,
   decryptTextE2EE,
 } from '@/utils/e2ee';
@@ -104,7 +105,6 @@ import {
   ImageDown,
   ListTree,
   LayoutTemplate,
-  Upload,
   Network,
   Lock,
   Unlock,
@@ -530,8 +530,11 @@ function filterByTag(tag: string | null) {
 
 const noteLockedWaitingVault = ref(false);
 const showNoteVaultUnlock = ref(false);
+const notePassphraseInput = ref('');
+const unlockingNoteKey = ref(false);
 const showGraphDialog = ref(false);
 let pendingEncryptAfterUnlock = false;
+const NOTE_LOCAL_E2EE_SALT = 'WmVuTGlua05vdGVFMkVFU2FsdFYx';
 
 async function decryptSelectedNoteIfNeeded(note: Note) {
   const isEnc = Boolean(note.is_encrypted) || isE2EECiphertext(note.content);
@@ -598,7 +601,7 @@ async function handleToggleNoteEncryption() {
   if (!key) {
     pendingEncryptAfterUnlock = true;
     showNoteVaultUnlock.value = true;
-    toast.info('请先解锁或初始化零知识加密保险箱主口令');
+    toast.info('请输入本地加密口令以启用端到端加密');
     return;
   }
   try {
@@ -627,6 +630,26 @@ async function handleToggleNoteEncryption() {
     toast.success('笔记已端到端加密保护（服务端仅存密文）');
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '加密失败');
+  }
+}
+
+async function handleUnlockNotePassphrase() {
+  const pwd = notePassphraseInput.value;
+  if (!pwd || pwd.length < 4) {
+    toast.warning('请输入至少 4 位本地加密口令');
+    return;
+  }
+  unlockingNoteKey.value = true;
+  try {
+    const key = await deriveVaultKey(pwd, NOTE_LOCAL_E2EE_SALT);
+    setUnlockedVaultKey(key);
+    notePassphraseInput.value = '';
+    showNoteVaultUnlock.value = false;
+    await handleVaultUnlockedForNote();
+  } catch (err: any) {
+    toast.error(err?.message || '口令派生失败');
+  } finally {
+    unlockingNoteKey.value = false;
   }
 }
 
@@ -1945,8 +1968,6 @@ async function handleTransferNoteImages() {
 const showNoteTrashDialog = ref(false);
 const showRevisionsDialog = ref(false);
 const showTemplatesDialog = ref(false);
-const mdImportInputRef = ref<HTMLInputElement | null>(null);
-const importingMarkdown = ref(false);
 
 function handleTemplateNoteCreated(newNote: any) {
   loadTags();
@@ -1958,42 +1979,18 @@ function handleTemplateNoteCreated(newNote: any) {
   }
 }
 
-async function handleBatchMarkdownImport(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const fileList = Array.from(input.files || []);
-  input.value = '';
-  if (fileList.length === 0 || importingMarkdown.value) return;
-
-  const validFiles = fileList.filter((f) => /\.(md|markdown|txt)$/i.test(f.name)).slice(0, 100);
-  if (validFiles.length === 0) {
-    toast.warning('请选择 .md / .markdown / .txt 格式文件');
-    return;
+async function handleApplyTemplateToEditor(payload: { title: string; content: string; tags: string[] }) {
+  if (!selectedNote.value) return;
+  const curTitle = editTitle.value.trim();
+  if (!curTitle || curTitle === '未命名笔记' || curTitle === '无标题笔记') {
+    editTitle.value = payload.title;
   }
-
-  importingMarkdown.value = true;
-  try {
-    const entries: Array<{ filename: string; content: string }> = [];
-    for (const file of validFiles) {
-      if (file.size > 500 * 1024) {
-        toast.warning(`已跳过超大文件：${file.name}（上限 500KB）`);
-        continue;
-      }
-      const text = await file.text();
-      entries.push({ filename: file.name, content: text });
-    }
-    if (entries.length === 0) return;
-
-    const { data } = await noteApi.importMarkdown({
-      categoryId: selectedCategoryId.value || null,
-      files: entries,
-    });
-    toast.success(`已成功批量导入 ${data.imported} 篇 Markdown 笔记`);
-    await Promise.all([loadTags(), loadNotes(), refreshAllNotesIndex()]);
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '批量导入 Markdown 失败');
-  } finally {
-    importingMarkdown.value = false;
+  const curContent = editContent.value.trim();
+  editContent.value = curContent ? `${editContent.value.trimEnd()}\n\n${payload.content}` : payload.content;
+  if (Array.isArray(payload.tags) && payload.tags.length > 0) {
+    editTags.value = Array.from(new Set([...editTags.value, ...payload.tags]));
   }
+  await saveNote();
 }
 
 function handleExternalNotesUpdated() {
@@ -2132,16 +2129,8 @@ watch(
               <span class="text-[10px] opacity-70 font-mono">({{ tag.count }})</span>
             </button>
           </div>
-          <!-- 右侧：模板新建 + 批量导入 .md + 公开分享管理 + 回收站入口 -->
+          <!-- 右侧：知识图谱 + 公开分享管理 + 回收站入口（模板已移入编辑器，批量导入已移至「系统设置 → 笔记管理」） -->
           <div class="shrink-0 pl-2 flex items-center gap-1">
-            <input
-              ref="mdImportInputRef"
-              type="file"
-              accept=".md,.markdown,.txt"
-              multiple
-              class="hidden"
-              @change="handleBatchMarkdownImport"
-            />
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
@@ -2154,34 +2143,6 @@ watch(
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="bottom">笔记双链知识图谱</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="showTemplatesDialog = true"
-                >
-                  <LayoutTemplate class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">从模板新建笔记</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                  :disabled="importingMarkdown"
-                  @click="mdImportInputRef?.click()"
-                >
-                  <Loader2 v-if="importingMarkdown" class="size-4 animate-spin" />
-                  <Upload v-else class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">批量导入 .md 文件</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger as-child>
@@ -2432,6 +2393,21 @@ watch(
               <Pencil v-if="mobileEditTab === 'preview'" class="size-4" />
               <Eye v-else class="size-4" />
             </Button>
+
+            <!-- 1.2 套用笔记模板（从顶部栏迁移至编辑器内，编辑时一键插入） -->
+            <Tooltip>
+              <TooltipTrigger as-child>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer shrink-0"
+                  @click="showTemplatesDialog = true"
+                >
+                  <LayoutTemplate class="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">套用笔记模板</TooltipContent>
+            </Tooltip>
 
             <!-- 1.5 历史版本快照 -->
             <Tooltip>
@@ -2750,7 +2726,7 @@ watch(
             <Lock class="size-8 text-amber-500" />
             <div class="space-y-1">
               <p class="text-sm font-semibold text-foreground m-0">该笔记已启用零知识端到端加密</p>
-              <p class="text-xs text-muted-foreground m-0">正文以 AES-256-GCM 密文存储，服务端不可见，请在本地解锁保险箱主口令后查阅</p>
+              <p class="text-xs text-muted-foreground m-0">正文以 AES-256-GCM 密文存储，服务端不可见，请输入本地加密口令解密查阅</p>
             </div>
             <Button size="sm" class="h-8 text-xs gap-1.5 cursor-pointer" @click="showNoteVaultUnlock = true">
               <Unlock class="size-3.5" />
@@ -3118,7 +3094,7 @@ watch(
       <DialogContent class="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>分享笔记「{{ targetNoteForShare?.title || '未命名' }}」</DialogTitle>
-          <DialogDescription>创建或查看当前笔记的分享链接与访问凭证</DialogDescription>
+          <DialogDescription class="sr-only">创建或查看当前笔记的分享链接与访问凭证</DialogDescription>
         </DialogHeader>
 
         <Tabs :model-value="activeShareTab" @update:model-value="(val) => activeShareTab = val as 'create' | 'history'" class="mb-3">
@@ -3270,11 +3246,10 @@ watch(
       <DialogContent class="sm:max-w-[420px]">
         <DialogHeader>
           <DialogTitle>AI 自定义写作指令</DialogTitle>
-          <DialogDescription>输入针对当前笔记正文的个性化 AI 写作或优化指令</DialogDescription>
+          <DialogDescription class="sr-only">输入针对当前笔记正文的 AI 写作指令</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-2.5 py-2">
-          <p class="text-xs text-muted-foreground m-0">告诉 AI 如何处理当前选中的笔记内容：</p>
           <Textarea
             v-model="customAiPrompt"
             :rows="3"
@@ -3305,7 +3280,7 @@ watch(
             <Folder class="h-5 w-5 text-primary" />
             笔记分类管理
           </DialogTitle>
-          <DialogDescription>管理与新建您的知识库分类体系</DialogDescription>
+          <DialogDescription class="sr-only">管理与新建笔记分类</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-4 py-2">
@@ -3389,8 +3364,8 @@ watch(
             <Share2 class="size-4" />
             <span>笔记公开分享管理</span>
           </DialogTitle>
-          <DialogDescription>
-            查看当前所有生效中的笔记公开外链，支持一键复制或立即撤销。
+          <DialogDescription class="sr-only">
+            查看与管理生效中的笔记公开外链
           </DialogDescription>
         </DialogHeader>
 
@@ -3451,12 +3426,14 @@ watch(
       </DialogContent>
     </Dialog>
 
-    <!-- 笔记模板弹窗（按需异步加载） -->
+    <!-- 笔记模板弹窗（按需异步加载，编辑时直接套用填充当前笔记） -->
     <NotesTemplatesDialog
       v-if="showTemplatesDialog"
       v-model:open="showTemplatesDialog"
       :category-id="selectedCategoryId"
+      :mode="viewMode === 'edit' && selectedNote ? 'apply' : 'create'"
       @created="handleTemplateNoteCreated"
+      @apply="handleApplyTemplateToEditor"
     />
 
     <!-- 笔记双链知识图谱弹窗（按需异步加载） -->
@@ -3467,12 +3444,34 @@ watch(
       @select-note="handleGraphSelectNote"
     />
 
-    <!-- 加密笔记解锁保险箱弹窗 -->
-    <VaultDialog
-      v-if="showNoteVaultUnlock"
-      v-model:open="showNoteVaultUnlock"
-      @unlocked="handleVaultUnlockedForNote"
-    />
+    <!-- 单篇端到端加密笔记本地口令弹窗 -->
+    <Dialog :open="showNoteVaultUnlock" @update:open="showNoteVaultUnlock = $event">
+      <DialogContent class="sm:max-w-[380px]">
+        <DialogHeader>
+          <DialogTitle class="text-sm">笔记端到端加密口令</DialogTitle>
+          <DialogDescription class="sr-only">
+            本地派生加密密钥，不上传至服务器
+          </DialogDescription>
+        </DialogHeader>
+        <div class="py-2">
+          <Input
+            v-model="notePassphraseInput"
+            type="password"
+            placeholder="输入本地加密口令（至少 4 位）"
+            class="h-8 text-xs"
+            autofocus
+            @keyup.enter="handleUnlockNotePassphrase"
+          />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showNoteVaultUnlock = false">取消</Button>
+          <Button size="sm" class="h-8 text-xs cursor-pointer" :disabled="unlockingNoteKey" @click="handleUnlockNotePassphrase">
+            <Loader2 v-if="unlockingNoteKey" class="size-3.5 animate-spin mr-1" />
+            <span>确认解锁</span>
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
 
     <!-- 图片全屏灯箱 -->
     <div

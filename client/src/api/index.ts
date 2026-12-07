@@ -553,6 +553,41 @@ export interface ImgbedItem {
   replicas?: ImgbedReplica[];
   mime_type: string;
   size: number;
+  is_public_upload?: boolean;
+  created_at: string;
+}
+
+export interface PublicImgbedProfileStatus {
+  id: string;
+  name: string;
+  provider: ImgbedProvider;
+  enabled: boolean;
+  eligible: boolean;
+  ineligibleReason: string;
+}
+
+export interface PublicImgbedSettings {
+  enabled: boolean;
+  profileIds: string[];
+  maxSizeMb: number;
+  ratePerHour: number;
+  profiles: PublicImgbedProfileStatus[];
+}
+
+export interface PublicImgbedChannel {
+  id: string;
+  name: string;
+  provider: ImgbedProvider;
+}
+
+export interface PublicImgbedUploadItem {
+  id: string;
+  filename: string;
+  mime_type: string;
+  size: number;
+  url: string;
+  provider: ImgbedProvider;
+  profile_name: string;
   created_at: string;
 }
 
@@ -632,6 +667,45 @@ export const imgbedApi = {
   },
   getItems(params?: { categoryId?: string | number; provider?: string; search?: string; limit?: number; offset?: number }) {
     return api.get<{ items: ImgbedItem[]; total: number }>('/imgbed/items', { params });
+  },
+  getPublicSettings() {
+    return api.get<PublicImgbedSettings>('/imgbed/public-settings');
+  },
+  savePublicSettings(data: {
+    enabled: boolean;
+    profileIds: string[];
+    maxSizeMb: number;
+    ratePerHour: number;
+  }) {
+    return api.post<{
+      success: boolean;
+      enabled: boolean;
+      profileIds: string[];
+      maxSizeMb: number;
+      ratePerHour: number;
+    }>('/imgbed/public-settings', data);
+  },
+  getPublicChannels() {
+    return api.get<{
+      enabled: boolean;
+      maxSizeMb: number;
+      channels: PublicImgbedChannel[];
+    }>('/imgbed/public/channels');
+  },
+  publicUpload(file: File, profileId?: string) {
+    const formData = new FormData();
+    if (profileId) formData.append('profileId', profileId);
+    formData.append('file', file);
+    return api.post<{
+      item: PublicImgbedUploadItem;
+      url: string;
+      markdown: string;
+      html: string;
+      bbcode: string;
+    }>('/imgbed/public/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 60000,
+    });
   },
   updateItem(id: string, data: { categoryId: number | null }) {
     return api.put(`/imgbed/items/${encodeURIComponent(id)}`, data);
@@ -1212,52 +1286,6 @@ export const backupApi = {
   },
 };
 
-// ==================== 零知识端到端加密私密保险箱 API ====================
-
-export const vaultApi = {
-  getMeta() {
-    return api.get<{ initialized: boolean; salt: string | null; verifier: string | null; iterations: number }>('/vault/meta');
-  },
-  setup(data: { salt: string; verifier: string; iterations?: number; confirmReset?: boolean }) {
-    return api.post('/vault/setup', data);
-  },
-  listItems() {
-    return api.get<{
-      items: Array<{
-        id: string;
-        category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
-        title_cipher: string;
-        payload_cipher: string;
-        is_pinned: boolean;
-        created_at: string;
-        updated_at: string;
-      }>;
-    }>('/vault/items');
-  },
-  createItem(data: {
-    category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
-    title_cipher: string;
-    payload_cipher: string;
-    is_pinned?: boolean;
-  }) {
-    return api.post('/vault/items', data);
-  },
-  updateItem(
-    id: string,
-    data: Partial<{
-      category: 'general' | 'credential' | 'totp' | 'recovery' | 'note';
-      title_cipher: string;
-      payload_cipher: string;
-      is_pinned: boolean;
-    }>
-  ) {
-    return api.put(`/vault/items/${encodeURIComponent(id)}`, data);
-  },
-  deleteItem(id: string) {
-    return api.delete(`/vault/items/${encodeURIComponent(id)}`);
-  },
-};
-
 // ==================== 参数化代码 / 命令 / Prompt 片段库 API ====================
 
 export interface SnippetItem {
@@ -1269,13 +1297,36 @@ export interface SnippetItem {
   content: string;
   tags: string[];
   is_pinned: boolean;
+  nexterm_type?: 'auto' | 'snippet' | 'script' | 'none';
+  nexterm_effective_kind?: 'script' | 'snippet' | null;
+  os_filter?: string;
+  source_url?: string;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export interface NextermSourceSettings {
+  enabled: boolean;
+  token: string;
+  sourcePath: string;
+  scriptCount: number;
+  snippetCount: number;
+}
+
+export interface SnippetAiAssistResult {
+  title?: string;
+  description?: string;
+  language?: string;
+  category?: SnippetItem['category'];
+  os_filter?: string;
+  nexterm_type?: 'auto' | 'snippet' | 'script' | 'none';
+  content: string;
+}
+
 export const snippetsApi = {
-  getAll(params?: { category?: string; search?: string }) {
-    return api.get<{ snippets: SnippetItem[] }>('/snippets', { params });
+  getAll(params?: { category?: string; search?: string; nextermKind?: string }) {
+    return api.get<{ snippets: SnippetItem[]; trashCount?: number }>('/snippets', { params });
   },
   create(data: {
     title: string;
@@ -1285,6 +1336,8 @@ export const snippetsApi = {
     content: string;
     tags?: string[];
     is_pinned?: boolean;
+    nexterm_type?: 'auto' | 'snippet' | 'script' | 'none';
+    os_filter?: string;
   }) {
     return api.post<{ snippet: SnippetItem }>('/snippets', data);
   },
@@ -1298,6 +1351,8 @@ export const snippetsApi = {
       content: string;
       tags: string[];
       is_pinned: boolean;
+      nexterm_type: 'auto' | 'snippet' | 'script' | 'none';
+      os_filter: string;
     }>
   ) {
     return api.put<{ snippet: SnippetItem }>(`/snippets/${encodeURIComponent(id)}`, data);
@@ -1305,4 +1360,342 @@ export const snippetsApi = {
   remove(id: string) {
     return api.delete<{ success: boolean }>(`/snippets/${encodeURIComponent(id)}`);
   },
+  getTrash() {
+    return api.get<{ snippets: SnippetItem[]; retentionDays: number }>('/snippets/trash');
+  },
+  restore(id: string) {
+    return api.post<{ snippet: SnippetItem }>(`/snippets/${encodeURIComponent(id)}/restore`);
+  },
+  permanentDelete(id: string) {
+    return api.delete<{ success: boolean }>(`/snippets/${encodeURIComponent(id)}/permanent`);
+  },
+  emptyTrash() {
+    return api.delete<{ success: boolean; deleted: number }>('/snippets/trash');
+  },
+  aiAssist(data: {
+    mode: 'generate' | 'optimize' | 'nexterm';
+    prompt?: string;
+    content?: string;
+    title?: string;
+    category?: SnippetItem['category'];
+    language?: string;
+  }) {
+    return api.post<{ success: boolean; model: string; result: SnippetAiAssistResult }>('/snippets/ai-assist', data, {
+      timeout: 55000,
+    });
+  },
+  getNextermSettings() {
+    return api.get<NextermSourceSettings>('/snippets/nexterm-settings');
+  },
+  saveNextermSettings(data: { enabled?: boolean; resetToken?: boolean }) {
+    return api.post<{ success: boolean; enabled: boolean; token: string; sourcePath: string }>(
+      '/snippets/nexterm-settings',
+      data
+    );
+  },
 };
+
+// ==================== 多网盘直连挂载（Google Drive / OneDrive / Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / S3 / WebDAV / Local / OpenList） API ====================
+
+export type OpenListAuthMode = 'token' | 'password' | 'guest';
+export type DriveDriverType =
+  | 'google_drive'
+  | 'onedrive'
+  | 'dropbox'
+  | 'aliyundrive'
+  | 'baidu_netdisk'
+  | 'pan123'
+  | 'quark'
+  | 's3'
+  | 'webdav'
+  | 'local'
+  | 'openlist';
+
+export interface DriveMountItem {
+  id: string;
+  mount_path: string;
+  name: string;
+  remark?: string;
+  driver: DriveDriverType;
+  driver_label: string;
+  enabled: boolean;
+  public_visible: boolean;
+  public_download: boolean;
+  public_upload: boolean;
+  sort_order: number;
+  config: Record<string, any>;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DriveSummaryItem {
+  id: string;
+  mount_path: string;
+  name: string;
+  remark: string;
+  driver: DriveDriverType;
+  driver_label: string;
+  public_visible: boolean;
+  public_download: boolean;
+  public_upload: boolean;
+}
+
+export interface WebDavAccountItem {
+  id: string;
+  username: string;
+  remark: string;
+  root_path: string;
+  allowed_mount_ids: string[];
+  can_read: boolean;
+  can_write: boolean;
+  can_delete: boolean;
+  enabled: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface OpenListSettings {
+  configured: boolean;
+  public_enabled: boolean;
+  mount_count: number;
+  enabled_mount_count: number;
+}
+
+export interface OpenListEntry {
+  name: string;
+  display_name?: string;
+  remark?: string;
+  size: number;
+  is_dir: boolean;
+  modified: string;
+  created?: string;
+  sign?: string;
+  thumb?: string;
+  type: number;
+  driver?: string;
+  hashinfo?: string;
+}
+
+export interface OpenListFileDetail {
+  name: string;
+  size: number;
+  is_dir: boolean;
+  modified: string;
+  created?: string;
+  sign?: string;
+  thumb?: string;
+  type: number;
+  raw_url: string;
+  readme?: string;
+  provider?: string;
+}
+
+export interface OpenListSearchHit {
+  parent: string;
+  name: string;
+  is_dir: boolean;
+  size: number;
+  type: number;
+}
+
+export const openlistApi = {
+  getSettings() {
+    return api.get<OpenListSettings>('/openlist/settings');
+  },
+  saveSettings(data: { public_enabled: boolean }) {
+    return api.post<{ success: boolean; public_enabled: boolean }>('/openlist/settings', data);
+  },
+  getDrives() {
+    return api.get<{
+      configured: boolean;
+      is_admin: boolean;
+      public_enabled: boolean;
+      drives: DriveSummaryItem[];
+    }>('/openlist/drives');
+  },
+  getMounts() {
+    return api.get<{ mounts: DriveMountItem[]; public_enabled: boolean }>('/openlist/mounts');
+  },
+  createMount(data: {
+    mount_path: string;
+    name: string;
+    remark?: string;
+    driver: DriveDriverType;
+    enabled?: boolean;
+    public_visible?: boolean;
+    public_download?: boolean;
+    public_upload?: boolean;
+    sort_order?: number;
+    config: Record<string, any>;
+  }) {
+    return api.post<{ mount: DriveMountItem }>('/openlist/mounts', data);
+  },
+  updateMount(
+    id: string,
+    data: Partial<{
+      mount_path: string;
+      name: string;
+      remark: string;
+      driver: DriveDriverType;
+      enabled: boolean;
+      public_visible: boolean;
+      public_download: boolean;
+      public_upload: boolean;
+      sort_order: number;
+      config: Record<string, any>;
+    }>
+  ) {
+    return api.put<{ mount: DriveMountItem }>(`/openlist/mounts/${encodeURIComponent(id)}`, data);
+  },
+  deleteMount(id: string) {
+    return api.delete<{ success: boolean }>(`/openlist/mounts/${encodeURIComponent(id)}`);
+  },
+  testMount(id: string) {
+    return api.post<{ ok: boolean; total?: number; provider?: string; message?: string }>(
+      `/openlist/mounts/${encodeURIComponent(id)}/test`
+    );
+  },
+  getWebDavAccounts() {
+    return api.get<{ accounts: WebDavAccountItem[]; davPath: string }>('/openlist/webdav-accounts');
+  },
+  createWebDavAccount(data: {
+    username: string;
+    password: string;
+    remark?: string;
+    root_path?: string;
+    allowed_mount_ids?: string[];
+    can_read?: boolean;
+    can_write?: boolean;
+    can_delete?: boolean;
+    enabled?: boolean;
+  }) {
+    return api.post<{ account: WebDavAccountItem }>('/openlist/webdav-accounts', data);
+  },
+  updateWebDavAccount(
+    id: string,
+    data: Partial<{
+      username: string;
+      password: string;
+      remark: string;
+      root_path: string;
+      allowed_mount_ids: string[];
+      can_read: boolean;
+      can_write: boolean;
+      can_delete: boolean;
+      enabled: boolean;
+    }>
+  ) {
+    return api.put<{ account: WebDavAccountItem }>(`/openlist/webdav-accounts/${encodeURIComponent(id)}`, data);
+  },
+  deleteWebDavAccount(id: string) {
+    return api.delete<{ success: boolean }>(`/openlist/webdav-accounts/${encodeURIComponent(id)}`);
+  },
+  exchangeOAuthCode(data: {
+    provider: 'google_drive' | 'onedrive' | 'dropbox';
+    client_id: string;
+    client_secret?: string;
+    redirect_uri: string;
+    code: string;
+    tenant?: string;
+    region?: 'global' | 'cn';
+  }) {
+    return api.post<{ ok: boolean; refresh_token: string }>('/openlist/oauth/exchange', data);
+  },
+  list(data: { path?: string; password?: string; page?: number; per_page?: number; refresh?: boolean }) {
+    return api.post<{
+      configured: boolean;
+      path: string;
+      content: OpenListEntry[];
+      total: number;
+      readme: string;
+      write: boolean;
+      can_upload?: boolean;
+      can_download?: boolean;
+      provider: string;
+      remark?: string;
+      is_admin: boolean;
+      drives?: DriveSummaryItem[];
+    }>('/openlist/list', data);
+  },
+  getFile(data: { path: string; password?: string }) {
+    return api.post<{ file: OpenListFileDetail }>('/openlist/get', data);
+  },
+  search(data: { parent?: string; keywords: string; scope?: number; page?: number; per_page?: number; password?: string }) {
+    return api.post<{ content: OpenListSearchHit[]; total: number }>('/openlist/search', data);
+  },
+  previewText(data: { path: string; password?: string }) {
+    return api.post<{ content: string; truncated: boolean; size: number; name: string }>('/openlist/preview-text', data);
+  },
+  mkdir(data: { path: string }) {
+    return api.post<{ success: boolean }>('/openlist/mkdir', data);
+  },
+  rename(data: { path: string; name: string }) {
+    return api.post<{ success: boolean }>('/openlist/rename', data);
+  },
+  remove(data: { dir: string; names: string[] }) {
+    return api.post<{ success: boolean }>('/openlist/remove', data);
+  },
+  upload(file: File, dirPath: string) {
+    const formData = new FormData();
+    formData.append('dir', dirPath);
+    formData.append('file', file);
+    return api.post<{ success: boolean; path: string }>('/openlist/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120000,
+    });
+  },
+  listShares() {
+    return api.get<{ shares: DriveShareItem[] }>('/openlist/shares');
+  },
+  createShare(data: { path: string; password?: string; expires_in_hours?: number }) {
+    return api.post<{ share: DriveShareItem }>('/openlist/shares', data);
+  },
+  deleteShare(id: string) {
+    return api.delete<{ success: boolean }>(`/openlist/shares/${encodeURIComponent(id)}`);
+  },
+  getPublicShare(code: string) {
+    return api.get<{
+      share: DrivePublicShareInfo;
+      file?: { name: string; size: number; is_dir: boolean; modified: string; raw_url: string };
+    }>(`/openlist/share/${encodeURIComponent(code)}`);
+  },
+  verifyPublicShare(code: string, password: string) {
+    return api.post<{ unlocked: boolean }>(`/openlist/share/${encodeURIComponent(code)}/verify`, { password });
+  },
+  listPublicShare(code: string, data: { subpath?: string; page?: number; per_page?: number }) {
+    return api.post<{ subpath: string; content: OpenListEntry[]; total: number }>(
+      `/openlist/share/${encodeURIComponent(code)}/list`,
+      data
+    );
+  },
+  previewPublicShareText(code: string, subpath?: string) {
+    return api.post<{ content: string; truncated: boolean; size: number; name: string }>(
+      `/openlist/share/${encodeURIComponent(code)}/preview-text`,
+      { subpath: subpath || '' }
+    );
+  },
+};
+
+export interface DriveShareItem {
+  id: string;
+  code: string;
+  target_path: string;
+  target_name: string;
+  is_dir: boolean;
+  has_password: boolean;
+  expires_at: string | null;
+  created_at: string;
+  share_path: string;
+  direct_path: string | null;
+}
+
+export interface DrivePublicShareInfo {
+  code: string;
+  target_name: string;
+  is_dir: boolean;
+  has_password: boolean;
+  unlocked: boolean;
+  expires_at: string | null;
+  created_at: string;
+  direct_path: string | null;
+}

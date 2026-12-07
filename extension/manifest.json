@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "ZenLink 快捷助手",
-  "version": "1.5.1",
-  "description": "ZenLink 多合一浏览器助手：一键收藏书签、AI 智能对话、在线笔记、多渠道图床、待办订阅提醒与跨设备闪传",
+  "version": "1.6.0",
+  "description": "ZenLink 多合一浏览器助手：书签导航、AI 对话、在线笔记、代码与 Nexterm 片段库、多渠道图床、多云盘挂载、待办提醒与闪传",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

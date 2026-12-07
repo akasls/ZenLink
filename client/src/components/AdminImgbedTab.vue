@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onMounted } from 'vue';
-import { imgbedApi, type ImgbedProfile, type ImgbedProvider, type ImgbedCategory } from '@/api';
+import { imgbedApi, type ImgbedProfile, type ImgbedProvider, type ImgbedCategory, type PublicImgbedProfileStatus } from '@/api';
+import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -8,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Select,
   SelectContent,
@@ -36,7 +38,13 @@ import {
   ArrowDown,
   Check,
   Loader2,
+  Globe,
+  Copy,
+  ShieldAlert,
+  SlidersHorizontal,
 } from 'lucide-vue-next';
+
+const siteStore = useSiteStore();
 
 const emit = defineEmits<{
   changed: [];
@@ -55,6 +63,108 @@ const showCatDialog = ref(false);
 const editingCat = ref<ImgbedCategory | null>(null);
 const catNameInput = ref('');
 const savingCat = ref(false);
+
+// 公共图床服务状态
+const publicCfg = reactive<{
+  enabled: boolean;
+  profileIds: string[];
+  maxSizeMb: number;
+  ratePerHour: number;
+}>({
+  enabled: false,
+  profileIds: [],
+  maxSizeMb: 5,
+  ratePerHour: 20,
+});
+const publicProfileStatuses = ref<PublicImgbedProfileStatus[]>([]);
+const loadingPublic = ref(false);
+const savingPublic = ref(false);
+const savingCompress = ref(false);
+
+async function updateWebpCompress(patch: Partial<{ enabled: boolean; quality: number; maxDimension: number }>) {
+  if (savingCompress.value) return;
+  savingCompress.value = true;
+  try {
+    await siteStore.saveImgbedCompressSettings({
+      enabled: patch.enabled !== undefined ? patch.enabled : siteStore.imgbedWebpEnabled,
+      quality: patch.quality !== undefined ? patch.quality : siteStore.imgbedWebpQuality,
+      maxDimension: patch.maxDimension !== undefined ? patch.maxDimension : siteStore.imgbedWebpMaxDimension,
+    });
+    toast.success('WebP 压缩设置已保存');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存 WebP 压缩设置失败');
+  } finally {
+    savingCompress.value = false;
+  }
+}
+
+const publicImgbedUrl = computed(() => {
+  if (typeof window === 'undefined') return '/imgbed';
+  return `${window.location.origin}/imgbed`;
+});
+
+const eligiblePublicProfilesCount = computed(
+  () => publicProfileStatuses.value.filter((p) => p.enabled && p.eligible).length
+);
+
+async function loadPublicSettings() {
+  loadingPublic.value = true;
+  try {
+    const { data } = await imgbedApi.getPublicSettings();
+    publicCfg.enabled = Boolean(data.enabled);
+    publicCfg.profileIds = Array.isArray(data.profileIds) ? [...data.profileIds] : [];
+    publicCfg.maxSizeMb = Number(data.maxSizeMb) || 5;
+    publicCfg.ratePerHour = Number(data.ratePerHour) || 20;
+    publicProfileStatuses.value = data.profiles || [];
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '加载公共图床配置失败');
+  } finally {
+    loadingPublic.value = false;
+  }
+}
+
+function togglePublicProfile(profileId: string, checked: boolean) {
+  const set = new Set(publicCfg.profileIds);
+  if (checked) set.add(profileId);
+  else set.delete(profileId);
+  publicCfg.profileIds = Array.from(set);
+}
+
+async function savePublicSettings() {
+  if (publicCfg.enabled && publicCfg.profileIds.length === 0) {
+    toast.warning('启用公共图床前，请至少勾选一个支持独立直链的上传渠道');
+    return;
+  }
+  savingPublic.value = true;
+  try {
+    const { data } = await imgbedApi.savePublicSettings({
+      enabled: publicCfg.enabled,
+      profileIds: publicCfg.profileIds,
+      maxSizeMb: Math.min(20, Math.max(1, Math.round(Number(publicCfg.maxSizeMb) || 5))),
+      ratePerHour: Math.min(200, Math.max(1, Math.round(Number(publicCfg.ratePerHour) || 20))),
+    });
+    publicCfg.enabled = data.enabled;
+    publicCfg.profileIds = data.profileIds;
+    publicCfg.maxSizeMb = data.maxSizeMb;
+    publicCfg.ratePerHour = data.ratePerHour;
+    await siteStore.fetchSettings();
+    toast.success('公共图床配置已保存');
+    emit('changed');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存公共图床配置失败');
+  } finally {
+    savingPublic.value = false;
+  }
+}
+
+async function copyPublicImgbedUrl() {
+  try {
+    await navigator.clipboard.writeText(publicImgbedUrl.value);
+    toast.success('已复制公共图床访问链接');
+  } catch {
+    toast.error('复制失败，请手动复制');
+  }
+}
 
 const providerLabels: Record<ImgbedProvider, string> = {
   local: '本机存储',
@@ -142,6 +252,7 @@ async function loadProfiles() {
   } finally {
     loading.value = false;
   }
+  loadPublicSettings();
 }
 
 async function loadCategories() {
@@ -399,14 +510,14 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-6">
     <!-- 1. 多渠道上传与容灾排序 -->
-    <div class="rounded-xl border border-border bg-card p-4 space-y-3.5">
+    <div class="space-y-3.5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <h3 class="text-sm font-semibold text-foreground m-0">多渠道冗余与自动容灾</h3>
-          <p class="text-xs text-muted-foreground m-0 mt-0.5">
-            上传时自动同步至所有<strong>已启用</strong>渠道；复制链接固定使用本站域名，访问时按排序自动跳转，A 渠道失效自动换 B 渠道。
+          <h3 class="text-xs font-semibold text-foreground m-0">多渠道冗余与自动容灾</h3>
+          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+            上传时同步至所有已启用渠道；访问时按优先级自动跳转，异常自动切换备用渠道。
           </p>
         </div>
         <Button size="sm" class="h-8 text-xs gap-1.5 shrink-0 cursor-pointer" @click="openCreate">
@@ -507,13 +618,209 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 2. 图片分类管理 -->
-    <div class="rounded-xl border border-border bg-card p-4 space-y-3.5">
+    <div class="border-t border-border/60" />
+
+    <!-- 1.2 上传压缩与隐私清理 -->
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2 min-w-0">
+          <SlidersHorizontal class="h-4 w-4 text-primary shrink-0" />
+          <div class="min-w-0">
+            <h3 class="text-xs font-semibold text-foreground m-0">WebP 自动压缩与 EXIF 清理</h3>
+            <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+              上传前本地转 WebP 并抹除 GPS/相机信息，自动跳过 GIF 与视频
+            </p>
+          </div>
+        </div>
+        <Switch
+          :checked="siteStore.imgbedWebpEnabled"
+          :disabled="savingCompress"
+          @update:checked="(v: boolean) => updateWebpCompress({ enabled: Boolean(v) })"
+        />
+      </div>
+
+      <div v-if="siteStore.imgbedWebpEnabled" class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-border/50">
+        <div class="space-y-1">
+          <label class="text-xs font-medium text-foreground">压缩画质</label>
+          <Select
+            :model-value="String(siteStore.imgbedWebpQuality)"
+            :disabled="savingCompress"
+            @update:model-value="(v) => updateWebpCompress({ quality: Number(v) })"
+          >
+            <SelectTrigger class="h-8 text-xs bg-background">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="0.92">92% 高画质</SelectItem>
+              <SelectItem value="0.85">85% 均衡（推荐）</SelectItem>
+              <SelectItem value="0.75">75% 省流</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div class="space-y-1">
+          <label class="text-xs font-medium text-foreground">最大边长限制</label>
+          <Select
+            :model-value="String(siteStore.imgbedWebpMaxDimension)"
+            :disabled="savingCompress"
+            @update:model-value="(v) => updateWebpCompress({ maxDimension: Number(v) })"
+          >
+            <SelectTrigger class="h-8 text-xs bg-background">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="0">保持原尺寸</SelectItem>
+              <SelectItem value="2048">2048 px（推荐）</SelectItem>
+              <SelectItem value="1600">1600 px</SelectItem>
+              <SelectItem value="1280">1280 px</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t border-border/60" />
+
+    <!-- 1.5 公共图床服务 -->
+    <div class="space-y-3.5">
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
-          <h3 class="text-sm font-semibold text-foreground m-0">图片分类管理</h3>
-          <p class="text-xs text-muted-foreground m-0 mt-0.5">
-            用于在图床侧边栏展示与筛选图片分类，也可在上传后的预览窗口快速归类。
+          <div class="flex items-center gap-2">
+            <Globe class="h-4 w-4 text-primary shrink-0" />
+            <h3 class="text-xs font-semibold text-foreground m-0">公共图床服务</h3>
+            <Badge v-if="publicCfg.enabled" variant="default" class="text-[10px] h-4 px-1.5">已开放</Badge>
+            <Badge v-else variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">未开启</Badge>
+          </div>
+          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+            开放后访客可在 <code class="px-1 rounded bg-muted">/imgbed</code> 使用下方勾选的直链渠道上传，禁用本站容灾链接。
+          </p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <Button
+            v-if="publicCfg.enabled"
+            size="sm"
+            variant="outline"
+            class="h-8 text-xs gap-1.5 cursor-pointer"
+            @click="copyPublicImgbedUrl"
+          >
+            <Copy class="h-3.5 w-3.5" />
+            <span>复制公开地址</span>
+          </Button>
+          <Switch
+            :checked="publicCfg.enabled"
+            @update:checked="publicCfg.enabled = $event"
+          />
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-medium text-foreground">开放给公共用户的渠道</span>
+          <span class="text-[11px] text-muted-foreground">仅支持具备独立外部直链的已启用渠道（R2 公网域名 / 自定义图床）</span>
+        </div>
+
+        <div v-if="loadingPublic && !publicProfileStatuses.length" class="py-6 text-center text-xs text-muted-foreground">
+          正在检查渠道直链资格...
+        </div>
+
+        <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <label
+            v-for="p in publicProfileStatuses"
+            :key="p.id"
+            class="rounded-lg border px-3 py-2.5 flex items-start gap-2.5 transition-colors"
+            :class="[
+              p.enabled && p.eligible
+                ? publicCfg.profileIds.includes(p.id)
+                  ? 'border-primary/70 bg-primary/5 cursor-pointer'
+                  : 'border-border/80 bg-background/70 hover:border-border cursor-pointer'
+                : 'border-border/50 bg-muted/25 opacity-65 cursor-not-allowed',
+            ]"
+          >
+            <Checkbox
+              class="mt-0.5 shrink-0"
+              :checked="publicCfg.profileIds.includes(p.id)"
+              :disabled="!p.enabled || !p.eligible"
+              @update:checked="(val) => togglePublicProfile(p.id, Boolean(val))"
+            />
+            <div class="min-w-0 flex-1 space-y-0.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-medium text-foreground truncate">{{ p.name }}</span>
+                <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ providerLabels[p.provider] }}</Badge>
+                <Badge v-if="!p.enabled" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">未启用</Badge>
+                <Badge v-else-if="p.eligible" variant="outline" class="text-[10px] h-4 px-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">支持直链</Badge>
+                <Badge v-else variant="outline" class="text-[10px] h-4 px-1.5 text-amber-600 dark:text-amber-400 border-amber-500/40">不可用</Badge>
+              </div>
+              <p v-if="!p.enabled" class="text-[11px] text-muted-foreground m-0">
+                请先在上方启用该渠道后再开放
+              </p>
+              <p v-else-if="!p.eligible" class="text-[11px] text-muted-foreground m-0">
+                {{ p.ineligibleReason }}
+              </p>
+              <p v-else class="text-[11px] text-muted-foreground m-0">
+                上传后直接返回该渠道的独立外链 URL
+              </p>
+            </div>
+          </label>
+        </div>
+
+        <div
+          v-if="eligiblePublicProfilesCount === 0 && !loadingPublic"
+          class="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 flex items-start gap-2 text-xs text-amber-700 dark:text-amber-400"
+        >
+          <ShieldAlert class="h-4 w-4 shrink-0 mt-0.5" />
+          <span>当前暂无支持独立外链的已启用渠道。请先在上方新增并启用「配置了公网域名的 Cloudflare R2」或「自定义外部图床接口」。</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+          <div class="space-y-1">
+            <label class="text-xs font-medium text-foreground">单张图片大小上限 (MB)</label>
+            <Input
+              v-model.number="publicCfg.maxSizeMb"
+              type="number"
+              min="1"
+              max="20"
+              class="h-8 text-xs bg-background"
+            />
+            <p class="text-[11px] text-muted-foreground m-0">范围 1 ~ 20 MB，公共上传仅放行安全栅格图片</p>
+          </div>
+          <div class="space-y-1">
+            <label class="text-xs font-medium text-foreground">单 IP 每小时上传次数上限</label>
+            <Input
+              v-model.number="publicCfg.ratePerHour"
+              type="number"
+              min="1"
+              max="200"
+              class="h-8 text-xs bg-background"
+            />
+            <p class="text-[11px] text-muted-foreground m-0">防止接口滥用（1 ~ 200 次/小时，默认 20）</p>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-2 border-t border-border/50">
+          <span class="text-[11px] text-muted-foreground">
+            已选 <strong class="text-foreground">{{ publicCfg.profileIds.length }}</strong> 个公共直链渠道 · 访客仅见自身本次上传记录，无法访问管理员图库
+          </span>
+          <Button
+            size="sm"
+            class="h-8 text-xs gap-1.5 cursor-pointer"
+            :disabled="savingPublic"
+            @click="savePublicSettings"
+          >
+            <Loader2 v-if="savingPublic" class="h-3.5 w-3.5 animate-spin" />
+            <span>{{ savingPublic ? '保存中...' : '保存公共图床配置' }}</span>
+          </Button>
+        </div>
+      </div>
+    </div>
+
+    <div class="border-t border-border/60" />
+
+    <!-- 2. 图片分类管理 -->
+    <div class="space-y-3.5">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div>
+          <h3 class="text-xs font-semibold text-foreground m-0">图片分类管理</h3>
+          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+            用于在图床侧边栏筛选与快速归类图片。
           </p>
         </div>
         <Button size="sm" variant="outline" class="h-8 text-xs gap-1.5 shrink-0 cursor-pointer" @click="openCreateCat">
@@ -566,7 +873,7 @@ onMounted(() => {
       <DialogContent class="sm:max-w-[560px] max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ editingId ? '编辑图床渠道' : '新增图床渠道' }}</DialogTitle>
-          <DialogDescription>支持本机存储、Cloudflare R2、Telegram Bot 及自定义上传接口。</DialogDescription>
+          <DialogDescription class="sr-only">配置本机存储、Cloudflare R2、Telegram Bot 或自定义上传接口</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-3.5 py-1">

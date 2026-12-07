@@ -710,7 +710,7 @@ onMounted(loadReminders);
                   <Loader2 class="size-3.5 animate-spin" />
                   <span>读取汇率中...</span>
                 </div>
-                <div v-else class="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-0.5">
+                <div v-else class="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto px-0.5">
                   <div v-for="code in fxDisplayCurrencies" :key="code" class="space-y-0.5">
                     <label class="text-[10.5px] font-mono text-muted-foreground">1 {{ code }} = ¥</label>
                     <Input
@@ -1140,8 +1140,8 @@ onMounted(loadReminders);
       <DialogContent class="w-[calc(100%-2rem)] max-w-[440px]">
         <DialogHeader>
           <DialogTitle>iCalendar (.ics) 日历订阅</DialogTitle>
-          <DialogDescription class="text-xs text-muted-foreground">
-            将此私密只读链接添加到 Apple 日历、Google Calendar 或 Outlook，待办与订阅到期日将自动同步至系统日历。
+          <DialogDescription class="sr-only">
+            将此私密只读链接添加到系统日历以同步待办与订阅到期日
           </DialogDescription>
         </DialogHeader>
 

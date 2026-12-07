@@ -8,6 +8,7 @@ import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/i
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { bumpCacheVersion } from '../utils/cache.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 if (!existsSync(IMGBED_DIR)) {
@@ -111,7 +112,103 @@ interface ItemRow {
   replicas: string;
   mime_type: string;
   size: number;
+  is_public_upload?: number;
   created_at: string;
+}
+
+const publicImgbedSettingsSchema = z.object({
+  enabled: z.boolean(),
+  profileIds: z.array(z.string().trim().min(1).max(64)).max(50).default([]),
+  maxSizeMb: z.number().int().min(1).max(20).default(5),
+  ratePerHour: z.number().int().min(1).max(200).default(20),
+});
+
+const publicUploadRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+
+function checkPublicUploadRateLimit(ipKey: string, maxPerHour: number): boolean {
+  const now = Date.now();
+  if (publicUploadRateLimitMap.size > 2000) {
+    for (const [k, v] of publicUploadRateLimitMap.entries()) {
+      if (v.resetAt <= now) publicUploadRateLimitMap.delete(k);
+    }
+    if (publicUploadRateLimitMap.size > 2000) publicUploadRateLimitMap.clear();
+  }
+  const rec = publicUploadRateLimitMap.get(ipKey);
+  if (!rec || rec.resetAt <= now) {
+    publicUploadRateLimitMap.set(ipKey, { count: 1, resetAt: now + 3600_000 });
+    return true;
+  }
+  if (rec.count >= maxPerHour) return false;
+  rec.count++;
+  return true;
+}
+
+function getSystemSettingRaw(key: string): string {
+  const row = dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [key]) as { value?: string } | undefined;
+  return typeof row?.value === 'string' ? row.value : '';
+}
+
+function getPublicImgbedSettings(): {
+  enabled: boolean;
+  profileIds: string[];
+  maxSizeMb: number;
+  ratePerHour: number;
+} {
+  const enabled = getSystemSettingRaw('public_imgbed_enabled') === 'true';
+  let profileIds: string[] = [];
+  const rawIds = getSystemSettingRaw('public_imgbed_profile_ids');
+  if (rawIds) {
+    try {
+      const parsed = JSON.parse(rawIds);
+      if (Array.isArray(parsed)) {
+        profileIds = Array.from(new Set(parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)));
+      }
+    } catch {}
+  }
+  const rawMax = Number(getSystemSettingRaw('public_imgbed_max_size_mb'));
+  const maxSizeMb = Number.isInteger(rawMax) && rawMax >= 1 && rawMax <= 20 ? rawMax : 5;
+  const rawRate = Number(getSystemSettingRaw('public_imgbed_rate_per_hour'));
+  const ratePerHour = Number.isInteger(rawRate) && rawRate >= 1 && rawRate <= 200 ? rawRate : 20;
+  return { enabled, profileIds, maxSizeMb, ratePerHour };
+}
+
+/**
+ * 判断图床渠道是否具备独立输出「外部直链 URL」的能力（严禁依赖本站容灾 /api/imgbed/v/:id 或本站代理地址）
+ */
+function evaluatePublicDirectUrlEligibility(profile: ProfileRow): { eligible: boolean; reason?: string } {
+  if (profile.provider === 'local') {
+    return { eligible: false, reason: '本机存储依赖本站地址，不可开放为公共直链渠道' };
+  }
+  if (profile.provider === 'telegram') {
+    return { eligible: false, reason: 'Telegram 依赖本站代理，无法输出独立渠道直链' };
+  }
+  const cfg = parseStoredConfig(profile.config);
+  if (profile.provider === 'r2') {
+    const { s3Cfg, bucket, publicDomain } = getEffectiveR2Config(cfg);
+    const err = validateR2Settings(s3Cfg);
+    if (err || !bucket) {
+      return { eligible: false, reason: 'R2 凭据或存储桶未配置完整' };
+    }
+    if (!publicDomain || !/^https?:\/\//i.test(publicDomain) || !isSafeUrl(publicDomain)) {
+      return { eligible: false, reason: 'R2 未配置公网访问域名，无法直接输出渠道直链' };
+    }
+    return { eligible: true };
+  }
+  if (profile.provider === 'custom') {
+    const endpoint = String(cfg.endpoint || '').trim();
+    if (!endpoint || !isSafeUrl(endpoint)) {
+      return { eligible: false, reason: '自定义接口未配置合法的公网上传地址' };
+    }
+    return { eligible: true };
+  }
+  return { eligible: false, reason: '该渠道类型不支持公共直链' };
+}
+
+function isExternalDirectChannelUrl(url: string): boolean {
+  const u = (url || '').trim();
+  if (!/^https?:\/\//i.test(u)) return false;
+  if (/\/api\/imgbed\//i.test(u)) return false;
+  return isSafeUrl(u);
 }
 
 const profileSchema = z.object({
@@ -1665,10 +1762,12 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     const profileMap = buildProfilePriorityMap();
     const items = rows.map((row) => {
       const orderedReplicas = sortReplicasByLivePriority(parseReplicas(row), profileMap);
+      const isPublicUpload = Number(row.is_public_upload) === 1;
       return {
         ...row,
+        is_public_upload: isPublicUpload,
         replicas: orderedReplicas,
-        failover_url: `/api/imgbed/v/${row.id}`,
+        failover_url: isPublicUpload ? '' : `/api/imgbed/v/${row.id}`,
       };
     });
 
@@ -1819,6 +1918,9 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
     }
+    if (Number(item.is_public_upload) === 1) {
+      return reply.status(403).send({ error: '公共图床上传的图片仅允许使用渠道直链访问，禁止使用本机容灾链接' });
+    }
 
     const orderedReplicas = sortReplicasByLivePriority(parseReplicas(item));
     for (const replica of orderedReplicas) {
@@ -1950,6 +2052,9 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
     }
+    if (Number(item.is_public_upload) === 1) {
+      return reply.status(403).send({ error: '公共图床上传的图片仅允许使用渠道直链访问，禁止使用本机容灾链接' });
+    }
 
     const r2Replica = parseReplicas(item).find((r) => r.provider === 'r2');
     if (!r2Replica) {
@@ -1969,6 +2074,266 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       .send(buf);
   });
 
+  // ==================== 5. 公共图床服务（游客按白名单渠道上传，仅返回渠道直链，禁用本机容灾链接） ====================
+
+  // 5.1 管理员读取公共图床配置及各渠道资格评估
+  fastify.get('/api/imgbed/public-settings', { preHandler: requireAuth }, async () => {
+    ensureBuiltInLocalProfile();
+    const settings = getPublicImgbedSettings();
+    const allProfiles = dbHelper.all(
+      'SELECT * FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
+    ) as ProfileRow[];
+
+    const profiles = allProfiles.map((p) => {
+      const evalRes = evaluatePublicDirectUrlEligibility(p);
+      return {
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+        enabled: p.enabled === 1,
+        eligible: evalRes.eligible,
+        ineligibleReason: evalRes.reason || '',
+      };
+    });
+
+    const eligibleIdSet = new Set(profiles.filter((p) => p.eligible && p.enabled).map((p) => p.id));
+    return {
+      ...settings,
+      profileIds: settings.profileIds.filter((id) => eligibleIdSet.has(id)),
+      profiles,
+    };
+  });
+
+  // 5.2 管理员保存公共图床配置（强制校验勾选渠道具备独立外链直出能力）
+  fastify.post('/api/imgbed/public-settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    ensureBuiltInLocalProfile();
+    const body = publicImgbedSettingsSchema.parse(request.body || {});
+    const uniqueIds = Array.from(new Set(body.profileIds));
+
+    for (const pid of uniqueIds) {
+      const profile = dbHelper.get('SELECT * FROM image_host_profiles WHERE id = ?', [pid]) as ProfileRow | undefined;
+      if (!profile) {
+        return reply.status(400).send({ error: `图床渠道不存在: ${pid}` });
+      }
+      if (profile.enabled !== 1) {
+        return reply.status(400).send({ error: `渠道「${profile.name}」当前未启用，无法开放为公共上传渠道` });
+      }
+      const evalRes = evaluatePublicDirectUrlEligibility(profile);
+      if (!evalRes.eligible) {
+        return reply.status(400).send({ error: `渠道「${profile.name}」不可开放为公共直链渠道：${evalRes.reason}` });
+      }
+    }
+
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'public_imgbed_enabled',
+      body.enabled ? 'true' : 'false',
+    ]);
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'public_imgbed_profile_ids',
+      JSON.stringify(uniqueIds),
+    ]);
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'public_imgbed_max_size_mb',
+      String(body.maxSizeMb),
+    ]);
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      'public_imgbed_rate_per_hour',
+      String(body.ratePerHour),
+    ]);
+
+    bumpCacheVersion('settings');
+    saveDatabase();
+
+    return {
+      success: true,
+      enabled: body.enabled,
+      profileIds: uniqueIds,
+      maxSizeMb: body.maxSizeMb,
+      ratePerHour: body.ratePerHour,
+    };
+  });
+
+  // 5.3 公共访客读取开放渠道列表（严格脱敏，零密钥/零配置泄露）
+  fastify.get('/api/imgbed/public/channels', async (_request: FastifyRequest, reply: FastifyReply) => {
+    const settings = getPublicImgbedSettings();
+    reply.header('Cache-Control', 'no-cache');
+    if (!settings.enabled || settings.profileIds.length === 0) {
+      return {
+        enabled: settings.enabled,
+        maxSizeMb: settings.maxSizeMb,
+        channels: [],
+      };
+    }
+
+    const rows = dbHelper.all(
+      'SELECT * FROM image_host_profiles WHERE enabled = 1 ORDER BY sort_order ASC, created_at ASC'
+    ) as ProfileRow[];
+    const whitelist = new Set(settings.profileIds);
+    const channels = rows
+      .filter((p) => whitelist.has(p.id) && evaluatePublicDirectUrlEligibility(p).eligible)
+      .map((p) => ({
+        id: p.id,
+        name: p.name,
+        provider: p.provider,
+      }));
+
+    return {
+      enabled: true,
+      maxSizeMb: settings.maxSizeMb,
+      channels,
+    };
+  });
+
+  // 5.4 公共访客上传图片（仅允许白名单内具备独立直链的渠道，严禁返回或允许访问本机容灾 /api/imgbed/v/:id）
+  fastify.post('/api/imgbed/public/upload', async (request: FastifyRequest, reply: FastifyReply) => {
+    const settings = getPublicImgbedSettings();
+    if (!settings.enabled) {
+      return reply.status(403).send({ error: '公共图床服务未开启' });
+    }
+    if (settings.profileIds.length === 0) {
+      return reply.status(403).send({ error: '管理员尚未配置可供公共使用的上传渠道' });
+    }
+
+    const clientIp = request.ip || 'unknown';
+    if (!checkPublicUploadRateLimit(clientIp, settings.ratePerHour)) {
+      return reply.status(429).send({ error: `上传过于频繁（单 IP 每小时上限 ${settings.ratePerHour} 次），请稍后再试` });
+    }
+
+    const query = (request.query || {}) as { profileId?: string };
+    let requestedProfileId = query.profileId ? String(query.profileId).trim() : '';
+    let fileBuffer: Buffer | null = null;
+    let originalFilename = 'image.png';
+    let rawMime = '';
+
+    try {
+      const parts = request.parts();
+      for await (const part of parts) {
+        if (part.type === 'file') {
+          if (!fileBuffer) {
+            originalFilename = part.filename || 'image.png';
+            rawMime = part.mimetype || '';
+            fileBuffer = await part.toBuffer();
+          } else {
+            await part.toBuffer();
+          }
+        } else if (part.fieldname === 'profileId' && typeof part.value === 'string' && part.value.trim()) {
+          requestedProfileId = part.value.trim();
+        }
+      }
+    } catch (err: any) {
+      return reply.status(400).send({ error: err?.message || '解析上传文件失败' });
+    }
+
+    if (!fileBuffer || fileBuffer.length === 0) {
+      return reply.status(400).send({ error: '请选择要上传的图片文件' });
+    }
+
+    const whitelist = new Set(settings.profileIds);
+    const enabledRows = dbHelper.all(
+      'SELECT * FROM image_host_profiles WHERE enabled = 1 ORDER BY sort_order ASC, created_at ASC'
+    ) as ProfileRow[];
+    const allowedProfiles = enabledRows.filter(
+      (p) => whitelist.has(p.id) && evaluatePublicDirectUrlEligibility(p).eligible
+    );
+
+    if (allowedProfiles.length === 0) {
+      return reply.status(403).send({ error: '当前没有可用的公共直链上传渠道' });
+    }
+
+    let targetProfile: ProfileRow | undefined;
+    if (requestedProfileId) {
+      targetProfile = allowedProfiles.find((p) => p.id === requestedProfileId);
+      if (!targetProfile) {
+        return reply.status(403).send({ error: '所选图床渠道未对公共上传开放或不支持直链输出' });
+      }
+    } else {
+      targetProfile = allowedProfiles[0];
+    }
+
+    const cfg = parseStoredConfig(targetProfile.config);
+    const publicLimitBytes = settings.maxSizeMb * 1024 * 1024;
+    const channelLimitBytes =
+      targetProfile.provider === 'custom' && Number(cfg.max_size_mb) >= 1
+        ? Math.min(Number(cfg.max_size_mb) * 1024 * 1024, HARD_MAX_UPLOAD_BYTES)
+        : MAX_UPLOAD_BYTES;
+    const effectiveMaxBytes = Math.min(publicLimitBytes, channelLimitBytes);
+
+    if (fileBuffer.length > effectiveMaxBytes) {
+      const limitMb = Math.max(1, Math.round((effectiveMaxBytes / (1024 * 1024)) * 10) / 10);
+      return reply.status(400).send({ error: `文件超过公共上传上限 (${limitMb}MB)` });
+    }
+
+    // 公共上传仅放行安全栅格图片（PNG/JPG/GIF/WebP/AVIF/BMP/ICO），阻断 SVG/HTML/视频与脚本
+    const detected = detectMimeAndExt(originalFilename, rawMime, fileBuffer);
+    if (!detected || !detected.mime.startsWith('image/')) {
+      return reply.status(400).send({
+        error: '公共图床仅支持常见安全图片格式（PNG/JPG/GIF/WebP/AVIF/BMP/ICO），禁止 SVG/HTML/视频与脚本',
+      });
+    }
+
+    const itemId = crypto.randomUUID();
+    let uploaded: { storageKey: string; url: string };
+    try {
+      if (targetProfile.provider === 'r2') {
+        uploaded = await uploadToR2(itemId, fileBuffer, detected.ext, detected.mime, cfg);
+      } else if (targetProfile.provider === 'custom') {
+        uploaded = await uploadToCustomApi(itemId, fileBuffer, originalFilename, detected.ext, detected.mime, cfg);
+      } else {
+        return reply.status(403).send({ error: '该渠道不支持公共直链上传' });
+      }
+    } catch (err: any) {
+      return reply.status(502).send({ error: err?.message || '上传至目标渠道失败' });
+    }
+
+    if (!isExternalDirectChannelUrl(uploaded.url)) {
+      return reply.status(502).send({ error: '目标渠道未返回有效的独立外部直链，已中止返回本站容灾地址' });
+    }
+
+    const cleanName = (originalFilename || `${itemId}${detected.ext}`).slice(0, 180);
+    const replica: ImgbedReplica = {
+      profile_id: targetProfile.id,
+      provider: targetProfile.provider,
+      profile_name: targetProfile.name,
+      storage_key: uploaded.storageKey,
+      url: uploaded.url,
+    };
+
+    dbHelper.run(
+      `INSERT INTO image_host_items (id, profile_id, provider, category_id, filename, storage_key, url, replicas, mime_type, size, is_public_upload)
+       VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, 1)`,
+      [
+        itemId,
+        targetProfile.id,
+        targetProfile.provider,
+        cleanName,
+        uploaded.storageKey,
+        uploaded.url,
+        JSON.stringify([replica]),
+        detected.mime,
+        fileBuffer.length,
+      ]
+    );
+    saveDatabase();
+
+    const row = dbHelper.get('SELECT created_at FROM image_host_items WHERE id = ?', [itemId]) as { created_at?: string } | undefined;
+    const snippets = formatCopySnippets(uploaded.url, cleanName, detected.mime);
+
+    // 严格仅返回渠道直链 URL，绝不返回 failover_url 或 /api/imgbed/v/:id
+    return reply.status(201).send({
+      item: {
+        id: itemId,
+        filename: cleanName,
+        mime_type: detected.mime,
+        size: fileBuffer.length,
+        url: uploaded.url,
+        provider: targetProfile.provider,
+        profile_name: targetProfile.name,
+        created_at: row?.created_at || new Date().toISOString(),
+      },
+      ...snippets,
+    });
+  });
+
   fastify.get('/api/imgbed/tg/:id', async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
@@ -1978,6 +2343,9 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ? AND deleted_at IS NULL', [id]) as ItemRow | undefined;
     if (!item) {
       return reply.status(404).send({ error: '图片不存在' });
+    }
+    if (Number(item.is_public_upload) === 1) {
+      return reply.status(403).send({ error: '公共图床上传的图片仅允许使用渠道直链访问，禁止使用本机容灾链接' });
     }
 
     const tgReplica = parseReplicas(item).find((r) => r.provider === 'telegram');

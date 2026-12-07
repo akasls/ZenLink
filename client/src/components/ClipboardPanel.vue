@@ -1553,9 +1553,7 @@ defineExpose({
       <DialogContent class="sm:max-w-[400px]">
         <DialogHeader>
           <DialogTitle class="text-sm">修改闪传到期时间</DialogTitle>
-          <DialogDescription class="text-xs">
-            可随时调整该条闪传的自动销毁时间或改为永不过期。
-          </DialogDescription>
+          <DialogDescription class="sr-only">调整闪传到期时间</DialogDescription>
         </DialogHeader>
 
         <div class="space-y-3 py-1">
@@ -1607,9 +1605,7 @@ defineExpose({
       <DialogContent class="sm:max-w-[440px]">
         <DialogHeader>
           <DialogTitle>闪传公开分享</DialogTitle>
-          <DialogDescription>
-            生成可公开访问的链接，并可选择设置访问密码保护。
-          </DialogDescription>
+          <DialogDescription class="sr-only">生成公开访问链接并可选密码保护</DialogDescription>
         </DialogHeader>
 
         <div v-if="shareTarget" class="space-y-3.5 py-1">
@@ -1705,9 +1701,7 @@ defineExpose({
       <DialogContent class="sm:max-w-[640px]">
         <DialogHeader>
           <DialogTitle>公开分享管理</DialogTitle>
-          <DialogDescription>
-            管理所有已开启公开分享的闪传记录，可修改访问密码、调整到期时间、取消分享或删除。
-          </DialogDescription>
+          <DialogDescription class="sr-only">管理所有公开分享的闪传记录</DialogDescription>
         </DialogHeader>
 
         <div v-if="sharedItems.length === 0" class="py-12 text-center text-xs text-muted-foreground">

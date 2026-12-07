@@ -4,7 +4,7 @@
 
 # ZenLink
 
-**极简、高速、单容器自托管的个人工作台 — 网址导航 · 多模型 AI 对话 · Markdown 云笔记 · 多渠道图床 · 待办订阅提醒 · 跨设备闪传 · 浏览器扩展**
+**极简、高速、单容器自托管的个人工作台 — 网址导航 · AI 对话 · 我的笔记 · 代码片段库 · 我的图床 · 我的网盘 · 待办提醒 · 闪传 · MCP · 浏览器扩展**
 
 [![Build Docker Image](https://img.shields.io/github/actions/workflow/status/akasls/ZenLink/docker-build.yml?style=flat-square&label=Docker%20Build&logo=githubactions&logoColor=white)](https://github.com/akasls/ZenLink/actions/workflows/docker-build.yml)
 [![Extension Release](https://img.shields.io/github/v/release/akasls/ZenLink?style=flat-square&label=Extension&logo=googlechrome&logoColor=white&color=18181b)](https://github.com/akasls/ZenLink/releases/latest)
@@ -13,7 +13,7 @@
 [![Node](https://img.shields.io/badge/Node.js-22%2B-18181b?style=flat-square&logo=nodedotjs&logoColor=white)](Dockerfile)
 [![License](https://img.shields.io/badge/License-MIT-52525b?style=flat-square)](LICENSE)
 
-[核心特性](#-核心特性) · [开放 API](#-开放-api-与外部接入) · [Docker 部署](#-docker-快速部署) · [浏览器扩展](#-浏览器扩展chrome--edge) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [环境变量](#️-环境变量) · [本地开发](#-本地源码开发) · [更新日志](#-更新日志)
+[核心特性](#-核心特性) · [开放 API & MCP](#-开放-api-与外部接入) · [Docker 部署](#-docker-快速部署) · [浏览器扩展](#-浏览器扩展chrome--edge) · [获取初始密码](#-首次登录与获取初始密码) · [反向代理](#-反向代理配置) · [本地开发](#-本地源码开发) · [致谢](#-致谢与参考项目) · [更新日志](#-更新日志)
 
 </div>
 
@@ -23,15 +23,16 @@
 
 | 模块 | 亮点说明 |
 | :--- | :--- |
-| 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取、**可配置保留天数的软删回收站**、定期死链巡检与状态筛选、本地毫秒级搜索与 `⌘K` 全局命令面板、Favicon 本地持久化缓存 |
-| 🤖 **多模型 AI 工作台** | 兼容 OpenAI 协议，四轨模型独立配置，支持 SSE 流式输出、自定义角色、无痕模式、**`@` 挂载我的笔记上下文**与对话内一句话新建待办/提醒 |
-| 📝 **Markdown 云笔记** | 实时双栏编辑、标签/分类归档、本地与 R2 附件存储、**最近 10 版历史快照回滚**、**`[[笔记]]` 站内双链与反向链接**、**统一回收站**与安全短链分享（公开/加密/阅后即焚） |
-| 🖼️ **多渠道极速图床** | 支持本机 / Cloudflare R2 / Telegram Bot / 自定义接口，多渠道冗余与优先级容灾直链（`/api/imgbed/v/:id`），支持分类管理、**软删回收站**、多选批量操作及拖拽/`Ctrl+V` 上传预览 |
-| ⏰ **待办与订阅提醒** | 默认「**近期待办**」聚焦 14 天内待处理事项与续费、定制日历选择器、30 种常用币种、月均支出统计、订阅一键续费顺延、**iCalendar (`.ics`) 系统日历只读订阅**；支持 **Telegram Bot**（一键完成按钮 + **双向随手记/随手存指令**）与 **Bark iOS** 推送 |
-| ⚡ **跨设备闪传** | 卡片网格流设计（支持 Markdown 与图文/文件混排、**AI 智能整理**、自定义/修改到期时间、Local/R2 统一附件存储驱动、**公开/密码短链分享 `/c/:code` 与分享管理弹窗**、**软删回收站**） |
-| 🛡️ **生产级安全与开放 API** | SQL 参数化、SSRF 与 DNS Rebinding 防护、严格 CSP/CORS、TOTP 2FA、Passkey、**Telegram 纯数字匹配审批**、**优先登录方式**、**细粒度权限开放 API Key（SHA-256 存储 + 限流 + 完整 [API 文档](docs/API.md)）**与**系统日志中心（推送 / 运行 / 安全日志）** |
-| 🔧 **轻量高可控运维** | Vue 3 + TypeScript + Tailwind + Fastify + sql.js，全站完整备份还原与**定时自动滚动快照（本机 / R2 双目标 + 失败告警）**、**书签查重清理与 Chrome/Edge HTML 导入**、**极简无泄露健康检查 `/api/health`**、**侧边栏显隐与排序**、**后台自动清理 `.tmp` 与孤儿文件**、前端重型页签异步拆包与 PWA 安装 |
-| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（**v1.4.1**），覆盖 **导航 · AI · 笔记 · 图床 · 待办 · 闪传**，支持 **`Tab` 键循环切页**、**统一风格自定义下拉组件**、**右键选中文字/链接一键静默发送到闪传**、书签默认直达首分类且顶部全局搜索、图床整页拖拽上传与点击改分类、闪传图文/多附件合并发送与缩略图预览/编辑/公开分享 |
+| 🧭 **网址导航** | 二级分类树与拖拽排序、私密书签/分类隔离、AI 智能元数据提取、**可配置保留天数的软删回收站**、定期死链巡检、本地毫秒级搜索与 `⌘K` 全局命令面板、Favicon 本地持久化缓存 |
+| 🤖 **AI 对话** | 兼容 OpenAI 协议，多模型独立配置（对话 / 写作 / 书签 / 插件），支持 SSE 流式输出、深度思考、自定义角色、无痕模式、**`@` 挂载我的笔记上下文**与对话内快捷新建待办 |
+| 📝 **我的笔记** | 实时双栏编辑、标签/分类归档、批量导入 Markdown、模板新建、知识图谱可视化、本地与 R2 附件存储、**最近 10 版历史快照回滚**、**`[[笔记]]` 站内双链**、**软删回收站**与公开/加密/阅后即焚短链分享 |
+| 💻 **代码片段库** | 独立页面化管理命令 / 脚本 / 代码 / Prompt 参数化片段（`{{var:default}}` 一键填参复制）、**AI 生成与优化脚本**、软删回收站，并完整支持 **[Nexterm](https://github.com/gnmyt/Nexterm) Custom Sources 订阅源协议**直接接入 |
+| 🖼️ **我的图床** | 支持本机 / Cloudflare R2 / Telegram Bot / 自定义接口，多渠道冗余容灾直链（`/api/imgbed/v/:id`）、WebP 自动压缩与 EXIF 擦除、**公共图床服务**（访客仅可使用白名单外链渠道并禁用本机容灾直链）、分类管理与软删回收站 |
+| ☁️ **我的网盘** | **原生多网盘直连挂载**（Google Drive / OneDrive / Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / WebDAV / S3-R2-OSS / 本机目录 / OpenList 实例）、**独立 WebDAV 多账号权限隔离（`/dav/*`）**、图片/音乐/视频/PDF/代码原生极简预览、**文件与文件夹加密分享（`/d/:code`）及无密码直链** |
+| ⏰ **待办提醒** | 默认「**近期待办**」聚焦 14 天内待办与续费、30 种币种月均支出统计、订阅一键续费、**iCalendar (`.ics`) 日历订阅**；支持 **Telegram Bot**（一键完成 + 双向随手记）与 **Bark iOS** 快捷回调推送 |
+| ⚡ **闪传** | 高密度卡片流（Markdown + 图文/文件混排、AI 智能整理、SSE 跨设备实时同步、自定义到期时间、本地二维码、公开/密码短链分享 `/c/:code` 与软删回收站） |
+| 🛡️ **安全、开放 API & MCP** | SQL 参数化、SSRF/DNS Rebinding 防护、严格 CSP/CORS、AES-256-GCM 凭据加密、TOTP 2FA、Passkey、Telegram 数字审批、**细粒度权限开放 API Key（[API 文档](docs/API.md)）**、**内置 MCP Server（`/api/mcp`，供 Cursor / Claude / Windsurf 直连知识库）**与系统日志中心 |
+| 🧩 **浏览器扩展 (MV3)** | 配套 Chrome / Edge 扩展（**v1.6.0**），覆盖 **导航 · AI · 笔记 · 代码片段 · 图床 · 网盘 · 待办 · 闪传**，支持右键网页 AI 解析收藏书签、图片直传图床、划词翻译、选中内容一键闪传与多网盘快速浏览 |
 
 ---
 
@@ -40,7 +41,8 @@
 ZenLink 内置细粒度权限控制的开放 RESTful API，可在不暴露管理员登录会话的前提下，将 **书签、云笔记、待办订阅、图床、闪传** 五大模块安全接入 Raycast、iOS 快捷指令、浏览器脚本、CLI 工具与自动化工作流：
 
 - **完整接口文档与多语言示例**：👉 [**阅读 docs/API.md**](docs/API.md) · [**OpenAPI 3.0 规范 (docs/openapi.json)**](docs/openapi.json)
-- **快速创建密钥**：登录管理员后台 → **系统管理 → 开放 API** → 点击「生成 API Key」，按最小权限勾选所需模块的 `:read` / `:write` 权限与有效期（明文 `zlk_...` 仅展示一次，服务端仅保存不可逆 SHA-256 哈希）。
+- **快速创建密钥**：登录管理员后台 → **系统设置 → 开放 API** → 点击「生成 API Key」，按最小权限勾选所需模块的 `:read` / `:write` 权限与有效期（明文 `zlk_...` 仅展示一次，服务端仅保存不可逆 SHA-256 哈希）。
+- **MCP Server 直连**：支持通过 `/api/mcp`（Streamable HTTP JSON-RPC 2.0）搭配 API Key 将书签、笔记、代码片段、待办与闪传安全接入 Cursor / Claude Desktop / Windsurf 等 AI 客户端。
 - **鉴权方式**：通过请求头传递 `Authorization: Bearer zlk_...` 或 `X-API-Key: zlk_...`（严禁 URL Query 传参）。
 - **纵深安全边界**：无论 API Key 勾选何种业务权限，均强制阻断访问 `/api/auth/*`、`/api/api-keys*`、`/api/backup/*`、`/api/ai/*`、`/api/storage/*`、`/api/settings*`、`/api/system-logs*`、`/api/reminders/notify-settings*`、`/api/reminders/ics-token*`、`/api/imgbed/profiles*`、`/api/bookmarks/check-settings*` 等管理与凭据接口（统一返回 `403`），并内置单 Key 120 次/分钟与非法探测单 IP 限流保护。
 
@@ -265,13 +267,44 @@ tar -czf zenlink-backup-$(date +%F).tar.gz -C /opt/zenlink data
 npm install          # 安装全部 workspace 依赖
 npm run dev          # 同时启动前端 (5173) 与后端 (3000)
 npm run build        # 构建前端 (vue-tsc + vite) 与后端 (tsc)
-npm test             # 运行全量功能测试 (109 项) 与黑盒安全攻防测试 (127 项)
+npm test             # 运行全量功能测试 (127 项) 与黑盒安全攻防测试 (137 项)
 npm run test:smoke   # 运行骨干链路冒烟测试 (17 项)
 ```
 
 ---
 
+## 🙏 致谢与参考项目
+
+ZenLink 在设计与实现过程中受到以下优秀开源项目与标准的启发或兼容接入，特此诚挚致谢：
+
+| 项目 | 致谢说明 |
+| :--- | :--- |
+| [**OpenList**](https://github.com/OpenListTeam/OpenList) / [**AList**](https://github.com/AlistGo/alist) | 启发了 ZenLink「我的网盘」的多云盘统一虚拟路径挂载、独立 WebDAV 多账号权限隔离架构，并支持直接挂载外部 OpenList / AList v3 实例 |
+| [**Nexterm**](https://github.com/gnmyt/Nexterm) | 参考其开源 Custom Sources (`NTINDEX`) 协议，使 ZenLink「代码片段库」的运维脚本与代码片段可直接被 Nexterm 客户端订阅同步 |
+| [**Model Context Protocol (MCP)**](https://modelcontextprotocol.io/) | 遵循标准 Streamable HTTP MCP 协议，使外部 AI IDE 与智能体可按最小权限安全读写个人知识库 |
+| [**Vue 3**](https://vuejs.org/) · [**Vite**](https://vite.dev/) · [**Fastify**](https://fastify.dev/) | 提供极致轻快的前后端研发体验与高吞吐单容器运行能力 |
+| [**Tailwind CSS**](https://tailwindcss.com/) · [**shadcn-vue**](https://www.shadcn-vue.com/) · [**Radix Vue**](https://www.radix-vue.com/) · [**Lucide**](https://lucide.dev/) | 奠定 ZenLink 极简一致的现代交互组件、深浅色主题与矢量图标体系 |
+| [**sql.js**](https://sql.js.org/) · [**Marked**](https://marked.js.org/) · [**Highlight.js**](https://highlightjs.org/) · [**SortableJS**](https://sortablejs.github.io/Sortable/) | 支撑零原生编译依赖的嵌入式 SQLite 数据库、高性能 Markdown/代码高亮渲染与拖拽排序 |
+
+---
+
 ## 📋 更新日志
+
+### v1.6.0 (2026-12-07)
+
+- **全新「我的网盘」多云盘直连与分享体系（`/drive` & `/d/:code`）**：
+  - 无需额外部署第三方程序，原生支持挂载 **Google Drive、Microsoft OneDrive、Dropbox、阿里云盘、百度网盘、123云盘、夸克网盘、WebDAV、S3/R2/OSS、本机目录与 OpenList 实例**（内置一键挂载教程与 OAuth2 令牌换取，凭据全量 AES-256-GCM 静态加密）。
+  - 内置类 OpenList 的**独立 WebDAV 多账号服务端（`/dav/*`）**，支持按账号分配可见网盘、起始根目录与读/写/删权限；新增**文件与文件夹分享（`/d/:code`）**，支持提取密码、有效期、文件夹内浏览预览与无密码单文件直链（`/api/openlist/share/:code/raw`）。
+  - 极简现代的网盘主界面与预览弹窗（支持图片缩放与切换、音频/视频 Range 流式播放、PDF、Markdown 与代码高亮预览），全端移动端自适应。
+- **独立「代码片段库」（`/snippets`）与 Nexterm / MCP 生态打通**：
+  - 升级为独立工作台页面，支持 `{{var:default}}` 参数化命令/脚本/代码/Prompt 片段、AI 一键生成/优化脚本、软删回收站与 **Nexterm Custom Sources 订阅源**直连。
+  - 新增标准 **MCP Server（`/api/mcp`）** 与 **公共图床服务**（访客仅可使用白名单外链渠道并严格禁用本机容灾直链）；图床 WebP 压缩与 EXIF 擦除迁入系统设置统一管理；新增加密完整备份导出。
+- **全站视觉重构、路由持久化与体验打磨**：
+  - 系统设置升级为 `/admin/:tab?` 子路由持久化（刷新保持当前设置页），合并「书签管理」与「书签分类」为「书签设置」，侧边栏按高频职能分组并统一全站主/副侧边栏名称、顶栏高度（`3rem`）、页面底色与内容间距，新增全站（除 AI 对话页）下滑超一屏自动显现的「返回顶部」悬浮按钮。
+  - 浏览器扩展同步升级至 **v1.6.0**，新增代码片段库、我的网盘浏览与右键网页 AI 智能解析收藏书签。
+- **深度安全审计与测试基线**：
+  - 强化 WebDAV 同源 XSS 强制附件/沙箱 CSP、pre-scrypt 防爆破频控与异步哈希缓存、本机目录 `realpath` 符号链接防逃逸、RFC 7233 畸形 Range 容错、网盘分享防目录越权/防 XSS 及 Brotli 压缩性能调优。
+  - 全量功能测试 **127 项**、全景黑盒安全攻防测试 **137 项**、冒烟测试 **17 项** 100% 通过，`npm audit` **0 漏洞**。
 
 ### v1.5.2 (2026-12-05)
 

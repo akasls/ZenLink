@@ -274,28 +274,27 @@ onMounted(loadKeys);
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-6">
     <!-- 顶部说明与创建按钮 -->
-    <div class="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-      <div class="flex items-start gap-3 min-w-0">
-        <div class="size-9 rounded-lg bg-muted flex items-center justify-center shrink-0 text-foreground">
-          <KeyRound class="size-4" />
-        </div>
-        <div class="min-w-0">
-          <h3 class="text-sm font-semibold text-foreground m-0">开放 API 与访问密钥 (API Keys)</h3>
-          <p class="text-xs text-muted-foreground m-0 mt-1 leading-relaxed">
-            为外部脚本、Raycast、快捷指令或第三方客户端签发独立 API Key，按模块精细控制读/写权限。密钥仅存储 SHA-256 哈希，且严禁通过 API Key 访问账号安全、全站备份或第三方凭据配置。
+    <div class="space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div class="space-y-0.5 min-w-0">
+          <div class="flex items-center gap-1.5">
+            <KeyRound class="size-4 text-primary shrink-0" />
+            <h3 class="text-xs font-semibold text-foreground m-0">API Keys</h3>
+          </div>
+          <p class="text-[11px] text-muted-foreground m-0">
+            按模块细粒度分配读/写权限，密钥仅存 SHA-256 哈希，不开放账号安全与备份配置。
           </p>
         </div>
+        <Button size="sm" class="h-8 px-3 text-xs gap-1.5 shrink-0 cursor-pointer" @click="openCreateDialog">
+          <Plus class="size-3.5" />
+          <span>生成 API Key</span>
+        </Button>
       </div>
-      <Button size="sm" class="h-8 px-3 text-xs gap-1.5 shrink-0 cursor-pointer" @click="openCreateDialog">
-        <Plus class="size-3.5" />
-        <span>生成 API Key</span>
-      </Button>
-    </div>
 
-    <!-- API Key 列表 -->
-    <div class="rounded-xl border border-border bg-card overflow-hidden">
+      <!-- API Key 列表 -->
+      <div class="rounded-lg border border-border/70 bg-background overflow-hidden">
       <div v-if="loading && keys.length === 0" class="py-12 flex flex-col items-center justify-center text-muted-foreground">
         <Loader2 class="size-5 animate-spin mb-2" />
         <span class="text-xs">正在加载 API Key 列表...</span>
@@ -365,10 +364,13 @@ onMounted(loadKeys);
           </div>
         </div>
       </div>
+      </div>
     </div>
 
-    <!-- 快捷接入示例卡片 -->
-    <div class="rounded-xl border border-border bg-card p-4 space-y-2.5">
+    <div class="border-t border-border/60" />
+
+    <!-- 快捷接入示例 -->
+    <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
           <Terminal class="size-3.5 text-muted-foreground" />
@@ -379,28 +381,24 @@ onMounted(loadKeys);
           <span>复制命令</span>
         </Button>
       </div>
-      <pre class="text-[11px] font-mono bg-muted/50 border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ curlSample }}</pre>
-      <p class="text-[11px] text-muted-foreground m-0 leading-relaxed">
-        认证方式支持请求头 <code class="px-1 py-0.5 rounded bg-muted">Authorization: Bearer zlk_...</code> 或 <code class="px-1 py-0.5 rounded bg-muted">X-API-Key: zlk_...</code>（严禁在 URL 参数中传递密钥）。完整的六大模块接口路径、入参规范与多语言接入示例请参阅仓库内的 <code class="px-1 py-0.5 rounded bg-muted">docs/API.md</code>。
-      </p>
+      <pre class="text-[11px] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ curlSample }}</pre>
     </div>
 
-    <!-- MCP Server (Model Context Protocol) 外部 AI 接入指南 -->
-    <div class="rounded-xl border border-border bg-card p-4 space-y-2.5">
+    <div class="border-t border-border/60" />
+
+    <!-- MCP Server 接入指南 -->
+    <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
           <Terminal class="size-3.5 text-primary" />
-          <span>MCP Server（Cursor / Claude / Windsurf 直连你的知识库）</span>
+          <span>MCP Server（Cursor / Claude / Windsurf）</span>
         </div>
         <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="copyText(mcpConfigSample)">
           <Copy class="size-3" />
           <span>复制 MCP 配置</span>
         </Button>
       </div>
-      <pre class="text-[11px] font-mono bg-muted/50 border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ mcpConfigSample }}</pre>
-      <p class="text-[11px] text-muted-foreground m-0 leading-relaxed">
-        内置 11 个标准 MCP 工具（跨模块检索、书签/笔记/片段/待办/闪传读写），严格按上方 API Key 的最小权限 Scope 过滤可用工具；<strong>零知识加密保险箱与端到端加密笔记永不暴露给 MCP</strong>。
-      </p>
+      <pre class="text-[11px] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ mcpConfigSample }}</pre>
     </div>
 
     <!-- 创建 / 编辑 API Key 弹窗 -->
@@ -408,7 +406,7 @@ onMounted(loadKeys);
       <DialogContent class="sm:max-w-[540px] max-h-[88vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle>{{ editingId ? '编辑 API Key 权限' : '生成新 API Key' }}</DialogTitle>
-          <DialogDescription>遵循最小权限原则，仅勾选外部工具实际需要的模块读写权限</DialogDescription>
+          <DialogDescription class="sr-only">勾选外部工具所需的模块读写权限</DialogDescription>
         </DialogHeader>
 
         <div class="px-5 py-4 space-y-4 overflow-y-auto text-xs">
@@ -504,8 +502,8 @@ onMounted(loadKeys);
             <ShieldAlert class="size-4 text-amber-500" />
             <span>请立即保存你的 API Key</span>
           </DialogTitle>
-          <DialogDescription>
-            出于安全策略，服务端仅保留该密钥的不可逆 SHA-256 哈希，关闭本窗口后将无法再次查看完整明文。
+          <DialogDescription class="text-xs text-muted-foreground">
+            关闭后将无法再次查看完整明文，请妥善保存。
           </DialogDescription>
         </DialogHeader>
         <div class="space-y-3 py-2">

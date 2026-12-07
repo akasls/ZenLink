@@ -120,10 +120,15 @@ function isForbiddenApiKeyPath(pathname: string): boolean {
     pathname.startsWith('/api/reminders/ics-token/') ||
     pathname === '/api/imgbed/profiles' ||
     pathname.startsWith('/api/imgbed/profiles/') ||
+    pathname === '/api/imgbed/public-settings' ||
+    pathname.startsWith('/api/imgbed/public-settings/') ||
+    pathname === '/api/openlist' ||
+    pathname.startsWith('/api/openlist/') ||
+    pathname === '/api/snippets/nexterm-settings' ||
+    pathname.startsWith('/api/snippets/nexterm-settings/') ||
+    pathname === '/api/snippets/ai-assist' ||
     pathname === '/api/bookmarks/check-settings' ||
-    pathname.startsWith('/api/bookmarks/check-settings/') ||
-    pathname === '/api/vault' ||
-    pathname.startsWith('/api/vault/')
+    pathname.startsWith('/api/bookmarks/check-settings/')
   );
 }
 

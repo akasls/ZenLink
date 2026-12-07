@@ -18,6 +18,7 @@ data/favicons/*
 data/favicons_private/
 data/imgbed/
 data/clipboard/
+data/drive/
 data/software/
 data/software_media/
 data/uploads/*
@@ -30,6 +31,7 @@ server/data/favicons/*
 server/data/favicons_private/
 server/data/imgbed/
 server/data/clipboard/
+server/data/drive/
 server/data/software/
 server/data/software_media/
 server/data/backups/

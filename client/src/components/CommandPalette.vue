@@ -47,11 +47,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:open': [val: boolean];
-  navigate: [view: 'home' | 'ai' | 'notes' | 'imgbed' | 'reminders' | 'clipboard' | 'admin'];
+  navigate: [view: 'home' | 'ai' | 'notes' | 'snippets' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'admin'];
   openNote: [note: any];
   openAddBookmark: [];
-  openVault: [];
-  openSnippets: [];
   created: [module: 'bookmarks' | 'notes' | 'reminders' | 'clipboard'];
 }>();
 
@@ -280,6 +278,30 @@ const quickActions = computed<CommandItem[]>(() => {
         },
       });
     }
+    if (siteStore.enableOpenlist) {
+      list.push({
+        id: 'act-openlist',
+        group: 'actions',
+        title: '前往我的网盘（多云盘挂载）',
+        subtitle: '快捷键 ⌘7 / Ctrl+7',
+        run: () => {
+          emit('navigate', 'openlist');
+          close();
+        },
+      });
+    }
+    if (siteStore.enableSnippets) {
+      list.push({
+        id: 'act-snippets',
+        group: 'actions',
+        title: '前往代码片段库',
+        subtitle: '快捷键 ⌘8 / Ctrl+8 · 支持 {{变量}} 与 Nexterm 脚本源',
+        run: () => {
+          emit('navigate', 'snippets');
+          close();
+        },
+      });
+    }
     if (siteStore.enableReminders) {
       list.push({
         id: 'act-reminders',
@@ -304,26 +326,6 @@ const quickActions = computed<CommandItem[]>(() => {
         },
       });
     }
-    list.push({
-      id: 'act-snippets',
-      group: 'actions',
-      title: '打开参数化代码 / Prompt 片段库',
-      subtitle: '支持 {{变量}} 占位符自动填空与一键复制',
-      run: () => {
-        emit('openSnippets');
-        close();
-      },
-    });
-    list.push({
-      id: 'act-vault',
-      group: 'actions',
-      title: '打开零知识端到端加密保险箱',
-      subtitle: 'AES-256-GCM 本地加解密 · 恢复码与离线 2FA 验证器',
-      run: () => {
-        emit('openVault');
-        close();
-      },
-    });
     list.push({
       id: 'act-admin',
       group: 'actions',

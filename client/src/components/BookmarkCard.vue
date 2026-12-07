@@ -128,7 +128,7 @@ const tooltipText = computed(() => {
   <!-- 舒适 / 紧凑卡片视图 -->
   <div
     v-else
-    class="group relative flex items-center justify-between bg-card rounded-[3.5px] border-0 dark:border dark:border-border/75 shadow-[0_0_20px_-5px_rgba(158,158,158,0.2)] hover:shadow-[0_26px_40px_-24px_rgba(0,36,100,0.3)] dark:shadow-none dark:hover:shadow-none dark:hover:border-foreground/25 dark:hover:bg-accent/40 hover:-translate-y-1 transition-all duration-200 ease-out cursor-pointer select-none overflow-hidden outline-none ring-0"
+    class="group relative flex items-center justify-between bg-card rounded-[3.5px] border-0 dark:border dark:border-border/75 shadow-[0_0_20px_-5px_rgba(158,158,158,0.2)] hover:shadow-[0_26px_40px_-24px_rgba(0,36,100,0.3)] dark:shadow-none dark:hover:shadow-none dark:hover:border-foreground/25 dark:hover:bg-accent/40 hover:-translate-y-1 transition-[transform,box-shadow,border-color,background-color] duration-150 ease-out cursor-pointer select-none overflow-hidden outline-none ring-0"
     :class="
       density === 'compact'
         ? 'gap-2 px-2.5 py-1.5 h-[44px] sm:h-[46px]'

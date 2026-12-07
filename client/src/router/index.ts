@@ -9,7 +9,7 @@ const router = createRouter({
       component: () => import('@/views/MainLayout.vue'),
     },
     {
-      path: '/admin',
+      path: '/admin/:tab?',
       name: 'admin',
       component: () => import('@/views/MainLayout.vue'),
       meta: { view: 'admin' },
@@ -19,6 +19,12 @@ const router = createRouter({
       name: 'notes',
       component: () => import('@/views/MainLayout.vue'),
       meta: { view: 'notes' },
+    },
+    {
+      path: '/snippets',
+      name: 'snippets',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'snippets' },
     },
     {
       path: '/ai',
@@ -31,6 +37,12 @@ const router = createRouter({
       name: 'imgbed',
       component: () => import('@/views/MainLayout.vue'),
       meta: { view: 'imgbed' },
+    },
+    {
+      path: '/drive',
+      name: 'openlist',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'openlist' },
     },
     {
       path: '/reminders',
@@ -61,9 +73,18 @@ const router = createRouter({
       component: () => import('@/views/ClipboardShareView.vue'),
     },
     {
+      path: '/d/:code',
+      name: 'drive-share',
+      component: () => import('@/views/DriveShareView.vue'),
+    },
+    {
       path: '/share-target',
       name: 'share-target',
       component: () => import('@/views/ShareTargetView.vue'),
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
     },
   ],
 });

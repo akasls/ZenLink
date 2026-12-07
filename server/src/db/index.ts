@@ -133,6 +133,7 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE TABLE IF NOT EXISTS note_revisions (id INTEGER PRIMARY KEY AUTOINCREMENT, note_id INTEGER NOT NULL, title TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_revisions_note ON note_revisions(note_id, id DESC);"); } catch {}
   try { db.run("ALTER TABLE image_host_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE image_host_items ADD COLUMN is_public_upload INTEGER NOT NULL DEFAULT 0;"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_deleted ON image_host_items(deleted_at);"); } catch {}
   try { db.run("ALTER TABLE clipboard_items ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
   try { db.run("ALTER TABLE clipboard_items ADD COLUMN share_code TEXT DEFAULT NULL;"); } catch {}
@@ -146,11 +147,23 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_active_list ON notes(deleted_at, is_pinned DESC, sort_order ASC, updated_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_active_created ON image_host_items(deleted_at, created_at DESC);"); } catch {}
   try { db.run("ALTER TABLE notes ADD COLUMN is_encrypted INTEGER NOT NULL DEFAULT 0;"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS vault_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
-  try { db.run("CREATE TABLE IF NOT EXISTS vault_items (id TEXT PRIMARY KEY, category TEXT NOT NULL DEFAULT 'general', title_cipher TEXT NOT NULL, payload_cipher TEXT NOT NULL, is_pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
-  try { db.run("CREATE INDEX IF NOT EXISTS idx_vault_items_updated ON vault_items(is_pinned DESC, updated_at DESC);"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS snippets (id TEXT PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL DEFAULT 'command', language TEXT NOT NULL DEFAULT 'bash', description TEXT NOT NULL DEFAULT '', content TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', is_pinned INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("ALTER TABLE snippets ADD COLUMN nexterm_type TEXT NOT NULL DEFAULT 'auto';"); } catch {}
+  try { db.run("ALTER TABLE snippets ADD COLUMN os_filter TEXT NOT NULL DEFAULT '';"); } catch {}
+  try { db.run("ALTER TABLE snippets ADD COLUMN source_url TEXT NOT NULL DEFAULT '';"); } catch {}
+  try { db.run("ALTER TABLE snippets ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_deleted ON snippets(deleted_at);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_updated ON snippets(is_pinned DESC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS drive_mounts (id TEXT PRIMARY KEY, mount_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, driver TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, public_visible INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("ALTER TABLE drive_mounts ADD COLUMN remark TEXT NOT NULL DEFAULT '';"); } catch {}
+  try { db.run("ALTER TABLE drive_mounts ADD COLUMN public_download INTEGER NOT NULL DEFAULT 1;"); } catch {}
+  try { db.run("ALTER TABLE drive_mounts ADD COLUMN public_upload INTEGER NOT NULL DEFAULT 0;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_mounts_sort ON drive_mounts(enabled, sort_order ASC, created_at ASC);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS drive_webdav_accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL UNIQUE, password_hash TEXT NOT NULL, remark TEXT NOT NULL DEFAULT '', root_path TEXT NOT NULL DEFAULT '/', allowed_mount_ids TEXT NOT NULL DEFAULT '[]', can_read INTEGER NOT NULL DEFAULT 1, can_write INTEGER NOT NULL DEFAULT 0, can_delete INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_webdav_username ON drive_webdav_accounts(username);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS drive_shares (id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, target_path TEXT NOT NULL, is_dir INTEGER NOT NULL DEFAULT 0, target_name TEXT NOT NULL DEFAULT '', password_hash TEXT NOT NULL DEFAULT '', expires_at TEXT DEFAULT NULL, created_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_code ON drive_shares(code);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_created ON drive_shares(created_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);

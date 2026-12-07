@@ -169,237 +169,251 @@ onMounted(loadAiSettings);
 </script>
 
 <template>
-  <div class="space-y-5">
-    <!-- 1. API 凭据配置 -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6">
-      <div class="space-y-1.5">
-        <label class="block text-xs font-medium text-foreground">API Base URL</label>
-        <Input v-model="aiSettings.base_url" placeholder="https://api.deepseek.com/v1" class="text-xs h-8 bg-background" />
-      </div>
+  <div class="space-y-6">
+    <!-- 1. 接口凭据配置 -->
+    <div class="space-y-3">
+      <h3 class="text-xs font-semibold text-foreground m-0">API 接口配置</h3>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">API Base URL</label>
+          <Input v-model="aiSettings.base_url" placeholder="https://api.deepseek.com/v1" class="text-xs h-8 bg-background" />
+        </div>
 
-      <div class="space-y-1.5">
-        <label class="block text-xs font-medium text-foreground">API Key</label>
-        <Input
-          v-model="aiSettings.api_key"
-          type="password"
-          class="text-xs h-8 bg-background"
-          :placeholder="aiSettings.has_api_key === 'true' ? `已配置 (${aiSettings.api_key_masked})，输入新密钥可覆盖` : 'sk-...'"
-        />
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">API Key</label>
+          <Input
+            v-model="aiSettings.api_key"
+            type="password"
+            class="text-xs h-8 bg-background"
+            :placeholder="aiSettings.has_api_key === 'true' ? `已配置 (${aiSettings.api_key_masked})，输入新密钥可覆盖` : 'sk-...'"
+          />
+        </div>
       </div>
     </div>
 
-    <!-- 2. 启用模型 -->
-    <div class="space-y-2.5">
-      <div class="flex items-center justify-between">
-        <span class="font-medium text-xs text-foreground">启用模型列表</span>
-        <div class="flex items-center gap-1.5">
-          <Button
-            variant="outline"
-            size="sm"
-            class="h-7 px-2 text-xs font-medium gap-1 cursor-pointer"
-            :disabled="fetchingModels"
-            @click="fetchOnlineModels"
+    <div class="border-t border-border/60" />
+
+    <!-- 2. 模型列表与专属场景 -->
+    <div class="space-y-4">
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h3 class="text-xs font-semibold text-foreground m-0">可用模型</h3>
+            <span class="text-[11px] text-muted-foreground">默认：{{ aiSettings.model || '未设定' }}</span>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-xs font-medium gap-1 cursor-pointer"
+              :disabled="fetchingModels"
+              @click="fetchOnlineModels"
+            >
+              <Loader2 v-if="fetchingModels" class="h-3 w-3 animate-spin text-primary" />
+              <RotateCw v-else class="h-3 w-3 text-muted-foreground" />
+              <span>{{ fetchingModels ? '获取中...' : '获取' }}</span>
+            </Button>
+            <Button variant="outline" size="sm" class="h-7 px-2 text-xs font-medium cursor-pointer" @click="selectAllModels">
+              全选
+            </Button>
+            <Button variant="outline" size="sm" class="h-7 px-2 text-xs font-medium cursor-pointer" @click="clearAllModels">
+              清空
+            </Button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2 max-h-56 overflow-y-auto p-2.5 rounded-lg border border-border/60 bg-muted/20">
+          <div v-if="allFetchedModels.length === 0" class="text-xs text-muted-foreground py-4 col-span-full text-center">
+            暂无模型，点击「获取」或在下方手动添加
+          </div>
+          <div
+            v-for="m in allFetchedModels"
+            :key="m"
+            class="flex items-center justify-between px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
+            :class="[
+              (aiSettings.available_models || []).includes(m)
+                ? 'bg-background border-primary/50 text-foreground font-medium shadow-2xs'
+                : 'bg-muted/40 border-border/60 text-muted-foreground hover:border-border',
+            ]"
+            @click="toggleModelCheck(m)"
           >
-            <Loader2 v-if="fetchingModels" class="h-3 w-3 animate-spin text-primary" />
-            <RotateCw v-else class="h-3 w-3 text-muted-foreground" />
-            <span>{{ fetchingModels ? '获取中...' : '获取' }}</span>
+            <div class="flex items-center gap-1.5 flex-1 min-w-0 pr-1">
+              <CheckCircle2 v-if="(aiSettings.available_models || []).includes(m)" class="h-3.5 w-3.5 text-primary flex-shrink-0" />
+              <Circle v-else class="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
+              <span class="text-xs truncate">{{ m }}</span>
+            </div>
+
+            <div class="flex items-center gap-1 flex-shrink-0">
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="cursor-pointer"
+                :class="aiSettings.model === m ? 'text-amber-500 hover:text-amber-500' : 'text-muted-foreground hover:text-foreground'"
+                :title="aiSettings.model === m ? '当前默认模型' : '点击设为默认模型'"
+                @click.stop="setDefaultModel(m)"
+              >
+                <Star class="h-3.5 w-3.5" :class="aiSettings.model === m ? 'fill-amber-500 text-amber-500' : ''" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                class="text-muted-foreground hover:text-destructive cursor-pointer"
+                title="删除此模型"
+                @click.stop="removeModel(m)"
+              >
+                <X class="h-3 w-3" />
+              </Button>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <Input
+            v-model="customModelName"
+            placeholder="手动添加模型名称 (如 qwen-plus)"
+            class="h-8 text-xs bg-background"
+            @keyup.enter="addCustomModel"
+          />
+          <Button size="sm" variant="secondary" class="h-8 px-2.5 text-xs font-medium gap-1 shrink-0 cursor-pointer" @click="addCustomModel">
+            <Plus class="h-3.5 w-3.5" />
+            <span>添加</span>
           </Button>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs font-medium cursor-pointer" @click="selectAllModels">
-            全选
-          </Button>
-          <Button variant="outline" size="sm" class="h-7 px-2 text-xs font-medium cursor-pointer" @click="clearAllModels">
-            清空
-          </Button>
         </div>
       </div>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 max-h-60 overflow-y-auto p-2.5 rounded-lg border border-border/70 bg-muted/20">
-        <div v-if="allFetchedModels.length === 0" class="text-xs text-muted-foreground py-4 col-span-full text-center">
-          暂无模型，可点击上方「获取」或在下方输入名称添加
+      <!-- 专属场景模型 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3 border-t border-border/60">
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">笔记写作模型</label>
+          <Select
+            :model-value="aiSettings.writing_model || '__default__'"
+            @update:model-value="aiSettings.writing_model = $event === '__default__' ? '' : String($event)"
+          >
+            <SelectTrigger class="w-full h-8 text-xs bg-background">
+              <SelectValue placeholder="跟随全局默认" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__default__">跟随全局默认</SelectItem>
+              <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-        <div
-          v-for="m in allFetchedModels"
-          :key="m"
-          class="flex items-center justify-between px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
-          :class="[
-            (aiSettings.available_models || []).includes(m)
-              ? 'bg-background border-primary/50 text-foreground font-medium shadow-2xs'
-              : 'bg-muted/40 border-border/60 text-muted-foreground hover:border-border',
-          ]"
-          @click="toggleModelCheck(m)"
-        >
-          <div class="flex items-center gap-1.5 flex-1 min-w-0 pr-1">
-            <CheckCircle2 v-if="(aiSettings.available_models || []).includes(m)" class="h-3.5 w-3.5 text-primary flex-shrink-0" />
-            <Circle v-else class="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
-            <span class="text-xs truncate">{{ m }}</span>
-          </div>
 
-          <div class="flex items-center gap-1 flex-shrink-0">
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              class="cursor-pointer"
-              :class="aiSettings.model === m ? 'text-amber-500 hover:text-amber-500' : 'text-muted-foreground hover:text-foreground'"
-              :title="aiSettings.model === m ? '当前默认模型' : '点击设为默认模型'"
-              @click.stop="setDefaultModel(m)"
-            >
-              <Star class="h-3.5 w-3.5" :class="aiSettings.model === m ? 'fill-amber-500 text-amber-500' : ''" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              class="text-muted-foreground hover:text-destructive cursor-pointer"
-              title="删除此模型"
-              @click.stop="removeModel(m)"
-            >
-              <X class="h-3 w-3" />
-            </Button>
-          </div>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">书签解析模型</label>
+          <Select
+            :model-value="aiSettings.bookmark_model || '__default__'"
+            @update:model-value="aiSettings.bookmark_model = $event === '__default__' ? '' : String($event)"
+          >
+            <SelectTrigger class="w-full h-8 text-xs bg-background">
+              <SelectValue placeholder="跟随全局默认" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__default__">跟随全局默认</SelectItem>
+              <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-      </div>
 
-      <div class="flex items-center gap-2 mt-1">
-        <Input
-          v-model="customModelName"
-          placeholder="手动添加模型名称 (如 qwen-plus)"
-          class="h-8 text-xs bg-background"
-          @keyup.enter="addCustomModel"
-        />
-        <Button size="sm" variant="secondary" class="h-8 px-2.5 text-xs font-medium gap-1 shrink-0 cursor-pointer" @click="addCustomModel">
-          <Plus class="h-3.5 w-3.5" />
-          <span>添加</span>
-        </Button>
+        <div class="space-y-1.5">
+          <label class="block text-xs font-medium text-foreground">浏览器插件模型</label>
+          <Select
+            :model-value="aiSettings.extension_model || '__default__'"
+            @update:model-value="aiSettings.extension_model = $event === '__default__' ? '' : String($event)"
+          >
+            <SelectTrigger class="w-full h-8 text-xs bg-background">
+              <SelectValue placeholder="跟随全局默认" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__default__">跟随全局默认</SelectItem>
+              <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
     </div>
 
-    <!-- 3. 专属场景模型 -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
+    <div class="border-t border-border/60" />
+
+    <!-- 3. 推理参数与提示词 -->
+    <div class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-xs font-semibold text-foreground m-0">推理参数与提示词</h3>
+        <label class="inline-flex items-center gap-2 text-xs text-foreground cursor-pointer select-none">
+          <span class="text-muted-foreground">深度思考 (CoT)</span>
+          <Switch :checked="aiSettings.reasoning_mode" @update:checked="aiSettings.reasoning_mode = $event" />
+        </label>
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+        <div class="space-y-2 p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-medium text-foreground">Temperature</label>
+              <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.temperature }}</span>
+            </div>
+            <div class="text-[11px] text-muted-foreground mb-1.5">
+              {{ aiSettings.temperature < 0.4 ? '严谨精准' : aiSettings.temperature > 1.0 ? '创意发散' : '通用平衡' }}
+            </div>
+          </div>
+          <Slider
+            :model-value="[aiSettings.temperature]"
+            :min="0"
+            :max="2"
+            :step="0.05"
+            class="py-1 cursor-pointer"
+            @update:model-value="aiSettings.temperature = $event?.[0] ?? 0.7"
+          />
+        </div>
+
+        <div class="space-y-2 p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="text-xs font-medium text-foreground">Top-P</label>
+              <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.top_p }}</span>
+            </div>
+            <div class="text-[11px] text-muted-foreground mb-1.5">核采样阈值</div>
+          </div>
+          <Slider
+            :model-value="[aiSettings.top_p]"
+            :min="0.1"
+            :max="1"
+            :step="0.05"
+            class="py-1 cursor-pointer"
+            @update:model-value="aiSettings.top_p = $event?.[0] ?? 0.95"
+          />
+        </div>
+
+        <div class="space-y-2 p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col justify-between">
+          <div>
+            <label class="block text-xs font-medium text-foreground mb-1">Max Tokens</label>
+            <div class="text-[11px] text-muted-foreground mb-1.5">单次最大输出</div>
+          </div>
+          <Input
+            v-model.number="aiSettings.max_tokens"
+            type="number"
+            :min="256"
+            :max="65536"
+            :step="512"
+            class="w-full text-xs h-8 bg-background"
+            placeholder="4096"
+          />
+        </div>
+      </div>
+
       <div class="space-y-1.5">
-        <label class="block text-xs font-medium text-foreground">在线笔记写作专属模型</label>
-        <Select
-          :model-value="aiSettings.writing_model || '__default__'"
-          @update:model-value="aiSettings.writing_model = $event === '__default__' ? '' : String($event)"
-        >
-          <SelectTrigger class="w-full h-8 text-xs bg-background">
-            <SelectValue placeholder="跟随全局默认" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__default__">跟随全局默认</SelectItem>
-            <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div class="space-y-1.5">
-        <label class="block text-xs font-medium text-foreground">导航书签解析专属模型</label>
-        <Select
-          :model-value="aiSettings.bookmark_model || '__default__'"
-          @update:model-value="aiSettings.bookmark_model = $event === '__default__' ? '' : String($event)"
-        >
-          <SelectTrigger class="w-full h-8 text-xs bg-background">
-            <SelectValue placeholder="跟随全局默认" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__default__">跟随全局默认</SelectItem>
-            <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div class="space-y-1.5">
-        <label class="block text-xs font-medium text-foreground">浏览器插件专属模型</label>
-        <Select
-          :model-value="aiSettings.extension_model || '__default__'"
-          @update:model-value="aiSettings.extension_model = $event === '__default__' ? '' : String($event)"
-        >
-          <SelectTrigger class="w-full h-8 text-xs bg-background">
-            <SelectValue placeholder="跟随全局默认" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="__default__">跟随全局默认</SelectItem>
-            <SelectItem v-for="m in allFetchedModels" :key="m" :value="m">{{ m }}</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-    </div>
-
-    <!-- 4. 深度思考开关 -->
-    <div class="flex items-center justify-between py-2.5 border-y border-border/60">
-      <div class="text-xs font-medium text-foreground">深度思考 (Reasoning CoT)</div>
-      <Switch :checked="aiSettings.reasoning_mode" @update:checked="aiSettings.reasoning_mode = $event" />
-    </div>
-
-    <!-- 5. 推理超参数 -->
-    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-5">
-      <div class="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-medium text-foreground">采样温度 (Temperature)</label>
-            <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.temperature }}</span>
-          </div>
-          <div class="text-[11px] text-muted-foreground mb-1.5">
-            {{ aiSettings.temperature < 0.4 ? '严谨精准' : aiSettings.temperature > 1.0 ? '创意发散' : '通用平衡' }}
-          </div>
-        </div>
-        <Slider
-          :model-value="[aiSettings.temperature]"
-          :min="0"
-          :max="2"
-          :step="0.05"
-          class="py-1 cursor-pointer"
-          @update:model-value="aiSettings.temperature = $event?.[0] ?? 0.7"
-        />
-      </div>
-
-      <div class="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col justify-between">
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="text-xs font-medium text-foreground">核采样 (Top-P)</label>
-            <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.top_p }}</span>
-          </div>
-          <div class="text-[11px] text-muted-foreground mb-1.5">候选词采样阈值</div>
-        </div>
-        <Slider
-          :model-value="[aiSettings.top_p]"
-          :min="0.1"
-          :max="1"
-          :step="0.05"
-          class="py-1 cursor-pointer"
-          @update:model-value="aiSettings.top_p = $event?.[0] ?? 0.95"
-        />
-      </div>
-
-      <div class="space-y-2 p-3 rounded-lg border border-border/70 bg-muted/20 flex flex-col justify-between">
-        <div>
-          <label class="block text-xs font-medium text-foreground mb-1">最大响应令牌 (Max Tokens)</label>
-          <div class="text-[11px] text-muted-foreground mb-1.5">单次最大输出上限</div>
-        </div>
-        <Input
-          v-model.number="aiSettings.max_tokens"
-          type="number"
-          :min="256"
-          :max="65536"
-          :step="512"
-          class="w-full text-xs h-8 bg-background"
-          placeholder="4096"
+        <label class="block text-xs font-medium text-foreground">系统提示词 (System Prompt)</label>
+        <Textarea
+          v-model="aiSettings.system_prompt"
+          :rows="3"
+          placeholder="设置全局回复规范与角色设定..."
+          class="text-xs bg-background resize-y"
         />
       </div>
     </div>
 
-    <!-- 6. 全局系统提示词 -->
-    <div class="space-y-1.5">
-      <label class="block text-xs font-medium text-foreground">系统提示词 (System Prompt)</label>
-      <Textarea
-        v-model="aiSettings.system_prompt"
-        :rows="3"
-        placeholder="设置全局回复规范与角色设定..."
-        class="text-xs bg-background resize-y"
-      />
-    </div>
-
-    <!-- 保存底栏 -->
-    <div class="pt-4 border-t border-border/60 flex items-center justify-between">
-      <span class="text-xs text-muted-foreground">当前默认模型：<strong class="text-foreground font-semibold">{{ aiSettings.model || '未设定' }}</strong></span>
+    <!-- 底部保存栏 -->
+    <div class="pt-3 border-t border-border/60 flex items-center justify-end">
       <Button size="sm" class="gap-1.5 cursor-pointer" :disabled="savingAiSettings" @click="saveAdminAiSettings">
         <Loader2 v-if="savingAiSettings" class="h-3.5 w-3.5 animate-spin" />
         <span>{{ savingAiSettings ? '保存中...' : '保存配置' }}</span>

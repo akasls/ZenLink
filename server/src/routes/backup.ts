@@ -41,11 +41,27 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'theme_primary_color',
   'enable_ai',
   'enable_notes',
+  'enable_snippets',
   'enable_imgbed',
+  'enable_openlist',
   'enable_reminders',
   'enable_clipboard',
+  'nexterm_source_enabled',
+  'public_imgbed_enabled',
+  'public_imgbed_profile_ids',
+  'public_imgbed_max_size_mb',
+  'public_imgbed_rate_per_hour',
+  'openlist_base_url',
+  'openlist_auth_mode',
+  'openlist_username',
+  'openlist_root_path',
+  'openlist_public_enabled',
   'sidebar_module_order',
   'trash_retention_days',
+  'bookmark_view_mode',
+  'imgbed_webp_enabled',
+  'imgbed_webp_quality',
+  'imgbed_webp_max_dimension',
   'tg_login_enabled',
   'tg_bot_commands_enabled',
   'login_alert_enabled',
@@ -304,8 +320,6 @@ const fullBackupImportSchema = z.object({
     reminders: z.array(z.record(z.string(), z.any())).max(10000).optional().default([]),
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
     clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
-    vault_meta: z.array(kvRowSchema).max(50).optional().default([]),
-    vault_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
     snippets: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
   }),
   files: z
@@ -403,12 +417,8 @@ async function buildFullBackupPayload() {
             AND (expires_at IS NULL OR expires_at > datetime('now'))
           ORDER BY is_pinned DESC, created_at DESC`
       ),
-      vault_meta: dbHelper.all('SELECT key, value, updated_at FROM vault_meta'),
-      vault_items: dbHelper.all(
-        'SELECT id, category, title_cipher, payload_cipher, is_pinned, created_at, updated_at FROM vault_items ORDER BY is_pinned DESC, updated_at DESC'
-      ),
       snippets: dbHelper.all(
-        'SELECT id, title, category, language, description, content, tags, is_pinned, created_at, updated_at FROM snippets ORDER BY is_pinned DESC, updated_at DESC'
+        'SELECT id, title, category, language, description, content, tags, is_pinned, nexterm_type, os_filter, source_url, created_at, updated_at FROM snippets WHERE deleted_at IS NULL ORDER BY is_pinned DESC, updated_at DESC'
       ),
     },
     files: {
@@ -781,7 +791,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       status: 'success',
       actor: (request.user as any)?.username || 'admin',
       ip: request.ip || 'unknown',
-      detail: `导出端到端加密全站备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、保险箱 ${payload.data.vault_items.length}）`,
+      detail: `导出端到端加密全站备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、片段 ${payload.data.snippets.length}）`,
     });
     return envelope;
   });
@@ -1215,8 +1225,6 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM image_host_profiles');
         dbHelper.run('DELETE FROM reminders');
         dbHelper.run('DELETE FROM clipboard_items');
-        dbHelper.run('DELETE FROM vault_meta');
-        dbHelper.run('DELETE FROM vault_items');
         dbHelper.run('DELETE FROM snippets');
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
@@ -1626,40 +1634,14 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           );
         }
 
-        // 零知识加密保险箱元数据与条目（密文原样恢复）
-        for (const vm of data.vault_meta || []) {
-          if (!vm.key || vm.key.length > 64) continue;
-          dbHelper.run(
-            `INSERT OR REPLACE INTO vault_meta (key, value, updated_at) VALUES (?, ?, COALESCE(?, datetime('now')))`,
-            [String(vm.key), String(vm.value || ''), vm.updated_at || null]
-          );
-        }
-        for (const vi of data.vault_items || []) {
-          const vid = String(vi.id || '').trim();
-          if (!vid || vid.length > 64 || !vi.title_cipher || !vi.payload_cipher) continue;
-          dbHelper.run(
-            `INSERT INTO vault_items (id, category, title_cipher, payload_cipher, is_pinned, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
-            [
-              vid,
-              String(vi.category || 'general').slice(0, 32),
-              String(vi.title_cipher).slice(0, 4000),
-              String(vi.payload_cipher).slice(0, 200000),
-              vi.is_pinned ? 1 : 0,
-              vi.created_at || null,
-              vi.updated_at || null,
-            ]
-          );
-        }
-
         // 参数化代码 / Prompt 片段库
         for (const sn of data.snippets || []) {
           const sid = String(sn.id || '').trim();
           if (!sid || sid.length > 64 || !sn.title) continue;
           const tagsStr = typeof sn.tags === 'string' ? sn.tags : JSON.stringify(Array.isArray(sn.tags) ? sn.tags : []);
           dbHelper.run(
-            `INSERT INTO snippets (id, title, category, language, description, content, tags, is_pinned, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            `INSERT INTO snippets (id, title, category, language, description, content, tags, is_pinned, nexterm_type, os_filter, source_url, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
             [
               sid,
               String(sn.title).slice(0, 120),
@@ -1669,6 +1651,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               String(sn.content || '').slice(0, 100000),
               tagsStr,
               sn.is_pinned ? 1 : 0,
+              String(sn.nexterm_type || 'auto').slice(0, 16),
+              String(sn.os_filter || '').slice(0, 200),
+              String(sn.source_url || '').slice(0, 500),
               sn.created_at || null,
               sn.updated_at || null,
             ]
