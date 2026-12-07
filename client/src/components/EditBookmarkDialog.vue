@@ -269,7 +269,7 @@ async function handleSave() {
 
 <template>
   <Dialog :open="visible" @update:open="emit('update:visible', $event)">
-    <DialogContent class="sm:max-w-[480px]">
+    <DialogContent class="sm:max-w-[30rem]">
       <DialogHeader>
         <DialogTitle>编辑导航链接</DialogTitle>
         <DialogDescription class="sr-only">修改现有导航书签的网址、标题、简介、图标与分类</DialogDescription>

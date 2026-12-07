@@ -378,14 +378,14 @@ watch(
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[920px] p-0 gap-0 overflow-hidden flex flex-col max-h-[90vh]">
+    <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[57.5rem] p-0 gap-0 overflow-hidden flex flex-col max-h-[90vh]">
       <DialogHeader class="px-4 sm:px-5 pt-4 pb-3 border-b border-border shrink-0 space-y-2.5">
         <div class="pr-8">
           <DialogTitle class="text-sm font-semibold flex items-center gap-2">
             <Network class="size-4 text-primary shrink-0" />
             <span>笔记知识图谱</span>
           </DialogTitle>
-          <DialogDescription class="text-[11px] text-muted-foreground mt-0.5">
+          <DialogDescription class="text-[0.6875rem] text-muted-foreground mt-0.5">
             {{ graphData.totalNotes }} 篇笔记 · {{ graphData.wikiEdgeCount }} 条双链 · {{ graphData.tagEdgeCount }} 条标签关联
           </DialogDescription>
         </div>
@@ -411,11 +411,11 @@ watch(
               </button>
             </div>
 
-            <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none">
+            <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer select-none">
               <input v-model="showTagEdges" type="checkbox" class="rounded accent-primary cursor-pointer" />
               <span>同标签关联</span>
             </label>
-            <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer select-none">
+            <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer select-none">
               <input v-model="hideIsolated" type="checkbox" class="rounded accent-primary cursor-pointer" />
               <span>隐藏孤立笔记 ({{ graphData.isolatedCount }})</span>
             </label>
@@ -444,7 +444,7 @@ watch(
           <p class="m-0 font-medium text-foreground/80">
             {{ hideIsolated && graphData.totalNotes > 0 ? '当前没有已建立关联的笔记' : '暂无笔记可生成知识图谱' }}
           </p>
-          <p class="m-0 text-[11px]">在正文中使用 <code class="px-1 rounded bg-muted">[[笔记标题]]</code> 建立双链，或为相关笔记添加相同标签即可连线成图</p>
+          <p class="m-0 text-[0.6875rem]">在正文中使用 <code class="px-1 rounded bg-muted">[[笔记标题]]</code> 建立双链，或为相关笔记添加相同标签即可连线成图</p>
         </div>
 
         <svg
@@ -538,7 +538,7 @@ watch(
               <text
                 :y="nodeRadius(node.degree) + 17.5"
                 text-anchor="middle"
-                class="fill-foreground text-[10px] pointer-events-none"
+                class="fill-foreground text-[0.625rem] pointer-events-none"
                 :class="selectedNodeId === node.id || hoveredNodeId === node.id ? 'font-semibold' : 'font-normal'"
               >
                 {{ shortLabel(node.title) }}
@@ -548,7 +548,7 @@ watch(
         </svg>
 
         <!-- 左下角图例 -->
-        <div class="absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground bg-background/90 backdrop-blur px-2.5 py-1.5 rounded-lg border border-border/70 shadow-xs">
+        <div class="absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.625rem] text-muted-foreground bg-background/90 backdrop-blur px-2.5 py-1.5 rounded-lg border border-border/70 shadow-xs">
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-primary" /> 双链核心</span>
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-sky-500" /> 标签关联</span>
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-amber-500" /> 加密笔记</span>
@@ -564,12 +564,12 @@ watch(
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
               <div class="font-semibold text-foreground truncate">{{ selectedNodeDetail.node.title }}</div>
-              <div class="text-[11px] text-muted-foreground mt-0.5">
+              <div class="text-[0.6875rem] text-muted-foreground mt-0.5">
                 关联 {{ selectedNodeDetail.neighbors.length }} 篇笔记
                 <span v-if="selectedNodeDetail.node.tags.length"> · {{ selectedNodeDetail.node.tags.map((t) => `#${t}`).join(' ') }}</span>
               </div>
             </div>
-            <Button size="sm" class="h-7 px-2.5 text-[11px] gap-1 shrink-0 cursor-pointer" @click="openNote(selectedNodeDetail.node.id)">
+            <Button size="sm" class="h-7 px-2.5 text-[0.6875rem] gap-1 shrink-0 cursor-pointer" @click="openNote(selectedNodeDetail.node.id)">
               <ExternalLink class="size-3" />
               <span>打开</span>
             </Button>
@@ -579,7 +579,7 @@ watch(
               v-for="nb in selectedNodeDetail.neighbors.slice(0, 6)"
               :key="nb.id"
               variant="secondary"
-              class="text-[10px] h-5 px-1.5 cursor-pointer hover:bg-primary/15"
+              class="text-[0.625rem] h-5 px-1.5 cursor-pointer hover:bg-primary/15"
               @click="selectedNodeId = nb.id"
             >
               {{ nb.kind === 'wikilink' ? '[[ ' + nb.title + ' ]]' : `${nb.title} (${nb.label})` }}

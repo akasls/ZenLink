@@ -35,7 +35,7 @@ function onSelect(id: number) {
         v-for="sub in subCategories"
         :key="sub.id"
         type="button"
-        class="h-7 px-3 rounded-full text-[13px] sm:text-[14px] font-normal leading-none whitespace-nowrap transition-all duration-150 cursor-pointer select-none flex items-center justify-center shrink-0"
+        class="h-7 px-3 rounded-full text-[0.8125rem] sm:text-[0.875rem] font-normal leading-none whitespace-nowrap transition-all duration-150 cursor-pointer select-none flex items-center justify-center shrink-0"
         :class="
           modelValue === sub.id
             ? 'bg-primary text-primary-foreground shadow-xs'

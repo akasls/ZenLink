@@ -858,7 +858,7 @@ onUnmounted(() => {
           <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
             {{ currentCategoryName }}
           </h1>
-          <span class="text-[11px] font-mono text-muted-foreground">({{ items.length }})</span>
+          <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ items.length }})</span>
         </div>
 
         <div class="flex items-center gap-1">
@@ -921,7 +921,7 @@ onUnmounted(() => {
         </span>
       </div>
 
-      <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-3">
+      <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3">
         <div
           v-for="(item, idx) in items"
           :key="item.id"
@@ -974,28 +974,28 @@ onUnmounted(() => {
 
             <span
               v-if="(item.replicas?.length || 0) > 1"
-              class="absolute top-1.5 left-1.5 text-[10px] font-mono px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60"
+              class="absolute top-1.5 left-1.5 text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60"
               :title="`已同步 ${item.replicas?.length} 个渠道，访问本站链接自动按优先级容灾跳转`"
             >
               {{ item.replicas?.length }} 渠道
             </span>
             <span
               v-if="isVideo(item)"
-              class="absolute bottom-1.5 right-1.5 text-[10px] px-1.5 py-0.5 rounded bg-black/70 text-white inline-flex items-center gap-0.5"
+              class="absolute bottom-1.5 right-1.5 text-[0.625rem] px-1.5 py-0.5 rounded bg-black/70 text-white inline-flex items-center gap-0.5"
             >
               <Film class="h-3 w-3" />
             </span>
           </div>
 
           <div class="px-2 pt-1.5 pb-2 space-y-1.5 min-w-0">
-            <div class="text-[11px] text-muted-foreground truncate" :title="item.filename">
+            <div class="text-[0.6875rem] text-muted-foreground truncate" :title="item.filename">
               {{ item.filename }}
             </div>
             <div class="flex items-center gap-1 min-w-0">
               <Button
                 size="sm"
                 variant="secondary"
-                class="h-6 px-1.5 text-[11px] flex-1 min-w-0 cursor-pointer gap-1"
+                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 cursor-pointer gap-1"
                 @click="copyFormat(item, 'url')"
               >
                 <Copy class="h-3 w-3 shrink-0" />
@@ -1004,7 +1004,7 @@ onUnmounted(() => {
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-1.5 text-[11px] flex-1 min-w-0 cursor-pointer"
+                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 cursor-pointer"
                 @click="copyFormat(item, 'markdown')"
               >
                 MD
@@ -1026,7 +1026,7 @@ onUnmounted(() => {
 
     <!-- 媒体预览、分类调整与统一容灾链接弹窗（上传成功后自动弹出） -->
     <Dialog :open="!!previewItem" @update:open="(v) => { if (!v) previewItem = null; }">
-      <DialogContent class="sm:max-w-[700px] overflow-hidden">
+      <DialogContent class="sm:max-w-[43.75rem] overflow-hidden">
         <DialogHeader>
           <DialogTitle class="truncate pr-6 text-sm">{{ previewItem?.filename }}</DialogTitle>
           <DialogDescription class="sr-only">预览图片、修改分类或复制本站容灾链接</DialogDescription>
@@ -1051,7 +1051,7 @@ onUnmounted(() => {
 
           <!-- 本站统一容灾跳转地址展示 -->
           <div class="flex items-center gap-2 rounded-lg border border-border/80 bg-muted/30 px-2.5 py-1.5 min-w-0">
-            <span class="text-[11px] font-mono text-foreground/85 truncate flex-1 min-w-0" :title="getCopyUrl(previewItem)">
+            <span class="text-[0.6875rem] font-mono text-foreground/85 truncate flex-1 min-w-0" :title="getCopyUrl(previewItem)">
               {{ getCopyUrl(previewItem) }}
             </span>
             <Button size="sm" class="h-7 px-2.5 text-xs shrink-0 cursor-pointer gap-1" @click="copyFormat(previewItem, 'url')">
@@ -1092,13 +1092,13 @@ onUnmounted(() => {
 
           <!-- 已同步渠道列表（按优先级自动跳转与回退） -->
           <div v-if="previewItem.replicas && previewItem.replicas.length > 0" class="space-y-1.5 pt-2 border-t border-border/60 min-w-0">
-            <div class="text-[11px] font-medium text-muted-foreground">
+            <div class="text-[0.6875rem] font-medium text-muted-foreground">
               已同步渠道（访问上方本站链接时按此优先级自动跳转，失效换下一个）：
             </div>
             <div
               v-for="(rep, rIdx) in previewItem.replicas"
               :key="rep.profile_id + ':' + rIdx"
-              class="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-[11px] min-w-0"
+              class="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5 text-[0.6875rem] min-w-0"
             >
               <div class="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 <span class="font-mono text-muted-foreground shrink-0">#{{ rIdx + 1 }}</span>
@@ -1108,7 +1108,7 @@ onUnmounted(() => {
               <Button
                 size="sm"
                 variant="ghost"
-                class="h-6 px-2 text-[11px] shrink-0 cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] shrink-0 cursor-pointer"
                 @click="copyText(resolveFullUrl(rep.url), rep.profile_name)"
               >
                 直链
@@ -1121,7 +1121,7 @@ onUnmounted(() => {
 
     <!-- 重命名图片分类弹窗（侧边栏快捷操作） -->
     <Dialog v-model:open="showCatDialog">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle>{{ editingCat ? '重命名分类' : '新建图片分类' }}</DialogTitle>
           <DialogDescription class="sr-only">输入图片分类名称</DialogDescription>
@@ -1143,7 +1143,7 @@ onUnmounted(() => {
 
     <!-- 图床回收站弹窗 -->
     <Dialog v-model:open="showTrashDialog">
-      <DialogContent class="sm:max-w-[580px]">
+      <DialogContent class="sm:max-w-[36.25rem]">
         <DialogHeader>
           <DialogTitle>图床回收站</DialogTitle>
           <DialogDescription class="sr-only">已删除图片保留 {{ trashRetentionDays }} 天，超期自动清理</DialogDescription>
@@ -1175,7 +1175,7 @@ onUnmounted(() => {
                 </div>
                 <div class="min-w-0 flex-1">
                   <div class="text-xs font-medium truncate">{{ item.filename }}</div>
-                  <div class="text-[11px] text-muted-foreground mt-0.5 truncate">
+                  <div class="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
                     删除于 {{ item.deleted_at }}
                   </div>
                 </div>

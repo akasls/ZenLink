@@ -35,7 +35,7 @@ function onOpenChange(val: boolean) {
     :open="confirmState.open"
     @update:open="onOpenChange"
   >
-    <DialogContent class="sm:max-w-[400px]">
+    <DialogContent class="sm:max-w-[25rem]">
       <DialogHeader>
         <DialogTitle>{{ confirmState.options.title || '提示' }}</DialogTitle>
         <DialogDescription class="pt-2 text-xs leading-relaxed text-foreground/80">

@@ -1832,11 +1832,11 @@ onMounted(() => {
                   <List class="size-3.5 shrink-0" />
                   <span>书签列表</span>
                 </div>
-                <p class="text-[11px] text-muted-foreground leading-snug m-0 line-clamp-2">
+                <p class="text-[0.6875rem] text-muted-foreground leading-snug m-0 line-clamp-2">
                   管理网址书签、死链巡检、批量编辑与回收站
                 </p>
               </div>
-              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+              <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
                 {{ bookmarks.length }}
               </span>
             </button>
@@ -1856,11 +1856,11 @@ onMounted(() => {
                   <Folder class="size-3.5 shrink-0" />
                   <span>分类管理</span>
                 </div>
-                <p class="text-[11px] text-muted-foreground leading-snug m-0 line-clamp-2">
+                <p class="text-[0.6875rem] text-muted-foreground leading-snug m-0 line-clamp-2">
                   管理一二级导航分类、私密权限与拖拽排序
                 </p>
               </div>
-              <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+              <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
                 {{ categoryTree.length }}
               </span>
             </button>
@@ -1915,7 +1915,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'all' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[11px] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                 @click="bookmarkStatusFilter = 'all'"
               >
                 全部 ({{ bookmarks.length }})
@@ -1923,7 +1923,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'offline' ? 'destructive' : 'ghost'"
-                class="h-6 px-2 text-[11px] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                 @click="bookmarkStatusFilter = 'offline'"
               >
                 仅看失效 ({{ offlineBookmarkCount }})
@@ -1931,7 +1931,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'online' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[11px] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                 @click="bookmarkStatusFilter = 'online'"
               >
                 正常
@@ -1939,7 +1939,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'unknown' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[11px] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                 @click="bookmarkStatusFilter = 'unknown'"
               >
                 未检测
@@ -1947,7 +1947,7 @@ onMounted(() => {
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
-              <label class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground select-none">
+              <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground select-none">
                 <Switch
                   :checked="deadLinkSettings.enabled"
                   :disabled="savingDeadLinkSettings"
@@ -1958,7 +1958,7 @@ onMounted(() => {
               <select
                 v-if="deadLinkSettings.enabled"
                 :value="deadLinkSettings.intervalDays"
-                class="h-6 rounded border border-border bg-background px-1.5 text-[11px] text-foreground outline-none cursor-pointer"
+                class="h-6 rounded border border-border bg-background px-1.5 text-[0.6875rem] text-foreground outline-none cursor-pointer"
                 @change="saveDeadLinkSettings({ intervalDays: Number(($event.target as HTMLSelectElement).value) })"
               >
                 <option :value="1">每天</option>
@@ -1969,7 +1969,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                 :disabled="checkingAllLinks"
                 @click="handleCheckAllBookmarks"
               >
@@ -1981,7 +1981,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                 @click="openBookmarkTrash"
               >
                 <Recycle class="h-3 w-3" />
@@ -1996,7 +1996,7 @@ onMounted(() => {
             class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 p-2 px-3 rounded-lg bg-primary/10 border border-primary/20 text-xs animate-in fade-in-0 duration-150"
           >
             <div class="flex items-center gap-2">
-              <Badge variant="default" class="h-5 px-2 text-[11px] font-mono">
+              <Badge variant="default" class="h-5 px-2 text-[0.6875rem] font-mono">
                 已选 {{ selectedBookmarkIds.size }} 项
               </Badge>
               <Button
@@ -2117,7 +2117,7 @@ onMounted(() => {
                         />
                         <div
                           v-else
-                          class="w-full h-full flex items-center justify-center text-white text-[9px] font-bold uppercase"
+                          class="w-full h-full flex items-center justify-center text-white text-[0.5625rem] font-bold uppercase"
                           :style="{ backgroundColor: getAvatarColor(bm.title || bm.url) }"
                         >
                           {{ getAvatarChar(bm.title, bm.url) }}
@@ -2129,7 +2129,7 @@ onMounted(() => {
                     <TableCell class="py-2.5">
                       <div class="flex flex-col min-w-0 max-w-xs sm:max-w-md">
                         <span class="text-xs font-medium text-foreground truncate" :title="bm.title">{{ bm.title }}</span>
-                        <span class="text-[11px] text-muted-foreground truncate font-mono" :title="bm.url">{{ bm.url }}</span>
+                        <span class="text-[0.6875rem] text-muted-foreground truncate font-mono" :title="bm.url">{{ bm.url }}</span>
                       </div>
                     </TableCell>
 
@@ -2137,7 +2137,7 @@ onMounted(() => {
                     <TableCell class="py-2.5 whitespace-nowrap">
                       <Badge
                         variant="secondary"
-                        class="font-normal text-[11px] px-2 py-0.5 whitespace-nowrap inline-block max-w-[120px] sm:max-w-[180px] truncate align-middle"
+                        class="font-normal text-[0.6875rem] px-2 py-0.5 whitespace-nowrap inline-block max-w-[7.5rem] sm:max-w-[11.25rem] truncate align-middle"
                         :title="getCategoryName(bm.category_id)"
                       >
                         {{ getCategoryName(bm.category_id) }}
@@ -2146,10 +2146,10 @@ onMounted(() => {
 
                     <!-- 状态 -->
                     <TableCell class="text-center py-2.5">
-                      <Badge v-if="bm.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[10px] gap-0.5">
+                      <Badge v-if="bm.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[0.625rem] gap-0.5">
                         <Lock class="h-2.5 w-2.5" /> 私有
                       </Badge>
-                      <span v-else class="text-[11px] text-muted-foreground">公开</span>
+                      <span v-else class="text-[0.6875rem] text-muted-foreground">公开</span>
                     </TableCell>
 
                     <!-- 操作 -->
@@ -2182,7 +2182,7 @@ onMounted(() => {
 
             <!-- 分页栏 -->
             <div v-if="filteredBookmarks.length > pageSize" class="flex items-center justify-between pt-1 text-xs text-muted-foreground">
-              <div class="text-[11px] text-muted-foreground">
+              <div class="text-[0.6875rem] text-muted-foreground">
                 共 <strong class="font-semibold text-foreground">{{ filteredBookmarks.length }}</strong> 条 · 第 <strong class="font-semibold text-foreground">{{ currentPage }}</strong> / <strong>{{ totalPages }}</strong> 页
               </div>
               <div class="flex items-center gap-1">
@@ -2266,8 +2266,8 @@ onMounted(() => {
                   </Button>
                   <component :is="mapIcon(cat.icon)" class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                   <span class="text-xs font-semibold text-foreground truncate whitespace-nowrap">{{ cat.name }}</span>
-                  <Badge v-if="cat.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[10px] px-1 py-0 shrink-0">私有</Badge>
-                  <span class="text-[11px] text-muted-foreground font-normal shrink-0 whitespace-nowrap">({{ cat.children.length }} 个子分类)</span>
+                  <Badge v-if="cat.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[0.625rem] px-1 py-0 shrink-0">私有</Badge>
+                  <span class="text-[0.6875rem] text-muted-foreground font-normal shrink-0 whitespace-nowrap">({{ cat.children.length }} 个子分类)</span>
                 </div>
 
                 <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
@@ -2316,7 +2316,7 @@ onMounted(() => {
                       <span class="text-muted-foreground text-xs font-mono">└</span>
                       <component :is="mapIcon(sub.icon)" class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                       <span class="text-xs text-foreground/90 truncate whitespace-nowrap">{{ sub.name }}</span>
-                      <Badge v-if="sub.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[10px] px-1 py-0 shrink-0">私有</Badge>
+                      <Badge v-if="sub.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[0.625rem] px-1 py-0 shrink-0">私有</Badge>
                     </div>
 
                     <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
@@ -2342,7 +2342,7 @@ onMounted(() => {
                   </div>
                 </div>
 
-                <div v-if="!cat.children.length" class="text-center py-2 text-[11px] text-muted-foreground">
+                <div v-if="!cat.children.length" class="text-center py-2 text-[0.6875rem] text-muted-foreground">
                   暂无二级子分类
                 </div>
               </div>
@@ -2358,7 +2358,7 @@ onMounted(() => {
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-2">
                 <h3 class="text-xs font-semibold text-foreground m-0">笔记分类</h3>
-                <Badge variant="secondary" class="text-[10px] px-1.5 py-0">{{ noteCategories.length }}</Badge>
+                <Badge variant="secondary" class="text-[0.625rem] px-1.5 py-0">{{ noteCategories.length }}</Badge>
               </div>
               <Button size="sm" class="h-8 gap-1.5 text-xs font-medium cursor-pointer" @click="openNoteCategoryDialog()">
                 <Plus class="h-3.5 w-3.5" />
@@ -2381,7 +2381,7 @@ onMounted(() => {
                     <component :is="mapIcon(cat.icon || 'Folder')" class="size-3.5" />
                   </div>
                   <span class="text-xs font-medium text-foreground truncate">{{ cat.name }}</span>
-                  <span v-if="cat.count !== undefined" class="text-[11px] font-mono text-muted-foreground bg-muted/80 px-1.5 py-0.5 rounded-full">
+                  <span v-if="cat.count !== undefined" class="text-[0.6875rem] font-mono text-muted-foreground bg-muted/80 px-1.5 py-0.5 rounded-full">
                     {{ cat.count }}
                   </span>
                 </div>
@@ -2423,7 +2423,7 @@ onMounted(() => {
                 <Upload class="size-3.5 text-primary shrink-0" />
                 <span>批量导入 Markdown</span>
               </div>
-              <p class="text-[11px] text-muted-foreground m-0">
+              <p class="text-[0.6875rem] text-muted-foreground m-0">
                 支持 .md / .markdown / .txt（单次最多 100 个，单文件 ≤ 500KB）
               </p>
             </div>
@@ -2474,7 +2474,7 @@ onMounted(() => {
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div class="space-y-0.5">
                 <h3 class="text-xs font-semibold text-foreground m-0">账户与多重认证</h3>
-                <p class="text-[11px] text-muted-foreground m-0">
+                <p class="text-[0.6875rem] text-muted-foreground m-0">
                   当前管理员：<strong class="text-foreground font-semibold">{{ authStore.user?.username }}</strong>
                 </p>
               </div>
@@ -2496,7 +2496,7 @@ onMounted(() => {
                   <span class="text-xs font-medium text-foreground">两步验证 (TOTP)</span>
                   <Badge
                     :variant="authStore.user?.totp_enabled ? 'default' : 'secondary'"
-                    class="text-[10px] px-1.5 py-0"
+                    class="text-[0.625rem] px-1.5 py-0"
                   >
                     {{ authStore.user?.totp_enabled ? '已启用' : '未启用' }}
                   </Badge>
@@ -2529,7 +2529,7 @@ onMounted(() => {
               <!-- TOTP 配置中区域 -->
               <div v-if="!authStore.user?.totp_enabled && totpSetup" class="space-y-3 py-3 border border-border/60 bg-muted/20 p-3 rounded-lg my-2">
                 <div class="flex justify-center"><img :src="totpSetup.qrCodeUrl" class="w-32 h-32 border rounded-md shadow-xs bg-white p-1" /></div>
-                <p class="text-[11px] text-muted-foreground text-center break-all font-mono select-all">密钥: {{ totpSetup.secret }}</p>
+                <p class="text-[0.6875rem] text-muted-foreground text-center break-all font-mono select-all">密钥: {{ totpSetup.secret }}</p>
                 <div class="flex gap-2 max-w-sm mx-auto">
                   <Input
                     v-model="totpCode"
@@ -2550,7 +2550,7 @@ onMounted(() => {
                   <span class="text-xs font-medium text-foreground">Passkey 硬件免密登录</span>
                   <Badge
                     :variant="authStore.user?.webauthn_enabled ? 'default' : 'secondary'"
-                    class="text-[10px] px-1.5 py-0"
+                    class="text-[0.625rem] px-1.5 py-0"
                   >
                     {{ authStore.user?.webauthn_enabled ? '已绑定' : '未绑定' }}
                   </Badge>
@@ -2668,7 +2668,7 @@ onMounted(() => {
                 type="button"
                 variant="ghost"
                 size="sm"
-                class="h-6 px-2 text-[11px] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
                 @click="resetSearchEngines"
               >
                 <RotateCcw class="size-3" />
@@ -2737,7 +2737,7 @@ onMounted(() => {
                   type="button"
                   size="sm"
                   :variant="siteForm.defaultEngine === eng.id ? 'default' : 'outline'"
-                  class="h-8 px-2 text-[11px] shrink-0 cursor-pointer"
+                  class="h-8 px-2 text-[0.6875rem] shrink-0 cursor-pointer"
                   :title="siteForm.defaultEngine === eng.id ? '当前默认搜索引擎' : '设为默认搜索引擎'"
                   @click="siteForm.defaultEngine = eng.id"
                 >
@@ -2751,7 +2751,7 @@ onMounted(() => {
                 <Input
                   v-model="eng.url"
                   placeholder="https://example.com/search?q="
-                  class="flex-1 min-w-[180px] h-8 text-xs font-mono bg-background"
+                  class="flex-1 min-w-[11.25rem] h-8 text-xs font-mono bg-background"
                 />
                 <div class="flex items-center gap-0.5 shrink-0">
                   <Button
@@ -2806,7 +2806,7 @@ onMounted(() => {
                   type="button"
                   variant="secondary"
                   size="sm"
-                  class="h-6 px-2 text-[11px] cursor-pointer"
+                  class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                   @click="addSearchEngine(preset)"
                 >
                   + {{ preset.name }}
@@ -2825,7 +2825,7 @@ onMounted(() => {
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div class="space-y-0.5">
                 <label class="block text-xs font-medium text-foreground">书签展示视图</label>
-                <p class="text-[11px] text-muted-foreground m-0">导航首页默认的书签卡片排列密度</p>
+                <p class="text-[0.6875rem] text-muted-foreground m-0">导航首页默认的书签卡片排列密度</p>
               </div>
               <Tabs
                 :model-value="siteForm.bookmarkViewMode"
@@ -2853,7 +2853,7 @@ onMounted(() => {
             <div class="space-y-1.5">
               <div class="flex items-center justify-between gap-2">
                 <label class="block text-xs font-medium text-foreground">侧边栏模块开关与排序</label>
-                <span class="text-[11px] text-muted-foreground">拖拽左侧手柄排序</span>
+                <span class="text-[0.6875rem] text-muted-foreground">拖拽左侧手柄排序</span>
               </div>
               <div ref="moduleOrderListRef" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                 <div
@@ -2866,7 +2866,7 @@ onMounted(() => {
                     <component :is="sidebarModuleMeta[modKey].icon" class="size-3.5 text-muted-foreground shrink-0" />
                     <span class="truncate text-foreground">{{ sidebarModuleMeta[modKey].label }}</span>
                   </div>
-                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[10px] text-muted-foreground shrink-0">常驻</span>
+                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[0.625rem] text-muted-foreground shrink-0">常驻</span>
                   <Switch
                     v-else
                     :checked="getModuleEnabled(modKey)"
@@ -2897,7 +2897,7 @@ onMounted(() => {
                     type="button"
                     size="sm"
                     :variant="Number(siteForm.trashRetentionDays) === preset ? 'secondary' : 'outline'"
-                    class="h-7 px-2 text-[11px] cursor-pointer"
+                    class="h-7 px-2 text-[0.6875rem] cursor-pointer"
                     @click="siteForm.trashRetentionDays = preset"
                   >
                     {{ preset }}天
@@ -2923,7 +2923,7 @@ onMounted(() => {
                   <Cloud class="size-3.5 text-primary shrink-0" />
                   <span>附件存储驱动</span>
                 </h3>
-                <p class="text-[11px] text-muted-foreground m-0">
+                <p class="text-[0.6875rem] text-muted-foreground m-0">
                   {{ storageSettings.storage_type === 'r2' ? '使用 Cloudflare R2 对象存储（支持 CDN 加速）' : '保存在本机 data/uploads 与 data/clipboard 目录' }}
                 </p>
               </div>
@@ -3019,7 +3019,7 @@ onMounted(() => {
                 <Download class="size-3.5 text-primary" />
                 <span>数据备份与导入</span>
               </h3>
-              <p class="text-[11px] text-muted-foreground m-0">
+              <p class="text-[0.6875rem] text-muted-foreground m-0">
                 支持全站数据打包导出、密码加密导出，以及完整备份 / 书签 JSON / 浏览器 HTML 导入。
               </p>
             </div>
@@ -3089,7 +3089,7 @@ onMounted(() => {
 
     <!-- 对话框：账户安全 -->
     <Dialog :open="showAccountDialog" @update:open="showAccountDialog = $event">
-      <DialogContent class="sm:max-w-[420px]">
+      <DialogContent class="sm:max-w-[26.25rem]">
         <DialogHeader>
           <DialogTitle>账户安全设置</DialogTitle>
           <DialogDescription class="sr-only">修改管理员用户名或登录密码</DialogDescription>
@@ -3128,7 +3128,7 @@ onMounted(() => {
 
     <!-- 对话框：关闭 2FA -->
     <Dialog :open="showDisableTotpDialog" @update:open="showDisableTotpDialog = $event">
-      <DialogContent class="sm:max-w-[360px]">
+      <DialogContent class="sm:max-w-[22.5rem]">
         <DialogHeader>
           <DialogTitle>关闭 TOTP 两步验证</DialogTitle>
           <DialogDescription class="sr-only">
@@ -3157,7 +3157,7 @@ onMounted(() => {
 
     <!-- 对话框：书签添加/编辑 -->
     <Dialog :open="showBookmarkDialog" @update:open="showBookmarkDialog = $event">
-      <DialogContent class="sm:max-w-[460px]">
+      <DialogContent class="sm:max-w-[28.75rem]">
         <DialogHeader>
           <DialogTitle>{{ editingBookmark.id ? '编辑书签' : '添加书签' }}</DialogTitle>
           <DialogDescription class="sr-only">创建或修改书签网址、标题、简介、图标与分类</DialogDescription>
@@ -3196,7 +3196,7 @@ onMounted(() => {
                   />
                   <div
                     v-else
-                    class="w-full h-full flex items-center justify-center text-white text-[10px] font-bold rounded-full"
+                    class="w-full h-full flex items-center justify-center text-white text-[0.625rem] font-bold rounded-full"
                     :style="{ backgroundColor: getAvatarColor(editingBookmark.title || editingBookmark.url) }"
                   >
                     {{ getAvatarChar(editingBookmark.title, editingBookmark.url) }}
@@ -3247,7 +3247,7 @@ onMounted(() => {
 
     <!-- 对话框：批量修改书签分类 -->
     <Dialog :open="showBatchCategoryDialog" @update:open="showBatchCategoryDialog = $event">
-      <DialogContent class="sm:max-w-[400px]">
+      <DialogContent class="sm:max-w-[25rem]">
         <DialogHeader>
           <DialogTitle>批量移动分类</DialogTitle>
           <DialogDescription class="sr-only">将选中的多个书签批量移动至目标分类</DialogDescription>
@@ -3284,7 +3284,7 @@ onMounted(() => {
 
     <!-- 对话框：分类新建/编辑 -->
     <Dialog :open="showCategoryDialog" @update:open="showCategoryDialog = $event">
-      <DialogContent class="sm:max-w-[400px]">
+      <DialogContent class="sm:max-w-[25rem]">
         <DialogHeader>
           <DialogTitle>{{ editingCategory.id ? '编辑分类' : '新建分类' }}</DialogTitle>
           <DialogDescription class="sr-only">创建或修改书签分类的名称、图标、上级分类与私密属性</DialogDescription>
@@ -3332,7 +3332,7 @@ onMounted(() => {
 
     <!-- 对话框：笔记分类新建/编辑 -->
     <Dialog :open="showNoteCategoryDialog" @update:open="showNoteCategoryDialog = $event">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <NotebookPen class="size-4 text-primary" />
@@ -3364,7 +3364,7 @@ onMounted(() => {
     </Dialog>
     <!-- 书签 30 天回收站弹窗 -->
     <Dialog :open="showBookmarkTrashDialog" @update:open="showBookmarkTrashDialog = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-[540px]">
+      <DialogContent class="w-[calc(100%-2rem)] max-w-[33.75rem]">
         <DialogHeader>
           <DialogTitle>书签回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
           <DialogDescription class="sr-only">
@@ -3387,7 +3387,7 @@ onMounted(() => {
           >
             <div class="min-w-0 flex-1">
               <div class="text-xs font-medium text-foreground truncate">{{ item.title }}</div>
-              <div class="text-[11px] text-muted-foreground truncate">{{ item.url }}</div>
+              <div class="text-[0.6875rem] text-muted-foreground truncate">{{ item.url }}</div>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
               <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer" @click="handleRestoreBookmark(item.id)">

@@ -189,7 +189,7 @@ async function applyTemplate(tpl: NoteTemplateItem) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="w-[calc(100%-2rem)] sm:max-w-[560px] p-0 gap-0 overflow-hidden max-h-[82vh] flex flex-col">
+    <DialogContent class="w-[calc(100%-2rem)] sm:max-w-[35rem] p-0 gap-0 overflow-hidden max-h-[82vh] flex flex-col">
       <!-- 右上角纯图标按钮，与关闭图标 (right-4 top-4) 严格等高对齐 -->
       <button
         type="button"
@@ -212,16 +212,16 @@ async function applyTemplate(tpl: NoteTemplateItem) {
         <div v-if="showCreateCustom" class="space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div class="space-y-1">
-              <label class="text-[11px] font-medium text-muted-foreground">模板名称</label>
+              <label class="text-[0.6875rem] font-medium text-muted-foreground">模板名称</label>
               <Input v-model="customName" placeholder="如：每日待办复盘" class="h-8 text-xs" />
             </div>
             <div class="space-y-1">
-              <label class="text-[11px] font-medium text-muted-foreground">默认标签（逗号分隔）</label>
+              <label class="text-[0.6875rem] font-medium text-muted-foreground">默认标签（逗号分隔）</label>
               <Input v-model="customTags" placeholder="如：复盘, 日常" class="h-8 text-xs" />
             </div>
           </div>
           <div class="space-y-1">
-            <label class="text-[11px] font-medium text-muted-foreground">Markdown 模板内容（支持 <code class="font-mono">&#123;&#123;date&#125;&#125;</code> 日期占位）</label>
+            <label class="text-[0.6875rem] font-medium text-muted-foreground">Markdown 模板内容（支持 <code class="font-mono">&#123;&#123;date&#125;&#125;</code> 日期占位）</label>
             <Textarea
               v-model="customContent"
               rows="7"
@@ -260,19 +260,19 @@ async function applyTemplate(tpl: NoteTemplateItem) {
                   <Trash2 class="size-3" />
                 </button>
               </div>
-              <p class="text-[11px] text-muted-foreground line-clamp-2 m-0">{{ tpl.desc }}</p>
+              <p class="text-[0.6875rem] text-muted-foreground line-clamp-2 m-0">{{ tpl.desc }}</p>
             </div>
             <div class="flex items-center gap-1 flex-wrap">
               <span
                 v-if="tpl.isCustom"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary"
+                class="text-[0.625rem] px-1.5 py-0.5 rounded bg-primary/10 text-primary"
               >
                 自定义
               </span>
               <span
                 v-for="tag in tpl.tags"
                 :key="tag"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                class="text-[0.625rem] px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
               >
                 #{{ tag }}
               </span>

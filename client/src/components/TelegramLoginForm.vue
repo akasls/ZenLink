@@ -233,12 +233,12 @@ onUnmounted(() => {
           {{ pending.verifyCode }}
         </div>
 
-        <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+        <p class="text-[0.6875rem] text-muted-foreground leading-relaxed m-0">
           若账号匹配且已开启 Telegram 审批登录，消息已发送至您的 Telegram。<br />
           请核对设备与 IP 后点击对应数字，点错或拒绝将立即拦截。
         </p>
 
-        <div class="inline-flex items-center gap-1.5 text-[11px] text-muted-foreground pt-1">
+        <div class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground pt-1">
           <Loader2 class="h-3 w-3 animate-spin" />
           <span>等待审批中 · 剩余 {{ pending.remainingSeconds }} 秒</span>
           <span v-if="temporary" class="inline-flex items-center gap-0.5 text-foreground/80">

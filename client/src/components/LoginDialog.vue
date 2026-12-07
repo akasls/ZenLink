@@ -156,7 +156,7 @@ async function handlePasskeyLogin() {
 
 <template>
   <Dialog :open="visible" @update:open="emit('update:visible', $event)">
-    <DialogContent class="w-[calc(100%-2.5rem)] max-w-[380px] sm:w-full sm:max-w-[380px]">
+    <DialogContent class="w-[calc(100%-2.5rem)] max-w-[23.75rem] sm:w-full sm:max-w-[23.75rem]">
       <DialogHeader>
         <DialogTitle>登录后台</DialogTitle>
         <DialogDescription class="text-xs text-muted-foreground leading-relaxed">
@@ -188,7 +188,7 @@ async function handlePasskeyLogin() {
               <Fingerprint class="size-5" />
             </div>
             <div class="text-sm font-semibold text-foreground">Passkey 免密登录</div>
-            <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+            <p class="text-[0.6875rem] text-muted-foreground leading-relaxed m-0">
               使用指纹、面容 ID 或硬件安全密钥一键完成验证
             </p>
           </div>
@@ -205,7 +205,7 @@ async function handlePasskeyLogin() {
           </Button>
 
           <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-            <span class="relative z-10 bg-background px-2 text-[11px] text-muted-foreground">
+            <span class="relative z-10 bg-background px-2 text-[0.6875rem] text-muted-foreground">
               或使用其他方式登录
             </span>
           </div>
@@ -328,7 +328,7 @@ async function handlePasskeyLogin() {
 
           <!-- 分割线 -->
           <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-            <span class="relative z-10 bg-background px-2 text-[11px] text-muted-foreground">
+            <span class="relative z-10 bg-background px-2 text-[0.6875rem] text-muted-foreground">
               或使用免密方式登录
             </span>
           </div>

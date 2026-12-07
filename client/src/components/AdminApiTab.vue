@@ -283,7 +283,7 @@ onMounted(loadKeys);
             <KeyRound class="size-4 text-primary shrink-0" />
             <h3 class="text-xs font-semibold text-foreground m-0">API Keys</h3>
           </div>
-          <p class="text-[11px] text-muted-foreground m-0">
+          <p class="text-[0.6875rem] text-muted-foreground m-0">
             按模块细粒度分配读/写权限，密钥仅存 SHA-256 哈希，不开放账号安全与备份配置。
           </p>
         </div>
@@ -303,7 +303,7 @@ onMounted(loadKeys);
       <div v-else-if="keys.length === 0" class="py-12 text-center px-4">
         <KeyRound class="size-8 mx-auto mb-2.5 text-muted-foreground/45 stroke-[1.5]" />
         <p class="text-xs font-medium text-foreground/80 m-0 mb-1">尚未创建任何 API Key</p>
-        <p class="text-[11px] text-muted-foreground m-0">点击右上角「生成 API Key」为自动化工具或脚本授权接入</p>
+        <p class="text-[0.6875rem] text-muted-foreground m-0">点击右上角「生成 API Key」为自动化工具或脚本授权接入</p>
       </div>
 
       <div v-else class="divide-y divide-border/70">
@@ -315,23 +315,23 @@ onMounted(loadKeys);
           <div class="min-w-0 space-y-1.5 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-semibold text-foreground">{{ item.name }}</span>
-              <code class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{{ item.keyPrefix }}</code>
-              <Badge v-if="isExpired(item.expiresAt)" variant="destructive" class="text-[10px] px-1.5 py-0">已过期</Badge>
-              <Badge v-else-if="!item.isActive" variant="secondary" class="text-[10px] px-1.5 py-0">已禁用</Badge>
-              <Badge v-else variant="outline" class="text-[10px] px-1.5 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/35">生效中</Badge>
+              <code class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{{ item.keyPrefix }}</code>
+              <Badge v-if="isExpired(item.expiresAt)" variant="destructive" class="text-[0.625rem] px-1.5 py-0">已过期</Badge>
+              <Badge v-else-if="!item.isActive" variant="secondary" class="text-[0.625rem] px-1.5 py-0">已禁用</Badge>
+              <Badge v-else variant="outline" class="text-[0.625rem] px-1.5 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/35">生效中</Badge>
             </div>
 
             <div class="flex items-center gap-1 flex-wrap">
               <span
                 v-for="sc in item.scopes"
                 :key="sc"
-                class="text-[10px] px-1.5 py-0.5 rounded bg-muted/80 text-foreground/80 border border-border/60"
+                class="text-[0.625rem] px-1.5 py-0.5 rounded bg-muted/80 text-foreground/80 border border-border/60"
               >
                 {{ SCOPE_LABEL_MAP[sc] || sc }}
               </span>
             </div>
 
-            <div class="flex items-center gap-3 flex-wrap text-[11px] text-muted-foreground">
+            <div class="flex items-center gap-3 flex-wrap text-[0.6875rem] text-muted-foreground">
               <span>到期：{{ formatDate(item.expiresAt) }}</span>
               <span v-if="item.lastUsedAt">最近使用：{{ formatDate(item.lastUsedAt) }} ({{ item.lastUsedIp || '-' }})</span>
               <span v-else>尚未使用</span>
@@ -381,7 +381,7 @@ onMounted(loadKeys);
           <span>复制命令</span>
         </Button>
       </div>
-      <pre class="text-[11px] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ curlSample }}</pre>
+      <pre class="text-[0.6875rem] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ curlSample }}</pre>
     </div>
 
     <div class="border-t border-border/60" />
@@ -398,12 +398,12 @@ onMounted(loadKeys);
           <span>复制 MCP 配置</span>
         </Button>
       </div>
-      <pre class="text-[11px] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ mcpConfigSample }}</pre>
+      <pre class="text-[0.6875rem] font-mono bg-background border border-border/70 rounded-lg p-3 overflow-x-auto m-0 text-foreground/90 leading-relaxed">{{ mcpConfigSample }}</pre>
     </div>
 
     <!-- 创建 / 编辑 API Key 弹窗 -->
     <Dialog :open="showFormDialog" @update:open="showFormDialog = $event">
-      <DialogContent class="sm:max-w-[540px] max-h-[88vh] flex flex-col p-0 overflow-hidden">
+      <DialogContent class="sm:max-w-[33.75rem] max-h-[88vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle>{{ editingId ? '编辑 API Key 权限' : '生成新 API Key' }}</DialogTitle>
           <DialogDescription class="sr-only">勾选外部工具所需的模块读写权限</DialogDescription>
@@ -437,9 +437,9 @@ onMounted(loadKeys);
             <div class="flex items-center justify-between gap-2">
               <label class="font-medium text-foreground">允许的模块权限 *</label>
               <div class="flex items-center gap-1.5">
-                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[11px] cursor-pointer" @click="selectAllRead">仅全部只读</Button>
-                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[11px] cursor-pointer" @click="selectAllScopes">全选读写</Button>
-                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[11px] cursor-pointer" @click="formScopes = []">清空</Button>
+                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[0.6875rem] cursor-pointer" @click="selectAllRead">仅全部只读</Button>
+                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[0.6875rem] cursor-pointer" @click="selectAllScopes">全选读写</Button>
+                <Button type="button" variant="ghost" size="sm" class="h-6 px-2 text-[0.6875rem] cursor-pointer" @click="formScopes = []">清空</Button>
               </div>
             </div>
 
@@ -451,12 +451,12 @@ onMounted(loadKeys);
               >
                 <div class="min-w-0">
                   <div class="font-medium text-foreground">{{ mod.label }}</div>
-                  <div class="text-[10.5px] text-muted-foreground truncate">{{ mod.desc }}</div>
+                  <div class="text-[0.65625rem] text-muted-foreground truncate">{{ mod.desc }}</div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button
                     type="button"
-                    class="h-6 px-2.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer"
+                    class="h-6 px-2.5 rounded-md text-[0.6875rem] font-medium border transition-colors cursor-pointer"
                     :class="
                       formScopes.includes(mod.read)
                         ? 'bg-foreground text-background border-foreground'
@@ -468,7 +468,7 @@ onMounted(loadKeys);
                   </button>
                   <button
                     type="button"
-                    class="h-6 px-2.5 rounded-md text-[11px] font-medium border transition-colors cursor-pointer"
+                    class="h-6 px-2.5 rounded-md text-[0.6875rem] font-medium border transition-colors cursor-pointer"
                     :class="
                       formScopes.includes(mod.write)
                         ? 'bg-foreground text-background border-foreground'
@@ -496,7 +496,7 @@ onMounted(loadKeys);
 
     <!-- 一次性展示明文 API Key 弹窗 -->
     <Dialog :open="showCreatedDialog" @update:open="(v) => { if (!v) { showCreatedDialog = false; createdPlainKey = ''; createdKeyScopes = []; } }">
-      <DialogContent class="sm:max-w-[540px]">
+      <DialogContent class="sm:max-w-[33.75rem]">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <ShieldAlert class="size-4 text-amber-500" />
@@ -517,14 +517,14 @@ onMounted(loadKeys);
           </div>
           <div class="rounded-lg border border-border/80 bg-muted/40 p-3 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] font-medium text-foreground/85 flex items-center gap-1.5">
+              <span class="text-[0.6875rem] font-medium text-foreground/85 flex items-center gap-1.5">
                 <Terminal class="size-3 text-muted-foreground" />
                 按所选权限生成的验通命令
               </span>
               <Button
                 variant="ghost"
                 size="sm"
-                class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                 @click="copyText(createdQuickCurl); copiedCurl = true"
               >
                 <Check v-if="copiedCurl" class="size-3" />
@@ -532,7 +532,7 @@ onMounted(loadKeys);
                 <span>{{ copiedCurl ? '已复制' : '复制命令' }}</span>
               </Button>
             </div>
-            <pre class="text-[10.5px] font-mono text-muted-foreground overflow-x-auto m-0 leading-relaxed whitespace-pre-wrap break-all">{{ createdQuickCurl }}</pre>
+            <pre class="text-[0.65625rem] font-mono text-muted-foreground overflow-x-auto m-0 leading-relaxed whitespace-pre-wrap break-all">{{ createdQuickCurl }}</pre>
           </div>
         </div>
         <DialogFooter>

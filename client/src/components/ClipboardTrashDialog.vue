@@ -106,7 +106,7 @@ async function emptyTrash() {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[560px]">
+    <DialogContent class="sm:max-w-[35rem]">
       <DialogHeader>
         <DialogTitle>闪传回收站（保留 {{ trashRetentionDays }} 天）</DialogTitle>
         <DialogDescription class="sr-only">
@@ -132,7 +132,7 @@ async function emptyTrash() {
               <div class="font-medium text-foreground truncate">
                 {{ getPreviewSnippet(item).slice(0, 80) }}
               </div>
-              <div class="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-2">
+              <div class="text-[0.6875rem] text-muted-foreground mt-0.5 flex items-center gap-2">
                 <span>删除于 {{ formatTime(item.deletedAt || item.createdAt) }}</span>
                 <span v-if="item.attachments?.length">· {{ item.attachments.length }} 个附件</span>
               </div>

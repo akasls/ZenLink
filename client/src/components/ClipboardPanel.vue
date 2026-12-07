@@ -951,10 +951,10 @@ defineExpose({
     >
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-sm font-semibold text-foreground m-0 tracking-tight truncate">闪传</h1>
-        <span class="text-[11px] font-mono text-muted-foreground">({{ filteredItems.length }})</span>
+        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredItems.length }})</span>
         <span
           v-if="sseConnected"
-          class="hidden sm:inline-flex items-center gap-1 text-[10px] text-emerald-600 dark:text-emerald-400"
+          class="hidden sm:inline-flex items-center gap-1 text-[0.625rem] text-emerald-600 dark:text-emerald-400"
           title="SSE 跨设备实时同步已连接"
         >
           <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
@@ -1040,7 +1040,7 @@ defineExpose({
         <span>加载中...</span>
       </div>
 
-      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
+      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3">
         <!-- 第一个方块：添加闪传（点击自动展开编辑器） -->
         <button
           type="button"
@@ -1051,7 +1051,7 @@ defineExpose({
             <Plus class="size-5" />
           </div>
           <div class="text-xs font-semibold text-foreground/90">添加闪传</div>
-          <div class="text-[11px] text-muted-foreground/80">Markdown · 粘贴截图 · 附件</div>
+          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图 · 附件</div>
         </button>
 
         <!-- 各闪传方块卡片 -->
@@ -1065,7 +1065,7 @@ defineExpose({
           <div class="flex items-center justify-between gap-1.5 shrink-0">
             <div class="flex items-center gap-1 min-w-0">
               <Pin v-if="item.isPinned" class="size-3 text-primary shrink-0" />
-              <span class="text-[11px] font-mono text-muted-foreground truncate">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground truncate">
                 {{ formatTime(item.createdAt) }}
               </span>
             </div>
@@ -1197,7 +1197,7 @@ defineExpose({
           </div>
 
           <!-- 卡片底部标签行 -->
-          <div class="flex items-center justify-between gap-1.5 pt-2 border-t border-border/60 text-[10px] text-muted-foreground shrink-0">
+          <div class="flex items-center justify-between gap-1.5 pt-2 border-t border-border/60 text-[0.625rem] text-muted-foreground shrink-0">
             <div class="flex items-center gap-1 min-w-0 overflow-hidden" @click.stop>
               <button
                 v-if="item.expiresAt"
@@ -1247,7 +1247,7 @@ defineExpose({
 
     <!-- 新建 / 编辑闪传编辑器弹窗（点击第一个方块自动展开，无标题，宽大舒适编辑区 + 移动端自适应换行） -->
     <Dialog :open="showEditorDialog" @update:open="showEditorDialog = $event">
-      <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[780px] p-0 gap-0 overflow-hidden">
+      <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[48.75rem] p-0 gap-0 overflow-hidden">
         <DialogHeader class="px-5 pt-4 pb-3 border-b border-border/60">
           <DialogTitle class="text-sm font-semibold">
             {{ editingItemId ? '编辑闪传' : '添加闪传' }}
@@ -1262,12 +1262,12 @@ defineExpose({
               v-for="(att, idx) in draftAttachments"
               :key="att.storageKey"
               class="relative group rounded-lg border border-border bg-muted/30 overflow-hidden flex items-center"
-              :class="att.isImage ? 'size-16' : 'h-9 px-2.5 gap-1.5 max-w-[220px]'"
+              :class="att.isImage ? 'size-16' : 'h-9 px-2.5 gap-1.5 max-w-[13.75rem]'"
             >
               <img v-if="att.isImage" :src="att.url" :alt="att.filename" class="size-full object-cover" />
               <template v-else>
                 <FileIcon class="size-3.5 text-muted-foreground shrink-0" />
-                <span class="text-[11px] truncate">{{ att.filename }}</span>
+                <span class="text-[0.6875rem] truncate">{{ att.filename }}</span>
               </template>
               <button
                 type="button"
@@ -1337,7 +1337,7 @@ defineExpose({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    class="h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1.5 min-w-0 max-w-[180px] sm:max-w-none"
+                    class="h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1.5 min-w-0 max-w-[11.25rem] sm:max-w-none"
                     :class="{ 'text-amber-600 dark:text-amber-400': draftExpireMode !== 'never' }"
                     title="设置有效期（默认永不过期）"
                   >
@@ -1346,7 +1346,7 @@ defineExpose({
                   </Button>
                 </PopoverTrigger>
                 <PopoverContent align="start" side="top" class="w-64 p-2.5 space-y-2">
-                  <div class="text-[11px] font-medium text-muted-foreground px-1">快捷有效期</div>
+                  <div class="text-[0.6875rem] font-medium text-muted-foreground px-1">快捷有效期</div>
                   <div class="grid grid-cols-3 gap-1">
                     <button
                       v-for="opt in TTL_OPTIONS"
@@ -1365,7 +1365,7 @@ defineExpose({
                     </button>
                   </div>
                   <div class="pt-1.5 border-t border-border/60 space-y-1.5">
-                    <label class="block text-[11px] text-muted-foreground">自定义到期时间</label>
+                    <label class="block text-[0.6875rem] text-muted-foreground">自定义到期时间</label>
                     <input
                       v-model="draftCustomExpireAt"
                       type="datetime-local"
@@ -1400,16 +1400,16 @@ defineExpose({
 
     <!-- 闪传详情预览弹窗 -->
     <Dialog :open="Boolean(previewItem)" @update:open="!$event && (previewItem = null)">
-      <DialogContent class="sm:max-w-[680px] max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent class="sm:max-w-[42.5rem] max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
         <template v-if="previewItem">
           <DialogHeader class="px-5 pt-4 pb-3 border-b border-border/60 shrink-0">
             <div class="flex items-center justify-between gap-2 pr-6">
               <div class="flex items-center gap-2 min-w-0 text-xs text-muted-foreground">
                 <span class="font-mono">{{ formatTime(previewItem.createdAt) }}</span>
-                <Badge v-if="previewItem.isPinned" variant="secondary" class="text-[10px] px-1.5 py-0 h-4">置顶</Badge>
+                <Badge v-if="previewItem.isPinned" variant="secondary" class="text-[0.625rem] px-1.5 py-0 h-4">置顶</Badge>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] hover:bg-muted cursor-pointer"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.6875rem] hover:bg-muted cursor-pointer"
                   :class="previewItem.expiresAt ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-muted-foreground'"
                   title="点击修改到期时间"
                   @click="openExpiryDialog(previewItem)"
@@ -1492,7 +1492,7 @@ defineExpose({
                 <div class="flex items-center gap-2 min-w-0">
                   <FileIcon class="size-4 text-muted-foreground shrink-0" />
                   <span class="truncate font-medium">{{ previewItem.filename }}</span>
-                  <span class="text-[11px] text-muted-foreground font-mono shrink-0">{{ formatSize(previewItem.size) }}</span>
+                  <span class="text-[0.6875rem] text-muted-foreground font-mono shrink-0">{{ formatSize(previewItem.size) }}</span>
                 </div>
                 <a
                   :href="`${previewItem.fileUrl}?download=1`"
@@ -1530,7 +1530,7 @@ defineExpose({
                   <div class="flex items-center gap-2 min-w-0">
                     <FileIcon class="size-3.5 text-muted-foreground shrink-0" />
                     <span class="truncate">{{ att.filename }}</span>
-                    <span class="text-[10px] text-muted-foreground font-mono shrink-0">{{ formatSize(att.size) }}</span>
+                    <span class="text-[0.625rem] text-muted-foreground font-mono shrink-0">{{ formatSize(att.size) }}</span>
                   </div>
                   <a
                     :href="`${att.url}?download=1`"
@@ -1550,7 +1550,7 @@ defineExpose({
 
     <!-- 修改到期时间弹窗 -->
     <Dialog :open="showExpiryDialog" @update:open="showExpiryDialog = $event">
-      <DialogContent class="sm:max-w-[400px]">
+      <DialogContent class="sm:max-w-[25rem]">
         <DialogHeader>
           <DialogTitle class="text-sm">修改闪传到期时间</DialogTitle>
           <DialogDescription class="sr-only">调整闪传到期时间</DialogDescription>
@@ -1602,7 +1602,7 @@ defineExpose({
 
     <!-- 公开分享 / 密码保护设置弹窗（单条） -->
     <Dialog :open="showShareDialog" @update:open="showShareDialog = $event">
-      <DialogContent class="sm:max-w-[440px]">
+      <DialogContent class="sm:max-w-[27.5rem]">
         <DialogHeader>
           <DialogTitle>闪传公开分享</DialogTitle>
           <DialogDescription class="sr-only">生成公开访问链接并可选密码保护</DialogDescription>
@@ -1620,7 +1620,7 @@ defineExpose({
                 :href="getShareUrl(shareTarget.shareCode)"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-primary hover:underline text-[11px]"
+                class="inline-flex items-center gap-1 text-primary hover:underline text-[0.6875rem]"
               >
                 打开
                 <ExternalLink class="size-3" />
@@ -1638,7 +1638,7 @@ defineExpose({
                 <Loader2 v-if="shareQrLoading" class="size-5 animate-spin text-muted-foreground" />
                 <img v-else-if="shareQrDataUrl" :src="shareQrDataUrl" alt="分享二维码" class="size-full object-contain" />
               </div>
-              <span class="text-[11px] text-muted-foreground">手机微信 / 相机扫码直接打开</span>
+              <span class="text-[0.6875rem] text-muted-foreground">手机微信 / 相机扫码直接打开</span>
             </div>
           </div>
 
@@ -1679,7 +1679,7 @@ defineExpose({
 
     <!-- 右上角「公开分享管理」弹窗（统一管理密码、到期时间、取消分享与删除） -->
     <Dialog :open="showQuickQrDialog" @update:open="showQuickQrDialog = $event">
-      <DialogContent class="sm:max-w-[340px]">
+      <DialogContent class="sm:max-w-[21.25rem]">
         <DialogHeader>
           <DialogTitle class="text-sm">{{ quickQrTitle }}</DialogTitle>
           <DialogDescription class="text-xs break-all line-clamp-2">{{ quickQrSubtitle }}</DialogDescription>
@@ -1689,7 +1689,7 @@ defineExpose({
             <Loader2 v-if="quickQrLoading" class="size-6 animate-spin text-muted-foreground" />
             <img v-else-if="quickQrDataUrl" :src="quickQrDataUrl" alt="闪传二维码" class="size-full object-contain" />
           </div>
-          <span class="text-[11px] text-muted-foreground">使用手机扫码快速获取内容</span>
+          <span class="text-[0.6875rem] text-muted-foreground">使用手机扫码快速获取内容</span>
         </div>
         <DialogFooter>
           <Button variant="outline" size="sm" class="w-full cursor-pointer" @click="showQuickQrDialog = false">关闭</Button>
@@ -1698,7 +1698,7 @@ defineExpose({
     </Dialog>
 
     <Dialog :open="showShareManagerDialog" @update:open="showShareManagerDialog = $event">
-      <DialogContent class="sm:max-w-[640px]">
+      <DialogContent class="sm:max-w-[40rem]">
         <DialogHeader>
           <DialogTitle>公开分享管理</DialogTitle>
           <DialogDescription class="sr-only">管理所有公开分享的闪传记录</DialogDescription>
@@ -1721,17 +1721,17 @@ defineExpose({
                   <div class="text-xs font-medium text-foreground line-clamp-2 break-words">
                     {{ getPreviewSnippet(item) }}
                   </div>
-                  <div class="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <div class="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
                     <span class="font-mono text-primary">{{ getShareUrl(item.shareCode) }}</span>
-                    <Badge v-if="item.hasSharePassword" variant="secondary" class="text-[10px] px-1.5 py-0 h-4 gap-0.5">
+                    <Badge v-if="item.hasSharePassword" variant="secondary" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
                       <Lock class="size-2.5" />
                       已设密码
                     </Badge>
-                    <Badge v-else variant="outline" class="text-[10px] px-1.5 py-0 h-4 gap-0.5">
+                    <Badge v-else variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
                       <Unlock class="size-2.5" />
                       公开直访
                     </Badge>
-                    <Badge variant="outline" class="text-[10px] px-1.5 py-0 h-4 gap-0.5">
+                    <Badge variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
                       <Clock class="size-2.5" />
                       {{ item.expiresAt ? formatRemaining(item.expiresAt) : '永不过期' }}
                     </Badge>
@@ -1765,7 +1765,7 @@ defineExpose({
                   v-model="shareDraftPasswords[item.id]"
                   type="text"
                   placeholder="输入新密码修改访问密码..."
-                  class="h-7 text-xs flex-1 min-w-[150px]"
+                  class="h-7 text-xs flex-1 min-w-[9.375rem]"
                   maxlength="64"
                 />
                 <Button

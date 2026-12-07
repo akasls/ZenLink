@@ -851,9 +851,9 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <HardDrive class="h-4 w-4 text-primary shrink-0" />
             <h3 class="text-xs font-semibold text-foreground m-0">网盘挂载列表</h3>
-            <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ mounts.length }}</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ mounts.length }}</Badge>
           </div>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
             支持主流云盘、WebDAV、S3/R2/OSS、本机目录与 OpenList，凭据 AES-256-GCM 加密存储。
           </p>
         </div>
@@ -865,13 +865,13 @@ onMounted(() => {
 
       <!-- 快捷添加网盘类型胶囊 -->
       <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[11px] text-muted-foreground mr-1">快捷挂载：</span>
+        <span class="text-[0.6875rem] text-muted-foreground mr-1">快捷挂载：</span>
         <Button
           v-for="opt in DRIVER_OPTIONS"
           :key="opt.value"
           size="sm"
           variant="outline"
-          class="h-7 px-2.5 text-[11px] cursor-pointer"
+          class="h-7 px-2.5 text-[0.6875rem] cursor-pointer"
           @click="openCreate(opt.value)"
         >
           + {{ opt.label }}
@@ -907,14 +907,14 @@ onMounted(() => {
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-semibold text-foreground truncate">{{ m.name }}</span>
-                <code class="text-[11px] px-1.5 py-0.5 rounded bg-muted text-foreground font-mono">{{ m.mount_path }}</code>
-                <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ m.driver_label }}</Badge>
-                <Badge v-if="m.public_visible" variant="outline" class="text-[10px] h-4 px-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">
+                <code class="text-[0.6875rem] px-1.5 py-0.5 rounded bg-muted text-foreground font-mono">{{ m.mount_path }}</code>
+                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ m.driver_label }}</Badge>
+                <Badge v-if="m.public_visible" variant="outline" class="text-[0.625rem] h-4 px-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">
                   访客可见{{ m.public_download ? '·可下' : '·仅浏览' }}{{ m.public_upload ? '·可传' : '' }}
                 </Badge>
               </div>
-              <p v-if="m.remark" class="text-[11px] text-foreground/80 truncate m-0 mt-0.5">{{ m.remark }}</p>
-              <div class="text-[11px] text-muted-foreground truncate mt-0.5">
+              <p v-if="m.remark" class="text-[0.6875rem] text-foreground/80 truncate m-0 mt-0.5">{{ m.remark }}</p>
+              <div class="text-[0.6875rem] text-muted-foreground truncate mt-0.5">
                 <template v-if="m.driver === 'google_drive'">Root Folder ID: {{ m.config?.root_folder_id || 'root' }}</template>
                 <template v-else-if="m.driver === 'onedrive'">{{ m.config?.region === 'cn' ? '世纪互联' : '国际版' }} · 根目录 {{ m.config?.root_path || '/' }}</template>
                 <template v-else-if="m.driver === 'dropbox'">Dropbox · 根目录 {{ m.config?.root_path || '/' }}</template>
@@ -963,7 +963,7 @@ onMounted(() => {
           <ShieldCheck class="size-4 text-primary" />
           <span>允许未登录访客访问公开网盘</span>
         </div>
-        <p class="text-[11px] text-muted-foreground m-0">
+        <p class="text-[0.6875rem] text-muted-foreground m-0">
           开启后访客可在 <code class="px-1 rounded bg-muted">/drive</code> 访问勾选「访客可见」的网盘。
         </p>
       </div>
@@ -985,9 +985,9 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <Users class="h-4 w-4 text-primary shrink-0" />
             <h3 class="text-xs font-semibold text-foreground m-0">独立 WebDAV 服务端账号</h3>
-            <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ webdavAccounts.length }}</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ webdavAccounts.length }}</Badge>
           </div>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
             为 Finder / Infuse / RaiDrive / Rclone 分配独立 WebDAV 账号、可见网盘与读写删权限。
           </p>
         </div>
@@ -1000,8 +1000,8 @@ onMounted(() => {
       <!-- WebDAV 连接地址提示栏 -->
       <div class="flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-xs">
         <span class="text-muted-foreground shrink-0">WebDAV 服务地址：</span>
-        <code class="font-mono text-foreground text-[11px] truncate flex-1">{{ webdavEndpointUrl }}</code>
-        <Button size="sm" variant="outline" class="h-7 px-2.5 text-[11px] gap-1 shrink-0 cursor-pointer" @click="copyText(webdavEndpointUrl, 'WebDAV 服务地址')">
+        <code class="font-mono text-foreground text-[0.6875rem] truncate flex-1">{{ webdavEndpointUrl }}</code>
+        <Button size="sm" variant="outline" class="h-7 px-2.5 text-[0.6875rem] gap-1 shrink-0 cursor-pointer" @click="copyText(webdavEndpointUrl, 'WebDAV 服务地址')">
           <Copy class="size-3" />
           <span>复制地址</span>
         </Button>
@@ -1029,12 +1029,12 @@ onMounted(() => {
           <div class="min-w-0 flex-1 space-y-1">
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="text-xs font-semibold font-mono text-foreground">{{ acc.username }}</span>
-              <code class="text-[11px] px-1.5 py-0.5 rounded bg-muted text-foreground font-mono">根: {{ acc.root_path }}</code>
-              <Badge v-if="acc.can_read" variant="secondary" class="text-[10px] h-4 px-1.5">读取</Badge>
-              <Badge v-if="acc.can_write" variant="outline" class="text-[10px] h-4 px-1.5 border-sky-500/40 text-sky-600 dark:text-sky-400">写入/上传</Badge>
-              <Badge v-if="acc.can_delete" variant="outline" class="text-[10px] h-4 px-1.5 border-destructive/40 text-destructive">删除</Badge>
+              <code class="text-[0.6875rem] px-1.5 py-0.5 rounded bg-muted text-foreground font-mono">根: {{ acc.root_path }}</code>
+              <Badge v-if="acc.can_read" variant="secondary" class="text-[0.625rem] h-4 px-1.5">读取</Badge>
+              <Badge v-if="acc.can_write" variant="outline" class="text-[0.625rem] h-4 px-1.5 border-sky-500/40 text-sky-600 dark:text-sky-400">写入/上传</Badge>
+              <Badge v-if="acc.can_delete" variant="outline" class="text-[0.625rem] h-4 px-1.5 border-destructive/40 text-destructive">删除</Badge>
             </div>
-            <div class="text-[11px] text-muted-foreground truncate">
+            <div class="text-[0.6875rem] text-muted-foreground truncate">
               可见网盘：{{ getMountNamesByIds(acc.allowed_mount_ids) }}
               <span v-if="acc.remark"> · 备注：{{ acc.remark }}</span>
             </div>
@@ -1087,16 +1087,16 @@ onMounted(() => {
                 :href="currentTutorial.link.url"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
+                class="inline-flex items-center gap-1 text-[0.6875rem] text-primary hover:underline font-medium"
               >
                 <span>{{ currentTutorial.link.label }}</span>
                 <ExternalLink class="size-3" />
               </a>
             </div>
-            <ol class="list-decimal pl-4 space-y-1 text-[11px] text-foreground/85 leading-relaxed m-0">
+            <ol class="list-decimal pl-4 space-y-1 text-[0.6875rem] text-foreground/85 leading-relaxed m-0">
               <li v-for="(step, idx) in currentTutorial.steps" :key="idx">{{ step }}</li>
             </ol>
-            <p v-if="currentTutorial.tip" class="text-[11px] text-muted-foreground m-0 pt-1 border-t border-primary/15">
+            <p v-if="currentTutorial.tip" class="text-[0.6875rem] text-muted-foreground m-0 pt-1 border-t border-primary/15">
               提示：{{ currentTutorial.tip }}
             </p>
           </div>
@@ -1328,17 +1328,17 @@ onMounted(() => {
                 :href="oauthAuthorizeUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline font-medium"
+                class="inline-flex items-center gap-1 text-[0.6875rem] text-primary hover:underline font-medium"
               >
                 <span>1. 打开官方授权页</span>
                 <ExternalLink class="size-3" />
               </a>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <Input v-model="oauthRedirectUri" placeholder="Redirect URI (如 http://localhost)" class="h-7 text-[11px] font-mono bg-background" />
+              <Input v-model="oauthRedirectUri" placeholder="Redirect URI (如 http://localhost)" class="h-7 text-[0.6875rem] font-mono bg-background" />
               <div class="flex gap-1.5">
-                <Input v-model="oauthCode" placeholder="2. 粘贴回调地址里的 code=..." class="h-7 text-[11px] font-mono bg-background flex-1" />
-                <Button size="sm" variant="secondary" class="h-7 px-2.5 text-[11px] shrink-0 cursor-pointer" :disabled="exchangingOAuth" @click="handleExchangeOAuth">
+                <Input v-model="oauthCode" placeholder="2. 粘贴回调地址里的 code=..." class="h-7 text-[0.6875rem] font-mono bg-background flex-1" />
+                <Button size="sm" variant="secondary" class="h-7 px-2.5 text-[0.6875rem] shrink-0 cursor-pointer" :disabled="exchangingOAuth" @click="handleExchangeOAuth">
                   <Loader2 v-if="exchangingOAuth" class="size-3 animate-spin" />
                   <span v-else>换取</span>
                 </Button>
@@ -1391,12 +1391,12 @@ onMounted(() => {
           <!-- WebDAV 专属字段（含常见服务快捷预设与 Basic / Bearer 认证） -->
           <template v-else-if="form.driver === 'webdav'">
             <div class="flex flex-wrap items-center gap-1.5">
-              <span class="text-[11px] text-muted-foreground">常用预设：</span>
+              <span class="text-[0.6875rem] text-muted-foreground">常用预设：</span>
               <button
                 v-for="p in WEBDAV_PRESETS"
                 :key="p.label"
                 type="button"
-                class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[11px] text-foreground cursor-pointer"
+                class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.6875rem] text-foreground cursor-pointer"
                 @click="applyWebDavPreset(p)"
               >
                 {{ p.label }}
@@ -1488,14 +1488,14 @@ onMounted(() => {
               <div class="flex items-center justify-between">
                 <div>
                   <div class="text-foreground">允许公开用户下载与在线预览（图片/音乐/视频/文本）</div>
-                  <div class="text-[10px] text-muted-foreground">关闭后访客仅能浏览文件名列表，无法下载或播放</div>
+                  <div class="text-[0.625rem] text-muted-foreground">关闭后访客仅能浏览文件名列表，无法下载或播放</div>
                 </div>
                 <Switch :checked="form.public_download" @update:checked="form.public_download = $event" />
               </div>
               <div class="flex items-center justify-between">
                 <div>
                   <div class="text-foreground">允许公开用户向此网盘上传文件</div>
-                  <div class="text-[10px] text-muted-foreground">开启后未登录访客可往当前网盘上传文件（单 IP 频控保护，不支持删除）</div>
+                  <div class="text-[0.625rem] text-muted-foreground">开启后未登录访客可往当前网盘上传文件（单 IP 频控保护，不支持删除）</div>
                 </div>
                 <Switch :checked="form.public_upload" @update:checked="form.public_upload = $event" />
               </div>
@@ -1553,10 +1553,10 @@ onMounted(() => {
 
           <!-- 快速选择起始根路径 -->
           <div v-if="mounts.length > 0" class="flex flex-wrap items-center gap-1.5">
-            <span class="text-[11px] text-muted-foreground">快速设为根目录：</span>
+            <span class="text-[0.6875rem] text-muted-foreground">快速设为根目录：</span>
             <button
               type="button"
-              class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[11px] font-mono cursor-pointer"
+              class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.6875rem] font-mono cursor-pointer"
               @click="webdavForm.root_path = '/'"
             >
               / (全部)
@@ -1565,7 +1565,7 @@ onMounted(() => {
               v-for="m in mounts"
               :key="m.id"
               type="button"
-              class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[11px] cursor-pointer"
+              class="px-2 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.6875rem] cursor-pointer"
               @click="webdavForm.root_path = m.mount_path"
             >
               {{ m.name }} ({{ m.mount_path }})
@@ -1575,7 +1575,7 @@ onMounted(() => {
           <!-- 可挂载网盘白名单 -->
           <div class="space-y-1.5">
             <label class="font-medium text-foreground">允许访问的网盘（不选表示不限，可按起始根目录访问全部启用网盘）</label>
-            <div v-if="mounts.length === 0" class="text-[11px] text-muted-foreground">暂无已挂载网盘</div>
+            <div v-if="mounts.length === 0" class="text-[0.6875rem] text-muted-foreground">暂无已挂载网盘</div>
             <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
               <label
                 v-for="m in mounts"
@@ -1590,7 +1590,7 @@ onMounted(() => {
                   @change="toggleAllowedMountId(m.id)"
                 />
                 <span class="truncate text-foreground">{{ m.name }}</span>
-                <code class="text-[10px] text-muted-foreground font-mono ml-auto">{{ m.mount_path }}</code>
+                <code class="text-[0.625rem] text-muted-foreground font-mono ml-auto">{{ m.mount_path }}</code>
               </label>
             </div>
           </div>

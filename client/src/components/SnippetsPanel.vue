@@ -637,7 +637,7 @@ onMounted(() => {
     >
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">{{ currentViewTitle }}</h1>
-        <span class="text-[11px] font-mono text-muted-foreground">({{ filteredSnippets.length }})</span>
+        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredSnippets.length }})</span>
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
@@ -716,10 +716,10 @@ onMounted(() => {
       >
         <Terminal class="size-9 stroke-[1.5] text-muted-foreground/40" />
         <p class="text-xs font-medium text-foreground/80 m-0">暂无片段</p>
-        <p class="text-[11px] text-muted-foreground m-0">点击侧边栏「+」新建脚本或代码片段</p>
+        <p class="text-[0.6875rem] text-muted-foreground m-0">点击侧边栏「+」新建脚本或代码片段</p>
       </div>
 
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 sm:gap-3.5">
+      <div v-else class="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(21rem,1fr))] gap-3 sm:gap-3.5">
         <article
           v-for="item in filteredSnippets"
           :key="item.id"
@@ -730,7 +730,7 @@ onMounted(() => {
           <div class="flex items-center justify-between gap-2 min-w-0">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
               <Pin v-if="item.is_pinned" class="size-3 text-primary shrink-0" />
-              <h3 class="text-[13px] font-semibold text-foreground truncate m-0">{{ item.title }}</h3>
+              <h3 class="text-[0.8125rem] font-semibold text-foreground truncate m-0">{{ item.title }}</h3>
             </div>
             <div
               class="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
@@ -768,10 +768,10 @@ onMounted(() => {
           </div>
 
           <!-- 精简 3 行代码预览 -->
-          <pre class="flex-1 text-[11.5px] font-mono text-muted-foreground bg-muted/45 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
+          <pre class="flex-1 text-[0.71875rem] font-mono text-muted-foreground bg-muted/45 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
 
           <!-- 极简底栏元信息（无堆叠彩色徽章噪音） -->
-          <div class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground/80 min-w-0">
+          <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/80 min-w-0">
             <div class="flex items-center gap-1.5 min-w-0 truncate">
               <span class="font-mono shrink-0">{{ item.language }}</span>
               <span v-if="item.description" class="truncate opacity-80">· {{ item.description }}</span>
@@ -781,7 +781,7 @@ onMounted(() => {
             </div>
             <span
               v-if="item.nexterm_effective_kind"
-              class="text-[10px] text-emerald-600 dark:text-emerald-400 shrink-0"
+              class="text-[0.625rem] text-emerald-600 dark:text-emerald-400 shrink-0"
             >
               Nexterm
             </span>
@@ -799,7 +799,7 @@ onMounted(() => {
             <span class="truncate">{{ activeSnippet.title }}</span>
           </DialogTitle>
           <DialogDescription class="sr-only">查看片段内容与参数填充</DialogDescription>
-          <div class="flex items-center gap-2 flex-wrap text-[11px] text-muted-foreground pt-0.5">
+          <div class="flex items-center gap-2 flex-wrap text-[0.6875rem] text-muted-foreground pt-0.5">
             <span>{{ getCategoryLabel(activeSnippet.category) }}</span>
             <span>·</span>
             <span class="font-mono">{{ activeSnippet.language }}</span>
@@ -826,7 +826,7 @@ onMounted(() => {
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div v-for="p in activeParams" :key="p.key" class="space-y-1">
-                <label class="block text-[11px] font-mono text-muted-foreground">{{ p.key }}</label>
+                <label class="block text-[0.6875rem] font-mono text-muted-foreground">{{ p.key }}</label>
                 <Input
                   v-model="varValues[p.key]"
                   :placeholder="p.defaultVal ? `默认：${p.defaultVal}` : `输入 ${p.key}`"
@@ -936,7 +936,7 @@ onMounted(() => {
                 <Sparkles class="size-3.5 text-primary" />
                 <span>AI 脚本助手</span>
               </span>
-              <span class="text-[11px] text-muted-foreground">不知道怎么写？用大白话描述需求，点「AI 生成」自动填好全部字段</span>
+              <span class="text-[0.6875rem] text-muted-foreground">不知道怎么写？用大白话描述需求，点「AI 生成」自动填好全部字段</span>
             </div>
             <div class="flex flex-col sm:flex-row gap-1.5">
               <Input
@@ -985,13 +985,13 @@ onMounted(() => {
                 </Button>
               </div>
             </div>
-            <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+            <div class="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
               <span class="text-muted-foreground">试试示例：</span>
               <button
                 v-for="ex in AI_QUICK_EXAMPLES"
                 :key="ex.label"
                 type="button"
-                class="px-2 py-0.5 rounded-full border border-border/80 bg-background hover:bg-muted text-[11px] text-foreground cursor-pointer transition-colors"
+                class="px-2 py-0.5 rounded-full border border-border/80 bg-background hover:bg-muted text-[0.6875rem] text-foreground cursor-pointer transition-colors"
                 :disabled="Boolean(aiLoadingMode)"
                 @click="aiPrompt = ex.prompt"
               >
@@ -1005,12 +1005,12 @@ onMounted(() => {
             <div class="flex items-center justify-between flex-wrap gap-1.5">
               <div class="flex items-center gap-2">
                 <label class="font-medium text-foreground">脚本 / 命令内容 <span class="text-destructive">*</span></label>
-                <span class="text-[11px] text-muted-foreground hidden sm:inline">用 <code class="px-1 rounded bg-muted">&#123;&#123;变量名:默认值&#125;&#125;</code> 可生成复制前填空框</span>
+                <span class="text-[0.6875rem] text-muted-foreground hidden sm:inline">用 <code class="px-1 rounded bg-muted">&#123;&#123;变量名:默认值&#125;&#125;</code> 可生成复制前填空框</span>
               </div>
               <div class="flex items-center gap-1 flex-wrap">
                 <button
                   type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[10px] font-mono cursor-pointer"
+                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
                   title="插入动态变量占位符，使用时会自动出现填空表单"
                   @click="insertDirectiveTemplate('{{host:127.0.0.1}}')"
                 >
@@ -1018,7 +1018,7 @@ onMounted(() => {
                 </button>
                 <button
                   type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[10px] font-mono cursor-pointer"
+                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
                   title="Nexterm 脚本步骤提示"
                   @click="insertDirectiveTemplate('@NEXTERM:STEP &quot;执行步骤&quot;')"
                 >
@@ -1026,7 +1026,7 @@ onMounted(() => {
                 </button>
                 <button
                   type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[10px] font-mono cursor-pointer"
+                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
                   title="Nexterm 运行前交互输入框"
                   @click="insertDirectiveTemplate('@NEXTERM:INPUT TARGET &quot;输入参数&quot; &quot;默认值&quot;')"
                 >
@@ -1106,7 +1106,7 @@ onMounted(() => {
           <DialogTitle class="flex items-center gap-2 text-sm">
             <Recycle class="size-4 text-primary" />
             <span>片段回收站（保留 {{ trashRetentionDays }} 天）</span>
-            <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ trashItems.length }}</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ trashItems.length }}</Badge>
           </DialogTitle>
           <DialogDescription class="sr-only">
             已删除的片段保留 {{ trashRetentionDays }} 天，可随时恢复或彻底删除
@@ -1131,12 +1131,12 @@ onMounted(() => {
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-foreground truncate">{{ item.title }}</span>
-                <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ getCategoryLabel(item.category) }}</Badge>
-                <span v-if="item.deleted_at" class="text-[10px] text-muted-foreground">
+                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ getCategoryLabel(item.category) }}</Badge>
+                <span v-if="item.deleted_at" class="text-[0.625rem] text-muted-foreground">
                   删除于 {{ formatDateTime(item.deleted_at) }}
                 </span>
               </div>
-              <pre class="text-[11px] font-mono text-muted-foreground bg-muted/40 rounded px-2 py-1 line-clamp-2 overflow-hidden m-0 whitespace-pre-wrap break-all">{{ item.content }}</pre>
+              <pre class="text-[0.6875rem] font-mono text-muted-foreground bg-muted/40 rounded px-2 py-1 line-clamp-2 overflow-hidden m-0 whitespace-pre-wrap break-all">{{ item.content }}</pre>
             </div>
             <div class="flex items-center gap-1 shrink-0">
               <Button size="sm" variant="outline" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="handleRestoreTrash(item)">
@@ -1196,11 +1196,11 @@ onMounted(() => {
               <div>
                 <div class="font-semibold text-foreground flex items-center gap-1.5">
                   <span>启用 Nexterm 订阅源</span>
-                  <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">
+                  <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">
                     {{ nextermCfg.scriptCount }} 脚本 · {{ nextermCfg.snippetCount }} 片段
                   </Badge>
                 </div>
-                <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+                <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
                   在 Nexterm「Settings → Sources → Add」粘贴下方地址即可自动同步。
                 </p>
               </div>
@@ -1212,7 +1212,7 @@ onMounted(() => {
             </div>
 
             <div class="flex items-center gap-1.5">
-              <Input :model-value="nextermFullSourceUrl" readonly class="h-8 text-[11px] font-mono bg-background flex-1" />
+              <Input :model-value="nextermFullSourceUrl" readonly class="h-8 text-[0.6875rem] font-mono bg-background flex-1" />
               <Button
                 size="sm"
                 variant="outline"
@@ -1234,7 +1234,7 @@ onMounted(() => {
               </Button>
             </div>
 
-            <p class="text-[11px] text-muted-foreground m-0 leading-relaxed">
+            <p class="text-[0.6875rem] text-muted-foreground m-0 leading-relaxed">
               若 Nexterm 与 ZenLink 同处内网部署，请在 Nexterm 环境变量配置 <code class="px-1 rounded bg-muted">SOURCES_ALLOWED_HOSTS</code> 放行 ZenLink 主机名。
             </p>
           </div>
@@ -1243,7 +1243,7 @@ onMounted(() => {
             href="https://github.com/gnmyt/Nexterm/blob/main/docs/customsource.md"
             target="_blank"
             rel="noopener noreferrer"
-            class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground underline"
+            class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground underline"
           >
             <ExternalLink class="size-3" />
             <span>Nexterm Custom Sources 文档</span>

@@ -158,7 +158,7 @@ onMounted(() => {
                   {{ shareItem.title || '未命名笔记' }}
                 </h1>
                 <div class="flex items-center gap-2 mt-1">
-                  <span class="text-[11px] font-mono text-muted-foreground">{{ formatTime(shareItem.created_at) }}</span>
+                  <span class="text-[0.6875rem] font-mono text-muted-foreground">{{ formatTime(shareItem.created_at) }}</span>
 
                   <!-- 复制全文图标按钮 -->
                   <Button

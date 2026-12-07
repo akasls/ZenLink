@@ -123,7 +123,7 @@ async function handleHtmlFileChange(e: Event) {
     <Button
       size="sm"
       variant="outline"
-      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
       @click="openDuplicateScanner"
     >
       <CopyCheck class="size-3" />
@@ -133,7 +133,7 @@ async function handleHtmlFileChange(e: Event) {
     <Button
       size="sm"
       variant="outline"
-      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
       :disabled="importingHtml"
       @click="htmlFileInputRef?.click()"
     >
@@ -145,7 +145,7 @@ async function handleHtmlFileChange(e: Event) {
 
     <!-- 重复书签扫描结果弹窗 -->
     <Dialog :open="showDupDialog" @update:open="showDupDialog = $event">
-      <DialogContent class="sm:max-w-[600px] max-h-[84vh] flex flex-col p-0 overflow-hidden">
+      <DialogContent class="sm:max-w-[37.5rem] max-h-[84vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle class="flex items-center gap-2">
             <CopyCheck class="size-4" />
@@ -165,7 +165,7 @@ async function handleHtmlFileChange(e: Event) {
           <div v-else-if="dupGroups.length === 0" class="py-12 text-center text-muted-foreground">
             <CopyCheck class="size-8 mx-auto mb-2 text-emerald-500/70" />
             <p class="font-medium text-foreground m-0">未发现重复书签</p>
-            <p class="text-[11px] m-0 mt-1">你的书签库非常整洁</p>
+            <p class="text-[0.6875rem] m-0 mt-1">你的书签库非常整洁</p>
           </div>
 
           <div
@@ -174,8 +174,8 @@ async function handleHtmlFileChange(e: Event) {
             class="rounded-lg border border-border bg-card overflow-hidden"
           >
             <div class="px-3 py-2 bg-muted/40 border-b border-border/60 flex items-center justify-between gap-2">
-              <span class="font-mono text-[11px] text-foreground truncate">{{ group.normalizedUrl }}</span>
-              <Badge variant="secondary" class="text-[10px] shrink-0">{{ group.count }} 条重复</Badge>
+              <span class="font-mono text-[0.6875rem] text-foreground truncate">{{ group.normalizedUrl }}</span>
+              <Badge variant="secondary" class="text-[0.625rem] shrink-0">{{ group.count }} 条重复</Badge>
             </div>
             <div class="divide-y divide-border/60">
               <div
@@ -186,14 +186,14 @@ async function handleHtmlFileChange(e: Event) {
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
                     <span class="font-medium text-foreground truncate">{{ item.title }}</span>
-                    <Badge v-if="idx === 0" variant="outline" class="text-[10px] px-1 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 shrink-0">建议保留</Badge>
-                    <span v-if="item.category_name" class="text-[10.5px] text-muted-foreground shrink-0">· {{ item.category_name }}</span>
+                    <Badge v-if="idx === 0" variant="outline" class="text-[0.625rem] px-1 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/40 shrink-0">建议保留</Badge>
+                    <span v-if="item.category_name" class="text-[0.65625rem] text-muted-foreground shrink-0">· {{ item.category_name }}</span>
                   </div>
                   <a
                     :href="item.url"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="text-[10.5px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 truncate max-w-full"
+                    class="text-[0.65625rem] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 truncate max-w-full"
                   >
                     <span class="truncate">{{ item.url }}</span>
                     <ExternalLink class="size-2.5 shrink-0" />
@@ -214,7 +214,7 @@ async function handleHtmlFileChange(e: Event) {
         </div>
 
         <DialogFooter class="px-5 py-3 border-t border-border shrink-0 flex items-center justify-between sm:justify-between">
-          <span class="text-[11px] text-muted-foreground">
+          <span class="text-[0.6875rem] text-muted-foreground">
             共 {{ dupGroups.length }} 组，可清理 {{ totalDuplicateItems }} 条冗余
           </span>
           <div class="flex items-center gap-2">

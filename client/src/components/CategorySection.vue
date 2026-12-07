@@ -50,8 +50,8 @@ function onSelectSub(subId: number) {
     style="content-visibility: auto; contain-intrinsic-size: auto 220px;"
   >
     <div class="flex items-center gap-2 select-none">
-      <CategorySolidIcon :icon="category?.icon" class="size-[17px] sm:size-[18px] text-[#555555] dark:text-foreground/80" />
-      <h2 class="text-[14px] sm:text-[15.75px] font-medium text-[#555555] dark:text-foreground/85 leading-[1.2] tracking-normal m-0">
+      <CategorySolidIcon :icon="category?.icon" class="size-[1.0625rem] sm:size-[1.125rem] text-[#555555] dark:text-foreground/80" />
+      <h2 class="text-sm sm:text-[0.984375rem] font-medium text-[#555555] dark:text-foreground/85 leading-[1.2] tracking-normal m-0">
         {{ category?.name }}
       </h2>
     </div>

@@ -478,7 +478,7 @@ onMounted(loadShare);
 
         <!-- 列表视图 -->
         <div v-else-if="viewMode === 'list'" class="rounded-xl border border-border/80 bg-card overflow-hidden">
-          <div class="grid grid-cols-[minmax(0,1fr)_64px_48px] sm:grid-cols-[minmax(0,1fr)_88px_144px_76px] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[11px] font-medium text-muted-foreground select-none">
+          <div class="grid grid-cols-[minmax(0,1fr)_4rem_3rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_4.75rem] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[0.6875rem] font-medium text-muted-foreground select-none">
             <span>名称</span>
             <span class="text-right">大小</span>
             <span class="text-right hidden sm:block">修改时间</span>
@@ -488,7 +488,7 @@ onMounted(loadShare);
             <div
               v-for="item in entries"
               :key="item.name"
-              class="grid grid-cols-[minmax(0,1fr)_64px_48px] sm:grid-cols-[minmax(0,1fr)_88px_144px_76px] items-center px-3 sm:px-3.5 py-2 hover:bg-muted/40 transition-colors group"
+              class="grid grid-cols-[minmax(0,1fr)_4rem_3rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_4.75rem] items-center px-3 sm:px-3.5 py-2 hover:bg-muted/40 transition-colors group"
             >
               <button type="button" class="flex items-center gap-2.5 min-w-0 text-left cursor-pointer" @click="openEntry(item)">
                 <div v-if="getThumbUrl(item)" class="size-7 rounded-md overflow-hidden border border-border/60 bg-muted shrink-0">
@@ -497,10 +497,10 @@ onMounted(loadShare);
                 <component v-else :is="getFileIcon(item)" class="size-4 shrink-0" :class="getFileIconColor(item)" />
                 <span class="text-xs text-foreground truncate group-hover:text-primary transition-colors">{{ item.name }}</span>
               </button>
-              <span class="text-[11px] font-mono text-muted-foreground text-right">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right">
                 {{ item.is_dir ? '-' : formatSize(item.size) }}
               </span>
-              <span class="text-[11px] font-mono text-muted-foreground text-right hidden sm:block">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right hidden sm:block">
                 {{ formatDate(item.modified) }}
               </span>
               <div class="flex items-center justify-end gap-0.5">
@@ -531,7 +531,7 @@ onMounted(loadShare);
         </div>
 
         <!-- 网格视图 -->
-        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
           <div
             v-for="item in entries"
             :key="item.name"
@@ -550,7 +550,7 @@ onMounted(loadShare);
             </div>
             <div class="p-2.5 min-w-0">
               <div class="text-xs font-medium text-foreground truncate">{{ item.name }}</div>
-              <div v-if="!item.is_dir" class="text-[10px] text-muted-foreground font-mono mt-0.5 truncate">
+              <div v-if="!item.is_dir" class="text-[0.625rem] text-muted-foreground font-mono mt-0.5 truncate">
                 {{ formatSize(item.size) }}
               </div>
             </div>
@@ -566,7 +566,7 @@ onMounted(loadShare);
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <component v-if="previewTarget" :is="getFileIcon(previewTarget)" class="size-4 shrink-0" :class="getFileIconColor(previewTarget)" />
             <DialogTitle class="text-xs sm:text-sm font-medium truncate">{{ previewTarget?.name }}</DialogTitle>
-            <span v-if="previewTarget && previewTarget.size > 0" class="text-[11px] font-mono text-muted-foreground shrink-0 hidden sm:inline">
+            <span v-if="previewTarget && previewTarget.size > 0" class="text-[0.6875rem] font-mono text-muted-foreground shrink-0 hidden sm:inline">
               {{ formatSize(previewTarget.size) }}
             </span>
           </div>

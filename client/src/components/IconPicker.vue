@@ -89,7 +89,7 @@ function getIconLabel(icon: string): string {
     </div>
 
     <Dialog :open="showPicker" @update:open="showPicker = $event">
-      <DialogContent class="sm:max-w-[400px]">
+      <DialogContent class="sm:max-w-[25rem]">
         <DialogHeader>
           <DialogTitle>{{ title }}</DialogTitle>
           <DialogDescription class="sr-only">从图标库中搜索并选择一个图标</DialogDescription>

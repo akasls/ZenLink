@@ -8,7 +8,7 @@ export default {
   theme: {
     extend: {
       spacing: {
-        '13': '52px',
+        '13': '3.25rem',
       },
       colors: {
         border: 'hsl(var(--border))',

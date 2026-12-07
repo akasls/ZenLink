@@ -89,7 +89,7 @@ onMounted(loadSettings);
           <Send class="h-4 w-4 text-primary shrink-0" />
           <div class="min-w-0">
             <h3 class="text-xs font-semibold text-foreground m-0">Telegram 通知</h3>
-            <p class="text-[11px] text-muted-foreground m-0 mt-0.5 truncate">
+            <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5 truncate">
               配置 Bot Token 与 Chat ID，支持消息推送与交互式确认按钮
             </p>
           </div>
@@ -149,7 +149,7 @@ onMounted(loadSettings);
           <Smartphone class="h-4 w-4 text-primary shrink-0" />
           <div class="min-w-0">
             <h3 class="text-xs font-semibold text-foreground m-0">Bark 通知</h3>
-            <p class="text-[11px] text-muted-foreground m-0 mt-0.5 truncate">
+            <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5 truncate">
               配置 Bark 推送链接，实时送达 iPhone / iPad 通知
             </p>
           </div>
@@ -197,7 +197,7 @@ onMounted(loadSettings);
         <Globe class="h-4 w-4 text-primary shrink-0" />
         <div class="min-w-0">
           <h3 class="text-xs font-semibold text-foreground m-0">Bark 快捷操作回调地址</h3>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5 truncate">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5 truncate">
             点击 Bark 待办/订阅提醒通知时，用于一键回调标记「已完成 / 已续费」的本站公网地址
           </p>
         </div>

@@ -419,7 +419,7 @@ onUnmounted(() => {
     />
 
     <!-- 居中搜索主容器 -->
-    <div class="relative z-10 w-full max-w-[680px] flex flex-col items-center gap-3.5 sm:gap-4">
+    <div class="relative z-10 w-full max-w-[42.5rem] flex flex-col items-center gap-3.5 sm:gap-4">
       <!-- 顶部精简搜索引擎切换栏（可在系统设置 -> 站点设置中自定义增删与排序） -->
       <nav
         class="flex items-center justify-center gap-5 sm:gap-7 flex-wrap"
@@ -429,7 +429,7 @@ onUnmounted(() => {
           v-for="eng in searchEngines"
           :key="eng.id"
           type="button"
-          class="relative pb-1.5 text-xs sm:text-[13px] tracking-wide transition-colors cursor-pointer bg-transparent border-0"
+          class="relative pb-1.5 text-xs sm:text-[0.8125rem] tracking-wide transition-colors cursor-pointer bg-transparent border-0"
           :class="
             selectedEngine.id === eng.id
               ? 'text-white font-semibold'
@@ -452,7 +452,7 @@ onUnmounted(() => {
         <input
           v-model="modelValue"
           type="text"
-          class="flex-1 min-w-0 bg-transparent text-[13px] sm:text-sm text-white placeholder:text-white/60 outline-none"
+          class="flex-1 min-w-0 bg-transparent text-[0.8125rem] sm:text-sm text-white placeholder:text-white/60 outline-none"
           :placeholder="searchPlaceholder"
           autocomplete="off"
           @keyup.enter="handleSearch"

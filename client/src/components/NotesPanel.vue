@@ -2109,7 +2109,7 @@ watch(
               @click="filterByTag(null)"
             >
               <span>全部</span>
-              <span class="text-[10px] opacity-70 font-mono">({{ totalNoteCount }})</span>
+              <span class="text-[0.625rem] opacity-70 font-mono">({{ totalNoteCount }})</span>
             </button>
 
             <!-- 各独立标签项 -->
@@ -2126,7 +2126,7 @@ watch(
               @click="filterByTag(tag.name)"
             >
               <span>#{{ tag.name }}</span>
-              <span class="text-[10px] opacity-70 font-mono">({{ tag.count }})</span>
+              <span class="text-[0.625rem] opacity-70 font-mono">({{ tag.count }})</span>
             </button>
           </div>
           <!-- 右侧：知识图谱 + 公开分享管理 + 回收站入口（模板已移入编辑器，批量导入已移至「系统设置 → 笔记管理」） -->
@@ -2228,7 +2228,7 @@ watch(
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent align="end" class="w-64 p-2.5">
-                    <div class="text-[11px] font-semibold text-muted-foreground px-2 pb-1.5 mb-1 border-b border-border/60">
+                    <div class="text-[0.6875rem] font-semibold text-muted-foreground px-2 pb-1.5 mb-1 border-b border-border/60">
                       文章大纲 ({{ tocItems.length }})
                     </div>
                     <div class="max-h-72 overflow-y-auto space-y-0.5 scrollbar-none">
@@ -2449,7 +2449,7 @@ watch(
                         v-for="tag in editTags"
                         :key="tag"
                         variant="secondary"
-                        class="gap-1 text-[11px] font-normal"
+                        class="gap-1 text-[0.6875rem] font-normal"
                       >
                         #{{ tag }}
                         <X class="h-2.5 w-2.5 text-muted-foreground hover:text-destructive cursor-pointer shrink-0 transition-colors" title="删除" @click.stop="removeTag(tag)" />
@@ -2486,7 +2486,7 @@ watch(
 
               <PopoverContent align="end" class="w-56 p-2 shadow-lg">
                 <div class="space-y-1">
-                  <div class="text-[11px] font-medium text-muted-foreground px-2 py-1">
+                  <div class="text-[0.6875rem] font-medium text-muted-foreground px-2 py-1">
                     <span>选择笔记分类</span>
                   </div>
                   <ScrollArea class="h-48">
@@ -2544,10 +2544,10 @@ watch(
           <!-- 搜索状态结果提示 -->
           <div v-if="searchQuery.trim()" class="flex items-center gap-2 mb-2">
             <span class="text-xs font-semibold text-foreground/80">搜索结果</span>
-            <span class="text-[11px] font-mono text-muted-foreground">({{ filteredNotes.length }})</span>
+            <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredNotes.length }})</span>
           </div>
 
-          <div class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-3">
+          <div class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(15.625rem,1fr))] gap-3">
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
               <Card
@@ -2621,12 +2621,12 @@ watch(
                 </div>
 
                 <!-- 卡片底部 -->
-                <div class="flex items-center justify-between pt-2 border-t border-border/60 text-[11px] text-muted-foreground">
+                <div class="flex items-center justify-between pt-2 border-t border-border/60 text-[0.6875rem] text-muted-foreground">
                   <div class="flex items-center gap-1 overflow-hidden pr-2" @click.stop>
                     <Badge
                       v-if="getCategoryName(n.category_id)"
                       variant="outline"
-                      class="px-1.5 py-0 text-[10px] truncate hover:text-foreground cursor-pointer font-normal gap-0.5 border-border/70 shrink-0"
+                      class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal gap-0.5 border-border/70 shrink-0"
                       @click="filterByCategory(n.category_id!)"
                     >
                       <component :is="mapIcon(getCategoryIcon(n.category_id))" class="size-2.5 text-muted-foreground" />
@@ -2637,7 +2637,7 @@ watch(
                         v-for="t in n.tags"
                         :key="t"
                         variant="secondary"
-                        class="px-1.5 py-0 text-[10px] truncate hover:text-foreground cursor-pointer font-normal"
+                        class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal"
                         @click="filterByTag(t)"
                       >#{{ t }}</Badge>
                     </template>
@@ -2712,7 +2712,7 @@ watch(
             <!-- 右侧更新时间 (固定不换行) -->
             <span
               v-if="selectedNote?.updated_at"
-              class="font-mono text-[11px] text-muted-foreground/70 shrink-0 whitespace-nowrap"
+              class="font-mono text-[0.6875rem] text-muted-foreground/70 shrink-0 whitespace-nowrap"
             >
               更新于 {{ formatDate(selectedNote.updated_at) }}
             </span>
@@ -2766,7 +2766,7 @@ watch(
                 @click="selectNote(bl)"
               >
                 <FileText class="size-3 text-muted-foreground shrink-0" />
-                <span class="truncate max-w-[200px]">{{ bl.title || '未命名笔记' }}</span>
+                <span class="truncate max-w-[12.5rem]">{{ bl.title || '未命名笔记' }}</span>
               </button>
             </div>
           </div>
@@ -2777,7 +2777,7 @@ watch(
           v-if="tocOpen && tocItems.length >= 2"
           class="hidden xl:block w-56 shrink-0 sticky top-4 rounded-xl border border-border/70 bg-card/80 p-3 max-h-[calc(100vh-7rem)] overflow-y-auto scrollbar-none"
         >
-          <div class="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground pb-2 mb-1.5 border-b border-border/60">
+          <div class="flex items-center gap-1.5 text-[0.6875rem] font-semibold text-muted-foreground pb-2 mb-1.5 border-b border-border/60">
             <ListTree class="size-3.5 text-primary" />
             <span>文章大纲 ({{ tocItems.length }})</span>
           </div>
@@ -2906,7 +2906,7 @@ watch(
 
           <!-- 5. 代码/表格/链接/分割线 -->
           <Button variant="ghost" class="size-7 sm:size-6 p-0 shrink-0 cursor-pointer" title="代码块" @click="insertWrap('\n```\n', '\n```\n', '代码内容')">
-            <span class="text-[11px] font-mono">&lt;/&gt;</span>
+            <span class="text-[0.6875rem] font-mono">&lt;/&gt;</span>
           </Button>
 
           <Button variant="ghost" class="size-7 sm:size-6 p-0 shrink-0 cursor-pointer" title="插入表格" @click="insertTable">
@@ -3003,7 +3003,7 @@ watch(
           </Popover>
 
           <!-- PC 端在工具条靠右显示字数与保存状态 (移动端空间有限保持底部) -->
-          <div class="hidden md:flex ml-auto items-center gap-3 text-[11px] text-muted-foreground font-mono shrink-0 pl-3">
+          <div class="hidden md:flex ml-auto items-center gap-3 text-[0.6875rem] text-muted-foreground font-mono shrink-0 pl-3">
             <span>{{ noteStats.chars }} 字符</span>
             <div class="flex items-center gap-1.5">
               <template v-if="saveStatus === 'saving'">
@@ -3035,7 +3035,7 @@ watch(
             <textarea
               ref="textareaRef"
               v-model="editContent"
-              class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 text-xs sm:text-[13px] font-mono bg-transparent text-foreground outline-none resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
+              class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 text-xs sm:text-[0.8125rem] font-mono bg-transparent text-foreground outline-none resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
               placeholder="在此撰写 Markdown 笔记内容，支持快捷键 (Ctrl+B/I/S, Tab缩进, 回车智能列表)..."
               @keydown="handleTextareaKeyDown($event); setScrollSource('editor')"
               @paste="handleNotesPaste"
@@ -3046,7 +3046,7 @@ watch(
             ></textarea>
 
             <!-- 底部状态栏 (移动端保留，PC端已移至上方工具条右侧显示) -->
-            <div class="md:hidden h-7 px-3 border-t border-border bg-muted/20 flex items-center justify-between text-[11px] text-muted-foreground font-mono shrink-0">
+            <div class="md:hidden h-7 px-3 border-t border-border bg-muted/20 flex items-center justify-between text-[0.6875rem] text-muted-foreground font-mono shrink-0">
               <span>{{ noteStats.chars }} 字符</span>
               <div class="flex items-center gap-1.5">
                 <template v-if="saveStatus === 'saving'">
@@ -3091,7 +3091,7 @@ watch(
 
     <!-- 分享弹窗 -->
     <Dialog :open="showShareModal" @update:open="showShareModal = $event">
-      <DialogContent class="sm:max-w-[440px]">
+      <DialogContent class="sm:max-w-[27.5rem]">
         <DialogHeader>
           <DialogTitle>分享笔记「{{ targetNoteForShare?.title || '未命名' }}」</DialogTitle>
           <DialogDescription class="sr-only">创建或查看当前笔记的分享链接与访问凭证</DialogDescription>
@@ -3138,7 +3138,7 @@ watch(
             <div class="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
               <div>
                 <div class="text-xs font-semibold text-foreground">阅后即焚</div>
-                <div class="text-[11px] text-muted-foreground">访问一次后立即自动销毁链接</div>
+                <div class="text-[0.6875rem] text-muted-foreground">访问一次后立即自动销毁链接</div>
               </div>
               <Switch :checked="shareForm.burn_after_reading" @update:checked="shareForm.burn_after_reading = $event" />
             </div>
@@ -3156,7 +3156,7 @@ watch(
                 <span class="font-mono font-bold text-primary">{{ createdShare.password }}</span>
               </div>
 
-              <div class="text-[11px] text-muted-foreground flex items-center justify-between pt-1 border-t border-border">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center justify-between pt-1 border-t border-border">
                 <span>有效期：{{ createdShare.expires_at ? formatDate(createdShare.expires_at) : '永久有效' }}</span>
                 <span v-if="createdShare.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
               </div>
@@ -3183,7 +3183,7 @@ watch(
                   <div class="font-mono font-semibold text-foreground truncate">
                     /share/{{ item.id }}
                   </div>
-                  <div class="flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
+                  <div class="flex items-center gap-2 text-[0.6875rem] text-muted-foreground flex-wrap">
                     <span>密码: <strong class="text-foreground font-semibold">{{ (item.has_password || item.password) ? '已加密' : '免密' }}</strong></span>
                     <span>访问: {{ item.views_count }} 次</span>
                     <span v-if="item.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
@@ -3194,7 +3194,7 @@ watch(
                   <Button
                     variant="outline"
                     size="sm"
-                    class="h-6 px-2 text-[11px]"
+                    class="h-6 px-2 text-[0.6875rem]"
                     title="复制分享链接"
                     @click="copyHistoryShare(item)"
                   >
@@ -3203,7 +3203,7 @@ watch(
                   <Button
                     variant="destructive"
                     size="sm"
-                    class="h-6 px-2 text-[11px]"
+                    class="h-6 px-2 text-[0.6875rem]"
                     title="撤销此分享"
                     @click="revokeShare(item)"
                   >
@@ -3243,7 +3243,7 @@ watch(
 
     <!-- 自定义 AI 写作指令弹窗 -->
     <Dialog :open="showAiPromptDialog" @update:open="showAiPromptDialog = $event">
-      <DialogContent class="sm:max-w-[420px]">
+      <DialogContent class="sm:max-w-[26.25rem]">
         <DialogHeader>
           <DialogTitle>AI 自定义写作指令</DialogTitle>
           <DialogDescription class="sr-only">输入针对当前笔记正文的 AI 写作指令</DialogDescription>
@@ -3274,7 +3274,7 @@ watch(
 
     <!-- 笔记分类管理弹窗 -->
     <Dialog :open="showCategoryManageModal" @update:open="showCategoryManageModal = $event">
-      <DialogContent class="sm:max-w-[460px]">
+      <DialogContent class="sm:max-w-[28.75rem]">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Folder class="h-5 w-5 text-primary" />
@@ -3358,7 +3358,7 @@ watch(
 
     <!-- 全部笔记公开分享总览弹窗 -->
     <Dialog :open="showAllSharesDialog" @update:open="showAllSharesDialog = $event">
-      <DialogContent class="sm:max-w-[540px] max-h-[82vh] flex flex-col p-0 overflow-hidden">
+      <DialogContent class="sm:max-w-[33.75rem] max-h-[82vh] flex flex-col p-0 overflow-hidden">
         <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
           <DialogTitle class="flex items-center gap-2">
             <Share2 class="size-4" />
@@ -3378,7 +3378,7 @@ watch(
           <div v-else-if="allNoteShares.length === 0" class="py-12 text-center text-muted-foreground">
             <Share2 class="size-8 mx-auto mb-2 opacity-35" />
             <p class="font-medium text-foreground/80 m-0">暂无生效中的笔记公开分享</p>
-            <p class="text-[11px] m-0 mt-1">打开任意笔记点击右上角分享按钮即可生成外链</p>
+            <p class="text-[0.6875rem] m-0 mt-1">打开任意笔记点击右上角分享按钮即可生成外链</p>
           </div>
 
           <div
@@ -3389,10 +3389,10 @@ watch(
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="font-medium text-foreground truncate">{{ sh.note_title }}</span>
-                <Badge v-if="sh.has_password" variant="secondary" class="text-[10px] px-1.5 py-0">加密</Badge>
-                <Badge v-if="sh.burn_after_reading" variant="destructive" class="text-[10px] px-1.5 py-0">阅后即焚</Badge>
+                <Badge v-if="sh.has_password" variant="secondary" class="text-[0.625rem] px-1.5 py-0">加密</Badge>
+                <Badge v-if="sh.burn_after_reading" variant="destructive" class="text-[0.625rem] px-1.5 py-0">阅后即焚</Badge>
               </div>
-              <div class="text-[11px] text-muted-foreground flex items-center gap-2 flex-wrap font-mono">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-2 flex-wrap font-mono">
                 <span>/s/{{ sh.id }}</span>
                 <span>· 访问 {{ sh.views_count }} 次</span>
                 <span>· {{ sh.expires_at ? `到期 ${formatDate(sh.expires_at)}` : '永久有效' }}</span>
@@ -3402,7 +3402,7 @@ watch(
               <Button
                 variant="outline"
                 size="sm"
-                class="h-7 px-2 text-[11px] cursor-pointer"
+                class="h-7 px-2 text-[0.6875rem] cursor-pointer"
                 @click="copyNoteShareUrl(sh.id)"
               >
                 复制链接
@@ -3446,7 +3446,7 @@ watch(
 
     <!-- 单篇端到端加密笔记本地口令弹窗 -->
     <Dialog :open="showNoteVaultUnlock" @update:open="showNoteVaultUnlock = $event">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle class="text-sm">笔记端到端加密口令</DialogTitle>
           <DialogDescription class="sr-only">

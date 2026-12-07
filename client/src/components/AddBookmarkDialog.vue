@@ -279,7 +279,7 @@ async function handleSave() {
 
 <template>
   <Dialog :open="visible" @update:open="emit('update:visible', $event)">
-    <DialogContent class="sm:max-w-[480px]">
+    <DialogContent class="sm:max-w-[30rem]">
       <DialogHeader>
         <DialogTitle>添加导航链接</DialogTitle>
         <DialogDescription class="sr-only">填写网址、标题、简介与分类以添加新导航书签</DialogDescription>

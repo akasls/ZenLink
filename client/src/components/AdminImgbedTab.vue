@@ -516,7 +516,7 @@ onMounted(() => {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <h3 class="text-xs font-semibold text-foreground m-0">多渠道冗余与自动容灾</h3>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
             上传时同步至所有已启用渠道；访问时按优先级自动跳转，异常自动切换备用渠道。
           </p>
         </div>
@@ -539,7 +539,7 @@ onMounted(() => {
           :class="{ 'opacity-60': !p.enabled }"
         >
           <div class="flex items-center gap-2.5 min-w-0 flex-1">
-            <span class="text-[11px] font-mono font-semibold text-muted-foreground w-6 text-center shrink-0">
+            <span class="text-[0.6875rem] font-mono font-semibold text-muted-foreground w-6 text-center shrink-0">
               #{{ idx + 1 }}
             </span>
             <div class="h-8 w-8 rounded-md bg-muted flex items-center justify-center shrink-0 text-foreground">
@@ -551,11 +551,11 @@ onMounted(() => {
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-semibold text-foreground truncate max-w-full">{{ p.name }}</span>
-                <Badge variant="secondary" class="text-[10px] h-4 px-1.5 whitespace-nowrap shrink-0">{{ providerLabels[p.provider] }}</Badge>
-                <Badge v-if="firstEnabledProfileId === p.id" variant="default" class="text-[10px] h-4 px-1.5 whitespace-nowrap shrink-0">主加载</Badge>
-                <Badge v-else-if="!p.enabled" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground whitespace-nowrap shrink-0">已停用</Badge>
+                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 whitespace-nowrap shrink-0">{{ providerLabels[p.provider] }}</Badge>
+                <Badge v-if="firstEnabledProfileId === p.id" variant="default" class="text-[0.625rem] h-4 px-1.5 whitespace-nowrap shrink-0">主加载</Badge>
+                <Badge v-else-if="!p.enabled" variant="outline" class="text-[0.625rem] h-4 px-1.5 text-muted-foreground whitespace-nowrap shrink-0">已停用</Badge>
               </div>
-              <div class="text-[11px] text-muted-foreground truncate mt-0.5">
+              <div class="text-[0.6875rem] text-muted-foreground truncate mt-0.5">
                 <template v-if="p.provider === 'local'">{{ p.config?.public_base_url || '本机目录 /api/imgbed/raw/...' }}</template>
                 <template v-else-if="p.provider === 'r2'">{{ p.config?.use_system_r2 ? '复用系统存储 R2 凭据' : (p.config?.bucket_name || 'R2 存储桶') }}</template>
                 <template v-else-if="p.provider === 'telegram'">Chat ID: {{ p.config?.chat_id }}</template>
@@ -627,7 +627,7 @@ onMounted(() => {
           <SlidersHorizontal class="h-4 w-4 text-primary shrink-0" />
           <div class="min-w-0">
             <h3 class="text-xs font-semibold text-foreground m-0">WebP 自动压缩与 EXIF 清理</h3>
-            <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+            <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
               上传前本地转 WebP 并抹除 GPS/相机信息，自动跳过 GIF 与视频
             </p>
           </div>
@@ -687,10 +687,10 @@ onMounted(() => {
           <div class="flex items-center gap-2">
             <Globe class="h-4 w-4 text-primary shrink-0" />
             <h3 class="text-xs font-semibold text-foreground m-0">公共图床服务</h3>
-            <Badge v-if="publicCfg.enabled" variant="default" class="text-[10px] h-4 px-1.5">已开放</Badge>
-            <Badge v-else variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">未开启</Badge>
+            <Badge v-if="publicCfg.enabled" variant="default" class="text-[0.625rem] h-4 px-1.5">已开放</Badge>
+            <Badge v-else variant="outline" class="text-[0.625rem] h-4 px-1.5 text-muted-foreground">未开启</Badge>
           </div>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
             开放后访客可在 <code class="px-1 rounded bg-muted">/imgbed</code> 使用下方勾选的直链渠道上传，禁用本站容灾链接。
           </p>
         </div>
@@ -715,7 +715,7 @@ onMounted(() => {
       <div class="space-y-2.5">
         <div class="flex items-center justify-between text-xs">
           <span class="font-medium text-foreground">开放给公共用户的渠道</span>
-          <span class="text-[11px] text-muted-foreground">仅支持具备独立外部直链的已启用渠道（R2 公网域名 / 自定义图床）</span>
+          <span class="text-[0.6875rem] text-muted-foreground">仅支持具备独立外部直链的已启用渠道（R2 公网域名 / 自定义图床）</span>
         </div>
 
         <div v-if="loadingPublic && !publicProfileStatuses.length" class="py-6 text-center text-xs text-muted-foreground">
@@ -744,18 +744,18 @@ onMounted(() => {
             <div class="min-w-0 flex-1 space-y-0.5">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-foreground truncate">{{ p.name }}</span>
-                <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ providerLabels[p.provider] }}</Badge>
-                <Badge v-if="!p.enabled" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">未启用</Badge>
-                <Badge v-else-if="p.eligible" variant="outline" class="text-[10px] h-4 px-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">支持直链</Badge>
-                <Badge v-else variant="outline" class="text-[10px] h-4 px-1.5 text-amber-600 dark:text-amber-400 border-amber-500/40">不可用</Badge>
+                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ providerLabels[p.provider] }}</Badge>
+                <Badge v-if="!p.enabled" variant="outline" class="text-[0.625rem] h-4 px-1.5 text-muted-foreground">未启用</Badge>
+                <Badge v-else-if="p.eligible" variant="outline" class="text-[0.625rem] h-4 px-1.5 text-emerald-600 dark:text-emerald-400 border-emerald-500/40">支持直链</Badge>
+                <Badge v-else variant="outline" class="text-[0.625rem] h-4 px-1.5 text-amber-600 dark:text-amber-400 border-amber-500/40">不可用</Badge>
               </div>
-              <p v-if="!p.enabled" class="text-[11px] text-muted-foreground m-0">
+              <p v-if="!p.enabled" class="text-[0.6875rem] text-muted-foreground m-0">
                 请先在上方启用该渠道后再开放
               </p>
-              <p v-else-if="!p.eligible" class="text-[11px] text-muted-foreground m-0">
+              <p v-else-if="!p.eligible" class="text-[0.6875rem] text-muted-foreground m-0">
                 {{ p.ineligibleReason }}
               </p>
-              <p v-else class="text-[11px] text-muted-foreground m-0">
+              <p v-else class="text-[0.6875rem] text-muted-foreground m-0">
                 上传后直接返回该渠道的独立外链 URL
               </p>
             </div>
@@ -780,7 +780,7 @@ onMounted(() => {
               max="20"
               class="h-8 text-xs bg-background"
             />
-            <p class="text-[11px] text-muted-foreground m-0">范围 1 ~ 20 MB，公共上传仅放行安全栅格图片</p>
+            <p class="text-[0.6875rem] text-muted-foreground m-0">范围 1 ~ 20 MB，公共上传仅放行安全栅格图片</p>
           </div>
           <div class="space-y-1">
             <label class="text-xs font-medium text-foreground">单 IP 每小时上传次数上限</label>
@@ -791,12 +791,12 @@ onMounted(() => {
               max="200"
               class="h-8 text-xs bg-background"
             />
-            <p class="text-[11px] text-muted-foreground m-0">防止接口滥用（1 ~ 200 次/小时，默认 20）</p>
+            <p class="text-[0.6875rem] text-muted-foreground m-0">防止接口滥用（1 ~ 200 次/小时，默认 20）</p>
           </div>
         </div>
 
         <div class="flex items-center justify-between pt-2 border-t border-border/50">
-          <span class="text-[11px] text-muted-foreground">
+          <span class="text-[0.6875rem] text-muted-foreground">
             已选 <strong class="text-foreground">{{ publicCfg.profileIds.length }}</strong> 个公共直链渠道 · 访客仅见自身本次上传记录，无法访问管理员图库
           </span>
           <Button
@@ -819,7 +819,7 @@ onMounted(() => {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div>
           <h3 class="text-xs font-semibold text-foreground m-0">图片分类管理</h3>
-          <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+          <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
             用于在图床侧边栏筛选与快速归类图片。
           </p>
         </div>
@@ -842,7 +842,7 @@ onMounted(() => {
           <div class="flex items-center gap-2 min-w-0">
             <Folder class="h-4 w-4 text-muted-foreground shrink-0" />
             <span class="text-xs font-medium text-foreground truncate">{{ cat.name }}</span>
-            <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ cat.count }} 张</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ cat.count }} 张</Badge>
           </div>
           <div class="flex items-center gap-0.5 shrink-0">
             <Button
@@ -870,7 +870,7 @@ onMounted(() => {
 
     <!-- 新增 / 编辑渠道弹窗 -->
     <Dialog v-model:open="showDialog">
-      <DialogContent class="sm:max-w-[560px] max-h-[85vh] overflow-y-auto">
+      <DialogContent class="sm:max-w-[35rem] max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{{ editingId ? '编辑图床渠道' : '新增图床渠道' }}</DialogTitle>
           <DialogDescription class="sr-only">配置本机存储、Cloudflare R2、Telegram Bot 或自定义上传接口</DialogDescription>
@@ -909,7 +909,7 @@ onMounted(() => {
             <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
               <div class="space-y-0.5 pr-3">
                 <div class="text-xs font-medium text-foreground">复用系统存储 R2 凭据</div>
-                <div class="text-[11px] text-muted-foreground">直接使用「系统常规设置」中已保存的 Cloudflare R2 配置</div>
+                <div class="text-[0.6875rem] text-muted-foreground">直接使用「系统常规设置」中已保存的 Cloudflare R2 配置</div>
               </div>
               <Switch :checked="form.use_system_r2" @update:checked="form.use_system_r2 = $event" />
             </div>
@@ -1018,7 +1018,7 @@ onMounted(() => {
           <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2.5">
             <div class="space-y-0.5 pr-3">
               <div class="text-xs font-medium text-foreground">启用该渠道</div>
-              <div class="text-[11px] text-muted-foreground">开启后上传图片将自动同步到此渠道，并参与容灾加载</div>
+              <div class="text-[0.6875rem] text-muted-foreground">开启后上传图片将自动同步到此渠道，并参与容灾加载</div>
             </div>
             <Switch :checked="form.enabled" @update:checked="form.enabled = $event" />
           </div>
@@ -1037,7 +1037,7 @@ onMounted(() => {
 
     <!-- 新增 / 重命名图片分类弹窗 -->
     <Dialog v-model:open="showCatDialog">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle>{{ editingCat ? '重命名图片分类' : '新增图片分类' }}</DialogTitle>
           <DialogDescription class="sr-only">输入图片分类名称</DialogDescription>

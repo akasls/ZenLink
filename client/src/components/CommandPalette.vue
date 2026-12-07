@@ -612,7 +612,7 @@ function handleKeydown(e: KeyboardEvent) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent hide-close class="w-[calc(100%-2rem)] max-w-[540px] p-0 gap-0 overflow-hidden">
+    <DialogContent hide-close class="w-[calc(100%-2rem)] max-w-[33.75rem] p-0 gap-0 overflow-hidden">
       <DialogHeader class="sr-only">
         <DialogTitle>全局快速搜索与命令面板</DialogTitle>
         <DialogDescription>跨模块搜索书签、笔记、待办、闪传与快捷操作</DialogDescription>
@@ -629,7 +629,7 @@ function handleKeydown(e: KeyboardEvent) {
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
-        <kbd class="hidden sm:inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[10px] text-muted-foreground">
+        <kbd class="hidden sm:inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[0.625rem] text-muted-foreground">
           ESC
         </kbd>
       </div>
@@ -639,7 +639,7 @@ function handleKeydown(e: KeyboardEvent) {
         v-if="quickPrefixHints.length > 0 && !query.trim()"
         class="flex items-center gap-1.5 px-3 py-1.5 border-b border-border/70 bg-muted/25 overflow-x-auto scrollbar-none"
       >
-        <span class="text-[10px] text-muted-foreground shrink-0 inline-flex items-center gap-1">
+        <span class="text-[0.625rem] text-muted-foreground shrink-0 inline-flex items-center gap-1">
           <Zap class="h-3 w-3 text-primary" />
           <span>快捷指令:</span>
         </span>
@@ -647,7 +647,7 @@ function handleKeydown(e: KeyboardEvent) {
           v-for="hint in quickPrefixHints"
           :key="hint.prefix"
           type="button"
-          class="shrink-0 rounded-md border border-border/80 bg-background hover:bg-accent hover:text-accent-foreground px-2 py-0.5 text-[10.5px] font-mono text-foreground/85 transition-colors cursor-pointer"
+          class="shrink-0 rounded-md border border-border/80 bg-background hover:bg-accent hover:text-accent-foreground px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-colors cursor-pointer"
           :title="`示例：${hint.example}`"
           @click="applyPrefix(hint.prefix)"
         >
@@ -689,14 +689,14 @@ function handleKeydown(e: KeyboardEvent) {
 
             <div class="min-w-0">
               <div class="text-xs font-medium truncate">{{ item.title }}</div>
-              <div v-if="item.subtitle" class="text-[11px] text-muted-foreground truncate">{{ item.subtitle }}</div>
+              <div v-if="item.subtitle" class="text-[0.6875rem] text-muted-foreground truncate">{{ item.subtitle }}</div>
             </div>
           </div>
 
           <div class="flex items-center gap-1.5 shrink-0">
             <span
               v-if="item.badge"
-              class="text-[10px] px-1.5 py-0.5 rounded"
+              class="text-[0.625rem] px-1.5 py-0.5 rounded"
               :class="item.group === 'quick_create' ? 'bg-primary text-primary-foreground font-medium' : 'bg-muted text-muted-foreground'"
             >
               {{ item.badge }}
@@ -708,7 +708,7 @@ function handleKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <div class="border-t border-border px-3 py-1.5 flex items-center justify-between text-[11px] text-muted-foreground bg-muted/20">
+      <div class="border-t border-border px-3 py-1.5 flex items-center justify-between text-[0.6875rem] text-muted-foreground bg-muted/20">
         <span>↑↓ 选择 · Enter 执行 · 支持 todo / clip / note / bm 快捷新建</span>
         <span>{{ searching ? '正在检索全站...' : '按需全文检索就绪' }}</span>
       </div>

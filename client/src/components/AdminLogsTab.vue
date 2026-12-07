@@ -155,9 +155,9 @@ onMounted(() => loadLogs());
             <component :is="tab.icon" class="size-3.5 shrink-0" />
             <span>{{ tab.label }}</span>
           </div>
-          <p class="text-[11px] text-muted-foreground leading-snug m-0 line-clamp-2">{{ tab.desc }}</p>
+          <p class="text-[0.6875rem] text-muted-foreground leading-snug m-0 line-clamp-2">{{ tab.desc }}</p>
         </div>
-        <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+        <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
           {{ counts[tab.key] }}
         </span>
       </button>
@@ -225,7 +225,7 @@ onMounted(() => loadLogs());
       <div v-else-if="logs.length === 0" class="py-16 flex flex-col items-center justify-center text-center text-muted-foreground px-4">
         <ScrollText class="size-8 mb-2.5 stroke-[1.5] text-muted-foreground/45" />
         <p class="text-xs font-medium text-foreground/80 m-0 mb-1">暂无匹配的日志记录</p>
-        <p class="text-[11px] text-muted-foreground m-0">
+        <p class="text-[0.6875rem] text-muted-foreground m-0">
           系统会自动保留每类最近 300 条推送/运行日志及最近 200 条安全审计日志
         </p>
       </div>
@@ -240,7 +240,7 @@ onMounted(() => loadLogs());
             <div class="flex items-center gap-2 flex-wrap min-w-0">
               <Badge
                 variant="outline"
-                class="text-[10px] px-1.5 py-0 font-medium shrink-0"
+                class="text-[0.625rem] px-1.5 py-0 font-medium shrink-0"
                 :class="getLevelMeta(item.level).cls"
               >
                 {{ getLevelMeta(item.level).label }}
@@ -248,13 +248,13 @@ onMounted(() => loadLogs());
               <span class="text-xs font-medium text-foreground break-all">{{ item.title || item.action }}</span>
               <span
                 v-if="item.action"
-                class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+                class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
               >
                 {{ item.action }}
               </span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-[11px] font-mono text-muted-foreground whitespace-nowrap">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground whitespace-nowrap">
                 {{ formatTime(item.created_at) }}
               </span>
               <Button
@@ -271,14 +271,14 @@ onMounted(() => loadLogs());
 
           <div
             v-if="item.detail"
-            class="text-[11.5px] text-muted-foreground leading-relaxed break-all whitespace-pre-wrap rounded-md bg-muted/35 px-2.5 py-1.5 font-mono"
+            class="text-[0.71875rem] text-muted-foreground leading-relaxed break-all whitespace-pre-wrap rounded-md bg-muted/35 px-2.5 py-1.5 font-mono"
           >
             {{ item.detail }}
           </div>
 
           <div
             v-if="item.category === 'security' && (item.ip_address || item.device_name || item.actor)"
-            class="flex items-center gap-3 flex-wrap text-[11px] text-muted-foreground/80"
+            class="flex items-center gap-3 flex-wrap text-[0.6875rem] text-muted-foreground/80"
           >
             <span v-if="item.actor">账号: {{ item.actor }}</span>
             <span v-if="item.ip_address" class="font-mono">IP: {{ item.ip_address }}</span>

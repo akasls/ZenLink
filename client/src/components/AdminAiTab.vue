@@ -199,7 +199,7 @@ onMounted(loadAiSettings);
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2">
             <h3 class="text-xs font-semibold text-foreground m-0">可用模型</h3>
-            <span class="text-[11px] text-muted-foreground">默认：{{ aiSettings.model || '未设定' }}</span>
+            <span class="text-[0.6875rem] text-muted-foreground">默认：{{ aiSettings.model || '未设定' }}</span>
           </div>
           <div class="flex items-center gap-1.5">
             <Button
@@ -352,7 +352,7 @@ onMounted(loadAiSettings);
               <label class="text-xs font-medium text-foreground">Temperature</label>
               <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.temperature }}</span>
             </div>
-            <div class="text-[11px] text-muted-foreground mb-1.5">
+            <div class="text-[0.6875rem] text-muted-foreground mb-1.5">
               {{ aiSettings.temperature < 0.4 ? '严谨精准' : aiSettings.temperature > 1.0 ? '创意发散' : '通用平衡' }}
             </div>
           </div>
@@ -372,7 +372,7 @@ onMounted(loadAiSettings);
               <label class="text-xs font-medium text-foreground">Top-P</label>
               <span class="font-mono text-xs font-semibold text-primary">{{ aiSettings.top_p }}</span>
             </div>
-            <div class="text-[11px] text-muted-foreground mb-1.5">核采样阈值</div>
+            <div class="text-[0.6875rem] text-muted-foreground mb-1.5">核采样阈值</div>
           </div>
           <Slider
             :model-value="[aiSettings.top_p]"
@@ -387,7 +387,7 @@ onMounted(loadAiSettings);
         <div class="space-y-2 p-3 rounded-lg border border-border/60 bg-muted/20 flex flex-col justify-between">
           <div>
             <label class="block text-xs font-medium text-foreground mb-1">Max Tokens</label>
-            <div class="text-[11px] text-muted-foreground mb-1.5">单次最大输出</div>
+            <div class="text-[0.6875rem] text-muted-foreground mb-1.5">单次最大输出</div>
           </div>
           <Input
             v-model.number="aiSettings.max_tokens"

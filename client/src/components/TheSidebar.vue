@@ -822,10 +822,10 @@ function handleUploadImgbed() {
     collapsible="icon"
     class="overflow-hidden [&>[data-sidebar=sidebar]]:flex-row"
   >
-    <!-- 第一轨: 固定 52px 图标轨 (Icon Rail) -->
+    <!-- 第一轨: 弹性图标轨 (Icon Rail，随根字号自适应缩放) -->
     <Sidebar
       collapsible="none"
-      class="!w-[52px] h-full min-h-full border-r border-sidebar-border shrink-0 flex flex-col items-center justify-between group-data-[collapsible=icon]:border-r-0 select-none bg-sidebar"
+      class="!w-[--sidebar-width-icon] h-full min-h-full border-r border-sidebar-border shrink-0 flex flex-col items-center justify-between group-data-[collapsible=icon]:border-r-0 select-none bg-sidebar"
       style="padding-top: max(0.75rem, env(safe-area-inset-top, 0px)); padding-bottom: max(1rem, calc(0.5rem + env(safe-area-inset-bottom, 0px)));"
     >
       <!-- 上半部: 展开收起副侧边栏按钮 & 核心导航图标列 -->
@@ -835,7 +835,7 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 touch-manipulation"
+              class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 touch-manipulation"
               :class="
                 isSecondaryDrawerHidden
                   ? 'text-muted-foreground/35 cursor-not-allowed'
@@ -846,7 +846,7 @@ function handleUploadImgbed() {
               :disabled="isSecondaryDrawerHidden"
               @click="handleToggleSidebarButton()"
             >
-              <PanelLeft :size="19" :stroke-width="1.8" />
+              <PanelLeft class="size-5" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">
@@ -854,13 +854,13 @@ function handleUploadImgbed() {
           </TooltipContent>
         </Tooltip>
 
-        <!-- 核心模式导航列 (图标统一 size-9 rounded-xl，支持自定义显隐与拖拽顺序) -->
+        <!-- 核心模式导航列 (图标统一 size-10 rounded-xl，支持自定义显隐与拖拽顺序) -->
         <div class="flex flex-col items-center gap-2 w-full px-1.5">
           <Tooltip v-for="mod in visibleSidebarModules" :key="mod.key" :delay-duration="0">
             <TooltipTrigger as-child>
               <button
                 type="button"
-                class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
                 :class="
                   currentView === mod.key
                     ? 'text-primary font-semibold'
@@ -868,7 +868,7 @@ function handleUploadImgbed() {
                 "
                 @click="handleSwitchMode(mod.key)"
               >
-                <component :is="mod.icon" :size="19" :stroke-width="1.8" />
+                <component :is="mod.icon" class="size-5" :stroke-width="1.8" />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">{{ mod.label }}</TooltipContent>
@@ -883,10 +883,10 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              class="size-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
               @click="emit('openCommandPalette')"
             >
-              <Search :size="18" :stroke-width="1.8" />
+              <Search class="size-[1.1875rem]" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">全局搜索 (⌘K / Ctrl+K)</TooltipContent>
@@ -896,11 +896,11 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-9 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              class="size-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
               @click="themeStore.toggle()"
             >
-              <Sun v-if="themeStore.isDark" :size="19" :stroke-width="1.8" />
-              <Moon v-else :size="19" :stroke-width="1.8" />
+              <Sun v-if="themeStore.isDark" class="size-5" :stroke-width="1.8" />
+              <Moon v-else class="size-5" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">{{ themeStore.isDark ? '浅色模式' : '深色模式' }}</TooltipContent>
@@ -911,7 +911,7 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-9 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+              class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
               :class="
                 currentView === 'admin'
                   ? 'text-primary font-semibold'
@@ -919,7 +919,7 @@ function handleUploadImgbed() {
               "
               @click="handleSwitchMode('admin')"
             >
-              <Settings :size="19" :stroke-width="1.8" />
+              <Settings class="size-5" :stroke-width="1.8" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">系统设置</TooltipContent>
@@ -934,13 +934,13 @@ function handleUploadImgbed() {
       class="flex flex-1 md:flex overflow-hidden transition-opacity duration-150 group-data-[collapsible=icon]:opacity-0 group-data-[collapsible=icon]:pointer-events-none bg-sidebar"
     >
       <div
-        class="w-[208px] min-w-[208px] h-full flex flex-col shrink-0 overflow-hidden select-none bg-sidebar"
+        class="w-[calc(var(--sidebar-width)-var(--sidebar-width-icon))] min-w-[calc(var(--sidebar-width)-var(--sidebar-width-icon))] h-full flex flex-col shrink-0 overflow-hidden select-none bg-sidebar"
         style="padding-bottom: env(safe-area-inset-bottom, 0px);"
       >
         <!-- 抽屉头部: 标题与快捷操作 (书签无搜索；笔记和AI在右上角有搜索图标，点击同一行展开) -->
         <SidebarHeader
           class="border-b border-sidebar-border bg-sidebar px-3 flex flex-col justify-center shrink-0"
-          style="min-height: calc(2.75rem + env(safe-area-inset-top, 0px)); padding-top: max(0.375rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.375rem;"
+          style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: max(0.375rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.375rem;"
         >
           <!-- 1. 网址导航模式：平时显示 导航书签 + 搜索与添加；点击搜索在同一行展开输入框 -->
           <div v-if="currentView === 'home'" class="w-full">
@@ -953,14 +953,14 @@ function handleUploadImgbed() {
                   v-model="bookmarkSearchQuery"
                   type="text"
                   placeholder="搜索书签..."
-                  class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                  class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                   @keydown.esc="closeBookmarkSearch"
                 />
               </div>
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="关闭搜索"
                 @click="closeBookmarkSearch"
               >
@@ -970,14 +970,14 @@ function handleUploadImgbed() {
 
             <!-- 常规标题行 -->
             <div v-else class="flex w-full items-center justify-between">
-              <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+              <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
                 网址导航
               </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索书签"
                 @click="openBookmarkSearch"
               >
@@ -987,7 +987,7 @@ function handleUploadImgbed() {
                 v-if="isLoggedIn"
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="添加书签"
                 @click="emit('addBookmark')"
               >
@@ -1008,14 +1008,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索笔记..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeNotesSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeNotesSearch"
             >
@@ -1025,14 +1025,14 @@ function handleUploadImgbed() {
 
           <!-- 常规标题行 -->
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               我的笔记
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索笔记"
                 @click="openNotesSearch"
               >
@@ -1041,7 +1041,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="新建笔记"
                 @click="handleCreateNote"
               >
@@ -1062,14 +1062,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索会话..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeAiSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeAiSearch"
             >
@@ -1079,14 +1079,14 @@ function handleUploadImgbed() {
 
           <!-- 常规标题行 -->
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               AI 对话
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索会话"
                 @click="openAiSearch"
               >
@@ -1095,7 +1095,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="新建会话"
                 @click="handleNewAiChatDirect"
               >
@@ -1115,14 +1115,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索图片..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeImgbedSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeImgbedSearch"
             >
@@ -1131,14 +1131,14 @@ function handleUploadImgbed() {
           </div>
 
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               我的图床
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索图片"
                 @click="openImgbedSearch"
               >
@@ -1147,7 +1147,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="上传图片"
                 @click="handleUploadImgbed"
               >
@@ -1167,14 +1167,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索片段..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeSnippetsSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeSnippetsSearch"
             >
@@ -1183,14 +1183,14 @@ function handleUploadImgbed() {
           </div>
 
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               代码片段库
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索片段"
                 @click="openSnippetsSearch"
               >
@@ -1199,7 +1199,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="新建片段"
                 @click="handleCreateSnippet"
               >
@@ -1219,14 +1219,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索网盘文件..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeDriveSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeDriveSearch"
             >
@@ -1235,14 +1235,14 @@ function handleUploadImgbed() {
           </div>
 
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               我的网盘
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索当前目录"
                 @click="openDriveSearch"
               >
@@ -1252,7 +1252,7 @@ function handleUploadImgbed() {
                 v-if="driveState.canUpload"
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="上传文件到当前目录"
                 @click="handleDriveUpload"
               >
@@ -1272,14 +1272,14 @@ function handleUploadImgbed() {
                 v-model="searchInputQuery"
                 type="text"
                 placeholder="搜索待办/订阅..."
-                class="w-full h-7 pl-8 pr-2.5 text-xs bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
+                class="w-full h-8 pl-8 pr-2.5 text-[0.8125rem] bg-muted/50 focus:bg-background border border-border/50 focus:border-border rounded-md outline-none transition-colors placeholder:text-muted-foreground/60 text-foreground"
                 @keydown.esc="closeReminderSearch"
               />
             </div>
             <Button
               variant="ghost"
               size="icon"
-              class="h-7 w-7 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
               title="关闭搜索"
               @click="closeReminderSearch"
             >
@@ -1288,14 +1288,14 @@ function handleUploadImgbed() {
           </div>
 
           <div v-else class="flex w-full items-center justify-between">
-            <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+            <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
               待办提醒
             </div>
             <div class="flex items-center gap-1">
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="搜索待办或订阅"
                 @click="openReminderSearch"
               >
@@ -1304,7 +1304,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-7 w-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                 title="新建提醒"
                 @click="handleCreateReminder"
               >
@@ -1316,7 +1316,7 @@ function handleUploadImgbed() {
 
         <!-- 5. 系统设置模式：仅标题 -->
         <div v-else-if="currentView === 'admin'" class="flex w-full items-center justify-between">
-          <div class="text-sm font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
+          <div class="text-[0.9375rem] font-semibold tracking-tight text-foreground truncate whitespace-nowrap">
             系统设置
           </div>
         </div>
@@ -1333,7 +1333,7 @@ function handleUploadImgbed() {
           >
             <!-- 顶级分类条目 (所有一级分类均显示箭头) -->
             <div
-              class="group/cat flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium cursor-pointer transition-colors"
+              class="group/cat flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] font-medium cursor-pointer transition-colors"
               :class="
                 selectedCategoryId === cat.id
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
@@ -1365,7 +1365,7 @@ function handleUploadImgbed() {
               <div
                 v-for="sub in getSubCats(cat.id)"
                 :key="sub.id"
-                class="flex items-center gap-2 px-2 py-1.5 rounded-md text-[11px] text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50 cursor-pointer transition-colors"
+                class="flex items-center gap-2 px-2 py-1.5 rounded-md text-xs text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/50 cursor-pointer transition-colors"
                 @click="handleSelectSubCategory(cat.id, sub.id)"
               >
                 <span v-if="isEmoji(sub.icon)" class="text-xs shrink-0 leading-none">{{ sub.icon }}</span>
@@ -1388,7 +1388,7 @@ function handleUploadImgbed() {
           <!-- 全部分类 -->
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedNoteCategoryId === null
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1400,7 +1400,7 @@ function handleUploadImgbed() {
               <Folder class="size-4 shrink-0 text-primary" />
               <span class="truncate font-medium">全部分类</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ totalNoteCount }}
             </span>
           </button>
@@ -1410,7 +1410,7 @@ function handleUploadImgbed() {
             v-for="cat in noteCategories"
             :key="cat.id"
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedNoteCategoryId === cat.id
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1423,7 +1423,7 @@ function handleUploadImgbed() {
               <component v-else :is="mapIcon(cat?.icon || '')" class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">{{ cat.name }}</span>
             </div>
-            <span v-if="cat.count !== undefined" class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span v-if="cat.count !== undefined" class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ cat.count }}
             </span>
           </button>
@@ -1438,7 +1438,7 @@ function handleUploadImgbed() {
           <div
             v-for="conv in filteredAiConversations"
             :key="conv.id"
-            class="group/conv flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition-colors"
+            class="group/conv flex items-center justify-between px-2.5 py-2 rounded-md text-[0.8125rem] cursor-pointer transition-colors"
             :class="
               activeAiConversationId === conv.id
                 ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
@@ -1501,7 +1501,7 @@ function handleUploadImgbed() {
         <SidebarGroup v-else-if="currentView === 'imgbed'" class="p-1.5 space-y-1">
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedImgbedCategoryId === 'all'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1513,7 +1513,7 @@ function handleUploadImgbed() {
               <ImageIcon class="size-4 shrink-0 text-primary" />
               <span class="truncate font-medium">全部图片</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ imgbedTotal }}
             </span>
           </button>
@@ -1521,7 +1521,7 @@ function handleUploadImgbed() {
           <div
             v-for="cat in imgbedCategories"
             :key="cat.id"
-            class="group/imgcat flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer select-none"
+            class="group/imgcat flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer select-none"
             :class="
               String(selectedImgbedCategoryId) === String(cat.id)
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1534,7 +1534,7 @@ function handleUploadImgbed() {
               <span class="truncate">{{ cat.name }}</span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
                 {{ cat.count }}
               </span>
               <DropdownMenu>
@@ -1565,7 +1565,7 @@ function handleUploadImgbed() {
           <button
             v-if="imgbedUncategorized > 0"
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedImgbedCategoryId === 'uncategorized'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1577,7 +1577,7 @@ function handleUploadImgbed() {
               <Folder class="size-4 shrink-0 text-muted-foreground/70" />
               <span class="truncate">未分类</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ imgbedUncategorized }}
             </span>
           </button>
@@ -1598,7 +1598,7 @@ function handleUploadImgbed() {
             ] as const)"
             :key="cat.key"
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               snippetState.categoryFilter === cat.key && snippetState.nextermFilter === 'all'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1610,12 +1610,12 @@ function handleUploadImgbed() {
               <component :is="cat.icon" class="size-3.5 shrink-0 text-muted-foreground" />
               <span class="truncate">{{ cat.label }}</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ snippetState.categoryCounts[cat.key] || 0 }}
             </span>
           </button>
 
-          <div class="pt-2.5 pb-0.5 px-2 flex items-center justify-between text-[10px] font-medium text-muted-foreground/75 uppercase tracking-wider">
+          <div class="pt-2.5 pb-0.5 px-2 flex items-center justify-between text-[0.625rem] font-medium text-muted-foreground/75 uppercase tracking-wider">
             <span>Nexterm 订阅源</span>
             <button
               type="button"
@@ -1629,7 +1629,7 @@ function handleUploadImgbed() {
 
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               snippetState.nextermFilter === 'script'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1641,14 +1641,14 @@ function handleUploadImgbed() {
               <FileCode class="size-3.5 shrink-0 text-emerald-500" />
               <span class="truncate">Nexterm 脚本</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ snippetState.nextermScriptCount }}
             </span>
           </button>
 
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               snippetState.nextermFilter === 'snippet'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1660,7 +1660,7 @@ function handleUploadImgbed() {
               <Terminal class="size-3.5 shrink-0 text-sky-500" />
               <span class="truncate">Nexterm 片段</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ snippetState.nextermSnippetCount }}
             </span>
           </button>
@@ -1679,7 +1679,7 @@ function handleUploadImgbed() {
             v-for="d in driveState.drives"
             :key="d.id"
             type="button"
-            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               driveState.activeMountPath === d.mount_path
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1699,7 +1699,7 @@ function handleUploadImgbed() {
         <SidebarGroup v-else-if="currentView === 'reminders'" class="p-1.5 space-y-1">
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedReminderFilter === 'upcoming' || selectedReminderFilter === 'all'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1711,14 +1711,14 @@ function handleUploadImgbed() {
               <Clock class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate font-medium">近期待办</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.upcomingCount }}
             </span>
           </button>
 
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedReminderFilter === 'todo'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1730,14 +1730,14 @@ function handleUploadImgbed() {
               <CheckSquare class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">待办事项</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.pendingTodos }}
             </span>
           </button>
 
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedReminderFilter === 'subscription'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1749,14 +1749,14 @@ function handleUploadImgbed() {
               <Repeat class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">订阅续费</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.activeSubscriptions }}
             </span>
           </button>
 
           <button
             type="button"
-            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs transition-colors cursor-pointer text-left select-none"
+            class="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-[0.8125rem] transition-colors cursor-pointer text-left select-none"
             :class="
               selectedReminderFilter === 'completed'
                 ? 'bg-sidebar-accent font-semibold text-sidebar-accent-foreground'
@@ -1768,7 +1768,7 @@ function handleUploadImgbed() {
               <CheckCircle2 class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">已完成</span>
             </div>
-            <span class="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
               {{ reminderStats.completedCount }}
             </span>
           </button>
@@ -1777,14 +1777,14 @@ function handleUploadImgbed() {
         <!-- 5. 系统设置模式：分组导航列表 -->
         <SidebarGroup v-else-if="currentView === 'admin'" class="px-2 py-2 space-y-4">
           <div v-for="group in adminTabGroups" :key="group.label" class="space-y-0.5">
-            <div class="px-2.5 pb-1 text-[11px] font-medium text-muted-foreground/70 select-none">
+            <div class="px-2.5 pb-1 text-[0.6875rem] font-medium text-muted-foreground/70 select-none">
               {{ group.label }}
             </div>
             <button
               v-for="tab in group.items"
               :key="tab.value"
               type="button"
-              class="w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[0.8125rem] rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
               :class="
                 selectedAdminTab === tab.value
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'
@@ -1792,7 +1792,7 @@ function handleUploadImgbed() {
               "
               @click="handleSelectAdminTab(tab.value)"
             >
-              <component :is="tab.icon" class="h-3.5 w-3.5 shrink-0" />
+              <component :is="tab.icon" class="size-4 shrink-0" />
               <span>{{ tab.label }}</span>
             </button>
           </div>
@@ -1803,7 +1803,7 @@ function handleUploadImgbed() {
 
     <!-- 编辑 AI 对话信息弹窗 -->
     <Dialog v-model:open="showEditConversationModal">
-      <DialogContent class="sm:max-w-[420px]">
+      <DialogContent class="sm:max-w-[26.25rem]">
         <DialogHeader>
           <DialogTitle>编辑会话</DialogTitle>
           <DialogDescription class="sr-only">修改 AI 会话标题或使用 AI 自动提炼会话标题</DialogDescription>

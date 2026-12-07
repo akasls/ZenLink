@@ -282,7 +282,7 @@ function clearValue(e?: Event) {
         <span
           v-for="w in weekDays"
           :key="w"
-          class="text-[11px] font-medium text-muted-foreground py-0.5 select-none"
+          class="text-[0.6875rem] font-medium text-muted-foreground py-0.5 select-none"
         >
           {{ w }}
         </span>
@@ -344,17 +344,17 @@ function clearValue(e?: Event) {
       <!-- 快捷预设与确认 -->
       <div class="flex items-center justify-between gap-1 pt-2 border-t border-border/70">
         <div class="flex items-center gap-1">
-          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[11px] cursor-pointer" @click="applyPreset('today18')">
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('today18')">
             今晚
           </Button>
-          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[11px] cursor-pointer" @click="applyPreset('tomorrow09')">
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('tomorrow09')">
             明早
           </Button>
-          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[11px] cursor-pointer" @click="applyPreset('nextMonth')">
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('nextMonth')">
             下月
           </Button>
         </div>
-        <Button type="button" size="xs" class="h-6 px-2.5 text-[11px] cursor-pointer" @click="open = false">
+        <Button type="button" size="xs" class="h-6 px-2.5 text-[0.6875rem] cursor-pointer" @click="open = false">
           确定
         </Button>
       </div>

@@ -203,9 +203,9 @@ onMounted(loadAutoBackup);
         <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
           <Clock class="size-3.5 text-primary shrink-0" />
           <span>定时自动备份</span>
-          <span class="text-[11px] font-normal text-muted-foreground">· 最近：{{ formatTime(lastRunAt) }}</span>
+          <span class="text-[0.6875rem] font-normal text-muted-foreground">· 最近：{{ formatTime(lastRunAt) }}</span>
         </div>
-        <p class="text-[11px] text-muted-foreground m-0">
+        <p class="text-[0.6875rem] text-muted-foreground m-0">
           按周期自动打包快照并滚动清理旧档，失败时自动推送告警。
         </p>
       </div>
@@ -231,7 +231,7 @@ onMounted(loadAutoBackup);
 
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
       <div class="space-y-1">
-        <label class="text-[11px] text-muted-foreground font-medium">备份周期</label>
+        <label class="text-[0.6875rem] text-muted-foreground font-medium">备份周期</label>
         <Select :model-value="intervalDays" @update:model-value="(v) => { intervalDays = String(v); saveAutoBackup({ intervalDays: Number(v) }); }">
           <SelectTrigger class="h-8 text-xs bg-background">
             <SelectValue />
@@ -247,7 +247,7 @@ onMounted(loadAutoBackup);
       </div>
 
       <div class="space-y-1">
-        <label class="text-[11px] text-muted-foreground font-medium">滚动保留份数</label>
+        <label class="text-[0.6875rem] text-muted-foreground font-medium">滚动保留份数</label>
         <Select :model-value="keepCount" @update:model-value="(v) => { keepCount = String(v); saveAutoBackup({ keepCount: Number(v) }); }">
           <SelectTrigger class="h-8 text-xs bg-background">
             <SelectValue />
@@ -263,7 +263,7 @@ onMounted(loadAutoBackup);
       </div>
 
       <div class="space-y-1">
-        <label class="text-[11px] text-muted-foreground font-medium">存储目标</label>
+        <label class="text-[0.6875rem] text-muted-foreground font-medium">存储目标</label>
         <Select :model-value="target" @update:model-value="(v) => { const next = v as 'local' | 'r2' | 'both'; target = next; saveAutoBackup({ target: next }); }">
           <SelectTrigger class="h-8 text-xs bg-background">
             <SelectValue />
@@ -294,7 +294,7 @@ onMounted(loadAutoBackup);
       <div v-if="webdavEnabled" class="space-y-2.5 pt-1">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div class="space-y-1">
-            <label class="text-[11px] text-muted-foreground">WebDAV 服务地址</label>
+            <label class="text-[0.6875rem] text-muted-foreground">WebDAV 服务地址</label>
             <Input
               v-model="webdavUrl"
               placeholder="https://dav.jianguoyun.com/dav/"
@@ -302,7 +302,7 @@ onMounted(loadAutoBackup);
             />
           </div>
           <div class="space-y-1">
-            <label class="text-[11px] text-muted-foreground">远端备份目录</label>
+            <label class="text-[0.6875rem] text-muted-foreground">远端备份目录</label>
             <Input
               v-model="webdavDir"
               placeholder="zenlink-backups"
@@ -310,7 +310,7 @@ onMounted(loadAutoBackup);
             />
           </div>
           <div class="space-y-1">
-            <label class="text-[11px] text-muted-foreground">账号 / 用户名</label>
+            <label class="text-[0.6875rem] text-muted-foreground">账号 / 用户名</label>
             <Input
               v-model="webdavUsername"
               placeholder="your@email.com"
@@ -318,7 +318,7 @@ onMounted(loadAutoBackup);
             />
           </div>
           <div class="space-y-1">
-            <label class="text-[11px] text-muted-foreground">密码 / 应用专用密码</label>
+            <label class="text-[0.6875rem] text-muted-foreground">密码 / 应用专用密码</label>
             <Input
               v-model="webdavPassword"
               type="password"
@@ -382,7 +382,7 @@ onMounted(loadAutoBackup);
           <span>保存加密口令</span>
         </Button>
       </div>
-      <p v-if="encryptEnabled" class="text-[11px] text-muted-foreground m-0">
+      <p v-if="encryptEnabled" class="text-[0.6875rem] text-muted-foreground m-0">
         开启后，本机、Cloudflare R2 与 WebDAV 快照都将使用 AES-256-GCM 密文落盘，防止网盘泄露明文数据；请务必牢记口令。
       </p>
     </div>
@@ -396,8 +396,8 @@ onMounted(loadAutoBackup);
       >
         <div class="flex items-center gap-2 min-w-0">
           <HardDrive class="size-3.5 text-muted-foreground shrink-0" />
-          <span class="font-mono text-[11px] text-foreground truncate">{{ snap.filename }}</span>
-          <span class="text-[10.5px] text-muted-foreground shrink-0">{{ formatSize(snap.size) }}</span>
+          <span class="font-mono text-[0.6875rem] text-foreground truncate">{{ snap.filename }}</span>
+          <span class="text-[0.65625rem] text-muted-foreground shrink-0">{{ formatSize(snap.size) }}</span>
         </div>
         <div class="flex items-center gap-1 shrink-0">
           <Button

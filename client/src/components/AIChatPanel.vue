@@ -1126,7 +1126,7 @@ defineExpose({
                 </div>
                 <!-- 助手名称 (不加粗，尺寸适中精炼) 与下拉小箭头 -->
                 <div class="flex items-center gap-1 min-w-0">
-                  <span class="font-normal text-xs text-foreground/80 group-hover:text-foreground transition-colors truncate max-w-[120px] sm:max-w-[180px]">
+                  <span class="font-normal text-xs text-foreground/80 group-hover:text-foreground transition-colors truncate max-w-[7.5rem] sm:max-w-[11.25rem]">
                     {{ currentRole?.name || '智能助手' }}
                   </span>
                   <ChevronDown class="size-3 text-muted-foreground/60 group-hover:text-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 shrink-0" />
@@ -1156,9 +1156,9 @@ defineExpose({
                   </Tooltip>
                 </div>
 
-                <div class="text-[11px] font-medium text-muted-foreground px-1 flex items-center justify-between">
+                <div class="text-[0.6875rem] font-medium text-muted-foreground px-1 flex items-center justify-between">
                   <span>选择助手预设</span>
-                  <span class="text-[10px] text-muted-foreground/60">{{ filteredRoles.length }} 个预设</span>
+                  <span class="text-[0.625rem] text-muted-foreground/60">{{ filteredRoles.length }} 个预设</span>
                 </div>
 
                 <ScrollArea class="h-56">
@@ -1181,7 +1181,7 @@ defineExpose({
                         <div class="font-medium text-xs truncate">
                           {{ r.name }}
                         </div>
-                        <div class="text-[11px] text-muted-foreground truncate">{{ r.prompt }}</div>
+                        <div class="text-[0.6875rem] text-muted-foreground truncate">{{ r.prompt }}</div>
                       </div>
 
                       <div class="flex items-center gap-0.5 opacity-0 group-hover/item:opacity-100 transition-opacity" @click.stop>
@@ -1283,7 +1283,7 @@ defineExpose({
                       v-if="isLongMessage(msg.content)"
                       variant="link"
                       size="xs"
-                      class="p-0 h-auto text-[11px] text-primary mt-1 cursor-pointer"
+                      class="p-0 h-auto text-[0.6875rem] text-primary mt-1 cursor-pointer"
                       @click="toggleMsgExpand(index)"
                     >
                       {{ expandedMsgMap[index] ? '收起 ▴' : '展开全文 ▾' }}
@@ -1355,7 +1355,7 @@ defineExpose({
                     v-if="msg.knowledgeSources && msg.knowledgeSources.length > 0"
                     class="flex items-center flex-wrap gap-1.5 mb-2"
                   >
-                    <span class="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <span class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground">
                       <BookOpen class="h-3 w-3 text-primary" />
                       已参考知识库：
                     </span>
@@ -1365,7 +1365,7 @@ defineExpose({
                         :href="src.url"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-muted/80 hover:bg-accent text-[11px] text-foreground/85 border border-border/60 max-w-[180px] transition-colors"
+                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-muted/80 hover:bg-accent text-[0.6875rem] text-foreground/85 border border-border/60 max-w-[11.25rem] transition-colors"
                         :title="src.url"
                       >
                         <ExternalLink class="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
@@ -1373,7 +1373,7 @@ defineExpose({
                       </a>
                       <span
                         v-else
-                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-primary/8 text-[11px] text-primary border border-primary/20 max-w-[180px]"
+                        class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-primary/8 text-[0.6875rem] text-primary border border-primary/20 max-w-[11.25rem]"
                         :title="`个人笔记 #${src.id}: ${src.title}`"
                       >
                         <FileText class="h-2.5 w-2.5 shrink-0" />
@@ -1480,7 +1480,7 @@ defineExpose({
             <TooltipContent
               side="left"
               :side-offset="8"
-              class="max-w-[260px] truncate"
+              class="max-w-[16.25rem] truncate"
             >
               <span class="font-semibold mr-1.5 opacity-80">#{{ qIdx + 1 }}</span>
               <span>{{ item.msg.content || '对话提问' }}</span>
@@ -1498,7 +1498,7 @@ defineExpose({
             <div v-if="attachments.length > 0" class="flex flex-wrap gap-1.5 px-1 py-0.5">
               <div v-for="(att, idx) in attachments" :key="'att-' + idx" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-muted border border-border text-xs">
                 <span>{{ att.isImage ? '🖼️' : '📎' }}</span>
-                <span class="max-w-[140px] truncate text-[11px]">{{ att.name }}</span>
+                <span class="max-w-[8.75rem] truncate text-[0.6875rem]">{{ att.name }}</span>
                 <X class="h-3 w-3 text-muted-foreground hover:text-destructive cursor-pointer shrink-0 transition-colors ml-0.5" @click="removeAttachment(idx)" />
               </div>
             </div>
@@ -1519,7 +1519,7 @@ defineExpose({
               <span
                 v-for="rn in selectedRefNotes"
                 :key="rn.id"
-                class="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-primary/10 text-primary border border-primary/20 text-[11px] max-w-[200px]"
+                class="inline-flex items-center gap-1 h-6 px-2 rounded-full bg-primary/10 text-primary border border-primary/20 text-[0.6875rem] max-w-[12.5rem]"
               >
                 <FileText class="h-3 w-3 shrink-0" />
                 <span class="truncate">{{ rn.title }}</span>
@@ -1537,7 +1537,7 @@ defineExpose({
             <textarea
               ref="textareaRef"
               v-model="inputPrompt"
-              class="w-full px-1.5 py-1 text-xs sm:text-[13px] bg-transparent text-foreground outline-none resize-none min-h-[44px] max-h-48 leading-relaxed placeholder:text-muted-foreground/60 scrollbar-none"
+              class="w-full px-1.5 py-1 text-xs sm:text-[0.8125rem] bg-transparent text-foreground outline-none resize-none min-h-[44px] max-h-48 leading-relaxed placeholder:text-muted-foreground/60 scrollbar-none"
               placeholder="畅所欲言，或点击左下角 @ 引用我的笔记上下文"
               rows="2"
               :disabled="isStreaming"
@@ -1578,7 +1578,7 @@ defineExpose({
                       @click="toggleAutoKnowledgeSearch"
                     >
                       <BookOpen class="size-3.5" />
-                      <span class="text-[11px] font-medium hidden sm:inline">知识库</span>
+                      <span class="text-[0.6875rem] font-medium hidden sm:inline">知识库</span>
                     </button>
                   </TooltipTrigger>
                   <TooltipContent side="top">
@@ -1600,7 +1600,7 @@ defineExpose({
                       title="引用我的笔记作为 AI 对话上下文"
                     >
                       <FileText class="size-3.5" />
-                      <span class="text-[11px] font-medium">
+                      <span class="text-[0.6875rem] font-medium">
                         {{ selectedRefNotes.length > 0 ? `已引用 ${selectedRefNotes.length} 篇笔记` : '引用笔记' }}
                       </span>
                     </button>
@@ -1637,7 +1637,7 @@ defineExpose({
                           </button>
                         </div>
                       </ScrollArea>
-                      <div class="pt-1 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                      <div class="pt-1 border-t border-border flex items-center justify-between text-[0.6875rem] text-muted-foreground">
                         <span>最多同时引用 5 篇</span>
                         <button
                           v-if="selectedRefNotes.length > 0"
@@ -1662,7 +1662,7 @@ defineExpose({
                       type="button"
                       class="group h-7 sm:h-8 px-2.5 sm:px-3 rounded-full hover:bg-muted/80 active:bg-muted data-[state=open]:bg-muted text-xs font-medium text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 transition-all cursor-pointer border border-transparent hover:border-border/40 data-[state=open]:border-border/40 select-none"
                     >
-                      <span class="max-w-[130px] truncate text-[11px] sm:text-xs font-medium text-foreground/80 group-hover:text-foreground">{{ selectedModel || '暂无模型' }}</span>
+                      <span class="max-w-[8.125rem] truncate text-[0.6875rem] sm:text-xs font-medium text-foreground/80 group-hover:text-foreground">{{ selectedModel || '暂无模型' }}</span>
                       <ChevronDown class="size-3 text-muted-foreground/70 group-hover:text-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 shrink-0" />
                     </button>
                   </PopoverTrigger>
@@ -1677,7 +1677,7 @@ defineExpose({
                       <ScrollArea class="h-40">
                         <div v-if="filteredModelOptions.length === 0" class="flex flex-col items-center justify-center h-32 text-center text-xs text-muted-foreground px-2">
                           <p class="m-0 font-medium text-foreground/80">暂无模型</p>
-                          <p class="m-0 text-[11px] text-muted-foreground/70 mt-1">请前往系统设置添加并启用模型</p>
+                          <p class="m-0 text-[0.6875rem] text-muted-foreground/70 mt-1">请前往系统设置添加并启用模型</p>
                         </div>
                         <div v-else class="space-y-0.5 pr-2">
                           <div
@@ -1697,7 +1697,7 @@ defineExpose({
                         </div>
                       </ScrollArea>
                       <div class="pt-1 border-t border-border flex justify-end">
-                        <Button variant="link" size="xs" class="p-0 h-auto text-[11px] text-primary cursor-pointer" @click="setDefaultModel">
+                        <Button variant="link" size="xs" class="p-0 h-auto text-[0.6875rem] text-primary cursor-pointer" @click="setDefaultModel">
                           设为默认模型
                         </Button>
                       </div>
@@ -1737,7 +1737,7 @@ defineExpose({
 
       <!-- 角色配置/编辑弹窗 -->
       <Dialog :open="showRoleModal" @update:open="showRoleModal = $event">
-        <DialogContent class="sm:max-w-[440px]">
+        <DialogContent class="sm:max-w-[27.5rem]">
           <DialogHeader>
             <DialogTitle>{{ isEditingExistingRole ? '编辑角色与提示词' : '自定义角色与提示词' }}</DialogTitle>
             <DialogDescription class="sr-only">配置自定义 AI 角色名称、图标与系统提示词</DialogDescription>

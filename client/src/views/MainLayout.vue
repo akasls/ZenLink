@@ -756,7 +756,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <SidebarProvider :style="{ '--sidebar-width': '260px', '--sidebar-width-icon': '52px' }">
+  <SidebarProvider :style="{ '--sidebar-width': '17rem', '--sidebar-width-icon': '3.5rem' }">
     <TheSidebar
       :categories="categories"
       :selected-category-id="selectedCategoryId"
@@ -841,7 +841,7 @@ onUnmounted(() => {
                 <div v-if="searchQuery.trim()">
                   <div class="flex items-center gap-2 mb-4">
                     <span class="text-xs font-semibold text-foreground/80">搜索结果</span>
-                    <span class="text-[11px] font-mono text-muted-foreground">({{ filteredSearchBookmarks.length }})</span>
+                    <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredSearchBookmarks.length }})</span>
                   </div>
                   <BookmarkGrid
                     v-if="filteredSearchBookmarks.length"
@@ -883,8 +883,8 @@ onUnmounted(() => {
                   <!-- 未分类书签区块（防止无分类时已添加书签不可见） -->
                   <section v-if="uncategorizedBookmarks.length" class="scroll-mt-6 space-y-4 sm:space-y-5">
                     <div class="flex items-center gap-2">
-                      <CategorySolidIcon icon="Folder" class="size-[17px] sm:size-[18px] text-[#555555] dark:text-foreground/80" />
-                      <h2 class="text-[14px] sm:text-[15.75px] font-medium text-[#555555] dark:text-foreground/85 leading-[1.2] tracking-normal m-0">未分类</h2>
+                      <CategorySolidIcon icon="Folder" class="size-[1.0625rem] sm:size-[1.125rem] text-[#555555] dark:text-foreground/80" />
+                      <h2 class="text-sm sm:text-[0.984375rem] font-medium text-[#555555] dark:text-foreground/85 leading-[1.2] tracking-normal m-0">未分类</h2>
                     </div>
                     <BookmarkGrid
                       :bookmarks="uncategorizedBookmarks"

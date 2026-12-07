@@ -314,7 +314,7 @@ onMounted(async () => {
           <ArrowLeft class="h-3.5 w-3.5" />
           <span>返回 {{ siteStore.siteName }}</span>
         </button>
-        <span class="text-[11px] font-medium text-muted-foreground">PWA 系统快捷接收</span>
+        <span class="text-[0.6875rem] font-medium text-muted-foreground">PWA 系统快捷接收</span>
       </div>
 
       <!-- 加载中 -->
@@ -342,7 +342,7 @@ onMounted(async () => {
             class="rounded-lg border border-border/70 bg-muted/30 p-3 text-left text-xs space-y-1 break-all"
           >
             <div v-if="rawTitle" class="font-medium text-foreground">{{ rawTitle }}</div>
-            <div v-if="detectedUrl" class="text-primary font-mono text-[11px]">{{ detectedUrl }}</div>
+            <div v-if="detectedUrl" class="text-primary font-mono text-[0.6875rem]">{{ detectedUrl }}</div>
             <div v-if="cleanedText" class="text-muted-foreground line-clamp-3">{{ cleanedText }}</div>
           </div>
           <Button class="w-full cursor-pointer gap-1.5" @click="goLogin">
@@ -402,7 +402,7 @@ onMounted(async () => {
                 <label class="text-xs font-medium text-foreground">网址</label>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 text-[11px] text-primary hover:underline cursor-pointer disabled:opacity-50"
+                  class="inline-flex items-center gap-1 text-[0.6875rem] text-primary hover:underline cursor-pointer disabled:opacity-50"
                   :disabled="fetchingMeta || !form.bmUrl.trim()"
                   @click="handleFetchBookmarkMeta"
                 >

@@ -634,11 +634,11 @@ onMounted(loadReminders);
         <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
           {{ currentFilterTitle }}
         </h1>
-        <span class="text-[11px] font-mono text-muted-foreground">({{ reminders.length }})</span>
+        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ reminders.length }})</span>
         <Badge
           v-if="displayMonthlySpendCny > 0"
           variant="secondary"
-          class="text-[10px] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors"
+          class="text-[0.625rem] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors"
           title="点击查看月度与年度订阅账单明细"
           @click="selectFilter('subscription'); billingCollapsed = false"
         >
@@ -673,7 +673,7 @@ onMounted(loadReminders);
             <span class="text-xs font-semibold text-foreground">订阅支出概览</span>
             <span
               v-if="stats.hasForeignCurrency"
-              class="text-[10px] text-muted-foreground hidden sm:inline"
+              class="text-[0.625rem] text-muted-foreground hidden sm:inline"
             >
               含多币种参考汇率折算 (CNY)
             </span>
@@ -683,7 +683,7 @@ onMounted(loadReminders);
               <PopoverTrigger as-child>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   title="自定义外币折算汇率或一键同步参考汇率"
                 >
                   <Coins class="h-3.5 w-3.5" />
@@ -696,7 +696,7 @@ onMounted(loadReminders);
                   <Button
                     size="sm"
                     variant="outline"
-                    class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                    class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                     :disabled="fxRefreshing || fxLoading"
                     @click="handleRefreshFxRates"
                   >
@@ -712,7 +712,7 @@ onMounted(loadReminders);
                 </div>
                 <div v-else class="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto px-0.5">
                   <div v-for="code in fxDisplayCurrencies" :key="code" class="space-y-0.5">
-                    <label class="text-[10.5px] font-mono text-muted-foreground">1 {{ code }} = ¥</label>
+                    <label class="text-[0.65625rem] font-mono text-muted-foreground">1 {{ code }} = ¥</label>
                     <Input
                       v-model="fxDraft[code]"
                       type="number"
@@ -723,7 +723,7 @@ onMounted(loadReminders);
                   </div>
                 </div>
 
-                <div v-if="fxUpdatedAt" class="text-[10px] text-muted-foreground">
+                <div v-if="fxUpdatedAt" class="text-[0.625rem] text-muted-foreground">
                   上次更新：{{ new Date(fxUpdatedAt).toLocaleString('zh-CN') }}
                 </div>
 
@@ -731,7 +731,7 @@ onMounted(loadReminders);
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="h-7 px-2 text-[11px] text-muted-foreground cursor-pointer"
+                    class="h-7 px-2 text-[0.6875rem] text-muted-foreground cursor-pointer"
                     :disabled="fxSaving"
                     @click="handleResetFxRates"
                   >
@@ -752,7 +752,7 @@ onMounted(loadReminders);
 
             <button
               type="button"
-              class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              class="inline-flex items-center gap-1 text-[0.6875rem] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               @click="billingCollapsed = !billingCollapsed"
             >
               <span>{{ billingCollapsed ? '展开统计' : '收起' }}</span>
@@ -765,7 +765,7 @@ onMounted(loadReminders);
         <template v-if="!billingCollapsed">
           <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
-              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-1">
                 <CreditCard class="h-3 w-3 shrink-0" />
                 <span>月均固定支出</span>
               </div>
@@ -775,7 +775,7 @@ onMounted(loadReminders);
             </div>
 
             <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
-              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-1">
                 <TrendingUp class="h-3 w-3 shrink-0" />
                 <span>年度预估支出</span>
               </div>
@@ -785,7 +785,7 @@ onMounted(loadReminders);
             </div>
 
             <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
-              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-1">
                 <Clock class="h-3 w-3 shrink-0" />
                 <span>近 30 天待续费</span>
               </div>
@@ -793,12 +793,12 @@ onMounted(loadReminders);
                 <span class="text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
                   ¥{{ formatMoney(stats.upcoming30dSpendCny) }}
                 </span>
-                <span class="text-[11px] text-muted-foreground">{{ stats.upcoming30dCount || 0 }} 笔</span>
+                <span class="text-[0.6875rem] text-muted-foreground">{{ stats.upcoming30dCount || 0 }} 笔</span>
               </div>
             </div>
 
             <div class="rounded-lg bg-muted/40 border border-border/60 px-3 py-2.5">
-              <div class="text-[11px] text-muted-foreground flex items-center gap-1">
+              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-1">
                 <Repeat class="h-3 w-3 shrink-0" />
                 <span>活跃订阅 / 已定价</span>
               </div>
@@ -806,7 +806,7 @@ onMounted(loadReminders);
                 <span class="text-base sm:text-lg font-semibold font-mono text-foreground tracking-tight">
                   {{ stats.activeSubscriptions }}
                 </span>
-                <span class="text-[11px] text-muted-foreground">
+                <span class="text-[0.6875rem] text-muted-foreground">
                   ({{ stats.pricedSubscriptions ?? 0 }} 项含费用)
                 </span>
               </div>
@@ -818,16 +818,16 @@ onMounted(loadReminders);
             v-if="stats.spendByCurrency && stats.spendByCurrency.length > 0"
             class="flex flex-wrap items-center gap-1.5 pt-0.5"
           >
-            <span class="text-[11px] text-muted-foreground mr-1">币种明细:</span>
+            <span class="text-[0.6875rem] text-muted-foreground mr-1">币种明细:</span>
             <span
               v-for="c in stats.spendByCurrency"
               :key="c.currency"
-              class="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2 py-0.5 text-[11px] font-mono text-foreground"
+              class="inline-flex items-center gap-1 rounded-md border border-border/70 bg-background px-2 py-0.5 text-[0.6875rem] font-mono text-foreground"
             >
               <span class="font-semibold">{{ c.currency }}</span>
               <span>{{ formatMoney(c.monthly) }}/月</span>
               <span class="text-muted-foreground">· {{ formatMoney(c.yearly) }}/年</span>
-              <span class="text-[10px] text-muted-foreground">({{ c.count }}项)</span>
+              <span class="text-[0.625rem] text-muted-foreground">({{ c.count }}项)</span>
             </span>
           </div>
 
@@ -836,7 +836,7 @@ onMounted(loadReminders);
             v-if="stats.topSubscriptions && stats.topSubscriptions.length > 0 && displayMonthlySpendCny > 0"
             class="space-y-1.5 pt-1 border-t border-border/60"
           >
-            <div class="text-[11px] text-muted-foreground">主要订阅支出占比（按月折算）</div>
+            <div class="text-[0.6875rem] text-muted-foreground">主要订阅支出占比（按月折算）</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-2">
               <button
                 v-for="sub in stats.topSubscriptions"
@@ -845,7 +845,7 @@ onMounted(loadReminders);
                 class="text-left group cursor-pointer space-y-1"
                 @click="openTopSubscription(sub.id)"
               >
-                <div class="flex items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center justify-between gap-2 text-[0.6875rem]">
                   <span class="truncate font-medium text-foreground group-hover:text-primary transition-colors">
                     {{ sub.title }}
                   </span>
@@ -886,7 +886,7 @@ onMounted(loadReminders);
         </span>
       </div>
 
-      <div v-else class="grid grid-cols-1 xl:grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-2.5">
+      <div v-else class="grid grid-cols-1 xl:grid-cols-[repeat(auto-fill,minmax(28.75rem,1fr))] gap-2.5">
         <div
           v-for="item in reminders"
           :key="item.id"
@@ -913,23 +913,23 @@ onMounted(loadReminders);
                   {{ item.title }}
                 </span>
 
-                <Badge v-if="item.type === 'subscription'" variant="secondary" class="text-[10px] h-4 px-1.5 gap-0.5">
+                <Badge v-if="item.type === 'subscription'" variant="secondary" class="text-[0.625rem] h-4 px-1.5 gap-0.5">
                   <Repeat class="h-2.5 w-2.5" />
                   <span>{{ cycleLabelMap[item.billing_cycle] }}</span>
                 </Badge>
-                <Badge v-if="item.type === 'subscription' && item.price !== null" variant="outline" class="text-[10px] h-4 px-1.5 font-mono">
+                <Badge v-if="item.type === 'subscription' && item.price !== null" variant="outline" class="text-[0.625rem] h-4 px-1.5 font-mono">
                   {{ item.currency }} {{ item.price }}
                 </Badge>
-                <Badge v-if="item.priority === 'high' && item.status !== 'completed'" variant="destructive" class="text-[10px] h-4 px-1.5">
+                <Badge v-if="item.priority === 'high' && item.status !== 'completed'" variant="destructive" class="text-[0.625rem] h-4 px-1.5">
                   重要
                 </Badge>
-                <Badge v-if="item.source === 'ai'" variant="outline" class="text-[10px] h-4 px-1.5 text-muted-foreground">
+                <Badge v-if="item.source === 'ai'" variant="outline" class="text-[0.625rem] h-4 px-1.5 text-muted-foreground">
                   AI
                 </Badge>
 
                 <template v-if="getDueBadgeInfo(item)">
                   <span
-                    class="text-[10px] px-1.5 py-0.5 rounded font-medium"
+                    class="text-[0.625rem] px-1.5 py-0.5 rounded font-medium"
                     :class="
                       getDueBadgeInfo(item)?.tone === 'danger'
                         ? 'bg-destructive/15 text-destructive'
@@ -943,7 +943,7 @@ onMounted(loadReminders);
                 </template>
               </div>
 
-              <div class="flex items-center gap-3 text-[11px] text-muted-foreground flex-wrap">
+              <div class="flex items-center gap-3 text-[0.6875rem] text-muted-foreground flex-wrap">
                 <span class="inline-flex items-center gap-1">
                   <Clock class="h-3 w-3" />
                   <span>{{ formatDueDisplay(item.due_at) }}</span>
@@ -953,7 +953,7 @@ onMounted(loadReminders);
                   <Bell class="h-3 w-3" />
                   <span>{{ item.notify_channels.map((c) => (c === 'telegram' ? 'TG' : 'Bark')).join('+') }}</span>
                 </span>
-                <span v-if="item.notes" class="truncate max-w-[320px]">{{ item.notes }}</span>
+                <span v-if="item.notes" class="truncate max-w-[20rem]">{{ item.notes }}</span>
               </div>
             </div>
           </div>
@@ -963,7 +963,7 @@ onMounted(loadReminders);
               v-if="item.type === 'subscription' && item.billing_cycle !== 'once'"
               size="sm"
               variant="outline"
-              class="h-7 px-2 text-[11px] gap-1 cursor-pointer"
+              class="h-7 px-2 text-[0.6875rem] gap-1 cursor-pointer"
               title="标记已续费并顺延至下一周期"
               @click="handleRenew(item)"
             >
@@ -1006,7 +1006,7 @@ onMounted(loadReminders);
 
     <!-- 新建 / 编辑待办或订阅弹窗 -->
     <Dialog v-model:open="showDialog">
-      <DialogContent class="sm:max-w-[520px]">
+      <DialogContent class="sm:max-w-[32.5rem]">
         <DialogHeader>
           <DialogTitle>{{ dialogTitleText }}</DialogTitle>
           <DialogDescription class="sr-only">创建或编辑待办与订阅提醒</DialogDescription>
@@ -1103,7 +1103,7 @@ onMounted(loadReminders);
             <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
               <div class="space-y-0.5 pr-3">
                 <div class="text-xs font-medium text-foreground">到期自动顺延至下个周期</div>
-                <div class="text-[11px] text-muted-foreground">关闭后仅提醒一次，需手动点击「已续费」才会推进周期</div>
+                <div class="text-[0.6875rem] text-muted-foreground">关闭后仅提醒一次，需手动点击「已续费」才会推进周期</div>
               </div>
               <Switch :checked="form.auto_renew" @update:checked="form.auto_renew = $event" />
             </div>
@@ -1137,7 +1137,7 @@ onMounted(loadReminders);
 
     <!-- iCalendar (.ics) 日历订阅弹窗 -->
     <Dialog :open="showIcsDialog" @update:open="showIcsDialog = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-[440px]">
+      <DialogContent class="w-[calc(100%-2rem)] max-w-[27.5rem]">
         <DialogHeader>
           <DialogTitle>iCalendar (.ics) 日历订阅</DialogTitle>
           <DialogDescription class="sr-only">
@@ -1158,7 +1158,7 @@ onMounted(loadReminders);
                 <span>复制</span>
               </Button>
             </div>
-            <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+            <p class="text-[0.6875rem] text-muted-foreground leading-relaxed m-0">
               • iPhone / Mac：打开「日历 → 添加订阅日历」粘贴上述 URL 即可。<br />
               • 该链接包含私密访问令牌，请勿公开分享；如怀疑泄漏可随时重置。
             </p>

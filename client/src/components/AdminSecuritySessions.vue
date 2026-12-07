@@ -338,9 +338,9 @@ onMounted(() => {
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div class="space-y-0.5">
           <h3 class="text-xs font-semibold text-foreground m-0">优先登录方式</h3>
-          <p class="text-[11px] text-muted-foreground m-0">登录页默认展示的首选验证方式</p>
+          <p class="text-[0.6875rem] text-muted-foreground m-0">登录页默认展示的首选验证方式</p>
         </div>
-        <div class="inline-grid grid-cols-3 rounded-lg bg-muted p-0.5 border border-border/50 w-full sm:w-auto sm:min-w-[280px] shrink-0">
+        <div class="inline-grid grid-cols-3 rounded-lg bg-muted p-0.5 border border-border/50 w-full sm:w-auto sm:min-w-[17.5rem] shrink-0">
           <button
             v-for="opt in LOGIN_METHOD_OPTIONS"
             :key="opt.value"
@@ -363,7 +363,7 @@ onMounted(() => {
       <div class="pt-3 border-t border-border/60 space-y-2.5">
         <div
           v-if="!settingsForm.tg_bot_configured"
-          class="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[11px] text-muted-foreground"
+          class="flex items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/30 px-3 py-2 text-[0.6875rem] text-muted-foreground"
         >
           <span class="flex items-center gap-1.5">
             <ShieldAlert class="h-3.5 w-3.5 shrink-0 text-amber-500" />
@@ -372,7 +372,7 @@ onMounted(() => {
           <Button
             size="sm"
             variant="outline"
-            class="h-6 px-2 text-[11px] shrink-0 cursor-pointer"
+            class="h-6 px-2 text-[0.6875rem] shrink-0 cursor-pointer"
             @click="emit('goNotifyTab')"
           >
             前往配置
@@ -385,11 +385,11 @@ onMounted(() => {
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-foreground">Telegram 数字审批登录</span>
-                <Badge :variant="settingsForm.tg_bot_configured ? 'secondary' : 'outline'" class="text-[10px] px-1.5 py-0">
+                <Badge :variant="settingsForm.tg_bot_configured ? 'secondary' : 'outline'" class="text-[0.625rem] px-1.5 py-0">
                   {{ settingsForm.tg_bot_configured ? 'Bot 就绪' : '未配置' }}
                 </Badge>
               </div>
-              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+              <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
                 新设备仅输用户名，在 Telegram 点击匹配数字放行
               </p>
             </div>
@@ -404,7 +404,7 @@ onMounted(() => {
           <div class="flex items-center justify-between py-2.5 gap-2">
             <div class="min-w-0">
               <span class="text-xs font-medium text-foreground">Telegram 双向随手记</span>
-              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+              <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
                 向 Bot 发链接存书签，发 /note /todo /clip 快捷同步
               </p>
             </div>
@@ -420,11 +420,11 @@ onMounted(() => {
             <div class="min-w-0">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-foreground">新设备登录告警</span>
-                <Badge :variant="settingsForm.notify_any_configured ? 'secondary' : 'outline'" class="text-[10px] px-1.5 py-0">
+                <Badge :variant="settingsForm.notify_any_configured ? 'secondary' : 'outline'" class="text-[0.625rem] px-1.5 py-0">
                   {{ settingsForm.notify_any_configured ? '通知就绪' : '未配置' }}
                 </Badge>
               </div>
-              <p class="text-[11px] text-muted-foreground m-0 mt-0.5">
+              <p class="text-[0.6875rem] text-muted-foreground m-0 mt-0.5">
                 任意设备登录成功时自动推送设备信息与 IP
               </p>
             </div>
@@ -441,7 +441,7 @@ onMounted(() => {
               <div class="flex items-center gap-1.5">
                 <Clock class="h-3.5 w-3.5 text-muted-foreground" />
                 <span class="text-xs font-medium text-foreground">临时会话有效期</span>
-                <span class="text-[11px] text-muted-foreground">({{ formatDurationLabel(settingsForm.temp_session_minutes) }})</span>
+                <span class="text-[0.6875rem] text-muted-foreground">({{ formatDurationLabel(settingsForm.temp_session_minutes) }})</span>
               </div>
               <div class="flex items-center gap-1.5">
                 <Input
@@ -451,7 +451,7 @@ onMounted(() => {
                   max="10080"
                   class="h-7 w-20 text-xs font-mono bg-background"
                 />
-                <span class="text-[11px] text-muted-foreground">分钟</span>
+                <span class="text-[0.6875rem] text-muted-foreground">分钟</span>
                 <Button
                   size="sm"
                   variant="outline"
@@ -472,7 +472,7 @@ onMounted(() => {
                 type="button"
                 size="sm"
                 :variant="settingsForm.temp_session_minutes === preset.minutes ? 'default' : 'outline'"
-                class="h-6 px-2 text-[11px] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
                 @click="settingsForm.temp_session_minutes = preset.minutes"
               >
                 {{ preset.label }}
@@ -491,7 +491,7 @@ onMounted(() => {
         <div class="flex items-center gap-1.5">
           <Monitor class="size-3.5 text-primary" />
           <h3 class="text-xs font-semibold text-foreground m-0">已登录设备</h3>
-          <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
+          <Badge variant="secondary" class="text-[0.625rem] px-1.5 py-0">
             {{ sessions.length }} 台在线
           </Badge>
         </div>
@@ -543,17 +543,17 @@ onMounted(() => {
             <div class="min-w-0 space-y-0.5">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <span class="text-xs font-medium text-foreground truncate">{{ sess.deviceName }}</span>
-                <Badge v-if="sess.isCurrent" variant="default" class="text-[10px] px-1.5 py-0">
+                <Badge v-if="sess.isCurrent" variant="default" class="text-[0.625rem] px-1.5 py-0">
                   当前设备
                 </Badge>
-                <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
+                <Badge variant="secondary" class="text-[0.625rem] px-1.5 py-0">
                   {{ formatMethodLabel(sess.loginMethod) }}
                 </Badge>
-                <Badge v-if="sess.isTemporary" variant="outline" class="text-[10px] px-1.5 py-0">
+                <Badge v-if="sess.isTemporary" variant="outline" class="text-[0.625rem] px-1.5 py-0">
                   临时 · {{ formatRemainingExpiry(sess.expiresAt) }}
                 </Badge>
               </div>
-              <p class="text-[11px] text-muted-foreground m-0 truncate">
+              <p class="text-[0.6875rem] text-muted-foreground m-0 truncate">
                 IP: {{ sess.ipAddress }} · 活跃: {{ formatRelativeTime(sess.lastActiveAt) }}
               </p>
             </div>
@@ -583,7 +583,7 @@ onMounted(() => {
         <div class="flex items-center gap-1.5">
           <History class="size-3.5 text-primary" />
           <h3 class="text-xs font-semibold text-foreground m-0">安全审计日志</h3>
-          <Badge variant="secondary" class="text-[10px] px-1.5 py-0">
+          <Badge variant="secondary" class="text-[0.625rem] px-1.5 py-0">
             最近 {{ auditLogs.length }} 条
           </Badge>
         </div>
@@ -625,17 +625,17 @@ onMounted(() => {
             <div class="flex items-center gap-1.5 flex-wrap">
               <Badge
                 :variant="log.status === 'success' ? 'secondary' : 'destructive'"
-                class="text-[10px] px-1.5 py-0"
+                class="text-[0.625rem] px-1.5 py-0"
               >
                 {{ formatAuditAction(log.action) }}
               </Badge>
               <span class="text-foreground/90 truncate">{{ log.detail || log.actor }}</span>
             </div>
-            <p class="text-[11px] text-muted-foreground m-0 truncate">
+            <p class="text-[0.6875rem] text-muted-foreground m-0 truncate">
               {{ log.actor || '-' }} · IP: {{ log.ip_address || '-' }}<span v-if="log.device_name"> · {{ log.device_name }}</span>
             </p>
           </div>
-          <span class="text-[10px] text-muted-foreground shrink-0 whitespace-nowrap">
+          <span class="text-[0.625rem] text-muted-foreground shrink-0 whitespace-nowrap">
             {{ formatRelativeTime(log.created_at) }}
           </span>
         </div>

@@ -101,7 +101,7 @@ async function emptyTrash() {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[560px]">
+    <DialogContent class="sm:max-w-[35rem]">
       <DialogHeader>
         <DialogTitle>笔记回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
         <DialogDescription class="sr-only">
@@ -124,7 +124,7 @@ async function emptyTrash() {
           >
             <div class="min-w-0 flex-1">
               <div class="text-sm font-medium truncate">{{ item.title || '未命名笔记' }}</div>
-              <div class="text-[11px] text-muted-foreground mt-0.5 truncate">
+              <div class="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
                 删除于 {{ formatDate(item.deleted_at) }}
               </div>
             </div>

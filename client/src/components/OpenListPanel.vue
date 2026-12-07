@@ -1009,7 +1009,7 @@ onUnmounted(() => {
       </div>
 
       <!-- 上传进度条提示 -->
-      <div v-if="uploading && uploadStatusText" class="text-[11px] text-primary flex items-center gap-1.5">
+      <div v-if="uploading && uploadStatusText" class="text-[0.6875rem] text-primary flex items-center gap-1.5">
         <Loader2 class="size-3 animate-spin" />
         <span>{{ uploadStatusText }}</span>
       </div>
@@ -1075,7 +1075,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between text-xs">
           <div class="flex items-center gap-2">
             <span class="font-medium text-foreground">搜索「{{ activeSearchKeyword }}」</span>
-            <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ searchHits.length }} 项</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ searchHits.length }} 项</Badge>
           </div>
           <Button size="sm" variant="ghost" class="h-7 text-xs cursor-pointer" @click="clearSearch">
             返回当前目录
@@ -1097,10 +1097,10 @@ onUnmounted(() => {
               <component :is="getFileIcon(hit)" class="size-4 shrink-0" :class="getFileIconColor(hit)" />
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium text-foreground truncate">{{ hit.name }}</div>
-                <div class="text-[11px] text-muted-foreground truncate font-mono">{{ hit.parent }}</div>
+                <div class="text-[0.6875rem] text-muted-foreground truncate font-mono">{{ hit.parent }}</div>
               </div>
             </div>
-            <span class="text-[11px] text-muted-foreground font-mono shrink-0">
+            <span class="text-[0.6875rem] text-muted-foreground font-mono shrink-0">
               {{ hit.is_dir ? '文件夹' : formatSize(hit.size) }}
             </span>
           </div>
@@ -1116,7 +1116,7 @@ onUnmounted(() => {
 
         <!-- 列表视图（移动端紧凑三列防溢出，桌面端完整展示） -->
         <div v-else-if="viewMode === 'list'" class="rounded-xl border border-border/80 bg-card overflow-hidden">
-          <div class="grid grid-cols-[minmax(0,1fr)_64px_64px] sm:grid-cols-[minmax(0,1fr)_88px_144px_124px] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[11px] font-medium text-muted-foreground select-none">
+          <div class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[0.6875rem] font-medium text-muted-foreground select-none">
             <span>名称</span>
             <span class="text-right">大小</span>
             <span class="text-right hidden sm:block">修改时间</span>
@@ -1126,7 +1126,7 @@ onUnmounted(() => {
             <div
               v-for="item in displayEntries"
               :key="item.name"
-              class="grid grid-cols-[minmax(0,1fr)_64px_64px] sm:grid-cols-[minmax(0,1fr)_88px_144px_124px] items-center px-3 sm:px-3.5 py-2 hover:bg-muted/40 transition-colors group"
+              class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 hover:bg-muted/40 transition-colors group"
             >
               <button
                 type="button"
@@ -1140,11 +1140,11 @@ onUnmounted(() => {
                 <span class="text-xs text-foreground truncate group-hover:text-primary transition-colors">{{ item.display_name || item.name }}</span>
               </button>
 
-              <span class="text-[11px] font-mono text-muted-foreground text-right">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right">
                 {{ item.is_dir ? '-' : formatSize(item.size) }}
               </span>
 
-              <span class="text-[11px] font-mono text-muted-foreground text-right hidden sm:block">
+              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right hidden sm:block">
                 {{ formatDate(item.modified) }}
               </span>
 
@@ -1229,7 +1229,7 @@ onUnmounted(() => {
         </div>
 
         <!-- 网格视图 -->
-        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
           <div
             v-for="item in displayEntries"
             :key="item.name"
@@ -1272,7 +1272,7 @@ onUnmounted(() => {
             <div class="p-2.5 flex items-center justify-between gap-1.5 min-w-0">
               <div class="min-w-0 flex-1">
                 <div class="text-xs font-medium text-foreground truncate" :title="item.display_name || item.name">{{ item.display_name || item.name }}</div>
-                <div v-if="!item.is_dir" class="text-[10px] text-muted-foreground font-mono mt-0.5 truncate">
+                <div v-if="!item.is_dir" class="text-[0.625rem] text-muted-foreground font-mono mt-0.5 truncate">
                   {{ formatSize(item.size) }}
                 </div>
               </div>
@@ -1338,7 +1338,7 @@ onUnmounted(() => {
 
     <!-- 目录密码弹窗 -->
     <Dialog :open="showPasswordDialog" @update:open="showPasswordDialog = $event">
-      <DialogContent class="sm:max-w-[360px]">
+      <DialogContent class="sm:max-w-[22.5rem]">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
             <Lock class="size-4 text-primary" />
@@ -1367,7 +1367,7 @@ onUnmounted(() => {
 
     <!-- 新建文件夹弹窗 -->
     <Dialog :open="showMkdirDialog" @update:open="showMkdirDialog = $event">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle class="text-sm">新建文件夹</DialogTitle>
           <DialogDescription class="sr-only">
@@ -1395,7 +1395,7 @@ onUnmounted(() => {
 
     <!-- 重命名弹窗 -->
     <Dialog :open="showRenameDialog" @update:open="showRenameDialog = $event">
-      <DialogContent class="sm:max-w-[380px]">
+      <DialogContent class="sm:max-w-[23.75rem]">
         <DialogHeader>
           <DialogTitle class="text-sm">重命名</DialogTitle>
           <DialogDescription class="sr-only">
@@ -1435,7 +1435,7 @@ onUnmounted(() => {
             <DialogTitle class="text-xs sm:text-sm font-medium truncate">
               {{ previewFile?.name || '预览' }}
             </DialogTitle>
-            <span v-if="previewFile && previewFile.size > 0" class="text-[11px] font-mono text-muted-foreground shrink-0 hidden sm:inline">
+            <span v-if="previewFile && previewFile.size > 0" class="text-[0.6875rem] font-mono text-muted-foreground shrink-0 hidden sm:inline">
               {{ formatSize(previewFile.size) }}
             </span>
           </div>
@@ -1556,7 +1556,7 @@ onUnmounted(() => {
               </button>
               <span
                 v-if="previewSiblings.length > 1"
-                class="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-background/80 backdrop-blur border border-border/60 text-[11px] font-mono text-muted-foreground"
+                class="absolute bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-background/80 backdrop-blur border border-border/60 text-[0.6875rem] font-mono text-muted-foreground"
               >
                 {{ previewSiblingIndex + 1 }} / {{ previewSiblings.length }}
               </span>
@@ -1577,7 +1577,7 @@ onUnmounted(() => {
                 <button type="button" class="size-6 flex items-center justify-center hover:opacity-80 cursor-pointer" title="上一个" @click="previewStepSibling(-1)">
                   <ChevronLeft class="size-3.5" />
                 </button>
-                <span class="text-[11px] font-mono px-1">{{ previewSiblingIndex + 1 }}/{{ previewSiblings.length }}</span>
+                <span class="text-[0.6875rem] font-mono px-1">{{ previewSiblingIndex + 1 }}/{{ previewSiblings.length }}</span>
                 <button type="button" class="size-6 flex items-center justify-center hover:opacity-80 cursor-pointer" title="下一个" @click="previewStepSibling(1)">
                   <ChevronRight class="size-3.5" />
                 </button>
@@ -1602,7 +1602,7 @@ onUnmounted(() => {
                 <Button size="icon-xs" variant="ghost" class="size-7 cursor-pointer" title="上一首" @click="previewStepSibling(-1)">
                   <ChevronLeft class="size-4" />
                 </Button>
-                <span class="text-[11px] font-mono">{{ previewSiblingIndex + 1 }} / {{ previewSiblings.length }}</span>
+                <span class="text-[0.6875rem] font-mono">{{ previewSiblingIndex + 1 }} / {{ previewSiblings.length }}</span>
                 <Button size="icon-xs" variant="ghost" class="size-7 cursor-pointer" title="下一首" @click="previewStepSibling(1)">
                   <ChevronRight class="size-4" />
                 </Button>
@@ -1637,7 +1637,7 @@ onUnmounted(() => {
                   v-else
                   class="p-4 sm:p-5 text-xs font-mono leading-relaxed overflow-auto max-h-[76dvh] whitespace-pre-wrap break-all m-0 text-foreground bg-muted/20"
                 >{{ previewTextContent }}</pre>
-                <div v-if="previewTextTruncated" class="px-4 py-1.5 border-t border-border/50 text-[11px] text-muted-foreground text-right">
+                <div v-if="previewTextTruncated" class="px-4 py-1.5 border-t border-border/50 text-[0.6875rem] text-muted-foreground text-right">
                   仅显示前 512KB
                 </div>
               </template>
@@ -1685,7 +1685,7 @@ onUnmounted(() => {
 
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div class="space-y-1">
-                <label class="text-[11px] font-medium text-muted-foreground">提取密码（留空公开）</label>
+                <label class="text-[0.6875rem] font-medium text-muted-foreground">提取密码（留空公开）</label>
                 <Input
                   v-model="sharePassword"
                   type="text"
@@ -1695,7 +1695,7 @@ onUnmounted(() => {
                 />
               </div>
               <div class="space-y-1">
-                <label class="text-[11px] font-medium text-muted-foreground">有效期</label>
+                <label class="text-[0.6875rem] font-medium text-muted-foreground">有效期</label>
                 <div class="grid grid-cols-4 gap-1">
                   <button
                     v-for="opt in ([
@@ -1706,7 +1706,7 @@ onUnmounted(() => {
                     ] as const)"
                     :key="opt.h"
                     type="button"
-                    class="h-8 rounded-md border text-[11px] font-medium transition-colors cursor-pointer"
+                    class="h-8 rounded-md border text-[0.6875rem] font-medium transition-colors cursor-pointer"
                     :class="
                       shareExpiresHours === opt.h
                         ? 'border-foreground bg-foreground text-background'
@@ -1729,8 +1729,8 @@ onUnmounted(() => {
             <!-- 新生成的链接结果 -->
             <div v-if="createdShare" class="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-2">
               <div class="flex items-center gap-1.5">
-                <span class="text-[11px] text-muted-foreground shrink-0">分享页</span>
-                <code class="flex-1 truncate text-[11px] font-mono text-foreground">{{ toFullShareUrl(createdShare.share_path) }}</code>
+                <span class="text-[0.6875rem] text-muted-foreground shrink-0">分享页</span>
+                <code class="flex-1 truncate text-[0.6875rem] font-mono text-foreground">{{ toFullShareUrl(createdShare.share_path) }}</code>
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -1742,8 +1742,8 @@ onUnmounted(() => {
                 </Button>
               </div>
               <div v-if="createdShare.direct_path" class="flex items-center gap-1.5 pt-1.5 border-t border-border/50">
-                <span class="text-[11px] text-muted-foreground shrink-0">直链</span>
-                <code class="flex-1 truncate text-[11px] font-mono text-foreground">{{ toFullShareUrl(createdShare.direct_path) }}</code>
+                <span class="text-[0.6875rem] text-muted-foreground shrink-0">直链</span>
+                <code class="flex-1 truncate text-[0.6875rem] font-mono text-foreground">{{ toFullShareUrl(createdShare.direct_path) }}</code>
                 <Button
                   size="icon-xs"
                   variant="ghost"
@@ -1760,11 +1760,11 @@ onUnmounted(() => {
           <!-- 已有分享列表 -->
           <div class="space-y-2" :class="shareTarget ? 'pt-3 border-t border-border/60' : ''">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-medium text-muted-foreground">已创建分享 ({{ driveShares.length }})</span>
+              <span class="text-[0.6875rem] font-medium text-muted-foreground">已创建分享 ({{ driveShares.length }})</span>
               <Loader2 v-if="loadingShares" class="size-3 animate-spin text-muted-foreground" />
             </div>
 
-            <div v-if="!loadingShares && driveShares.length === 0" class="py-6 text-center text-[11px] text-muted-foreground">
+            <div v-if="!loadingShares && driveShares.length === 0" class="py-6 text-center text-[0.6875rem] text-muted-foreground">
               暂无分享记录
             </div>
 
@@ -1782,7 +1782,7 @@ onUnmounted(() => {
                       <span class="text-xs font-medium text-foreground truncate">{{ s.target_name }}</span>
                       <Lock v-if="s.has_password" class="size-3 text-amber-500 shrink-0" title="已设密码" />
                     </div>
-                    <div class="text-[10px] font-mono text-muted-foreground truncate">{{ s.share_path }}</div>
+                    <div class="text-[0.625rem] font-mono text-muted-foreground truncate">{{ s.share_path }}</div>
                   </div>
                 </div>
                 <div class="flex items-center gap-0.5 shrink-0">

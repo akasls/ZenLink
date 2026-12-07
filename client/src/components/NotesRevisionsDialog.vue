@@ -98,7 +98,7 @@ async function restoreSelectedRevision() {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[780px]">
+    <DialogContent class="sm:max-w-[48.75rem]">
       <DialogHeader>
         <DialogTitle>历史版本快照（最近 10 版）</DialogTitle>
         <DialogDescription class="sr-only">查看笔记历史版本快照并支持一键回滚</DialogDescription>
@@ -126,7 +126,7 @@ async function restoreSelectedRevision() {
               @click="selectedRevision = rev"
             >
               <div class="truncate font-medium">{{ rev.title || '未命名笔记' }}</div>
-              <div class="text-[10px] opacity-75 mt-0.5 font-mono">
+              <div class="text-[0.625rem] opacity-75 mt-0.5 font-mono">
                 #{{ revisions.length - idx }} · {{ formatDate(rev.created_at) }}
               </div>
             </button>

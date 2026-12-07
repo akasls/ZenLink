@@ -158,8 +158,8 @@ onUnmounted(() => {
       density === 'list'
         ? 'grid grid-cols-1 md:grid-cols-2 gap-1.5 sm:gap-2'
         : density === 'compact'
-          ? 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-2 sm:gap-3'
-          : 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(205px,1fr))] gap-x-3 gap-y-3 sm:gap-x-7 sm:gap-y-5'
+          ? 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10.625rem,1fr))] gap-2 sm:gap-3'
+          : 'grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(12.8125rem,1fr))] gap-x-3 gap-y-3 sm:gap-x-7 sm:gap-y-5'
     "
     @pointerenter="ensureSortReady"
     @touchstart.passive="ensureSortReady"

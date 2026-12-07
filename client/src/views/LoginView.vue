@@ -175,7 +175,7 @@ async function handlePasskeyLogin() {
                 <Fingerprint class="size-6" />
               </div>
               <div class="text-sm font-semibold text-foreground">Passkey 免密登录</div>
-              <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+              <p class="text-[0.6875rem] text-muted-foreground leading-relaxed m-0">
                 使用设备指纹、面容 ID 或硬件安全密钥一键完成身份验证
               </p>
             </div>
@@ -192,7 +192,7 @@ async function handlePasskeyLogin() {
             </Button>
 
             <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-              <span class="relative z-10 bg-card px-2 text-[11px] text-muted-foreground">
+              <span class="relative z-10 bg-card px-2 text-[0.6875rem] text-muted-foreground">
                 或使用其他方式登录
               </span>
             </div>
@@ -301,7 +301,7 @@ async function handlePasskeyLogin() {
             </Button>
 
             <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-              <span class="relative z-10 bg-card px-2 text-[11px] text-muted-foreground">
+              <span class="relative z-10 bg-card px-2 text-[0.6875rem] text-muted-foreground">
                 或使用免密方式登录
               </span>
             </div>
@@ -330,7 +330,7 @@ async function handlePasskeyLogin() {
               </Button>
             </div>
 
-            <p class="text-[11px] text-muted-foreground text-center mt-2 mb-0">
+            <p class="text-[0.6875rem] text-muted-foreground text-center mt-2 mb-0">
               支持硬件密钥免密与 Telegram 数字匹配审批登录
             </p>
           </form>

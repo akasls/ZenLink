@@ -286,7 +286,7 @@ onUnmounted(() => {
       <div class="flex items-center gap-2 min-w-0">
         <ImageIcon class="size-4 text-primary shrink-0" />
         <h1 class="text-sm font-semibold text-foreground m-0 truncate">公共图床</h1>
-        <Badge variant="secondary" class="text-[10px] h-5 px-2 hidden sm:inline-flex">渠道直链 · 无需登录</Badge>
+        <Badge variant="secondary" class="text-[0.625rem] h-5 px-2 hidden sm:inline-flex">渠道直链 · 无需登录</Badge>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
@@ -332,7 +332,7 @@ onUnmounted(() => {
         <section class="space-y-2.5">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-medium text-foreground">选择上传渠道</span>
-            <span class="text-[11px] text-muted-foreground">上传后直接返回所选渠道的原始直链 URL</span>
+            <span class="text-[0.6875rem] text-muted-foreground">上传后直接返回所选渠道的原始直链 URL</span>
           </div>
           <div class="flex flex-wrap gap-2">
             <button
@@ -350,7 +350,7 @@ onUnmounted(() => {
               <Cloud v-if="ch.provider === 'r2'" class="size-3.5 text-primary shrink-0" />
               <Webhook v-else class="size-3.5 text-primary shrink-0" />
               <span>{{ ch.name }}</span>
-              <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-normal">{{ providerLabels[ch.provider] }}</Badge>
+              <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-normal">{{ providerLabels[ch.provider] }}</Badge>
             </button>
           </div>
         </section>
@@ -387,7 +387,7 @@ onUnmounted(() => {
             <div class="flex items-center gap-2">
               <Sparkles class="size-3.5 text-primary" />
               <h2 class="text-xs font-semibold text-foreground m-0">上传结果（仅保存在当前浏览器）</h2>
-              <Badge variant="secondary" class="text-[10px] h-4 px-1.5 font-mono">{{ history.length }}</Badge>
+              <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ history.length }}</Badge>
             </div>
             <Button
               size="sm"
@@ -422,16 +422,16 @@ onUnmounted(() => {
 
                 <div class="min-w-0 flex-1 space-y-1.5 w-full">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="text-xs font-medium text-foreground truncate max-w-[240px]">{{ item.filename }}</span>
-                    <Badge variant="secondary" class="text-[10px] h-4 px-1.5">{{ item.profile_name }}</Badge>
-                    <span class="text-[11px] text-muted-foreground font-mono">{{ formatSize(item.size) }}</span>
+                    <span class="text-xs font-medium text-foreground truncate max-w-[15rem]">{{ item.filename }}</span>
+                    <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ item.profile_name }}</Badge>
+                    <span class="text-[0.6875rem] text-muted-foreground font-mono">{{ formatSize(item.size) }}</span>
                   </div>
 
                   <div class="flex items-center gap-1.5">
                     <input
                       :value="item.url"
                       readonly
-                      class="flex-1 min-w-0 h-7 px-2 rounded-md border border-border/70 bg-muted/40 text-[11px] font-mono text-foreground outline-none"
+                      class="flex-1 min-w-0 h-7 px-2 rounded-md border border-border/70 bg-muted/40 text-[0.6875rem] font-mono text-foreground outline-none"
                       @focus="($event.target as HTMLInputElement).select()"
                     />
                     <a
@@ -457,7 +457,7 @@ onUnmounted(() => {
                     <Button
                       size="sm"
                       variant="secondary"
-                      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                       @click="copySnippet(item.url, '渠道直链', `${item.id}:url`)"
                     >
                       <Check v-if="copiedKey === `${item.id}:url`" class="size-3 text-emerald-500" />
@@ -467,7 +467,7 @@ onUnmounted(() => {
                     <Button
                       size="sm"
                       variant="outline"
-                      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                       @click="copySnippet(item.markdown, 'Markdown', `${item.id}:md`)"
                     >
                       <Check v-if="copiedKey === `${item.id}:md`" class="size-3 text-emerald-500" />
@@ -476,7 +476,7 @@ onUnmounted(() => {
                     <Button
                       size="sm"
                       variant="outline"
-                      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                       @click="copySnippet(item.html, 'HTML', `${item.id}:html`)"
                     >
                       <Check v-if="copiedKey === `${item.id}:html`" class="size-3 text-emerald-500" />
@@ -485,7 +485,7 @@ onUnmounted(() => {
                     <Button
                       size="sm"
                       variant="outline"
-                      class="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                      class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
                       @click="copySnippet(item.bbcode, 'BBCode', `${item.id}:bb`)"
                     >
                       <Check v-if="copiedKey === `${item.id}:bb`" class="size-3 text-emerald-500" />
