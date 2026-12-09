@@ -23,7 +23,7 @@ import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
-import type { Bookmark } from '@/components/BookmarkCard.vue';
+import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
   bookmarks: Bookmark[];

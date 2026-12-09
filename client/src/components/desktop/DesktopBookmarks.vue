@@ -4,7 +4,7 @@ import type Sortable from 'sortablejs';
 import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { useWallpaperStore } from '@/stores/wallpaper';
-import type { Bookmark } from '@/components/BookmarkCard.vue';
+import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
   bookmarks: Bookmark[];
