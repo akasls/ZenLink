@@ -37,4 +37,4 @@
 
 ### 六、边界、可发现性与无障碍（Red Line 6）
 
-- [ ] **UX-17** `[系统设置 & 全局弹窗壳层 / AdminPanel.vue + PluginAppWindow.vue]` **书签表格操作列默认隐身 & 浮窗缺少 `role="dialog"` 语义**：系统设置书签列表的编辑/删除按钮未悬停时整列空白（可发现性差、触屏不可见）；且所有浮窗缺少 `role="dialog"` / `aria-modal="true"` 无障碍语义。**方案**：将书签行操作按钮改为柔和常显（`opacity-65 hover:opacity-100`），并为 `PluginAppWindow.vue` 补全 `role="dialog"`、`aria-modal="true"` 与 `aria-label`。
+- [x] **UX-17** `[系统设置 & 全局弹窗壳层 / AdminPanel.vue + PluginAppWindow.vue]` **书签表格操作列默认隐身 & 浮窗缺少 `role="dialog"` 语义**：系统设置书签列表的编辑/删除按钮未悬停时整列空白（可发现性差、触屏不可见）；且所有浮窗缺少 `role="dialog"` / `aria-modal="true"` 无障碍语义。**方案**：将书签行操作按钮改为柔和常显（`opacity-65 hover:opacity-100`），并为 `PluginAppWindow.vue` 补全 `role="dialog"`、`aria-modal="true"` 与 `aria-label`。（已将书签与分类行操作列改为 `opacity-70 group-hover:opacity-100 focus-within:opacity-100` 柔和常显，并为 `PluginAppWindow` 补全 `role="dialog"` / `aria-modal="true"` / `aria-label` 且保留 ESC 仅检测嵌套弹窗的关闭语义，实机截图及 ESC 复验通过）

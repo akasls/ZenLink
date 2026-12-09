@@ -2114,7 +2114,7 @@ onMounted(() => {
 
                     <!-- 操作 -->
                     <TableCell class="text-right py-2.5 pr-4">
-                      <div class="flex items-center justify-end gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                      <div class="flex items-center justify-end gap-1 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                         <Button
                           variant="ghost"
                           size="icon-xs"
@@ -2230,7 +2230,7 @@ onMounted(() => {
                   <span class="text-[0.6875rem] text-muted-foreground font-normal shrink-0 whitespace-nowrap">({{ cat.children.length }} 个子分类)</span>
                 </div>
 
-                <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -2279,7 +2279,7 @@ onMounted(() => {
                       <Badge v-if="sub.is_private" variant="outline" class="text-amber-600 dark:text-amber-400 border-amber-500/30 bg-amber-500/10 text-[0.625rem] px-1 py-0 shrink-0">私有</Badge>
                     </div>
 
-                    <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                       <Button
                         variant="ghost"
                         size="icon-xs"
@@ -2346,7 +2346,7 @@ onMounted(() => {
                   </span>
                 </div>
 
-                <div class="flex items-center gap-1 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
                   <Button
                     variant="ghost"
                     size="icon-xs"

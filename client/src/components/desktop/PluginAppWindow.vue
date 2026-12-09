@@ -242,7 +242,7 @@ function onKeydown(e: KeyboardEvent) {
       mobileListOpen.value = false;
       return;
     }
-    if (!document.querySelector('[role="dialog"]')) {
+    if (!document.querySelector('[role="dialog"]:not([data-zen-window-shell])')) {
       emit('close');
     }
   }
@@ -258,6 +258,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
     @mousedown.self="emit('close')"
   >
     <div
+      role="dialog"
+      aria-modal="true"
+      :aria-label="windowTitle"
+      data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden transition-[width,height,max-width,border-radius] duration-200"
       :class="[
         useDarkSurface && !isImmersiveApp ? 'dark' : '',
