@@ -37,3 +37,26 @@
 - [x] **P2-7** `server/src/services/bing-wallpaper-service.ts` + `server/src/routes/settings.ts`: 将 Bing 每日壁纸元数据与图片缓冲代理及带过期淘汰的缓存抽离为独立后端服务模块，为 `settings.ts` 瘦身。（已抽离 `bing-wallpaper-service.ts` 并加入图片缓存过期淘汰，`settings.ts` 再减 112 行）
 - [x] **P2-8** `client/src/types/plugin-events.ts` + `MainLayout.vue` + `DesktopHome.vue` + `WidgetGrid.vue` + `PluginAppWindow.vue`: 用明确 TypeScript 接口替换核心桌面壳层与插件事件总线中的宽泛 `any` 类型。（已新建 `plugin-events.ts` 定义面板句柄与侧栏状态接口，替换四个核心桌面壳层文件中的宽泛 `any` 类型并通过 `vue-tsc`）
 - [x] **P2-9** `client/src/plugins/builtin/desktop-clock/Widget.vue` + `DesktopClock.vue` + `countdown/Widget.vue`: 合并复用时钟渲染逻辑消除 `DesktopClock.vue` 与 `desktop-clock/Widget.vue` 重复代码，并为 `countdown/Widget.vue` 接入 `useClockTick` 支持跨午夜自动更新。（已合并纯净模式时钟至 `desktop-clock/Widget.vue` 并删除冗余 `DesktopClock.vue`，同时为倒数日组件接入 `useClockTick` 并通过全量构建）
+
+## Round 2
+
+### P0: 二轮性能瓶颈、并发竞态与阻塞修复（4 项）
+
+- [x] **R2-1** `client/src/stores/wallpaper.ts` + `client/src/stores/theme.ts`: 消除壁纸/主题切换时 `syncAdaptiveCss()` 与 `applyTheme()` 的 3~4 次重入级联写入 `:root` CSS 变量；切换 Bing 壁纸下标或自定义图链接时立即清空过期 `extractedPalette`；后台标签页 `document.hidden` 时跳过定时壁纸轮换。（已消除重入级联刷新、`activeImageUrl` 变化即清空过期取色，并跳过隐藏标签页定时轮换）
+- [ ] **R2-2** `client/src/stores/weather.ts`: 修复 `data.city === queryCity` 因“北京”与“北京市”不相等导致的重复请求 Bug，新增同城市并发请求去重（`inFlight`）与请求序号竞态守卫（`reqSeq`），防止快速切换城市时旧响应覆盖新结果。
+- [ ] **R2-3** `server/src/routes/backup.ts` + `server/src/routes/imgbed.ts`: 将路由处理器中 4 处同步阻塞的 `unlinkSync`（`backup.ts:708,987,1940` 与 `imgbed.ts:437`）全部改为非阻塞 `fsPromises.unlink` 并妥善处理 `ENOENT`。
+- [ ] **R2-4** `client/src/components/desktop/WallpaperLayer.vue`: 修复浏览器强缓存命中时 `imgRef.complete && naturalWidth > 0` 偶发漏触发 `@load` 导致壁纸隐身或未取色的问题，并在 `@error` 失败回退时重置 store 过期取色状态与补充 `decoding="async"`。
+
+### P1: 二轮视觉一致性、交互防误触与无障碍完善（4 项）
+
+- [ ] **R2-5** `client/src/plugins/builtin/quick-memo/MemoApp.vue`: 为移动端左侧备忘录抽屉补充半透明点击即关闭遮罩、为删除操作增加确认防误删保护，并修复选中态下删除按钮 `text-muted-foreground` 与 `bg-primary` 对比度不足问题。
+- [ ] **R2-6** `client/src/plugins/builtin/clock-calendar/Widget.vue`: 消除 `2x2` 与 `4x2` 互切时重复拉取待办接口的冗余请求，并将“今日”角标与快捷添加按钮统一消费壁纸自适应 `bg-primary` / `text-primary-foreground` 语义色。
+- [ ] **R2-7** `client/src/style.css`: 清理已删除旧侧边栏遗留的 16 行 `--sidebar-*` 死变量及重复滚动条隐藏规则，并补充 `@media (prefers-reduced-motion: reduce)` 无障碍减动效规则。
+- [ ] **R2-8** `client/src/components/desktop/DesktopSearch.vue`: 移除无用 `containerInlineStyle` 死计算属性，并为搜索引擎下拉菜单补全 `aria-expanded`、`aria-haspopup="listbox"` 与 `Escape` 键关闭交互。
+
+### P2: 二轮组件瘦身、死状态清理与后端校验模块化（4 项）
+
+- [ ] **R2-9** `client/src/stores/plugins.ts` + `DesktopHome.vue` + `WidgetGrid.vue`: 清理已下线的死状态 `pluginStore.editMode` 及依赖它的不可达横幅与编辑态条件分支。
+- [ ] **R2-10** `client/src/plugins/builtin/notes/Widget.vue` + `ai/Widget.vue` + `clipboard/Widget.vue` + `openlist/Widget.vue` + `snippets/Widget.vue` + `reminders/Widget.vue`: 避免在非 `1x1` 尺寸互切时重复请求远端接口，并清理各插件中由 `WidgetGrid` 统一接管而不再可达的冗余 `1x1` 模板分支。
+- [ ] **R2-11** `client/src/components/desktop/WidgetConfigDialog.vue` + `client/src/components/desktop/WidgetGrid.vue`: 将约 200 行的桌面插件自定义配置弹窗抽离为独立子组件 `WidgetConfigDialog.vue`，大幅降低 `WidgetGrid.vue` 复杂度。
+- [ ] **R2-12** `server/src/services/settings-sanitizers.ts` + `server/src/routes/settings.ts`: 将壁纸、桌面布局、插件开关与搜索引擎等纯校验清洗函数抽离为独立模块 `settings-sanitizers.ts`，使 `settings.ts` 聚焦于路由编排。

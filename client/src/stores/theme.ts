@@ -30,10 +30,6 @@ export const useThemeStore = defineStore('theme', () => {
       const metas = document.querySelectorAll('meta[name="theme-color"]');
       metas.forEach((el) => el.setAttribute('content', dark ? '#0e1116' : '#f5f4f0'));
     } catch {}
-
-    try {
-      useWallpaperStore().syncAdaptiveCss();
-    } catch {}
   }
 
   function setMode(_m: ThemeMode) {

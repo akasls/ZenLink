@@ -328,16 +328,27 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     const pal = extractPaletteFromImage(imgEl);
     if (pal) {
       extractedPalette.value = pal;
-      syncAdaptiveCss();
     }
   }
 
-  watch([activePalette, isLightWallpaper, () => config.value.adaptiveColor], () => {
-    syncAdaptiveCss();
-    try {
-      useThemeStore().applyTheme();
-    } catch {}
-  }, { immediate: true });
+  function clearExtractedPalette() {
+    extractedPalette.value = null;
+  }
+
+  watch(activeImageUrl, () => {
+    extractedPalette.value = null;
+  });
+
+  watch(
+    [activePalette, isLightWallpaper, () => config.value.adaptiveColor],
+    () => {
+      syncAdaptiveCss();
+      try {
+        useThemeStore().applyTheme();
+      } catch {}
+    },
+    { immediate: true }
+  );
 
   function persistLocal() {
     try {
@@ -405,6 +416,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (config.value.rotationMode === 'interval') {
       const ms = Math.max(5, config.value.rotationIntervalMinutes) * 60_000;
       rotationTimer = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
         rotateWallpaper(false);
       }, ms);
     }
@@ -423,27 +435,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   function updateConfig(patch: Partial<WallpaperConfig>, syncRemote = true) {
-    const wallpaperChanged =
-      patch.mode !== undefined ||
-      patch.presetId !== undefined ||
-      patch.bingIndex !== undefined ||
-      patch.solidColor !== undefined ||
-      patch.customUrl !== undefined;
     const rotationChanged =
       patch.rotationMode !== undefined || patch.rotationIntervalMinutes !== undefined;
 
-    if (wallpaperChanged && patch.mode !== 'bing' && patch.mode !== 'custom_url' && patch.mode !== 'uploaded') {
-      extractedPalette.value = null;
-    }
     config.value = normalizeConfig({ ...config.value, ...patch });
     persistLocal();
 
-    if (wallpaperChanged) {
-      try {
-        useThemeStore().setMode(isLightWallpaper.value ? 'light' : 'dark');
-      } catch {}
-    }
-    syncAdaptiveCss();
     if (rotationChanged) {
       setupRotationTimer();
     }
@@ -454,7 +451,6 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (!raw || (typeof raw === 'string' && !raw.trim())) return;
     config.value = normalizeConfig(raw);
     persistLocal();
-    syncAdaptiveCss();
     setupRotationTimer();
   }
 
@@ -478,6 +474,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     isLightWallpaper,
     syncAdaptiveCss,
     applyImageAdaptivePalette,
+    clearExtractedPalette,
     fetchBingWallpapers,
     rotateWallpaper,
     initRotation,
