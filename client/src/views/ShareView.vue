@@ -2,6 +2,9 @@
 import { ref, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useSiteStore } from '@/stores/site';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useThemeStore } from '@/stores/theme';
+import WallpaperLayer from '@/components/desktop/WallpaperLayer.vue';
 import { shareApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -95,8 +98,12 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#f8f9fa] dark:bg-background text-foreground flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-primary/10">
-    <Card class="w-full max-w-3xl border-border shadow-sm">
+  <div
+    class="relative min-h-screen min-h-dvh text-foreground flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-primary/10 overflow-x-hidden"
+    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+  >
+    <WallpaperLayer />
+    <Card class="relative z-10 w-full max-w-3xl border-white/20 dark:border-white/15 bg-card/90 backdrop-blur-2xl shadow-2xl">
       <CardContent class="p-5 sm:p-7">
         <!-- 加载中 -->
         <div v-if="loading" class="py-16 flex flex-col items-center justify-center text-muted-foreground">

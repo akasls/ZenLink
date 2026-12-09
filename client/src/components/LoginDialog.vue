@@ -204,10 +204,10 @@ async function handlePasskeyLogin() {
             <span>{{ passkeyLoading ? '正在验证 Passkey...' : '使用 Passkey 登录' }}</span>
           </Button>
 
-          <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-            <span class="relative z-10 bg-background px-2 text-[0.6875rem] text-muted-foreground">
-              或使用其他方式登录
-            </span>
+          <div class="my-3 flex items-center gap-2.5">
+            <span class="h-px flex-1 bg-border/80" />
+            <span class="text-[0.6875rem] text-muted-foreground shrink-0">或使用其他方式登录</span>
+            <span class="h-px flex-1 bg-border/80" />
           </div>
 
           <div class="grid grid-cols-2 gap-2">
@@ -327,10 +327,10 @@ async function handlePasskeyLogin() {
           </div>
 
           <!-- 分割线 -->
-          <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-            <span class="relative z-10 bg-background px-2 text-[0.6875rem] text-muted-foreground">
-              或使用免密方式登录
-            </span>
+          <div class="my-3 flex items-center gap-2.5">
+            <span class="h-px flex-1 bg-border/80" />
+            <span class="text-[0.6875rem] text-muted-foreground shrink-0">或使用免密方式登录</span>
+            <span class="h-px flex-1 bg-border/80" />
           </div>
 
           <!-- 免密登录按钮组 -->

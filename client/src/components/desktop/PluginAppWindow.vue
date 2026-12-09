@@ -1,0 +1,810 @@
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import {
+  X,
+  Maximize2,
+  Minimize2,
+  Plus,
+  Upload,
+  Search,
+  PanelLeft,
+  Trash2,
+  MessageSquare,
+  FileText,
+  Settings,
+  FolderPlus,
+  LogOut,
+  StickyNote,
+  CloudSun,
+  Blocks,
+  Image as ImageIcon,
+  Folder,
+  Hash,
+  Bookmark,
+  HardDrive,
+  Bot,
+  Bell,
+  Shield,
+  KeyRound,
+  ScrollText,
+  Globe,
+  Clipboard,
+  FileCode2,
+  CheckCircle2,
+  Clock3,
+  Repeat,
+  ListTodo,
+  Terminal,
+  Sparkles,
+  Database,
+  SlidersHorizontal,
+} from 'lucide-vue-next';
+import { getAppPluginByViewId } from '@/plugins/registry';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useAuthStore } from '@/stores/auth';
+import { confirmBox } from '@/utils/confirm';
+import { toast } from '@/components/ui/sonner';
+
+const props = defineProps<{
+  activeView: string;
+  isLoggedIn: boolean;
+  selectedAdminTab: string;
+  notesData: {
+    notes: any[];
+    tags: any[];
+    categories: any[];
+    selectedTag: string | null;
+    selectedCategoryId: number | null;
+    selectedNoteId: number | null;
+  };
+  aiData: {
+    conversations: any[];
+    activeConversationId: string | null;
+  };
+  imgbedData: {
+    categories: Array<{ id: number; name: string; count: number }>;
+    total: number;
+    uncategorized: number;
+    selectedCategoryId: string | number;
+  };
+  reminderData: {
+    stats: Record<string, any>;
+    activeFilter: string;
+  };
+  clipboardData: {
+    total: number;
+    textCount: number;
+    imageCount: number;
+    fileCount: number;
+    activeType: 'all' | 'text' | 'image' | 'file';
+  };
+  driveData: {
+    drives: Array<{ id: string; mount_path: string; name: string }>;
+    activeMountPath: string;
+    canUpload?: boolean;
+  };
+  snippetData: {
+    categoryFilter: string;
+    categoryCounts: Record<string, number>;
+  };
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  selectAdminTab: [tab: string];
+  createNote: [];
+  selectNote: [note: any];
+  filterNoteCategory: [catId: number | null];
+  filterNoteTag: [tag: string | null];
+  searchNote: [q: string];
+  newAiChat: [];
+  selectAiChat: [id: string];
+  deleteAiChat: [id: string];
+  selectImgbedCategory: [cid: string | number];
+  uploadImgbed: [];
+  createImgbedCategory: [];
+  searchImgbed: [q: string];
+  selectReminderFilter: [f: string];
+  createReminder: [];
+  searchReminder: [q: string];
+  selectClipboardType: [t: 'all' | 'text' | 'image' | 'file'];
+  uploadClipboard: [];
+  searchClipboard: [q: string];
+  selectDriveMount: [mp: string];
+  driveUpload: [];
+  searchDrive: [q: string];
+  selectSnippetCategory: [c: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other'];
+  createSnippet: [];
+  searchSnippet: [q: string];
+}>();
+
+const wallpaperStore = useWallpaperStore();
+const authStore = useAuthStore();
+const useDarkSurface = computed(() => !wallpaperStore.isLightWallpaper);
+const maximized = ref(false);
+const mobileListOpen = ref(false);
+const sidebarSearch = ref('');
+
+// 天气采用全沉浸天空渐变窗口
+const isImmersiveApp = computed(() => props.activeView === 'weather');
+// 这些应用自带完整原生双栏，窗口外壳不再叠加左侧栏
+const isSelfSplitApp = computed(() =>
+  ['memo', 'weather', 'plugins', 'wallpapers'].includes(props.activeView)
+);
+// 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
+const hasWindowSidebar = computed(() => {
+  if (isSelfSplitApp.value) return false;
+  if (props.activeView === 'imgbed' && !props.isLoggedIn) return false;
+  return ['notes', 'ai', 'clipboard', 'reminders', 'snippets', 'openlist', 'imgbed', 'admin'].includes(
+    props.activeView
+  );
+});
+
+async function handleWindowLogout() {
+  try {
+    await confirmBox('确定要退出管理员登录吗？', '退出登录', {
+      confirmText: '退出',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
+  await authStore.logout();
+  toast.success('已退出登录');
+  emit('close');
+}
+
+function handleHeaderDblClick(e: MouseEvent) {
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button, input, a, select')) return;
+  maximized.value = !maximized.value;
+}
+
+watch(
+  () => props.activeView,
+  () => {
+    sidebarSearch.value = '';
+    mobileListOpen.value = false;
+  }
+);
+
+watch(sidebarSearch, (q) => {
+  if (props.activeView === 'notes') emit('searchNote', q);
+  else if (props.activeView === 'reminders') emit('searchReminder', q);
+  else if (props.activeView === 'snippets') emit('searchSnippet', q);
+  else if (props.activeView === 'openlist') emit('searchDrive', q);
+  else if (props.activeView === 'imgbed') emit('searchImgbed', q);
+});
+
+const filteredAiConversations = computed(() => {
+  const q = sidebarSearch.value.trim().toLowerCase();
+  if (!q) return props.aiData.conversations;
+  return props.aiData.conversations.filter((c) => String(c.title || '新对话').toLowerCase().includes(q));
+});
+
+const activePlugin = computed(() => getAppPluginByViewId(props.activeView));
+
+const windowTitle = computed(() => {
+  if (props.activeView === 'admin') return '系统设置';
+  if (props.activeView === 'memo') return '备忘录';
+  if (props.activeView === 'weather') return '天气';
+  if (props.activeView === 'plugins') return '插件中心';
+  if (props.activeView === 'wallpapers') return '壁纸中心';
+  return activePlugin.value?.name || '应用';
+});
+
+const windowIcon = computed(() => {
+  if (activePlugin.value?.icon) return activePlugin.value.icon;
+  if (props.activeView === 'memo') return StickyNote;
+  if (props.activeView === 'weather') return CloudSun;
+  if (props.activeView === 'plugins') return Blocks;
+  if (props.activeView === 'wallpapers') return ImageIcon;
+  return Settings;
+});
+
+const windowIconBg = computed(() => {
+  if (activePlugin.value?.iconBg) return activePlugin.value.iconBg;
+  if (props.activeView === 'memo') return 'linear-gradient(155deg, #fbbf24 0%, #f59e0b 100%)';
+  if (props.activeView === 'weather') return 'linear-gradient(155deg, #38bdf8 0%, #2563eb 100%)';
+  if (props.activeView === 'plugins') return 'linear-gradient(155deg, #6366f1 0%, #4338ca 100%)';
+  if (props.activeView === 'wallpapers') return 'linear-gradient(155deg, #ec4899 0%, #9333ea 100%)';
+  return 'linear-gradient(155deg, #94a3b8 0%, #475569 100%)';
+});
+
+const ADMIN_TABS = [
+  { id: 'bookmarks', label: '书签导航', icon: Bookmark },
+  { id: 'notes', label: '笔记设置', icon: FileText },
+  { id: 'imgbed', label: '图床配置', icon: ImageIcon },
+  { id: 'drive', label: '网盘挂载', icon: HardDrive },
+  { id: 'ai', label: 'AI 模型', icon: Bot },
+  { id: 'notify', label: '通知推送', icon: Bell },
+  { id: 'site', label: '常规外观', icon: Globe },
+  { id: 'security', label: '账号安全', icon: Shield },
+  { id: 'api', label: '开放 API', icon: KeyRound },
+  { id: 'logs', label: '系统日志', icon: ScrollText },
+];
+
+const REMINDER_FILTERS = [
+  { id: 'upcoming', label: '即将到期', icon: Clock3 },
+  { id: 'todo', label: '全部待办', icon: ListTodo },
+  { id: 'subscription', label: '订阅续费', icon: Repeat },
+  { id: 'completed', label: '已完成', icon: CheckCircle2 },
+];
+
+const CLIPBOARD_TYPES: Array<{ id: 'all' | 'text' | 'image' | 'file'; label: string; icon: any }> = [
+  { id: 'all', label: '全部内容', icon: Clipboard },
+  { id: 'text', label: '文本片段', icon: FileText },
+  { id: 'image', label: '图片记录', icon: ImageIcon },
+  { id: 'file', label: '文件传输', icon: Folder },
+];
+
+const SNIPPET_CATS: Array<{
+  id: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other';
+  label: string;
+  icon: any;
+}> = [
+  { id: 'all', label: '全部片段', icon: FileCode2 },
+  { id: 'command', label: '终端命令', icon: Terminal },
+  { id: 'code', label: '代码模板', icon: FileCode2 },
+  { id: 'prompt', label: 'AI Prompt', icon: Sparkles },
+  { id: 'sql', label: 'SQL 查询', icon: Database },
+  { id: 'config', label: '配置文件', icon: SlidersHorizontal },
+];
+
+function clipboardCount(id: 'all' | 'text' | 'image' | 'file'): number {
+  if (id === 'all') return props.clipboardData.total || 0;
+  if (id === 'text') return props.clipboardData.textCount || 0;
+  if (id === 'image') return props.clipboardData.imageCount || 0;
+  return props.clipboardData.fileCount || 0;
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') {
+    if (mobileListOpen.value) {
+      mobileListOpen.value = false;
+      return;
+    }
+    if (!document.querySelector('[role="dialog"]')) {
+      emit('close');
+    }
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+</script>
+
+<template>
+  <div
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-2 sm:p-5"
+    @mousedown.self="emit('close')"
+  >
+    <div
+      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden transition-[width,height,max-width,border-radius] duration-200"
+      :class="[
+        useDarkSurface && !isImmersiveApp ? 'dark' : '',
+        maximized
+          ? 'w-full h-full rounded-xl'
+          : isImmersiveApp
+            ? 'w-full max-w-[60rem] h-[84vh] max-h-[84dvh] rounded-2xl'
+            : activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
+              ? 'w-full max-w-[64rem] h-[84vh] max-h-[84dvh] rounded-2xl'
+              : 'w-full max-w-[78rem] h-[88vh] max-h-[88dvh] rounded-2xl',
+      ]"
+    >
+      <!-- Immersive App Floating Top-Right Controls (Weather) -->
+      <div
+        v-if="isImmersiveApp"
+        class="absolute top-3.5 right-4 z-30 flex items-center gap-2 select-none"
+      >
+        <button
+          type="button"
+          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer"
+          :title="maximized ? '还原窗口' : '全屏展开'"
+          @click="maximized = !maximized"
+        >
+          <Minimize2 v-if="maximized" class="size-3.5" />
+          <Maximize2 v-else class="size-3.5" />
+        </button>
+        <button
+          type="button"
+          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer"
+          title="关闭窗口 (ESC)"
+          @click="emit('close')"
+        >
+          <X class="size-3.5" />
+        </button>
+      </div>
+
+      <!-- Ultra-Clean Native App Header (Left: Icon + Title ONLY; Right: Maximize + Close ONLY) -->
+      <header
+        v-else
+        class="h-12 px-4 sm:px-5 border-b backdrop-blur-xl flex items-center justify-between gap-3 shrink-0 select-none"
+        :style="{
+          backgroundColor: 'var(--zen-window-header)',
+          borderColor: 'var(--zen-glass-border)',
+        }"
+        @dblclick="handleHeaderDblClick"
+      >
+        <!-- Left: Pure App Icon + App Name -->
+        <div class="flex items-center gap-2.5 min-w-0 shrink-0">
+          <button
+            v-if="hasWindowSidebar"
+            type="button"
+            class="md:hidden size-7 rounded-lg hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            title="展开导航栏"
+            @click="mobileListOpen = !mobileListOpen"
+          >
+            <PanelLeft class="size-4" />
+          </button>
+
+          <span
+            class="zen-os-squircle size-7 rounded-[9px] flex items-center justify-center text-white shrink-0"
+            :style="{ background: windowIconBg }"
+          >
+            <component :is="windowIcon" class="size-4 stroke-[2]" />
+          </span>
+          <span class="text-sm sm:text-[15px] font-semibold text-foreground truncate">
+            {{ windowTitle }}
+          </span>
+        </div>
+
+        <!-- Right: Maximize + Close Circular Controls ONLY -->
+        <div class="flex items-center gap-2 shrink-0">
+          <button
+            v-if="activeView === 'admin' && isLoggedIn"
+            type="button"
+            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-colors cursor-pointer"
+            title="退出登录"
+            @click="handleWindowLogout"
+          >
+            <LogOut class="size-3.5" />
+          </button>
+
+          <button
+            type="button"
+            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            :title="maximized ? '还原窗口' : '全屏展开'"
+            @click="maximized = !maximized"
+          >
+            <Minimize2 v-if="maximized" class="size-3.5" />
+            <Maximize2 v-else class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-colors cursor-pointer"
+            title="关闭并返回主页 (ESC)"
+            @click="emit('close')"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+      </header>
+
+      <!-- Window Body: Unified Left Native Navigation Sidebar + Right Content Stage -->
+      <div class="relative flex-1 min-h-0 flex overflow-hidden">
+        <aside
+          v-if="hasWindowSidebar"
+          class="w-52 sm:w-56 border-r flex-col shrink-0 overflow-hidden z-20 transition-all"
+          :class="mobileListOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
+          :style="{
+            backgroundColor: 'var(--zen-window-header)',
+            borderColor: 'var(--zen-glass-border)',
+          }"
+        >
+          <!-- 1. 在线笔记：左边放分类 + 标签（清晰分区），右边显示笔记列表与编辑器！ -->
+          <template v-if="activeView === 'notes'">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索笔记..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-opacity"
+                title="新建笔记"
+                @click="emit('createNote'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-4">
+              <!-- 分类目录 -->
+              <div class="space-y-0.5">
+                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                  笔记本分类
+                </div>
+                <button
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                  :class="
+                    notesData.selectedCategoryId === null && !notesData.selectedTag
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                  "
+                  @click="emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
+                >
+                  <span class="flex items-center gap-2 min-w-0">
+                    <FileText class="size-3.5 shrink-0 opacity-85" />
+                    <span class="truncate">全部笔记</span>
+                  </span>
+                  <span class="text-[10px] font-mono opacity-80">{{ notesData.notes.length }}</span>
+                </button>
+
+                <button
+                  v-for="cat in notesData.categories"
+                  :key="cat.id"
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                  :class="
+                    notesData.selectedCategoryId === cat.id
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                  "
+                  @click="emit('filterNoteCategory', cat.id); mobileListOpen = false"
+                >
+                  <span class="flex items-center gap-2 min-w-0">
+                    <Folder class="size-3.5 shrink-0 opacity-85" />
+                    <span class="truncate">{{ cat.name }}</span>
+                  </span>
+                  <span v-if="(cat.count ?? cat.note_count) != null" class="text-[10px] font-mono opacity-80">
+                    {{ cat.count ?? cat.note_count }}
+                  </span>
+                </button>
+              </div>
+
+              <!-- 标签目录 -->
+              <div v-if="notesData.tags.length > 0" class="space-y-0.5">
+                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                  常用标签
+                </div>
+                <button
+                  v-for="t in notesData.tags"
+                  :key="t.name || t"
+                  type="button"
+                  class="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                  :class="
+                    notesData.selectedTag === (t.name || t)
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      : 'text-foreground/80 hover:bg-foreground/[0.06]'
+                  "
+                  @click="emit('filterNoteTag', t.name || t); mobileListOpen = false"
+                >
+                  <span class="flex items-center gap-2 min-w-0">
+                    <Hash class="size-3 shrink-0 opacity-75" />
+                    <span class="truncate">{{ t.name || t }}</span>
+                  </span>
+                  <span v-if="t.count != null" class="text-[10px] font-mono opacity-75">{{ t.count }}</span>
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <!-- 2. AI 助手：左侧搜索 + 新建对话 + 会话列表 -->
+          <template v-else-if="activeView === 'ai'">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索对话..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-opacity"
+                title="开启新对话"
+                @click="emit('newAiChat'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <div
+                v-for="c in filteredAiConversations"
+                :key="c.id"
+                class="group flex items-center justify-between gap-1.5 px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
+                :class="aiData.activeConversationId === c.id ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+                @click="emit('selectAiChat', c.id); mobileListOpen = false"
+              >
+                <div class="flex items-center gap-2 min-w-0">
+                  <MessageSquare class="size-3.5 shrink-0 opacity-80" />
+                  <span class="truncate">{{ c.title || '新对话' }}</span>
+                </div>
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer"
+                  title="删除对话"
+                  @click.stop="emit('deleteAiChat', c.id)"
+                >
+                  <Trash2 class="size-3" />
+                </button>
+              </div>
+              <div v-if="filteredAiConversations.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+                暂无历史对话
+              </div>
+            </div>
+          </template>
+
+          <!-- 3. 云剪贴板：左侧简洁类型过滤（顶栏彻底清零！） -->
+          <template v-else-if="activeView === 'clipboard'">
+            <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+              <button
+                v-for="t in CLIPBOARD_TYPES"
+                :key="t.id"
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  clipboardData.activeType === t.id
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectClipboardType', t.id); mobileListOpen = false"
+              >
+                <span class="flex items-center gap-2">
+                  <component :is="t.icon" class="size-3.5 opacity-85" />
+                  <span>{{ t.label }}</span>
+                </span>
+                <span class="text-[10px] font-mono opacity-80">{{ clipboardCount(t.id) }}</span>
+              </button>
+            </div>
+            <div class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
+                @click="emit('uploadClipboard'); mobileListOpen = false"
+              >
+                <Upload class="size-3.5" />
+                <span>上传图片 / 文件</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 4. 待办提醒：左侧视图导航 + 新建 -->
+          <template v-else-if="activeView === 'reminders'">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索待办..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                title="新建待办"
+                @click="emit('createReminder'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <button
+                v-for="f in REMINDER_FILTERS"
+                :key="f.id"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  reminderData.activeFilter === f.id
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectReminderFilter', f.id); mobileListOpen = false"
+              >
+                <component :is="f.icon" class="size-3.5 opacity-85" />
+                <span>{{ f.label }}</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 5. 代码片段：左侧分类导航 + 新建 -->
+          <template v-else-if="activeView === 'snippets'">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索片段..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                title="新建片段"
+                @click="emit('createSnippet'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <button
+                v-for="c in SNIPPET_CATS"
+                :key="c.id"
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  snippetData.categoryFilter === c.id
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectSnippetCategory', c.id); mobileListOpen = false"
+              >
+                <span class="flex items-center gap-2">
+                  <component :is="c.icon" class="size-3.5 opacity-85" />
+                  <span>{{ c.label }}</span>
+                </span>
+                <span v-if="snippetData.categoryCounts?.[c.id] != null" class="text-[10px] font-mono opacity-80">
+                  {{ snippetData.categoryCounts[c.id] }}
+                </span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 6. 云盘文件：左侧挂载点列表 + 上传 -->
+          <template v-else-if="activeView === 'openlist'">
+            <div class="p-3 shrink-0">
+              <div class="relative">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索当前目录..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                />
+              </div>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  !driveData.activeMountPath || driveData.activeMountPath === '/'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectDriveMount', '/'); mobileListOpen = false"
+              >
+                <HardDrive class="size-3.5 opacity-85" />
+                <span>全部挂载根目录</span>
+              </button>
+              <button
+                v-for="d in driveData.drives"
+                :key="d.id"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  driveData.activeMountPath === d.mount_path
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectDriveMount', d.mount_path); mobileListOpen = false"
+              >
+                <Folder class="size-3.5 opacity-85" />
+                <span class="truncate">{{ d.name }}</span>
+              </button>
+            </div>
+            <div v-if="driveData.canUpload" class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
+                @click="emit('driveUpload'); mobileListOpen = false"
+              >
+                <Upload class="size-3.5" />
+                <span>上传文件</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 7. 图床管理：左侧相册分类 + 上传 -->
+          <template v-else-if="activeView === 'imgbed'">
+            <div class="p-3 flex items-center gap-1.5 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索图片..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-foreground/[0.07] hover:bg-foreground/15 text-foreground flex items-center justify-center shrink-0 cursor-pointer"
+                title="新建相册分类"
+                @click="emit('createImgbedCategory'); mobileListOpen = false"
+              >
+                <FolderPlus class="size-3.5" />
+              </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <button
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  imgbedData.selectedCategoryId === 'all'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectImgbedCategory', 'all'); mobileListOpen = false"
+              >
+                <span class="flex items-center gap-2">
+                  <ImageIcon class="size-3.5 opacity-85" />
+                  <span>全部图片</span>
+                </span>
+                <span class="text-[10px] font-mono opacity-80">{{ imgbedData.total }}</span>
+              </button>
+              <button
+                v-for="cat in imgbedData.categories"
+                :key="cat.id"
+                type="button"
+                class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  String(imgbedData.selectedCategoryId) === String(cat.id)
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectImgbedCategory', cat.id); mobileListOpen = false"
+              >
+                <span class="flex items-center gap-2 min-w-0">
+                  <Folder class="size-3.5 shrink-0 opacity-85" />
+                  <span class="truncate">{{ cat.name }}</span>
+                </span>
+                <span class="text-[10px] font-mono opacity-80">{{ cat.count }}</span>
+              </button>
+            </div>
+            <div class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
+                @click="emit('uploadImgbed'); mobileListOpen = false"
+              >
+                <Upload class="size-3.5" />
+                <span>上传图片</span>
+              </button>
+            </div>
+          </template>
+
+          <!-- 8. 系统设置：原生 macOS 设置左侧菜单 -->
+          <template v-else-if="activeView === 'admin'">
+            <nav class="flex-1 overflow-y-auto p-2.5 space-y-0.5">
+              <button
+                v-for="tab in ADMIN_TABS"
+                :key="tab.id"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  selectedAdminTab === tab.id
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="emit('selectAdminTab', tab.id); mobileListOpen = false"
+              >
+                <component :is="tab.icon" class="size-3.5 opacity-85 shrink-0" />
+                <span class="truncate">{{ tab.label }}</span>
+              </button>
+            </nav>
+          </template>
+        </aside>
+
+        <!-- Active Plugin App Body -->
+        <div class="zen-plugin-stage flex-1 min-w-0 min-h-0 overflow-y-auto flex flex-col">
+          <slot />
+        </div>
+      </div>
+    </div>
+  </div>
+</template>

@@ -2,8 +2,9 @@
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
 import { bookmarkApi, noteApi, remindersApi, clipboardApi, searchApi, type GlobalSearchResult } from '@/api';
 import { useAuthStore } from '@/stores/auth';
-import { useThemeStore } from '@/stores/theme';
 import { useSiteStore } from '@/stores/site';
+import { usePluginStore } from '@/stores/plugins';
+import { useWallpaperStore } from '@/stores/wallpaper';
 import { toast } from '@/components/ui/sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import {
@@ -13,8 +14,6 @@ import {
   Bell,
   Clipboard,
   Sparkles,
-  Sun,
-  Moon,
   Settings,
   Image as ImageIcon,
   Plus,
@@ -24,14 +23,20 @@ import {
   Loader2,
   Zap,
   Repeat,
+  Blocks,
+  Shuffle,
+  EyeOff,
+  SlidersHorizontal,
 } from 'lucide-vue-next';
 
 interface CommandItem {
   id: string;
-  group: 'quick_create' | 'actions' | 'bookmarks' | 'notes' | 'reminders' | 'clipboard' | 'imgbed';
+  group: 'quick_create' | 'apps' | 'actions' | 'bookmarks' | 'notes' | 'reminders' | 'clipboard' | 'imgbed';
   title: string;
   subtitle?: string;
   badge?: string;
+  icon?: any;
+  iconBg?: string;
   run: () => void | Promise<void>;
 }
 
@@ -50,16 +55,20 @@ const emit = defineEmits<{
   navigate: [view: 'home' | 'ai' | 'notes' | 'snippets' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'admin'];
   openNote: [note: any];
   openAddBookmark: [];
+  openWallpaperStudio: [];
+  openPluginStore: [];
   created: [module: 'bookmarks' | 'notes' | 'reminders' | 'clipboard'];
 }>();
 
 const authStore = useAuthStore();
-const themeStore = useThemeStore();
 const siteStore = useSiteStore();
+const pluginStore = usePluginStore();
+const wallpaperStore = useWallpaperStore();
 
 const query = ref('');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
+const listRef = ref<HTMLElement | null>(null);
 const executing = ref(false);
 const searching = ref(false);
 
@@ -209,131 +218,107 @@ function close() {
 }
 
 const quickActions = computed<CommandItem[]>(() => {
-  const list: CommandItem[] = [
-    {
-      id: 'act-theme',
-      group: 'actions',
-      title: themeStore.isDark ? '切换为日间浅色主题' : '切换为夜间深色主题',
-      subtitle: '外观主题切换',
+  const list: CommandItem[] = [];
+
+  // 已启用插件应用（带多彩 iOS 图标，与桌面/窗口标题栏保持浑然一体）
+  for (const p of pluginStore.enabledAppPlugins) {
+    const app = p.capabilities.app;
+    if (!app) continue;
+    if (app.requiresAuth && !authStore.isLoggedIn) {
+      if (!app.canGuestAccess || !app.canGuestAccess(siteStore)) continue;
+    }
+    list.push({
+      id: `app-${p.id}`,
+      group: 'apps',
+      title: p.name,
+      subtitle: p.description,
+      badge: app.shortcut ? `⌘${app.shortcut}` : app.viewId === 'admin' ? '⌘,' : '应用',
+      icon: p.icon,
+      iconBg: p.iconBg || p.accentColor,
       run: () => {
-        themeStore.toggle();
+        emit('navigate', app.viewId as any);
+        close();
+      },
+    });
+  }
+
+  // OS 系统指令
+  list.push(
+    {
+      id: 'act-plugins',
+      group: 'actions',
+      title: '插件中心',
+      subtitle: '自由开关插件并添加桌面组件',
+      badge: 'OS',
+      run: () => {
+        close();
+        emit('openPluginStore');
+      },
+    },
+    {
+      id: 'act-wallpaper',
+      group: 'actions',
+      title: '壁纸中心',
+      subtitle: 'Bing 每日壁纸、轮换策略、自适应配色与时钟搜索样式',
+      badge: 'OS',
+      run: () => {
+        close();
+        emit('openWallpaperStudio');
+      },
+    },
+    {
+      id: 'act-rotate-wp',
+      group: 'actions',
+      title: '随机切换下一张壁纸',
+      subtitle: '立即从壁纸库轮换并重新自适应配色',
+      run: () => {
+        wallpaperStore.rotateWallpaper(false);
+        toast.success('已切换壁纸');
+        close();
+      },
+    },
+    {
+      id: 'act-clean',
+      group: 'actions',
+      title: wallpaperStore.cleanMode ? '退出纯净壁纸模式' : '开启纯净壁纸模式',
+      subtitle: '仅保留时钟与壁纸画布',
+      run: () => {
+        wallpaperStore.toggleCleanMode();
+        close();
+      },
+    },
+    {
+      id: 'act-edit-layout',
+      group: 'actions',
+      title: pluginStore.editMode ? '完成桌面排版' : '进入桌面排版模式',
+      subtitle: '自由拖拽排序或右下角缩放组件',
+      run: () => {
+        pluginStore.editMode = !pluginStore.editMode;
         close();
       },
     },
     {
       id: 'act-home',
       group: 'actions',
-      title: '前往网址导航',
+      title: '返回桌面主页',
       subtitle: '快捷键 ⌘1 / Ctrl+1',
+      badge: '⌘1',
       run: () => {
         emit('navigate', 'home');
         close();
       },
-    },
-  ];
+    }
+  );
+
   if (authStore.isLoggedIn) {
     list.push({
       id: 'act-add-bm',
       group: 'actions',
       title: '新建书签',
-      subtitle: '快速收藏网址到导航',
+      subtitle: '快速收藏网址到第 2 页导航',
       run: () => {
         close();
         emit('openAddBookmark');
-      },
-    });
-    if (siteStore.enableAi) {
-      list.push({
-        id: 'act-ai',
-        group: 'actions',
-        title: '前往 AI 对话',
-        subtitle: '快捷键 ⌘2 / Ctrl+2',
-        run: () => {
-          emit('navigate', 'ai');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableNotes) {
-      list.push({
-        id: 'act-notes',
-        group: 'actions',
-        title: '前往我的笔记',
-        subtitle: '快捷键 ⌘3 / Ctrl+3',
-        run: () => {
-          emit('navigate', 'notes');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableImgbed) {
-      list.push({
-        id: 'act-imgbed',
-        group: 'actions',
-        title: '前往我的图床',
-        subtitle: '快捷键 ⌘4 / Ctrl+4',
-        run: () => {
-          emit('navigate', 'imgbed');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableOpenlist) {
-      list.push({
-        id: 'act-openlist',
-        group: 'actions',
-        title: '前往我的网盘（多云盘挂载）',
-        subtitle: '快捷键 ⌘7 / Ctrl+7',
-        run: () => {
-          emit('navigate', 'openlist');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableSnippets) {
-      list.push({
-        id: 'act-snippets',
-        group: 'actions',
-        title: '前往代码片段库',
-        subtitle: '快捷键 ⌘8 / Ctrl+8 · 支持 {{变量}} 与 Nexterm 脚本源',
-        run: () => {
-          emit('navigate', 'snippets');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableReminders) {
-      list.push({
-        id: 'act-reminders',
-        group: 'actions',
-        title: '前往待办提醒',
-        subtitle: '快捷键 ⌘5 / Ctrl+5',
-        run: () => {
-          emit('navigate', 'reminders');
-          close();
-        },
-      });
-    }
-    if (siteStore.enableClipboard) {
-      list.push({
-        id: 'act-clipboard',
-        group: 'actions',
-        title: '前往闪传',
-        subtitle: '快捷键 ⌘6 / Ctrl+6',
-        run: () => {
-          emit('navigate', 'clipboard');
-          close();
-        },
-      });
-    }
-    list.push({
-      id: 'act-admin',
-      group: 'actions',
-      title: '前往系统设置',
-      subtitle: '快捷键 ⌘, / Ctrl+,',
-      run: () => {
-        emit('navigate', 'admin');
-        close();
       },
     });
   }
@@ -591,6 +576,13 @@ watch(results, () => {
   activeIndex.value = 0;
 });
 
+watch(activeIndex, () => {
+  nextTick(() => {
+    const el = listRef.value?.querySelector(`[data-cmd-idx="${activeIndex.value}"]`) as HTMLElement | null;
+    el?.scrollIntoView({ block: 'nearest' });
+  });
+});
+
 function handleKeydown(e: KeyboardEvent) {
   if (e.key === 'ArrowDown') {
     e.preventDefault();
@@ -618,18 +610,21 @@ function handleKeydown(e: KeyboardEvent) {
         <DialogDescription>跨模块搜索书签、笔记、待办、闪传与快捷操作</DialogDescription>
       </DialogHeader>
 
-      <div class="flex items-center border-b border-border px-3.5 h-12 gap-2.5">
+      <div
+        class="flex items-center border-b px-4 h-[3.25rem] gap-3"
+        :style="{ borderColor: 'var(--zen-glass-border)' }"
+      >
         <Loader2 v-if="executing || searching" class="h-4 w-4 text-primary animate-spin shrink-0" />
         <Search v-else class="h-4 w-4 text-muted-foreground shrink-0" />
         <input
           ref="inputRef"
           v-model="query"
           type="text"
-          placeholder="搜索全站正文，或输入 todo / clip / note / bm 快速新建..."
+          placeholder="Spotlight：启动应用、搜索全站，或 todo / clip / note / bm 快捷新建..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
-        <kbd class="hidden sm:inline-flex h-5 items-center rounded border border-border bg-muted px-1.5 font-mono text-[0.625rem] text-muted-foreground">
+        <kbd class="hidden sm:inline-flex h-5 items-center rounded-md border border-border/70 bg-foreground/[0.05] px-1.5 font-mono text-[0.625rem] text-muted-foreground">
           ESC
         </kbd>
       </div>
@@ -637,7 +632,8 @@ function handleKeydown(e: KeyboardEvent) {
       <!-- 快捷新建指令提示条（点击自动填充前缀） -->
       <div
         v-if="quickPrefixHints.length > 0 && !query.trim()"
-        class="flex items-center gap-1.5 px-3 py-1.5 border-b border-border/70 bg-muted/25 overflow-x-auto scrollbar-none"
+        class="flex items-center gap-1.5 px-3.5 py-2 border-b overflow-x-auto scrollbar-none"
+        :style="{ borderColor: 'var(--zen-glass-border)', backgroundColor: 'var(--zen-window-card)' }"
       >
         <span class="text-[0.625rem] text-muted-foreground shrink-0 inline-flex items-center gap-1">
           <Zap class="h-3 w-3 text-primary" />
@@ -647,7 +643,7 @@ function handleKeydown(e: KeyboardEvent) {
           v-for="hint in quickPrefixHints"
           :key="hint.prefix"
           type="button"
-          class="shrink-0 rounded-md border border-border/80 bg-background hover:bg-accent hover:text-accent-foreground px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-colors cursor-pointer"
+          class="shrink-0 rounded-md border border-border/70 bg-foreground/[0.04] hover:bg-foreground/10 px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-colors cursor-pointer"
           :title="`示例：${hint.example}`"
           @click="applyPrefix(hint.prefix)"
         >
@@ -655,7 +651,7 @@ function handleKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <div class="max-h-[60vh] overflow-y-auto p-1.5 scrollbar-none">
+      <div ref="listRef" class="max-h-[58vh] overflow-y-auto p-1.5 scrollbar-none">
         <div v-if="results.length === 0" class="py-10 text-center text-xs text-muted-foreground">
           未找到匹配结果
         </div>
@@ -663,27 +659,36 @@ function handleKeydown(e: KeyboardEvent) {
         <button
           v-for="(item, idx) in results"
           :key="item.id"
+          :data-cmd-idx="idx"
           type="button"
-          class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer"
+          class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer"
           :class="[
-            idx === activeIndex ? 'bg-accent text-accent-foreground' : 'text-foreground hover:bg-accent/50',
+            idx === activeIndex ? 'bg-foreground/10 text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
             item.group === 'quick_create' ? 'border border-primary/30 bg-primary/5 mb-1' : '',
           ]"
           @mouseenter="activeIndex = idx"
           @click="item.run()"
         >
           <div class="flex items-center gap-2.5 min-w-0">
-            <Repeat v-if="item.id === 'quick-sub'" class="h-4 w-4 text-primary shrink-0" />
+            <span
+              v-if="item.icon && item.iconBg"
+              class="zen-os-squircle size-7 rounded-[8px] flex items-center justify-center text-white shrink-0"
+              :style="{ background: item.iconBg }"
+            >
+              <component :is="item.icon" class="size-3.5 stroke-[2]" />
+            </span>
+            <Repeat v-else-if="item.id === 'quick-sub'" class="h-4 w-4 text-primary shrink-0" />
             <Zap v-else-if="item.group === 'quick_create'" class="h-4 w-4 text-primary shrink-0" />
             <Bookmark v-else-if="item.group === 'bookmarks'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <ImageIcon v-else-if="item.group === 'imgbed'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Sun v-else-if="item.id === 'act-theme' && themeStore.isDark" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Moon v-else-if="item.id === 'act-theme'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <ImageIcon v-else-if="item.group === 'imgbed' || item.id === 'act-wallpaper'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <Blocks v-else-if="item.id === 'act-plugins'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <Shuffle v-else-if="item.id === 'act-rotate-wp'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <EyeOff v-else-if="item.id === 'act-clean'" class="h-4 w-4 text-muted-foreground shrink-0" />
+            <SlidersHorizontal v-else-if="item.id === 'act-edit-layout'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Plus v-else-if="item.id === 'act-add-bm'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <ImageIcon v-else-if="item.id === 'act-imgbed'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Settings v-else-if="item.id === 'act-admin'" class="h-4 w-4 text-muted-foreground shrink-0" />
             <Sparkles v-else class="h-4 w-4 text-muted-foreground shrink-0" />
 
@@ -696,8 +701,8 @@ function handleKeydown(e: KeyboardEvent) {
           <div class="flex items-center gap-1.5 shrink-0">
             <span
               v-if="item.badge"
-              class="text-[0.625rem] px-1.5 py-0.5 rounded"
-              :class="item.group === 'quick_create' ? 'bg-primary text-primary-foreground font-medium' : 'bg-muted text-muted-foreground'"
+              class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-md"
+              :class="item.group === 'quick_create' ? 'bg-primary text-primary-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground'"
             >
               {{ item.badge }}
             </span>
@@ -708,9 +713,12 @@ function handleKeydown(e: KeyboardEvent) {
         </button>
       </div>
 
-      <div class="border-t border-border px-3 py-1.5 flex items-center justify-between text-[0.6875rem] text-muted-foreground bg-muted/20">
-        <span>↑↓ 选择 · Enter 执行 · 支持 todo / clip / note / bm 快捷新建</span>
-        <span>{{ searching ? '正在检索全站...' : '按需全文检索就绪' }}</span>
+      <div
+        class="border-t px-3.5 py-2 flex items-center justify-between text-[0.6875rem] text-muted-foreground"
+        :style="{ borderColor: 'var(--zen-glass-border)', backgroundColor: 'var(--zen-window-card)' }"
+      >
+        <span>↑↓ 选择 · Enter 执行 · ESC 关闭</span>
+        <span>{{ searching ? '正在检索全站...' : 'ZenOS Spotlight 就绪' }}</span>
       </div>
     </DialogContent>
   </Dialog>

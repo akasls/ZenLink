@@ -506,6 +506,15 @@ export const aiApi = {
 
 // ==================== Site Settings API ====================
 
+export interface BingWallpaperItem {
+  index: number;
+  title: string;
+  copyright: string;
+  date: string;
+  imageUrl: string;
+  thumbUrl: string;
+}
+
 export const settingsApi = {
   get() {
     return api.get('/settings');
@@ -513,7 +522,70 @@ export const settingsApi = {
   save(data: Record<string, any>) {
     return api.post('/settings', data);
   },
+  uploadWallpaper(file: File) {
+    const form = new FormData();
+    form.append('file', file);
+    return api.post<{ success: boolean; url: string; mime: string; size: number }>('/settings/wallpaper/upload', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 30000,
+    });
+  },
+  getBingWallpapers() {
+    return api.get<{ items: BingWallpaperItem[] }>('/settings/wallpapers/bing', { timeout: 12000 });
+  },
+  getWeather(city?: string) {
+    return api.get<WeatherData>('/settings/weather', {
+      params: city ? { city } : undefined,
+      timeout: 15000,
+    });
+  },
 };
+
+export interface WeatherData {
+  city: string;
+  region: string;
+  updatedAt: string;
+  current: {
+    temp: number;
+    feelsLike: number;
+    humidity: number;
+    pressure: number;
+    precipitation: number;
+    windSpeed: number;
+    windDir: string;
+    windScale: string;
+    code: number;
+    text: string;
+    icon: string;
+    isDay: boolean;
+    tempMax: number;
+    tempMin: number;
+    sunrise: string;
+    sunset: string;
+    aqi: number;
+    aqiLevel: string;
+    advice: string;
+  };
+  hourly: Array<{
+    time: string;
+    temp: number;
+    code: number;
+    text: string;
+    icon: string;
+    precipProb: number;
+    windSpeed: number;
+  }>;
+  daily: Array<{
+    date: string;
+    label: string;
+    code: number;
+    text: string;
+    icon: string;
+    tempMax: number;
+    tempMin: number;
+    precipProb: number;
+  }>;
+}
 
 // ==================== Storage (Cloudflare R2) API ====================
 

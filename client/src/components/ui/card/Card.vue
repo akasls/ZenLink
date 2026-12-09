@@ -11,7 +11,7 @@ const props = defineProps<{
   <div
     :class="
       cn(
-        'rounded-xl border border-border/80 bg-card text-card-foreground shadow-xs',
+        'rounded-2xl border border-border/75 bg-card/90 backdrop-blur-md text-card-foreground shadow-sm',
         props.class
       )
     "

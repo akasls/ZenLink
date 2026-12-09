@@ -879,7 +879,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground relative"
+    class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground relative"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
@@ -888,7 +888,7 @@ onUnmounted(() => {
     <!-- 拖拽上传遮罩（管理员或开放访客上传的网盘可用） -->
     <div
       v-if="isDragging && canUpload"
-      class="fixed inset-0 z-50 bg-background/80 backdrop-blur-xs flex items-center justify-center pointer-events-none"
+      class="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm flex items-center justify-center pointer-events-none"
     >
       <div class="rounded-2xl border-2 border-dashed border-primary bg-card px-10 py-8 text-center space-y-2 shadow-lg">
         <Upload class="size-8 mx-auto text-primary" />
@@ -897,23 +897,22 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 顶部工具栏（极简单行：左侧面包屑 + 右侧纯图标按钮，背景与全站统一） -->
+    <!-- 顶部工具栏（极简单行：左侧面包屑 + 右侧分组纯图标按钮，背景与全站统一） -->
     <header
-      class="sticky top-0 z-10 w-full min-w-0 bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs px-4 sm:px-6 flex flex-col justify-center gap-1"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="sticky top-0 z-10 w-full min-w-0 bg-background/75 backdrop-blur-xl border-b border-border/50 px-4 sm:px-6 py-2 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
         <!-- 左侧：面包屑导航 -->
-        <nav class="flex items-center gap-1 text-xs min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
+        <nav class="flex items-center gap-0.5 sm:gap-1 text-xs min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5 -ml-1.5">
           <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
             <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/45 shrink-0" />
             <button
               type="button"
-              class="px-1.5 py-0.5 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+              class="px-1.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer"
               :class="
                 idx === breadcrumbs.length - 1
-                  ? 'text-foreground font-semibold'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                  ? 'text-sm text-foreground font-semibold tracking-tight'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-accent/70'
               "
               @click="navigateTo(crumb.path)"
             >
@@ -922,14 +921,14 @@ onUnmounted(() => {
           </template>
         </nav>
 
-        <!-- 右侧：极简纯图标工具栏（排序 / 视图 / 新建 / 上传） -->
-        <div class="flex items-center gap-1 shrink-0">
+        <!-- 右侧：极简纯图标工具栏（视图控制 | 分享/写入，全站统一 size-8 rounded-lg 规范） -->
+        <div class="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button
-                size="icon-xs"
+                size="icon"
                 variant="ghost"
-                class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+                class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
                 title="排序方式"
               >
                 <ArrowUpDown class="size-4" />
@@ -961,9 +960,9 @@ onUnmounted(() => {
           </DropdownMenu>
 
           <Button
-            size="icon-xs"
+            size="icon"
             variant="ghost"
-            class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             :title="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
             @click="viewMode = viewMode === 'list' ? 'grid' : 'list'"
           >
@@ -971,11 +970,16 @@ onUnmounted(() => {
             <List v-else class="size-4" />
           </Button>
 
+          <span
+            v-if="configured && (authStore.isLoggedIn || (canUpload && currentPath !== '/'))"
+            class="hidden sm:block h-4 w-px bg-border/70 mx-0.5"
+          />
+
           <Button
             v-if="authStore.isLoggedIn && configured"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
-            class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             :title="currentPath === '/' ? '管理分享' : '分享当前目录 / 管理分享'"
             @click="openShareCurrentFolder"
           >
@@ -984,9 +988,9 @@ onUnmounted(() => {
 
           <Button
             v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
-            class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             title="新建文件夹"
             @click="openMkdir"
           >
@@ -995,9 +999,9 @@ onUnmounted(() => {
 
           <Button
             v-if="canUpload && configured && currentPath !== '/'"
-            size="icon-xs"
+            size="icon"
             variant="ghost"
-            class="size-8 text-muted-foreground hover:text-foreground cursor-pointer"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             :disabled="uploading"
             title="上传文件"
             @click="triggerUpload"
@@ -1023,8 +1027,8 @@ onUnmounted(() => {
       @change="onFileInputChange"
     />
 
-    <!-- 主内容区（与全站统一 px-4 sm:px-6 pt-2 pb-10） -->
-    <main class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 space-y-4">
+    <!-- 主内容区（与全站统一 px-3.5 sm:px-6 pt-2 pb-10） -->
+    <main class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4">
       <!-- 未配置状态（极简无框居中，与其他页面风格统一） -->
       <div
         v-if="!configured && !loading"

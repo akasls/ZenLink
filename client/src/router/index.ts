@@ -57,6 +57,30 @@ const router = createRouter({
       meta: { view: 'clipboard' },
     },
     {
+      path: '/memo',
+      name: 'memo',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'memo' },
+    },
+    {
+      path: '/weather',
+      name: 'weather',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'weather' },
+    },
+    {
+      path: '/plugins',
+      name: 'plugins',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'plugins' },
+    },
+    {
+      path: '/wallpapers',
+      name: 'wallpapers',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'wallpapers' },
+    },
+    {
       path: '/login',
       name: 'login',
       component: () => import('@/views/LoginView.vue'),

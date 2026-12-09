@@ -4,6 +4,9 @@ import { useRoute } from 'vue-router';
 import { openlistApi, type DrivePublicShareInfo, type OpenListEntry } from '@/api';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 import { toast } from '@/components/ui/sonner';
+import WallpaperLayer from '@/components/desktop/WallpaperLayer.vue';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useThemeStore } from '@/stores/theme';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -310,10 +313,14 @@ onMounted(loadShare);
 </script>
 
 <template>
-  <div class="min-h-screen min-h-dvh w-full bg-[#f8f9fa] dark:bg-background text-foreground flex flex-col">
+  <div
+    class="relative min-h-screen min-h-dvh w-full text-foreground flex flex-col overflow-x-hidden"
+    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+  >
+    <WallpaperLayer />
     <!-- 顶部极简栏 -->
     <header
-      class="sticky top-0 z-10 w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs px-4 sm:px-6 flex items-center justify-between gap-2"
+      class="sticky top-0 z-20 w-full bg-card/80 backdrop-blur-2xl border-b border-border/60 px-4 sm:px-6 flex items-center justify-between gap-2"
       style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
     >
       <div class="flex items-center gap-2 min-w-0 flex-1">
@@ -374,7 +381,7 @@ onMounted(loadShare);
     </header>
 
     <!-- 主内容区 -->
-    <main class="flex-1 w-full px-4 sm:px-6 pt-2 pb-10">
+    <main class="relative z-10 flex-1 w-full px-4 sm:px-6 pt-4 pb-10">
       <!-- 加载中 -->
       <div v-if="loading" class="py-24 flex items-center justify-center">
         <Loader2 class="size-6 animate-spin text-primary" />

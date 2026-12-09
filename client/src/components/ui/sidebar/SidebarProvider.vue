@@ -2,8 +2,6 @@
 import { computed, provide, ref, onMounted, onUnmounted, type HTMLAttributes } from 'vue';
 import { cn } from '@/utils/cn';
 import {
-  SIDEBAR_WIDTH,
-  SIDEBAR_WIDTH_ICON,
   SIDEBAR_KEYBOARD_SHORTCUT,
   SidebarContextKey,
   type SidebarContext,
@@ -110,16 +108,10 @@ onUnmounted(() => {
 <template>
   <TooltipProvider :delay-duration="0">
     <div
-      :style="[
-        {
-          '--sidebar-width': SIDEBAR_WIDTH,
-          '--sidebar-width-icon': SIDEBAR_WIDTH_ICON,
-        },
-        props.style as any,
-      ]"
+      :style="props.style as any"
       :class="
         cn(
-          'group/sidebar-wrapper flex min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-sidebar',
+          'group/sidebar-wrapper flex min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-sidebar [--sidebar-width-icon:3rem] md:[--sidebar-width-icon:3.5rem] [--sidebar-width:min(17.5rem,84vw)] md:[--sidebar-width:17rem]',
           props.class
         )
       "

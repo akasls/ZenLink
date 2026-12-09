@@ -1,21 +1,21 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { useWallpaperStore } from './wallpaper';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
 export const useThemeStore = defineStore('theme', () => {
-  const mode = ref<ThemeMode>(
-    (localStorage.getItem('zenlink_theme') as ThemeMode) || 'system'
-  );
-
+  const mode = ref<ThemeMode>('system');
   const isDark = ref(false);
 
   function applyTheme() {
+    // 始终根据当前壁纸明暗自动适配，确保桌面组件、弹窗与独立插件窗口浑然一体
     let dark = false;
-    if (mode.value === 'dark') {
-      dark = true;
-    } else if (mode.value === 'system') {
-      dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    try {
+      const wallpaperStore = useWallpaperStore();
+      dark = !wallpaperStore.isLightWallpaper;
+    } catch {
+      dark = false;
     }
     isDark.value = dark;
 
@@ -28,27 +28,26 @@ export const useThemeStore = defineStore('theme', () => {
 
     try {
       const metas = document.querySelectorAll('meta[name="theme-color"]');
-      metas.forEach((el) => el.setAttribute('content', dark ? '#09090b' : '#fafafa'));
+      metas.forEach((el) => el.setAttribute('content', dark ? '#0e1116' : '#f5f4f0'));
+    } catch {}
+
+    try {
+      useWallpaperStore().syncAdaptiveCss();
     } catch {}
   }
 
-  function setMode(m: ThemeMode) {
-    mode.value = m;
-    localStorage.setItem('zenlink_theme', m);
+  function setMode(_m: ThemeMode) {
+    mode.value = 'system';
     applyTheme();
   }
 
   function toggle() {
-    setMode(isDark.value ? 'light' : 'dark');
+    applyTheme();
   }
 
-  // 监听系统主题变化
   function init() {
     applyTheme();
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-      if (mode.value === 'system') applyTheme();
-    });
   }
 
-  return { mode, isDark, setMode, toggle, init };
+  return { mode, isDark, setMode, toggle, applyTheme, init };
 });

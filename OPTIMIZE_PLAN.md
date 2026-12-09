@@ -1,0 +1,39 @@
+# ZenLink 全盘深度优化计划（OPTIMIZE_PLAN）
+
+## Round 1
+
+### P0: 性能卡顿、内存泄漏与潜在 Bug（9 项）
+
+- [ ] **P0-1** `server/src/routes/settings.ts` (`POST /api/settings/wallpaper/upload`, `GET /api/settings/wallpaper/:filename`): 将同步阻塞的 `writeFileSync`/`readFileSync` 改为 `fs/promises` 异步 `writeFile`/`readFile`，消除大壁纸文件读写阻塞 Fastify 主事件循环。
+- [ ] **P0-2** `client/src/stores/memos.ts` (`updateMemo`, `persist`): 为备忘录编辑持久化增加 300ms 防抖与 `beforeunload` 兜底刷盘，消除每次按键同步 `JSON.stringify` 写入 `localStorage` 引起的输入卡顿。
+- [ ] **P0-3** `client/src/composables/useClockTick.ts` + `DesktopClock.vue` + `desktop-clock/Widget.vue` + `clock-calendar/Widget.vue`: 抽离智能省电时钟 Hook（不显示秒数时对齐分钟边界而非每秒空转、标签页 `document.hidden` 时暂停刷新、跨午夜自动同步日历日期）。
+- [ ] **P0-4** `client/src/plugins/builtin/world-clock/Widget.vue` (`items`, `Intl.DateTimeFormat`): 按时区缓存 `Intl.DateTimeFormat` 实例并接入 `useClockTick` 分钟级同步，消除每轮刷新重复构造 8 个 ICU 格式化器的开销。
+- [ ] **P0-5** `client/src/plugins/builtin/pomodoro/Widget.vue` (`toggleTimer`): 改用墙上时钟 `endAt = Date.now() + remaining * 1000` 计算剩余秒数并监听 `visibilitychange` 校准，修复后台标签页 `setInterval` 降频导致番茄钟漂移的 Bug。
+- [ ] **P0-6** `client/src/components/desktop/WidgetGrid.vue` (`startCornerResize`, `onUnmounted`, `pluginMap`): 拖拽缩放 `onMove` 使用 `requestAnimationFrame` 合帧、卸载时清理悬挂的 `window` 指针监听器防内存泄漏、预构建 `pluginMap` 缓存插件查找，并让 `1x1` 实时日历图标随 `useClockTick` 跨午夜自动刷新。
+- [ ] **P0-7** `client/src/components/desktop/WallpaperCenterApp.vue` (`blur` / `overlayOpacity` 滑块事件): 滑块拖动使用 `requestAnimationFrame` 合并渲染预览，消除每像素拖动高频重写 `:root` CSS 变量与同步写入 `localStorage` 导致的掉帧。
+- [ ] **P0-8** `client/src/components/desktop/DesktopHome.vue` (`onDesktopWheel`, `isInsideInnerScrollable`): 调整判断顺序，仅在已到达页面首尾且滚轮方向将触发翻页时才向上遍历调用 `getComputedStyle`，消除常规滚动的强制同步回流。
+- [ ] **P0-9** `client/src/components/AdminPanel.vue` + `NotesPanel.vue` + `AIChatPanel.vue` + `client/src/stores/auth.ts` + `client/src/stores/e2ee.ts`: 为三处全局 `window.resize` 监听接入 `requestAnimationFrame` 节流，并为 `auth.ts`/`e2ee.ts` 的 `zenlink:unauthorized` 监听加入幂等去重守卫防止重复注册。
+
+### P1: 界面整洁、视觉统一与交互闭环（9 项）
+
+- [ ] **P1-1** `client/src/components/desktop/DesktopHome.vue` + `client/src/components/desktop/WidgetGrid.vue`: 精调第 1 页顶部留白与默认网格行高（`auto-rows-[5.25rem]`），让常见 `1280×800+` 桌面视口一屏完整展示默认插件与「下滑查看网址导航」，实现首屏单次向下滚轮直达第 2 页。
+- [ ] **P1-2** 全站失效 Tailwind v3 阴影类修复（`client/src/components/**`, `client/src/views/**`, `client/src/plugins/**`）: 将 Tailwind v3 中静默失效的 `shadow-xs` / `shadow-2xs` 统一替换为有效的 `shadow-sm` / `shadow`，恢复卡片与按钮层级质感。
+- [ ] **P1-3** 全站非标准 Tailwind v3 透明度修饰符修复（`client/src/components/**`, `client/src/views/**`）: 将 Tailwind v3 静默失效的 `/45`、`/65` 统一替换为标准 `/50`、`/60` 步进，修复空态图标、边框与占位文字对比度异常。
+- [ ] **P1-4** `client/src/plugins/builtin/quick-memo/MemoApp.vue` + `quick-memo/Widget.vue` + `notes/Widget.vue` + `ai/Widget.vue` + `pomodoro/Widget.vue` + `WidgetGrid.vue`: 将硬编码 `#3b82f6`/`#2563eb` 按钮、激活项与拖拽虚线框统一改为消费壁纸自适应 `primary` 语义令牌，消除暖色/绿系壁纸上的冷蓝割裂。
+- [ ] **P1-5** `client/src/components/RemindersPanel.vue` + `SnippetsPanel.vue` + `ImageHostPanel.vue`: 精简应用内部冗余的 `bg-background/75` 粘性二层头栏与重复 `<h1>` 应用名，统一为紧凑透明工具条以融入 `PluginAppWindow`。
+- [ ] **P1-6** `client/src/components/OpenListPanel.vue` + `AIChatPanel.vue` + `PublicImgbedPanel.vue`: 统一内部顶栏底色与分隔线为透明自适应玻璃体系并移除重复 `<h1>` 标题，消除窗口内嵌套旧网页的视觉割裂。
+- [ ] **P1-7** `client/src/components/desktop/PluginAppWindow.vue`: 为移动端展开的左侧导航抽屉增加半透明点击即关闭遮罩，并补全侧栏导航项的 `focus-visible` 键盘焦点可见态。
+- [ ] **P1-8** `client/src/components/desktop/PluginCenterApp.vue` + `WallpaperCenterApp.vue`: 修复窄屏移动端固定左侧栏 `w-48` 挤占右侧内容区的错位问题，改为移动端自动切换顶部横向滑动胶囊导航 + 桌面端左侧栏。
+- [ ] **P1-9** `client/src/components/desktop/DesktopBookmarks.vue` + `client/src/plugins/builtin/weather/WeatherApp.vue`: 将第 2 页书签 `icons` 图标瓷砖底板升级为消费 `.zen-os-glass` 壁纸自适应玻璃；为 `WeatherApp.vue` 城市查询与刷新按钮增加加载禁用态与反馈图标。
+
+### P2: 代码整洁度、死代码清理与模块化重构（9 项）
+
+- [ ] **P2-1** 清理历史侧边栏与旧主页死代码: 删除确认 0 引用的 `client/src/components/TheSidebar.vue`、`SearchBar.vue`、`CategorySection.vue`、`BookmarkGrid.vue` 及 `client/src/components/ui/sidebar/` 整个目录。
+- [ ] **P2-2** 抽离共享书签类型并清理废弃抽屉/卡片死文件: 新建 `client/src/types/bookmark.ts` 导出 `Bookmark` / `CategoryItem` / `PluginOpenPayload`，迁移引用并删除已 0 运行时引用的 `BookmarkCard.vue`、`PluginStoreDrawer.vue`、`WallpaperStudio.vue`。
+- [ ] **P2-3** `client/src/plugins/builtin/weather/weather-ui.ts` + `weather/Widget.vue` + `weather/WeatherApp.vue`: 抽离共享天气图标映射与天空渐变计算工具模块，消除两处重复代码。
+- [ ] **P2-4** `client/src/composables/useLongPress.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离移动端长按手势 Composable，消除三处重复的计时器与手势取消样板代码。
+- [ ] **P2-5** `client/src/composables/useContextMenu.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离上下文菜单视口防溢出定位、全局互斥关闭与窗口事件管理 Composable，消除三处重复样板代码。
+- [ ] **P2-6** `server/src/services/weather-service.ts` + `server/src/routes/settings.ts`: 将天气 WMO 代码表、风向风力/AQI 格式化、Open-Meteo 抓取与带定期过期淘汰的 TTL 缓存抽离为独立后端服务模块。
+- [ ] **P2-7** `server/src/services/bing-wallpaper-service.ts` + `server/src/routes/settings.ts`: 将 Bing 每日壁纸元数据与图片缓冲代理及带过期淘汰的缓存抽离为独立后端服务模块，为 `settings.ts` 瘦身。
+- [ ] **P2-8** `client/src/types/plugin-events.ts` + `MainLayout.vue` + `DesktopHome.vue` + `WidgetGrid.vue` + `PluginAppWindow.vue`: 用明确 TypeScript 接口替换核心桌面壳层与插件事件总线中的宽泛 `any` 类型。
+- [ ] **P2-9** `client/src/plugins/builtin/desktop-clock/Widget.vue` + `DesktopClock.vue` + `countdown/Widget.vue`: 合并复用时钟渲染逻辑消除 `DesktopClock.vue` 与 `desktop-clock/Widget.vue` 重复代码，并为 `countdown/Widget.vue` 接入 `useClockTick` 支持跨午夜自动更新。

@@ -390,7 +390,7 @@ onUnmounted(() => {
 <template>
   <section
     ref="heroContainerRef"
-    class="relative w-full overflow-hidden select-none pt-8 pb-12 sm:pt-11 sm:pb-14 md:pt-12 md:pb-16 px-4 sm:px-6 flex flex-col items-center justify-center bg-background"
+    class="relative w-full overflow-hidden select-none pt-6 pb-10 sm:pt-11 sm:pb-14 md:pt-12 md:pb-16 px-3.5 sm:px-6 flex flex-col items-center justify-center bg-background"
     @mousemove="handlePointerMove"
     @mouseleave="handlePointerLeave"
   >

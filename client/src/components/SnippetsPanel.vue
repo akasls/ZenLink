@@ -629,11 +629,10 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-screen min-h-dvh w-full min-w-0 max-w-full overflow-x-hidden bg-[#f8f9fa] dark:bg-background text-foreground">
-    <!-- 统一极简顶栏（无硬分割线，风格与图床/笔记/待办/闪传完全对齐） -->
+  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground">
+    <!-- 顶部控制栏 -->
     <header
-      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
     >
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">{{ currentViewTitle }}</h1>
@@ -662,7 +661,7 @@ onMounted(() => {
     </header>
 
     <!-- 移动端快捷搜索与分类胶囊 -->
-    <div class="sm:hidden px-4 pb-2 space-y-2">
+    <div class="sm:hidden px-3.5 pb-2 space-y-2">
       <div class="relative flex items-center">
         <Search class="size-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
         <input
@@ -704,7 +703,7 @@ onMounted(() => {
     </div>
 
     <!-- 主内容极简卡片网格（点击卡片查看详情/填空，悬停一键复制/编辑/删除） -->
-    <main class="flex-1 px-4 sm:px-6 pt-2 pb-10 w-full min-w-0">
+    <main class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0">
       <div v-if="loading && !snippets.length" class="py-24 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
         <Loader2 class="size-5 animate-spin text-primary" />
         <span>加载中...</span>

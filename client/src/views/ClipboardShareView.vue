@@ -4,6 +4,9 @@ import { useRoute } from 'vue-router';
 import { clipboardApi, type ClipboardItem } from '@/api';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 import { toast } from '@/components/ui/sonner';
+import WallpaperLayer from '@/components/desktop/WallpaperLayer.vue';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useThemeStore } from '@/stores/theme';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
@@ -79,8 +82,12 @@ onMounted(fetchShare);
 </script>
 
 <template>
-  <div class="min-h-screen bg-[#f8f9fa] dark:bg-background text-foreground px-4 py-10 flex items-start justify-center">
-    <div class="w-full max-w-3xl">
+  <div
+    class="relative min-h-screen min-h-dvh text-foreground px-4 py-10 flex items-start justify-center overflow-x-hidden"
+    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+  >
+    <WallpaperLayer />
+    <div class="relative z-10 w-full max-w-3xl">
       <div v-if="loading" class="py-24 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>正在加载分享内容...</span>

@@ -1120,11 +1120,10 @@ defineExpose({
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col h-full max-h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden bg-[#f8f9fa] dark:bg-background text-foreground selection:bg-primary/10 relative">
-      <!-- 1. 顶部控制栏 (极简透视，Grok 风格) -->
+  <div class="flex-1 flex flex-col h-full max-h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden bg-transparent text-foreground selection:bg-primary/10 relative">
+      <!-- 1. 顶部控制栏 -->
       <div
-        class="px-3 sm:px-5 flex items-center justify-between shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-transparent"
-        style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+        class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
       >
         <!-- 左上角：精美聊天助手展示与切换 -->
         <div class="flex items-center min-w-0">
@@ -1132,18 +1131,18 @@ defineExpose({
             <PopoverTrigger as-child>
               <button
                 type="button"
-                class="group h-8 px-1 text-xs text-foreground inline-flex items-center gap-1.5 transition-all cursor-pointer bg-transparent border-none outline-none select-none"
+                class="group h-8 px-1.5 -ml-1.5 rounded-lg hover:bg-accent/70 text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer bg-transparent border-none outline-none select-none"
               >
-                <!-- 助手图标 (仅图标响应悬浮微缩放) -->
-                <div class="size-6 rounded-md flex items-center justify-center text-sm shrink-0 group-hover:scale-110 transition-transform">
+                <!-- 助手图标 -->
+                <div class="size-6 rounded-md flex items-center justify-center text-sm shrink-0">
                   {{ currentRole?.icon || '🤖' }}
                 </div>
-                <!-- 助手名称 (不加粗，尺寸适中精炼) 与下拉小箭头 -->
+                <!-- 助手名称与下拉小箭头 -->
                 <div class="flex items-center gap-1 min-w-0">
-                  <span class="font-normal text-xs text-foreground/80 group-hover:text-foreground transition-colors truncate max-w-[7.5rem] sm:max-w-[11.25rem]">
+                  <span class="font-semibold text-sm tracking-tight text-foreground truncate max-w-[8rem] sm:max-w-[12rem]">
                     {{ currentRole?.name || '智能助手' }}
                   </span>
-                  <ChevronDown class="size-3 text-muted-foreground/60 group-hover:text-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 shrink-0" />
+                  <ChevronDown class="size-3.5 text-muted-foreground/70 group-hover:text-foreground transition-transform duration-200 group-data-[state=open]:rotate-180 shrink-0" />
                 </div>
               </button>
             </PopoverTrigger>
@@ -1214,13 +1213,13 @@ defineExpose({
           </Popover>
         </div>
 
-        <!-- 右上角：导出 Markdown + 私密模式切换 -->
-        <div class="flex items-center gap-1.5 shrink-0">
+        <!-- 右上角：导出 Markdown + 无痕模式切换（统一 size-8 rounded-lg + size-4 图标规范） -->
+        <div class="flex items-center gap-1 shrink-0">
           <Tooltip v-if="messages.length > 0">
             <TooltipTrigger as-child>
               <button
                 type="button"
-                class="p-1.5 transition-colors cursor-pointer select-none bg-transparent hover:opacity-80 active:scale-95 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground"
+                class="size-8 rounded-lg transition-colors cursor-pointer select-none bg-transparent hover:bg-accent/80 active:scale-95 flex items-center justify-center text-muted-foreground hover:text-foreground"
                 @click="exportConversationMarkdown"
               >
                 <Download class="size-4 shrink-0" />
@@ -1232,16 +1231,18 @@ defineExpose({
             <TooltipTrigger as-child>
               <button
                 type="button"
-                class="p-1.5 transition-colors cursor-pointer select-none bg-transparent hover:opacity-80 active:scale-95 flex items-center justify-center rounded-lg"
+                class="size-8 rounded-lg transition-colors cursor-pointer select-none active:scale-95 flex items-center justify-center"
+                :class="
+                  isPrivateMode
+                    ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                    : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-accent/80'
+                "
                 @click="togglePrivateMode"
               >
-                <VenetianMask
-                  class="size-5 shrink-0 transition-colors"
-                  :class="isPrivateMode ? 'text-primary' : 'text-muted-foreground hover:text-foreground'"
-                />
+                <VenetianMask class="size-4 shrink-0" />
               </button>
             </TooltipTrigger>
-            <TooltipContent side="bottom">无痕模式</TooltipContent>
+            <TooltipContent side="bottom">{{ isPrivateMode ? '退出无痕模式' : '无痕模式' }}</TooltipContent>
           </Tooltip>
         </div>
       </div>

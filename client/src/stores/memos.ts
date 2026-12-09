@@ -1,0 +1,140 @@
+import { defineStore } from 'pinia';
+import { ref, computed } from 'vue';
+
+export interface MemoItem {
+  id: string;
+  title: string;
+  content: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const STORAGE_KEY = 'zl_memos_v2';
+
+function formatNow(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function createDefaultMemos(): MemoItem[] {
+  const now = formatNow();
+  return [
+    {
+      id: 'memo-welcome',
+      title: '操作小技巧',
+      content:
+        '1. 切换搜索引擎：点击搜索框左侧按钮即可快速切换引擎，或直接输入关键词筛选站内书签\n' +
+        '2. 可视化调整尺寸：拖动任意插件或 1×1 图标右下角，松手即按网格大小落位\n' +
+        '3. 右键菜单：桌面空白处或插件上右键（移动端长按）可快速添加模块、更换壁纸或编辑布局\n' +
+        '4. 整页切换：在首页底部向下滑动，整页无缝切换至网址导航书签页\n' +
+        '5. 快捷启动：按 Ctrl/⌘ + K 唤起 Spotlight 全局检索并快速启动应用',
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+}
+
+function loadMemos(): MemoItem[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed.filter(
+          (m) => m && typeof m.id === 'string' && typeof m.title === 'string' && typeof m.content === 'string'
+        );
+      }
+    }
+  } catch {}
+  return createDefaultMemos();
+}
+
+export const useMemoStore = defineStore('memos', () => {
+  const memos = ref<MemoItem[]>(loadMemos());
+  const activeMemoId = ref<string>(memos.value[0]?.id || '');
+
+  const activeMemo = computed<MemoItem | null>(
+    () => memos.value.find((m) => m.id === activeMemoId.value) || memos.value[0] || null
+  );
+
+  function persist() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(memos.value));
+    } catch {}
+  }
+
+  function migrateLegacyText(legacyContent?: string) {
+    const text = String(legacyContent || '').trim();
+    if (!text) return;
+    if (memos.value.some((m) => m.content.trim() === text)) return;
+    const now = formatNow();
+    const item: MemoItem = {
+      id: `memo-legacy-${Date.now().toString(36)}`,
+      title: text.split('\n')[0].slice(0, 24) || '随手备忘',
+      content: text,
+      createdAt: now,
+      updatedAt: now,
+    };
+    memos.value = [item, ...memos.value];
+    activeMemoId.value = item.id;
+    persist();
+  }
+
+  function selectMemo(id: string) {
+    if (memos.value.some((m) => m.id === id)) {
+      activeMemoId.value = id;
+    }
+  }
+
+  function createMemo(initial?: { title?: string; content?: string }): MemoItem {
+    const now = formatNow();
+    const item: MemoItem = {
+      id: `memo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      title: initial?.title ?? '',
+      content: initial?.content ?? '',
+      createdAt: now,
+      updatedAt: now,
+    };
+    memos.value = [item, ...memos.value];
+    activeMemoId.value = item.id;
+    persist();
+    return item;
+  }
+
+  function updateMemo(id: string, patch: { title?: string; content?: string }) {
+    const now = formatNow();
+    memos.value = memos.value.map((m) =>
+      m.id === id
+        ? {
+            ...m,
+            title: patch.title !== undefined ? patch.title : m.title,
+            content: patch.content !== undefined ? patch.content : m.content,
+            updatedAt: now,
+          }
+        : m
+    );
+    persist();
+  }
+
+  function deleteMemo(id: string) {
+    const idx = memos.value.findIndex((m) => m.id === id);
+    if (idx === -1) return;
+    memos.value = memos.value.filter((m) => m.id !== id);
+    if (activeMemoId.value === id) {
+      activeMemoId.value = memos.value[Math.min(idx, memos.value.length - 1)]?.id || '';
+    }
+    persist();
+  }
+
+  return {
+    memos,
+    activeMemoId,
+    activeMemo,
+    migrateLegacyText,
+    selectMemo,
+    createMemo,
+    updateMemo,
+    deleteMemo,
+  };
+});

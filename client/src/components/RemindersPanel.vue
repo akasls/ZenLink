@@ -624,25 +624,25 @@ onMounted(loadReminders);
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground">
-    <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/图床/闪传） -->
+  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
+    <!-- 顶部控制栏 -->
     <div
-      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
     >
       <div class="flex items-center gap-2 min-w-0">
         <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
           {{ currentFilterTitle }}
         </h1>
-        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ reminders.length }})</span>
+        <span class="text-[0.6875rem] font-mono text-muted-foreground shrink-0">({{ reminders.length }})</span>
         <Badge
           v-if="displayMonthlySpendCny > 0"
           variant="secondary"
-          class="text-[0.625rem] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors"
+          class="text-[0.625rem] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors shrink-0"
           title="点击查看月度与年度订阅账单明细"
           @click="selectFilter('subscription'); billingCollapsed = false"
         >
-          月均 ¥{{ formatMoney(displayMonthlySpendCny) }} · 年 ¥{{ formatMoney(displayYearlySpendCny) }}
+          <span>月均 ¥{{ formatMoney(displayMonthlySpendCny) }}</span>
+          <span class="hidden sm:inline"> · 年 ¥{{ formatMoney(displayYearlySpendCny) }}</span>
         </Badge>
       </div>
 
@@ -661,7 +661,7 @@ onMounted(loadReminders);
       </Tooltip>
     </div>
 
-    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4 box-border">
       <!-- 订阅账单支出统计仪表盘（订阅视图展示） -->
       <section
         v-if="showBillingDashboard"

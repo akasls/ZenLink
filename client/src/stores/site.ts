@@ -1,6 +1,8 @@
 import { defineStore } from 'pinia';
 import { ref, watch } from 'vue';
 import { settingsApi, type PreferredLoginMethod } from '@/api';
+import { useWallpaperStore } from './wallpaper';
+import { usePluginStore } from './plugins';
 
 // 清理历史残留的动态内联主题颜色变量与缓存，确保全量回归 Shadcn 原生规范
 if (typeof document !== 'undefined') {
@@ -327,6 +329,12 @@ export const useSiteStore = defineStore('site', () => {
         if (data.settings.preferred_login_method !== undefined) {
           const m = data.settings.preferred_login_method;
           setPreferredLoginMethod(m === 'passkey' || m === 'telegram' ? m : 'password');
+        }
+        if (data.settings.wallpaper_config !== undefined) {
+          useWallpaperStore().applyRemotePayload(data.settings.wallpaper_config);
+        }
+        if (data.settings.desktop_layout !== undefined || data.settings.enabled_plugins !== undefined) {
+          usePluginStore().applyRemotePayload(data.settings);
         }
         updateDocumentTitle();
     }

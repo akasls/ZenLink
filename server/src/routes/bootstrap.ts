@@ -36,6 +36,9 @@ const PUBLIC_SETTING_KEYS = new Set([
   'imgbed_webp_quality',
   'imgbed_webp_max_dimension',
   'preferred_login_method',
+  'wallpaper_config',
+  'desktop_layout',
+  'enabled_plugins',
 ]);
 
 function sanitizeSidebarOrder(raw: unknown): string {
@@ -85,6 +88,9 @@ function loadPublicSettings(): Record<string, string> {
     imgbed_webp_quality: '0.85',
     imgbed_webp_max_dimension: '2048',
     preferred_login_method: 'password',
+    wallpaper_config: '',
+    desktop_layout: '',
+    enabled_plugins: '{}',
   };
   let tgLoginEnabled = false;
   for (const row of rows) {

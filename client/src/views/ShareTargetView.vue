@@ -11,6 +11,9 @@ import {
 } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useThemeStore } from '@/stores/theme';
+import WallpaperLayer from '@/components/desktop/WallpaperLayer.vue';
 import { toast } from '@/components/ui/sonner';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -302,8 +305,12 @@ onMounted(async () => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-background text-foreground flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:py-10">
-    <div class="w-full max-w-md space-y-4">
+  <div
+    class="relative min-h-screen min-h-dvh text-foreground flex flex-col items-center justify-start sm:justify-center px-4 py-6 sm:py-10 overflow-x-hidden"
+    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+  >
+    <WallpaperLayer />
+    <div class="relative z-10 w-full max-w-md space-y-4">
       <!-- 顶部标题栏 -->
       <div class="flex items-center justify-between gap-2">
         <button

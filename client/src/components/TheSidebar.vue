@@ -822,53 +822,66 @@ function handleUploadImgbed() {
     collapsible="icon"
     class="overflow-hidden [&>[data-sidebar=sidebar]]:flex-row"
   >
-    <!-- 第一轨: 弹性图标轨 (Icon Rail，随根字号自适应缩放) -->
+    <!-- 第一轨: 弹性图标轨 (Icon Rail，移动端 3rem / 桌面端 3.5rem，随根字号自适应缩放) -->
     <Sidebar
       collapsible="none"
-      class="!w-[--sidebar-width-icon] h-full min-h-full border-r border-sidebar-border shrink-0 flex flex-col items-center justify-between group-data-[collapsible=icon]:border-r-0 select-none bg-sidebar"
-      style="padding-top: max(0.75rem, env(safe-area-inset-top, 0px)); padding-bottom: max(1rem, calc(0.5rem + env(safe-area-inset-bottom, 0px)));"
+      class="!w-[--sidebar-width-icon] h-full min-h-full border-r border-sidebar-border/80 shrink-0 flex flex-col items-center justify-between group-data-[collapsible=icon]:border-r-0 select-none bg-sidebar"
+      style="padding-bottom: max(0.75rem, calc(0.5rem + env(safe-area-inset-bottom, 0px)));"
     >
-      <!-- 上半部: 展开收起副侧边栏按钮 & 核心导航图标列 -->
-      <div class="flex flex-col items-center gap-3.5 w-full">
-        <!-- 展开/收缩副侧边栏按钮（始终占位不隐藏，闪传页面置灰禁用以保持下方图标位置恒定） -->
-        <Tooltip :delay-duration="0">
-          <TooltipTrigger as-child>
-            <button
-              type="button"
-              class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 touch-manipulation"
-              :class="
-                isSecondaryDrawerHidden
-                  ? 'text-muted-foreground/35 cursor-not-allowed'
-                  : state === 'expanded'
-                    ? 'text-foreground bg-muted/40 cursor-pointer hover:bg-muted/70 active:scale-95'
-                    : 'text-muted-foreground cursor-pointer hover:bg-muted/70 active:scale-95'
-              "
-              :disabled="isSecondaryDrawerHidden"
-              @click="handleToggleSidebarButton()"
-            >
-              <PanelLeft class="size-5" :stroke-width="1.8" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="right">
-            {{ isSecondaryDrawerHidden ? '当前页面无副侧边栏' : state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
-          </TooltipContent>
-        </Tooltip>
+      <!-- 上半部: 与副抽屉顶栏像素级对齐的折叠区 + 核心导航图标列 -->
+      <div class="flex flex-col items-center w-full">
+        <!-- 顶部折叠区（与副侧边栏 Header 严格同高 3rem 并共享底部分割线） -->
+        <div
+          class="w-full flex items-center justify-center border-b border-sidebar-border/60 shrink-0"
+          style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+        >
+          <Tooltip :delay-duration="0">
+            <TooltipTrigger as-child>
+              <button
+                type="button"
+                class="size-8 md:size-9 rounded-lg flex items-center justify-center transition-colors duration-150 touch-manipulation"
+                :class="
+                  isSecondaryDrawerHidden
+                    ? 'text-muted-foreground/30 cursor-not-allowed'
+                    : state === 'expanded'
+                      ? 'text-foreground/90 hover:bg-sidebar-accent cursor-pointer active:scale-95'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer active:scale-95'
+                "
+                :disabled="isSecondaryDrawerHidden"
+                @click="handleToggleSidebarButton()"
+              >
+                <PanelLeft class="size-[1.125rem] md:size-5" :stroke-width="1.75" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">
+              {{ isSecondaryDrawerHidden ? '当前页面无副侧边栏' : state === 'expanded' ? '收起侧边栏' : '展开侧边栏' }}
+            </TooltipContent>
+          </Tooltip>
+        </div>
 
-        <!-- 核心模式导航列 (图标统一 size-10 rounded-xl，支持自定义显隐与拖拽顺序) -->
-        <div class="flex flex-col items-center gap-2 w-full px-1.5">
+        <!-- 核心模式导航列（统一选中态微底色 + 左侧指示条，克制且层次分明） -->
+        <div class="flex flex-col items-center gap-1.5 w-full px-1.5 pt-2.5">
           <Tooltip v-for="mod in visibleSidebarModules" :key="mod.key" :delay-duration="0">
             <TooltipTrigger as-child>
               <button
                 type="button"
-                class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+                class="relative size-9 md:size-10 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
                 :class="
                   currentView === mod.key
-                    ? 'text-primary font-semibold'
-                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                    ? 'bg-sidebar-accent text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95'
                 "
                 @click="handleSwitchMode(mod.key)"
               >
-                <component :is="mod.icon" class="size-5" :stroke-width="1.8" />
+                <span
+                  v-if="currentView === mod.key"
+                  class="absolute -left-1.5 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-primary"
+                />
+                <component
+                  :is="mod.icon"
+                  class="size-[1.125rem] md:size-5"
+                  :stroke-width="currentView === mod.key ? 2 : 1.75"
+                />
               </button>
             </TooltipTrigger>
             <TooltipContent side="right">{{ mod.label }}</TooltipContent>
@@ -877,16 +890,16 @@ function handleUploadImgbed() {
       </div>
 
       <!-- 下半部: 全局瞬搜 (⌘K)、主题切换 & 系统设置 -->
-      <div class="flex flex-col items-center gap-2 w-full px-1.5 pt-2 border-t border-sidebar-border/50">
+      <div class="flex flex-col items-center gap-1.5 w-full px-1.5 pt-2.5 border-t border-sidebar-border/60">
         <!-- 全局命令面板触发按钮 -->
         <Tooltip :delay-duration="0">
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              class="size-9 md:size-10 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
               @click="emit('openCommandPalette')"
             >
-              <Search class="size-[1.1875rem]" :stroke-width="1.8" />
+              <Search class="size-[1.125rem] md:size-[1.1875rem]" :stroke-width="1.75" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">全局搜索 (⌘K / Ctrl+K)</TooltipContent>
@@ -896,11 +909,11 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
+              class="size-9 md:size-10 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation"
               @click="themeStore.toggle()"
             >
-              <Sun v-if="themeStore.isDark" class="size-5" :stroke-width="1.8" />
-              <Moon v-else class="size-5" :stroke-width="1.8" />
+              <Sun v-if="themeStore.isDark" class="size-[1.125rem] md:size-5" :stroke-width="1.75" />
+              <Moon v-else class="size-[1.125rem] md:size-5" :stroke-width="1.75" />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">{{ themeStore.isDark ? '浅色模式' : '深色模式' }}</TooltipContent>
@@ -911,15 +924,22 @@ function handleUploadImgbed() {
           <TooltipTrigger as-child>
             <button
               type="button"
-              class="size-10 rounded-xl flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
+              class="relative size-9 md:size-10 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
               :class="
                 currentView === 'admin'
-                  ? 'text-primary font-semibold'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95'
+                  ? 'bg-sidebar-accent text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95'
               "
               @click="handleSwitchMode('admin')"
             >
-              <Settings class="size-5" :stroke-width="1.8" />
+              <span
+                v-if="currentView === 'admin'"
+                class="absolute -left-1.5 top-1/2 -translate-y-1/2 w-[3px] h-4 rounded-r-full bg-primary"
+              />
+              <Settings
+                class="size-[1.125rem] md:size-5"
+                :stroke-width="currentView === 'admin' ? 2 : 1.75"
+              />
             </button>
           </TooltipTrigger>
           <TooltipContent side="right">系统设置</TooltipContent>
@@ -937,10 +957,10 @@ function handleUploadImgbed() {
         class="w-[calc(var(--sidebar-width)-var(--sidebar-width-icon))] min-w-[calc(var(--sidebar-width)-var(--sidebar-width-icon))] h-full flex flex-col shrink-0 overflow-hidden select-none bg-sidebar"
         style="padding-bottom: env(safe-area-inset-bottom, 0px);"
       >
-        <!-- 抽屉头部: 标题与快捷操作 (书签无搜索；笔记和AI在右上角有搜索图标，点击同一行展开) -->
+        <!-- 抽屉头部: 标题与快捷操作 (与第一轨顶栏及右侧工作区顶栏严格同高 3rem) -->
         <SidebarHeader
-          class="border-b border-sidebar-border bg-sidebar px-3 flex flex-col justify-center shrink-0"
-          style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: max(0.375rem, env(safe-area-inset-top, 0px)); padding-bottom: 0.375rem;"
+          class="border-b border-sidebar-border/60 bg-sidebar px-3.5 flex flex-col justify-center shrink-0"
+          style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
         >
           <!-- 1. 网址导航模式：平时显示 导航书签 + 搜索与添加；点击搜索在同一行展开输入框 -->
           <div v-if="currentView === 'home'" class="w-full">
@@ -960,7 +980,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="关闭搜索"
                 @click="closeBookmarkSearch"
               >
@@ -977,7 +997,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索书签"
                 @click="openBookmarkSearch"
               >
@@ -987,7 +1007,7 @@ function handleUploadImgbed() {
                 v-if="isLoggedIn"
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="添加书签"
                 @click="emit('addBookmark')"
               >
@@ -1015,7 +1035,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeNotesSearch"
             >
@@ -1032,7 +1052,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索笔记"
                 @click="openNotesSearch"
               >
@@ -1041,7 +1061,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="新建笔记"
                 @click="handleCreateNote"
               >
@@ -1069,7 +1089,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeAiSearch"
             >
@@ -1086,7 +1106,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索会话"
                 @click="openAiSearch"
               >
@@ -1095,7 +1115,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="新建会话"
                 @click="handleNewAiChatDirect"
               >
@@ -1122,7 +1142,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeImgbedSearch"
             >
@@ -1138,7 +1158,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索图片"
                 @click="openImgbedSearch"
               >
@@ -1147,7 +1167,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="上传图片"
                 @click="handleUploadImgbed"
               >
@@ -1174,7 +1194,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeSnippetsSearch"
             >
@@ -1190,7 +1210,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索片段"
                 @click="openSnippetsSearch"
               >
@@ -1199,7 +1219,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="新建片段"
                 @click="handleCreateSnippet"
               >
@@ -1226,7 +1246,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeDriveSearch"
             >
@@ -1242,7 +1262,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索当前目录"
                 @click="openDriveSearch"
               >
@@ -1252,7 +1272,7 @@ function handleUploadImgbed() {
                 v-if="driveState.canUpload"
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="上传文件到当前目录"
                 @click="handleDriveUpload"
               >
@@ -1279,7 +1299,7 @@ function handleUploadImgbed() {
             <Button
               variant="ghost"
               size="icon"
-              class="h-8 w-8 shrink-0 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+              class="h-8 w-8 shrink-0 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
               title="关闭搜索"
               @click="closeReminderSearch"
             >
@@ -1295,7 +1315,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="搜索待办或订阅"
                 @click="openReminderSearch"
               >
@@ -1304,7 +1324,7 @@ function handleUploadImgbed() {
               <Button
                 variant="ghost"
                 size="icon"
-                class="h-8 w-8 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                class="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-sidebar-accent cursor-pointer transition-colors"
                 title="新建提醒"
                 @click="handleCreateReminder"
               >
@@ -1400,7 +1420,7 @@ function handleUploadImgbed() {
               <Folder class="size-4 shrink-0 text-primary" />
               <span class="truncate font-medium">全部分类</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ totalNoteCount }}
             </span>
           </button>
@@ -1423,7 +1443,7 @@ function handleUploadImgbed() {
               <component v-else :is="mapIcon(cat?.icon || '')" class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">{{ cat.name }}</span>
             </div>
-            <span v-if="cat.count !== undefined" class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span v-if="cat.count !== undefined" class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ cat.count }}
             </span>
           </button>
@@ -1513,7 +1533,7 @@ function handleUploadImgbed() {
               <ImageIcon class="size-4 shrink-0 text-primary" />
               <span class="truncate font-medium">全部图片</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ imgbedTotal }}
             </span>
           </button>
@@ -1534,7 +1554,7 @@ function handleUploadImgbed() {
               <span class="truncate">{{ cat.name }}</span>
             </div>
             <div class="flex items-center gap-1 shrink-0">
-              <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+              <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
                 {{ cat.count }}
               </span>
               <DropdownMenu>
@@ -1577,7 +1597,7 @@ function handleUploadImgbed() {
               <Folder class="size-4 shrink-0 text-muted-foreground/70" />
               <span class="truncate">未分类</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ imgbedUncategorized }}
             </span>
           </button>
@@ -1610,7 +1630,7 @@ function handleUploadImgbed() {
               <component :is="cat.icon" class="size-3.5 shrink-0 text-muted-foreground" />
               <span class="truncate">{{ cat.label }}</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ snippetState.categoryCounts[cat.key] || 0 }}
             </span>
           </button>
@@ -1641,7 +1661,7 @@ function handleUploadImgbed() {
               <FileCode class="size-3.5 shrink-0 text-emerald-500" />
               <span class="truncate">Nexterm 脚本</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ snippetState.nextermScriptCount }}
             </span>
           </button>
@@ -1660,7 +1680,7 @@ function handleUploadImgbed() {
               <Terminal class="size-3.5 shrink-0 text-sky-500" />
               <span class="truncate">Nexterm 片段</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ snippetState.nextermSnippetCount }}
             </span>
           </button>
@@ -1711,7 +1731,7 @@ function handleUploadImgbed() {
               <Clock class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate font-medium">近期待办</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ reminderStats.upcomingCount }}
             </span>
           </button>
@@ -1730,7 +1750,7 @@ function handleUploadImgbed() {
               <CheckSquare class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">待办事项</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ reminderStats.pendingTodos }}
             </span>
           </button>
@@ -1749,7 +1769,7 @@ function handleUploadImgbed() {
               <Repeat class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">订阅续费</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ reminderStats.activeSubscriptions }}
             </span>
           </button>
@@ -1768,23 +1788,23 @@ function handleUploadImgbed() {
               <CheckCircle2 class="size-4 shrink-0 text-muted-foreground" />
               <span class="truncate">已完成</span>
             </div>
-            <span class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-full bg-muted text-muted-foreground">
+            <span class="text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted/80 text-muted-foreground">
               {{ reminderStats.completedCount }}
             </span>
           </button>
         </SidebarGroup>
 
         <!-- 5. 系统设置模式：分组导航列表 -->
-        <SidebarGroup v-else-if="currentView === 'admin'" class="px-2 py-2 space-y-4">
+        <SidebarGroup v-else-if="currentView === 'admin'" class="p-2 space-y-3.5">
           <div v-for="group in adminTabGroups" :key="group.label" class="space-y-0.5">
-            <div class="px-2.5 pb-1 text-[0.6875rem] font-medium text-muted-foreground/70 select-none">
+            <div class="px-2.5 pb-1 text-[0.6875rem] font-medium text-muted-foreground/65 tracking-wide select-none">
               {{ group.label }}
             </div>
             <button
               v-for="tab in group.items"
               :key="tab.value"
               type="button"
-              class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[0.8125rem] rounded-md hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 text-[0.8125rem] rounded-lg hover:bg-sidebar-accent/80 hover:text-sidebar-accent-foreground transition-colors cursor-pointer text-left"
               :class="
                 selectedAdminTab === tab.value
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground font-semibold'

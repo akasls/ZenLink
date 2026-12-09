@@ -23,6 +23,7 @@ data/software/
 data/software_media/
 data/uploads/*
 !data/uploads/.gitkeep
+data/wallpapers/
 server/data/*.db
 server/data/*.db-wal
 server/data/*.db-shm
@@ -37,6 +38,7 @@ server/data/software_media/
 server/data/backups/
 server/data/uploads/*
 !server/data/uploads/.gitkeep
+server/data/wallpapers/
 zenlink_data/
 
 # Environment files

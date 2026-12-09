@@ -275,14 +275,16 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground"
+    class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground"
     @dragenter="onDragEnter"
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <!-- 顶部栏 -->
-    <header class="sticky top-0 z-10 bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
+    <!-- 顶部栏（与全站统一 3rem 安全区顶栏高度与磨砂质感） -->
+    <header
+      class="sticky top-0 z-10 h-11 bg-background/75 backdrop-blur-xl border-b border-border/50 px-4 sm:px-6 flex items-center justify-between gap-3"
+    >
       <div class="flex items-center gap-2 min-w-0">
         <ImageIcon class="size-4 text-primary shrink-0" />
         <h1 class="text-sm font-semibold text-foreground m-0 truncate">公共图床</h1>
@@ -312,7 +314,10 @@ onUnmounted(() => {
       @change="onFileInputChange"
     />
 
-    <main class="flex-1 w-full max-w-4xl mx-auto px-4 sm:px-6 pt-2 pb-10 space-y-6">
+    <main
+      class="flex-1 w-full max-w-4xl mx-auto px-3.5 sm:px-6 pt-2 space-y-6"
+      style="padding-bottom: max(2.5rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));"
+    >
       <div v-if="loading" class="py-20 flex flex-col items-center justify-center text-muted-foreground gap-2 text-xs">
         <Loader2 class="size-6 animate-spin text-primary" />
         <span>正在加载开放上传渠道...</span>

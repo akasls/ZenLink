@@ -2094,47 +2094,35 @@ watch(
 
 <template>
   <div
-    class="flex-1 flex flex-col w-full min-w-0 max-w-full bg-[#f8f9fa] dark:bg-background text-foreground"
-    :class="selectedNote ? 'h-screen max-h-screen overflow-hidden' : 'min-h-screen overflow-x-hidden'"
+    class="flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
+    :class="selectedNote ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
-      <!-- ==================== 1. 顶部控制栏 (与 AI/图床/待办/闪传统一：无分割线、统一高度与内边距) ==================== -->
+      <!-- 1. 顶部控制栏 -->
       <div
-        class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-        style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+        class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
       >
-        <!-- 场景 A：列表视图顶部 (无标题，顶部横向自适应标签胶囊列表) -->
+        <!-- 场景 A：列表视图顶部（分类与标签已在左侧栏清晰展示，此处仅展示当前视图名与精简工具） -->
         <template v-if="!selectedNote">
-          <div class="flex-1 flex items-center gap-2 overflow-x-auto scrollbar-none py-1.5 w-full min-w-0">
-            <!-- 全部标签项 -->
+          <div class="flex-1 flex items-center gap-2 min-w-0">
+            <span class="text-xs font-semibold text-foreground truncate">
+              {{
+                selectedTag
+                  ? `#${selectedTag}`
+                  : selectedNoteCategoryId
+                    ? (noteCategories.find((c) => c.id === selectedNoteCategoryId)?.name || '分类笔记')
+                    : '全部笔记'
+              }}
+            </span>
+            <span class="text-[11px] font-mono text-muted-foreground">
+              ({{ filteredNotes.length }}<template v-if="filteredNotes.length !== totalNoteCount"> / {{ totalNoteCount }}</template>)
+            </span>
             <button
+              v-if="selectedTag || selectedNoteCategoryId !== null"
               type="button"
-              class="h-7 px-3 rounded-full text-xs font-medium transition-all duration-150 shrink-0 cursor-pointer select-none flex items-center gap-1.5"
-              :class="
-                selectedTag === null
-                  ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-                  : 'bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground'
-              "
-              @click="filterByTag(null)"
+              class="text-[11px] text-primary hover:underline bg-transparent border-0 p-0 cursor-pointer"
+              @click="filterByCategory(null); filterByTag(null)"
             >
-              <span>全部</span>
-              <span class="text-[0.625rem] opacity-70 font-mono">({{ totalNoteCount }})</span>
-            </button>
-
-            <!-- 各独立标签项 -->
-            <button
-              v-for="tag in availableTags"
-              :key="tag.name"
-              type="button"
-              class="h-7 px-3 rounded-full text-xs font-medium transition-all duration-150 shrink-0 cursor-pointer select-none flex items-center gap-1.5"
-              :class="
-                selectedTag === tag.name
-                  ? 'bg-primary text-primary-foreground shadow-xs font-semibold'
-                  : 'bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground'
-              "
-              @click="filterByTag(tag.name)"
-            >
-              <span>#{{ tag.name }}</span>
-              <span class="text-[0.625rem] opacity-70 font-mono">({{ tag.count }})</span>
+              重置筛选
             </button>
           </div>
           <!-- 右侧：知识图谱 + 公开分享管理 + 回收站入口（模板已移入编辑器，批量导入已移至「系统设置 → 笔记管理」） -->
@@ -2271,13 +2259,13 @@ watch(
                 <TooltipContent side="bottom">编辑笔记</TooltipContent>
               </Tooltip>
 
-              <!-- 历史版本按钮 -->
+              <!-- 历史版本按钮（移动端收纳至「更多」菜单，为标题留足阅读空间） -->
               <Tooltip>
                 <TooltipTrigger as-child>
                   <Button
                     variant="ghost"
                     size="icon"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer"
+                    class="hidden sm:inline-flex size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
                     @click="openRevisionsDialog"
                   >
                     <History class="size-4" />
@@ -2286,14 +2274,14 @@ watch(
                 <TooltipContent side="bottom">历史版本快照</TooltipContent>
               </Tooltip>
 
-              <!-- 端到端加密切换按钮 -->
+              <!-- 端到端加密切换按钮（移动端收纳至「更多」菜单） -->
               <Tooltip>
                 <TooltipTrigger as-child>
                   <Button
                     variant="ghost"
                     size="icon"
-                    class="size-8 rounded-lg cursor-pointer"
-                    :class="selectedNote?.is_encrypted ? 'text-amber-500 hover:bg-amber-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'"
+                    class="hidden sm:inline-flex size-8 rounded-lg cursor-pointer"
+                    :class="selectedNote?.is_encrypted ? 'text-amber-500 hover:bg-amber-500/10' : 'text-muted-foreground hover:text-foreground hover:bg-accent/80'"
                     @click="handleToggleNoteEncryption"
                   >
                     <Lock v-if="selectedNote?.is_encrypted" class="size-4" />
@@ -2305,13 +2293,13 @@ watch(
                 </TooltipContent>
               </Tooltip>
 
-              <!-- 分享按钮 -->
+              <!-- 分享按钮（移动端收纳至「更多」菜单） -->
               <Tooltip>
                 <TooltipTrigger as-child>
                   <Button
                     variant="ghost"
                     size="icon"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer"
+                    class="hidden sm:inline-flex size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
                     @click="openShareModal(selectedNote, $event)"
                   >
                     <Share2 class="size-4" />
@@ -2323,11 +2311,25 @@ watch(
               <!-- 更多操作下拉 -->
               <DropdownMenu>
                 <DropdownMenuTrigger as-child>
-                  <Button variant="ghost" size="icon" class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer">
+                  <Button variant="ghost" size="icon" class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer">
                     <MoreHorizontal class="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" class="w-44">
+                  <DropdownMenuItem class="sm:hidden cursor-pointer text-xs" @click="openShareModal(selectedNote, $event)">
+                    <Share2 class="mr-2 h-3.5 w-3.5" />
+                    <span>分享笔记</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem class="sm:hidden cursor-pointer text-xs" @click="openRevisionsDialog">
+                    <History class="mr-2 h-3.5 w-3.5" />
+                    <span>历史版本快照</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem class="sm:hidden cursor-pointer text-xs" @click="handleToggleNoteEncryption">
+                    <Lock v-if="selectedNote?.is_encrypted" class="mr-2 h-3.5 w-3.5 text-amber-500" />
+                    <Unlock v-else class="mr-2 h-3.5 w-3.5" />
+                    <span>{{ selectedNote?.is_encrypted ? '管理端到端加密' : '启用端到端加密' }}</span>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator class="sm:hidden" />
                   <DropdownMenuItem
                     v-if="siteStore.enableImgbed"
                     class="cursor-pointer text-xs"
@@ -2529,7 +2531,7 @@ watch(
       <!-- ==================== 2. 主体工作区 ==================== -->
     <div class="flex-1 flex flex-col min-h-0">
       <!-- 场景 1：无选中笔记时的卡片网格列表 -->
-      <div v-if="!selectedNote" class="flex-1 px-4 sm:px-6 pt-2 pb-10 w-full min-w-0 box-border">
+      <div v-if="!selectedNote" class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0 box-border">
         <div v-if="loading && notes.length === 0" class="py-20 text-center text-muted-foreground">
           <Loader2 class="h-7 w-7 animate-spin mx-auto mb-2 text-primary" />
           <p class="text-xs m-0">正在加载笔记列表...</p>
@@ -2684,7 +2686,7 @@ watch(
       </div>
 
       <!-- 场景 2：沉浸式阅读预览视图 (默认态) -->
-      <div v-else-if="viewMode === 'preview'" class="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 bg-[#f8f9fa] dark:bg-background">
+      <div v-else-if="viewMode === 'preview'" class="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 bg-transparent">
         <div
           class="mx-auto w-full flex items-start gap-6"
           :class="tocOpen && tocItems.length >= 2 ? 'max-w-6xl' : 'max-w-4xl 2xl:max-w-5xl'"
@@ -2808,7 +2810,7 @@ watch(
       </div>
 
       <!-- 场景 3：专注编辑与排版工作台 -->
-      <div v-else class="flex-1 flex flex-col min-h-0 h-full w-full min-w-0 max-w-full overflow-hidden bg-[#f8f9fa] dark:bg-background">
+      <div v-else class="flex-1 flex flex-col min-h-0 h-full w-full min-w-0 max-w-full overflow-hidden bg-transparent">
         <!-- 工具栏 (移动端预览时隐藏，预留完整阅读空间) -->
         <div
           v-show="!isMobile || mobileEditTab === 'edit'"

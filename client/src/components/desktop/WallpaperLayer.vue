@@ -1,0 +1,94 @@
+<script setup lang="ts">
+import { ref, computed, watch } from 'vue';
+import { useWallpaperStore } from '@/stores/wallpaper';
+
+const wallpaperStore = useWallpaperStore();
+const imageFailed = ref(false);
+const imageLoaded = ref(false);
+const imgRef = ref<HTMLImageElement | null>(null);
+
+const imageUrl = computed(() => wallpaperStore.activeImageUrl);
+
+watch(imageUrl, () => {
+  imageFailed.value = false;
+  imageLoaded.value = false;
+});
+
+const useImage = computed(() => Boolean(imageUrl.value) && !imageFailed.value);
+
+const backdropStyle = computed(() => {
+  const cfg = wallpaperStore.config;
+  if (cfg.mode === 'solid') {
+    return { background: cfg.solidColor };
+  }
+  return { background: wallpaperStore.activePreset.background };
+});
+
+const imageStyle = computed(() => {
+  const blur = wallpaperStore.config.blur;
+  return {
+    filter: blur > 0 ? `blur(${blur}px)` : 'none',
+    transform: blur > 0 ? 'scale(1.05)' : 'scale(1)',
+    opacity: imageLoaded.value ? 1 : 0,
+  };
+});
+
+const overlayStyle = computed(() => {
+  const opacity = wallpaperStore.config.overlayOpacity / 100;
+  return {
+    backgroundColor: `rgba(8, 10, 14, ${opacity})`,
+  };
+});
+
+function onImageLoad() {
+  imageLoaded.value = true;
+  if (imgRef.value) {
+    wallpaperStore.applyImageAdaptivePalette(imgRef.value);
+  }
+}
+</script>
+
+<template>
+  <div class="fixed inset-0 z-0 overflow-hidden pointer-events-none select-none" aria-hidden="true">
+    <!-- Preset / Solid Base Layer -->
+    <div
+      class="absolute inset-0 transition-[background] duration-700 ease-out"
+      :style="backdropStyle"
+    />
+
+    <!-- Bing / Custom / Uploaded Image Wallpaper (Smooth Fade-In) -->
+    <img
+      v-if="useImage"
+      ref="imgRef"
+      :src="imageUrl"
+      alt=""
+      crossorigin="anonymous"
+      class="absolute inset-0 w-full h-full object-cover object-center transition-[filter,transform,opacity] duration-700 ease-out"
+      :style="imageStyle"
+      @load="onImageLoad"
+      @error="imageFailed = true"
+    />
+
+    <!-- Dimming Scrim -->
+    <div
+      class="absolute inset-0 transition-colors duration-500"
+      :style="overlayStyle"
+    />
+
+    <!-- Subtle Top & Bottom Airy Vignette for Legibility on Complex Photos -->
+    <div
+      class="absolute inset-0 transition-opacity duration-500"
+      :style="
+        wallpaperStore.isLightWallpaper
+          ? {
+              background:
+                'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, transparent 14%, transparent 86%, rgba(15,23,42,0.06) 100%)',
+            }
+          : {
+              background:
+                'radial-gradient(ellipse at 50% 30%, transparent 45%, rgba(0, 0, 0, 0.30) 100%), linear-gradient(180deg, rgba(0,0,0,0.24) 0%, transparent 16%, transparent 85%, rgba(0,0,0,0.22) 100%)',
+            }
+      "
+    />
+  </div>
+</template>

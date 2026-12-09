@@ -10,11 +10,20 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { User, Lock, Key, Fingerprint, Loader2, AlertCircle, Send } from 'lucide-vue-next';
 import TelegramLoginForm from '@/components/TelegramLoginForm.vue';
+import WallpaperLayer from '@/components/desktop/WallpaperLayer.vue';
+import { useWallpaperStore } from '@/stores/wallpaper';
+import { useThemeStore } from '@/stores/theme';
+import { computed } from 'vue';
 
 const router = useRouter();
 const route = useRoute();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
+const wallpaperStore = useWallpaperStore();
+const themeStore = useThemeStore();
+const useDarkSurface = computed(() =>
+  themeStore.mode === 'dark' || (themeStore.mode === 'system' && (!wallpaperStore.isLightWallpaper || themeStore.isDark))
+);
 
 function getSafeRedirectTarget(): string {
   const raw = route.query.redirect;
@@ -138,19 +147,30 @@ async function handlePasskeyLogin() {
 </script>
 
 <template>
-  <div class="min-h-screen flex items-center justify-center bg-background px-4 py-8">
-    <div class="w-full max-w-sm">
+  <div class="relative min-h-screen min-h-dvh flex items-center justify-center px-4 py-8 overflow-hidden" :class="useDarkSurface ? 'dark' : ''">
+    <WallpaperLayer />
+    <div class="relative z-10 w-full max-w-sm">
       <!-- Logo -->
       <div class="text-center mb-6">
         <router-link to="/" class="inline-flex items-center gap-2 no-underline">
-          <img :src="siteStore.siteLogo || '/favicon.svg'" :alt="siteStore.siteName" class="w-11 h-11 rounded-xl shadow-sm object-contain" />
+          <img :src="siteStore.siteLogo || '/favicon.svg'" :alt="siteStore.siteName" class="w-11 h-11 rounded-2xl shadow-md object-contain" />
         </router-link>
-        <h1 class="text-lg font-semibold tracking-tight mt-3">登录 {{ siteStore.siteName }}</h1>
-        <p class="text-xs text-muted-foreground mt-1">管理你的个人书签、笔记与 AI 助手</p>
+        <h1
+          class="text-lg font-semibold tracking-tight mt-3"
+          :class="wallpaperStore.isLightWallpaper ? 'text-zinc-900' : 'text-white drop-shadow-sm'"
+        >
+          登录 {{ siteStore.siteName }}
+        </h1>
+        <p
+          class="text-xs mt-1"
+          :class="wallpaperStore.isLightWallpaper ? 'text-zinc-600' : 'text-white/75'"
+        >
+          管理你的个人桌面插件、书签、笔记与工作台
+        </p>
       </div>
 
       <!-- 登录表单卡片 -->
-      <Card class="shadow-sm border-border">
+      <Card class="shadow-2xl border-white/20 dark:border-white/15 bg-card/90 backdrop-blur-2xl">
         <CardContent class="p-6">
           <!-- Telegram 数字匹配审批登录模式 -->
           <TelegramLoginForm
@@ -191,10 +211,10 @@ async function handlePasskeyLogin() {
               <span>{{ passkeyLoading ? '正在验证 Passkey...' : '使用 Passkey 登录' }}</span>
             </Button>
 
-            <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-              <span class="relative z-10 bg-card px-2 text-[0.6875rem] text-muted-foreground">
-                或使用其他方式登录
-              </span>
+            <div class="my-3 flex items-center gap-2.5">
+              <span class="h-px flex-1 bg-border/80" />
+              <span class="text-[0.6875rem] text-muted-foreground shrink-0">或使用其他方式登录</span>
+              <span class="h-px flex-1 bg-border/80" />
             </div>
 
             <div class="grid grid-cols-2 gap-2">
@@ -300,10 +320,10 @@ async function handlePasskeyLogin() {
               <span>{{ loading ? '登录中...' : '立即登录' }}</span>
             </Button>
 
-            <div class="relative my-3 text-center after:content-[''] after:absolute after:top-1/2 after:left-0 after:right-0 after:h-px after:bg-border">
-              <span class="relative z-10 bg-card px-2 text-[0.6875rem] text-muted-foreground">
-                或使用免密方式登录
-              </span>
+            <div class="my-3 flex items-center gap-2.5">
+              <span class="h-px flex-1 bg-border/80" />
+              <span class="text-[0.6875rem] text-muted-foreground shrink-0">或使用免密方式登录</span>
+              <span class="h-px flex-1 bg-border/80" />
             </div>
 
             <!-- 免密登录按钮组 -->

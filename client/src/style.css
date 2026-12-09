@@ -4,85 +4,83 @@
 
 @layer base {
   :root {
-    --background: 0 0% 97.6%;
-    --foreground: 240 10% 3.9%;
+    --background: 40 16% 96%;
+    --foreground: 222 16% 10%;
 
     --card: 0 0% 100%;
-    --card-foreground: 240 10% 3.9%;
+    --card-foreground: 222 16% 10%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 240 10% 3.9%;
+    --popover-foreground: 222 16% 10%;
 
-    --primary: 240 5.9% 10%;
-    --primary-foreground: 0 0% 98%;
+    --primary: 222 16% 12%;
+    --primary-foreground: 40 20% 98%;
 
-    --secondary: 240 4.8% 95.9%;
-    --secondary-foreground: 240 5.9% 10%;
+    --secondary: 38 12% 92%;
+    --secondary-foreground: 222 16% 12%;
 
-    --muted: 240 4.8% 95.9%;
-    --muted-foreground: 240 3.8% 46.1%;
+    --muted: 38 12% 92%;
+    --muted-foreground: 220 8% 44%;
 
-    --accent: 240 4.8% 95.9%;
-    --accent-foreground: 240 5.9% 10%;
+    --accent: 38 14% 91%;
+    --accent-foreground: 222 16% 10%;
 
-    --destructive: 0 84.2% 60.2%;
+    --destructive: 0 76% 56%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 5.9% 90%;
-    --input: 240 5.9% 90%;
-    --ring: 240 5.9% 10%;
+    --border: 35 10% 87%;
+    --input: 35 10% 86%;
+    --ring: 222 16% 14%;
 
-    --radius: 0.5rem;
+    --radius: 0.75rem;
 
-    /* Shadcn Official Sidebar Palette */
     --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 240 5.3% 26.1%;
-    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-foreground: 222 12% 26%;
+    --sidebar-primary: 222 16% 12%;
     --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 240 4.8% 95.9%;
-    --sidebar-accent-foreground: 240 5.9% 10%;
-    --sidebar-border: 220 13% 91%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-accent: 38 12% 93%;
+    --sidebar-accent-foreground: 222 16% 12%;
+    --sidebar-border: 35 10% 88%;
+    --sidebar-ring: 222 16% 14%;
   }
 
   .dark {
-    --background: 240 10% 3.9%;
-    --foreground: 0 0% 98%;
+    --background: 222 18% 7%;
+    --foreground: 210 20% 96%;
 
-    --card: 240 10% 3.9%;
-    --card-foreground: 0 0% 98%;
+    --card: 222 16% 10.5%;
+    --card-foreground: 210 20% 96%;
 
-    --popover: 240 10% 3.9%;
-    --popover-foreground: 0 0% 98%;
+    --popover: 222 16% 10%;
+    --popover-foreground: 210 20% 96%;
 
-    --primary: 0 0% 98%;
-    --primary-foreground: 240 5.9% 10%;
+    --primary: 210 20% 96%;
+    --primary-foreground: 222 18% 9%;
 
-    --secondary: 240 3.7% 15.9%;
-    --secondary-foreground: 0 0% 98%;
+    --secondary: 222 14% 15%;
+    --secondary-foreground: 210 20% 96%;
 
-    --muted: 240 3.7% 15.9%;
-    --muted-foreground: 240 5% 64.9%;
+    --muted: 222 14% 15%;
+    --muted-foreground: 215 10% 60%;
 
-    --accent: 240 3.7% 15.9%;
-    --accent-foreground: 0 0% 98%;
+    --accent: 222 14% 17%;
+    --accent-foreground: 210 20% 96%;
 
-    --destructive: 0 62.8% 30.6%;
+    --destructive: 0 65% 42%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 240 3.7% 15.9%;
-    --input: 240 3.7% 15.9%;
-    --ring: 240 4.9% 83.9%;
+    --border: 222 12% 18%;
+    --input: 222 12% 19%;
+    --ring: 210 18% 82%;
 
-    /* Shadcn Official Sidebar Palette (Dark) */
-    --sidebar-background: 240 5.9% 10%;
-    --sidebar-foreground: 240 4.8% 95.9%;
-    --sidebar-primary: 0 0% 98%;
-    --sidebar-primary-foreground: 240 5.9% 10%;
-    --sidebar-accent: 240 3.7% 15.9%;
-    --sidebar-accent-foreground: 240 4.8% 95.9%;
-    --sidebar-border: 240 3.7% 15.9%;
-    --sidebar-ring: 217.2 91.2% 59.8%;
+    --sidebar-background: 222 16% 10%;
+    --sidebar-foreground: 210 20% 94%;
+    --sidebar-primary: 210 20% 96%;
+    --sidebar-primary-foreground: 222 18% 9%;
+    --sidebar-accent: 222 14% 16%;
+    --sidebar-accent-foreground: 210 20% 96%;
+    --sidebar-border: 222 12% 18%;
+    --sidebar-ring: 210 18% 82%;
   }
 }
 
@@ -330,4 +328,177 @@ aside *::-webkit-scrollbar {
 [data-sonner-toaster] {
   z-index: 99999 !important;
   padding-top: env(safe-area-inset-top, 0px) !important;
+}
+
+/* ===== ZenOS 壁纸自适应配色令牌与展开插件窗口统一视觉规范 ===== */
+:root {
+  --zen-glass-bg: rgba(255, 255, 255, 0.78);
+  --zen-glass-hover: rgba(255, 255, 255, 0.90);
+  --zen-glass-border: rgba(15, 23, 42, 0.10);
+  --zen-glass-highlight: rgba(255, 255, 255, 0.72);
+  --zen-window-bg: rgba(248, 247, 244, 0.92);
+  --zen-window-header: rgba(255, 255, 255, 0.76);
+  --zen-window-card: rgba(255, 255, 255, 0.72);
+  --zen-menu-bg: rgba(252, 251, 249, 0.90);
+  --zen-input-bg: rgba(255, 255, 255, 0.65);
+  --zen-accent: #18181b;
+}
+
+.dark {
+  --zen-glass-bg: rgba(20, 23, 29, 0.58);
+  --zen-glass-hover: rgba(28, 32, 40, 0.72);
+  --zen-glass-border: rgba(255, 255, 255, 0.14);
+  --zen-glass-highlight: rgba(255, 255, 255, 0.12);
+  --zen-window-bg: rgba(15, 18, 24, 0.88);
+  --zen-window-header: rgba(22, 26, 34, 0.78);
+  --zen-window-card: rgba(255, 255, 255, 0.048);
+  --zen-menu-bg: rgba(20, 23, 30, 0.86);
+  --zen-input-bg: rgba(255, 255, 255, 0.05);
+  --zen-accent: #e4e4e7;
+}
+
+/* ZenOS 统一物理玻璃材质类：窗口、抽屉、弹窗、右键菜单、桌面卡片共用 */
+.zen-os-surface {
+  background-color: var(--zen-window-bg) !important;
+  border-color: var(--zen-glass-border) !important;
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 24px 72px rgba(0, 0, 0, 0.28);
+}
+
+.dark .zen-os-surface {
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 28px 86px rgba(0, 0, 0, 0.52);
+}
+
+.zen-os-menu {
+  background-color: var(--zen-menu-bg) !important;
+  border-color: var(--zen-glass-border) !important;
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 18px 48px rgba(0, 0, 0, 0.22);
+}
+
+.dark .zen-os-menu {
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 20px 56px rgba(0, 0, 0, 0.50);
+}
+
+.zen-os-glass {
+  background-color: var(--zen-glass-bg);
+  border-color: var(--zen-glass-border);
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 10px 30px rgba(0, 0, 0, 0.08);
+}
+
+.dark .zen-os-glass {
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 12px 34px rgba(0, 0, 0, 0.28);
+}
+
+.zen-os-squircle {
+  position: relative;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.12),
+    0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.zen-os-squircle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.04) 40%, transparent 62%);
+  pointer-events: none;
+}
+
+/* OS 级窗口阻尼弹簧过渡 */
+.zen-window-enter-active {
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.zen-window-leave-active {
+  transition: opacity 160ms cubic-bezier(0.4, 0, 1, 1);
+}
+.zen-window-enter-from,
+.zen-window-leave-to {
+  opacity: 0;
+}
+.zen-window-enter-active .zen-window-shell {
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+}
+.zen-window-leave-active .zen-window-shell {
+  transition: transform 160ms cubic-bezier(0.4, 0, 1, 1), opacity 150ms ease;
+}
+.zen-window-enter-from .zen-window-shell {
+  opacity: 0;
+  transform: scale(0.955) translateY(12px);
+}
+.zen-window-leave-to .zen-window-shell {
+  opacity: 0;
+  transform: scale(0.97) translateY(8px);
+}
+
+/* OS 上下文菜单统一缩放淡入 */
+.zen-menu-pop-enter-active {
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), opacity 120ms ease;
+}
+.zen-menu-pop-leave-active {
+  transition: transform 100ms ease-in, opacity 90ms ease-in;
+}
+.zen-menu-pop-enter-from,
+.zen-menu-pop-leave-to {
+  opacity: 0;
+  transform: scale(0.95);
+}
+
+/* Sonner 系统通知条同步壁纸自适应玻璃材质 */
+[data-sonner-toast] {
+  background-color: var(--zen-menu-bg) !important;
+  border-color: var(--zen-glass-border) !important;
+  backdrop-filter: blur(24px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(150%) !important;
+  box-shadow:
+    inset 0 1px 0 var(--zen-glass-highlight),
+    0 12px 36px rgba(0, 0, 0, 0.18) !important;
+  border-radius: 0.875rem !important;
+}
+
+/* 统一展开插件窗口内部所有卡片、表格、输入框与次级顶栏为壁纸自适应毛玻璃风格 */
+.zen-plugin-stage > div > header.sticky,
+.zen-plugin-stage > div > div.sticky {
+  background-color: transparent !important;
+  backdrop-filter: none !important;
+  border-bottom-color: var(--zen-glass-border) !important;
+}
+
+.zen-plugin-stage .bg-card,
+.zen-plugin-stage .bg-card\/95,
+.zen-plugin-stage .bg-card\/90,
+.zen-plugin-stage .bg-card\/80 {
+  background-color: var(--zen-window-card) !important;
+  border-color: var(--zen-glass-border) !important;
+  border-radius: 1rem;
+}
+
+.zen-plugin-stage input.bg-background,
+.zen-plugin-stage select.bg-background,
+.zen-plugin-stage textarea.bg-background,
+.zen-plugin-stage button.bg-background {
+  background-color: var(--zen-input-bg) !important;
+  border-color: var(--zen-glass-border) !important;
+}
+
+.zen-plugin-stage table {
+  border-color: var(--zen-glass-border);
+}
+
+.zen-plugin-stage tr {
+  border-color: var(--zen-glass-border) !important;
 }

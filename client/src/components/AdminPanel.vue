@@ -42,7 +42,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  LogOut,
   Search,
   Plus,
   Loader2,
@@ -174,22 +173,6 @@ watch(bookmarkSubTab, (val) => {
         initBookmarkSortable();
       }
     });
-  }
-});
-
-const activeTabTitle = computed(() => {
-  switch (activeTab.value) {
-    case 'bookmarks': return '书签设置';
-    case 'notes': return '笔记设置';
-    case 'imgbed': return '图床设置';
-    case 'drive': return '网盘设置';
-    case 'ai': return 'AI 模型';
-    case 'notify': return '通知渠道';
-    case 'site': return '常规设置';
-    case 'security': return '安全认证';
-    case 'api': return '开放 API';
-    case 'logs': return '系统日志';
-    default: return '系统设置';
   }
 });
 
@@ -1755,12 +1738,6 @@ watch(activeTab, (t) => {
   loadTabData(t);
 });
 
-function handleLogout() {
-  authStore.logout();
-  toast.success('已退出管理登录');
-  emit('refresh');
-}
-
 onMounted(() => {
   loadTabData(activeTab.value);
   loadDeadLinkSettings();
@@ -1768,35 +1745,9 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-screen w-full min-w-0 max-w-full bg-[#f8f9fa] dark:bg-background text-foreground">
-    <!-- 1. 顶部控制栏 (与全站统一 3rem 高度、无硬分割线) -->
-    <div
-      class="px-4 sm:px-6 flex items-center justify-between shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
-    >
-      <!-- 左上角显示标题 -->
-      <div class="flex items-center gap-2 select-none min-w-0">
-        <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
-          {{ activeTabTitle }}
-        </h1>
-      </div>
-
-      <!-- 右上角显示退出登录图标 -->
-      <div class="flex items-center gap-2 shrink-0">
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          class="size-7 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-md cursor-pointer transition-colors"
-          title="退出登录"
-          @click="handleLogout()"
-        >
-          <LogOut class="size-3.5" />
-        </Button>
-      </div>
-    </div>
-
-    <!-- 2. 主体自适应工作区 (与全站统一 px-4 sm:px-6 pt-2 pb-10) -->
-    <div class="flex-1 px-4 sm:px-6 pt-2 pb-10 w-full min-w-0 max-w-full box-border">
+  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full bg-transparent text-foreground">
+    <!-- 主体自适应工作区（由外层 PluginAppWindow 统一承载顶部栏与切换标签，消除双顶栏杂乱感） -->
+    <div class="flex-1 px-4 sm:px-7 pt-5 pb-10 w-full max-w-5xl mx-auto min-w-0 box-border">
       <!-- 弱口令/初始密码强制改密安全提示横幅 -->
       <div
         v-if="authStore.user?.must_change_password || authStore.user?.mustChangePassword"

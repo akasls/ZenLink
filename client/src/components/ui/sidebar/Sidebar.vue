@@ -44,7 +44,7 @@ const { isMobile, state, setOpen } = useSidebar();
     <!-- Mobile Backdrop when expanded -->
     <div
       v-if="isMobile && state === 'expanded'"
-      class="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs transition-opacity md:hidden"
+      class="fixed inset-0 z-40 bg-black/45 backdrop-blur-[2px] transition-opacity md:hidden"
       @click="setOpen(false)"
     />
 

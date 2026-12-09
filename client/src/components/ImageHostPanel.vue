@@ -741,7 +741,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="relative flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground"
+    class="relative flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
     @dragleave.prevent="onDragLeave"
@@ -760,7 +760,7 @@ onUnmounted(() => {
     <!-- 全页拖拽上传浮层（仅拖入文件时浮现，平时零占位） -->
     <div
       v-if="isDragging"
-      class="fixed inset-0 z-40 bg-background/80 backdrop-blur-xs flex items-center justify-center p-6 pointer-events-none"
+      class="fixed inset-0 z-40 bg-background/80 backdrop-blur-sm flex items-center justify-center p-6 pointer-events-none"
     >
       <div class="rounded-2xl border-2 border-dashed border-primary bg-card/95 px-10 py-8 flex flex-col items-center gap-2.5 shadow-lg">
         <Upload class="h-8 w-8 text-primary" />
@@ -773,30 +773,29 @@ onUnmounted(() => {
 
     <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/待办/闪传） -->
     <div
-      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
     >
       <template v-if="isSelecting">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs font-semibold text-foreground">已选 {{ selectedCount }} 项</span>
+        <div class="flex items-center gap-1.5 min-w-0 shrink-0">
+          <span class="text-xs font-semibold text-foreground whitespace-nowrap">已选 {{ selectedCount }}</span>
           <Button
             size="sm"
             variant="ghost"
-            class="h-7 px-2 text-xs cursor-pointer"
+            class="h-8 px-2 text-xs cursor-pointer rounded-lg"
             @click="toggleSelectAll"
           >
-            {{ isAllSelected ? '取消全选' : `全选 (${items.length})` }}
+            {{ isAllSelected ? '取消全选' : '全选' }}
           </Button>
         </div>
 
-        <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1 shrink-0 overflow-x-auto scrollbar-none">
           <Select
             v-model="batchMovePlaceholder"
             :disabled="selectedCount === 0 || batchBusy"
             @update:model-value="handleBatchMoveCategory"
           >
-            <SelectTrigger class="w-[132px] h-7 text-xs">
-              <SelectValue placeholder="移动到分类..." />
+            <SelectTrigger class="w-[7rem] sm:w-[8.5rem] h-8 text-xs rounded-lg">
+              <SelectValue placeholder="移动分类" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="none">未分类</SelectItem>
@@ -900,7 +899,7 @@ onUnmounted(() => {
       </template>
     </div>
 
-    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4 box-border">
 
       <!-- 清爽图片网格 -->
       <div v-if="loading && !items.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">

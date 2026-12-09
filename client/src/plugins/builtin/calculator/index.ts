@@ -1,0 +1,24 @@
+import { Calculator } from 'lucide-vue-next';
+import { definePlugin } from '../../types';
+
+export default definePlugin({
+  id: 'calculator',
+  name: '轻量计算器',
+  description: '零依赖桌面计算器，支持四则运算与百分比',
+  category: 'utility',
+  version: '1.0.0',
+  icon: Calculator,
+  accentColor: '#f97316',
+  iconBg: 'linear-gradient(155deg, #fb923c 0%, #ea580c 100%)',
+  order: 60,
+  defaultEnabled: true,
+  capabilities: {
+    widget: {
+      component: () => import('./Widget.vue'),
+      sizes: ['1x1', '2x2'],
+      defaultSize: '1x1',
+      allowMultiple: false,
+      defaultConfig: {},
+    },
+  },
+});

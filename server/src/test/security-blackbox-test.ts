@@ -3919,6 +3919,135 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 22. 壁纸工坊与模块化插件配置安全回归测试
+  // ==========================================
+  category('22. 壁纸上传、自定义壁纸配置与插件桌面布局安全测试');
+
+  await runSecTest('壁纸配置拦截危险协议 URL (javascript:/svg XSS) 并放行合法配置', async () => {
+    const tok = await getReminderSecToken();
+
+    const xssRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        wallpaper_config: {
+          mode: 'custom_url',
+          customUrl: 'javascript:alert(1)',
+        },
+      },
+    });
+    assertEqual(xssRes.statusCode, 400, 'javascript: 壁纸 URL 必须被拒绝返回 400');
+
+    const okRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        wallpaper_config: {
+          mode: 'preset',
+          presetId: 'mist-ridge',
+          blur: 6,
+          overlayOpacity: 25,
+          homeBookmarkStyle: 'icons',
+        },
+        desktop_layout: [
+          {
+            id: 'w-cal-test',
+            pluginId: 'clock-calendar',
+            size: '2x2',
+            config: { __proto__: { polluted: true }, title: 'ok' },
+          },
+        ],
+        enabled_plugins: {
+          'clock-calendar': true,
+          __proto__: false,
+        },
+      },
+    });
+    assertEqual(okRes.statusCode, 200, '合法壁纸与插件布局应保存成功');
+
+    const bootRes = await fastify.inject({ method: 'GET', url: '/api/bootstrap' });
+    assertEqual(bootRes.statusCode, 200, '/api/bootstrap 应返回 200');
+    const bootData = JSON.parse(bootRes.body);
+    const savedLayout = JSON.parse(bootData.settings.desktop_layout || '[]');
+    assertEqual(savedLayout.length, 1, 'bootstrap 应返回已保存的桌面布局');
+    assert(!Object.prototype.hasOwnProperty.call(savedLayout[0].config, '__proto__'), '危险原型键必须被清洗');
+  });
+
+  await runSecTest('壁纸上传鉴权、魔数防伪造与文件名白名单防路径穿越', async () => {
+    const unauthRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings/wallpaper/upload',
+    });
+    assertEqual(unauthRes.statusCode, 401, '未登录上传壁纸必须返回 401');
+
+    const traversalRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/settings/wallpaper/zenlink.db',
+    });
+    assertEqual(traversalRes.statusCode, 400, '非法壁纸文件名必须返回 400');
+
+    const tok = await getReminderSecToken();
+
+    // 伪造 PNG（实为 HTML/SVG 脚本内容）必须被魔数校验拒绝
+    const boundary = '----ZenLinkWpBoundary12345';
+    const fakePayload = Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="evil.png"\r\nContent-Type: image/png\r\n\r\n<svg onload=alert(1)>\r\n--${boundary}--\r\n`
+    );
+    const fakeRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings/wallpaper/upload',
+      headers: {
+        authorization: `Bearer ${tok}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: fakePayload,
+    });
+    assertEqual(fakeRes.statusCode, 400, '伪造图片魔数上传必须被拒绝返回 400');
+
+    // 真实 1x1 PNG 上传并校验安全响应头
+    const pngBytes = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex'
+    );
+    const realPayload = Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="bg.png"\r\nContent-Type: image/png\r\n\r\n`),
+      pngBytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    const realRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings/wallpaper/upload',
+      headers: {
+        authorization: `Bearer ${tok}`,
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      payload: realPayload,
+    });
+    assertEqual(realRes.statusCode, 200, '合法 PNG 壁纸上传应成功');
+    const uploadedUrl = JSON.parse(realRes.body).url as string;
+    assert(/^\/api\/settings\/wallpaper\/[a-f0-9]{32}\.png$/.test(uploadedUrl), '返回壁纸 URL 应符合严格随机文件名格式');
+
+    const getWpRes = await fastify.inject({ method: 'GET', url: uploadedUrl });
+    assertEqual(getWpRes.statusCode, 200, '已上传壁纸应可正常访问');
+    assertEqual(getWpRes.headers['x-content-type-options'], 'nosniff', '壁纸响应必须携带 nosniff');
+    assertEqual(getWpRes.headers['content-type'], 'image/png', '壁纸响应 MIME 应准确匹配 image/png');
+
+    // Bing 壁纸代理索引严格限制 0~7，拒绝越界与注入
+    const badBing1 = await fastify.inject({ method: 'GET', url: '/api/settings/wallpapers/bing-image/99' });
+    assertEqual(badBing1.statusCode, 400, '越界 Bing 壁纸索引必须返回 400');
+    const badBing2 = await fastify.inject({ method: 'GET', url: '/api/settings/wallpapers/bing-image/..%2Fetc' });
+    assertEqual(badBing2.statusCode, 400, '非法 Bing 壁纸索引路径必须返回 400');
+
+    // 天气代理严格校验城市参数，拒绝特殊字符注入与超长参数
+    const badWeather1 = await fastify.inject({ method: 'GET', url: '/api/settings/weather?city=%3Cscript%3Ealert(1)%3C/script%3E' });
+    assertEqual(badWeather1.statusCode, 400, '天气接口 XSS 城市参数必须返回 400');
+    const badWeather2 = await fastify.inject({ method: 'GET', url: `/api/settings/weather?city=${'a'.repeat(80)}` });
+    assertEqual(badWeather2.statusCode, 400, '天气接口超长城市名必须返回 400');
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

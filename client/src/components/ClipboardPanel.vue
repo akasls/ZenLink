@@ -925,7 +925,7 @@ defineExpose({
 
 <template>
   <div
-    class="flex-1 flex flex-col min-h-screen w-full min-w-0 bg-[#f8f9fa] dark:bg-background text-foreground relative"
+    class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground relative"
     @dragover.prevent="isDragging = true"
     @dragleave.self="isDragging = false"
     @drop.prevent="handleDrop"
@@ -944,27 +944,27 @@ defineExpose({
     <!-- 隐藏的文件选择器 -->
     <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
 
-    <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/图床/待办，右上角全纯图标：搜索 / 公开分享管理 / 回收站） -->
+    <!-- 紧凑应用内工具条（左侧状态计数，右侧搜索/分享/回收站，消除重复大标题） -->
     <div
-      class="px-4 sm:px-6 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-[#f8f9fa]/90 dark:bg-background/90 backdrop-blur-xs"
-      style="min-height: calc(3rem + env(safe-area-inset-top, 0px)); padding-top: env(safe-area-inset-top, 0px);"
+      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b border-border/50"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <h1 class="text-sm font-semibold text-foreground m-0 tracking-tight truncate">闪传</h1>
-        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredItems.length }})</span>
+        <span class="text-xs font-medium text-muted-foreground truncate">
+          共 {{ filteredItems.length }} 条记录
+        </span>
         <span
           v-if="sseConnected"
           class="hidden sm:inline-flex items-center gap-1 text-[0.625rem] text-emerald-600 dark:text-emerald-400"
           title="SSE 跨设备实时同步已连接"
         >
           <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span>实时</span>
+          <span>实时同步</span>
         </span>
       </div>
 
       <div class="flex items-center gap-1 shrink-0">
-        <!-- 紧凑搜索 -->
-        <div v-if="isSearchOpen" class="flex items-center gap-1 mr-1 animate-in fade-in-0 duration-150">
+        <!-- 紧凑搜索（高度 h-8 与图标按钮严格对齐，移动端收窄防挤占标题） -->
+        <div v-if="isSearchOpen" class="flex items-center gap-1 mr-0.5 animate-in fade-in-0 duration-150">
           <div class="relative flex items-center">
             <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
             <input
@@ -972,18 +972,18 @@ defineExpose({
               v-model="searchQuery"
               type="text"
               placeholder="搜索闪传..."
-              class="w-36 sm:w-48 h-7 pl-8 pr-2 text-xs bg-card border border-border rounded-md outline-none focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60"
+              class="w-32 sm:w-52 h-8 pl-8 pr-2 text-xs bg-card border border-border rounded-lg outline-none focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60"
               @keydown.esc="closeSearch"
             />
           </div>
           <Button
             variant="ghost"
             size="icon"
-            class="size-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             title="关闭搜索"
             @click="closeSearch"
           >
-            <X class="size-3.5" />
+            <X class="size-4" />
           </Button>
         </div>
 
@@ -1034,7 +1034,7 @@ defineExpose({
     </div>
 
     <!-- 主内容区：宽屏充分利用空间，第一个方块固定为「添加闪传」 -->
-    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-2 pb-10 box-border">
+    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 box-border">
       <div v-if="loading && items.length === 0" class="py-20 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>加载中...</span>
