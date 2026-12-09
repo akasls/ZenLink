@@ -13,6 +13,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Shuffle,
+  Search,
+  X,
+  Plus,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
 import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
@@ -182,6 +185,23 @@ watch(searchQuery, (q) => {
 const catBarRef = ref<HTMLElement | null>(null);
 const canScrollCatLeft = ref(false);
 const canScrollCatRight = ref(false);
+const page2Filter = ref('');
+
+const catBarMaskStyle = computed(() => {
+  if (canScrollCatLeft.value && canScrollCatRight.value) {
+    const grad = 'linear-gradient(to right, transparent 0%, black 22px, black calc(100% - 22px), transparent 100%)';
+    return { maskImage: grad, WebkitMaskImage: grad };
+  }
+  if (canScrollCatLeft.value) {
+    const grad = 'linear-gradient(to right, transparent 0%, black 22px, black 100%)';
+    return { maskImage: grad, WebkitMaskImage: grad };
+  }
+  if (canScrollCatRight.value) {
+    const grad = 'linear-gradient(to right, black 0%, black calc(100% - 24px), transparent 100%)';
+    return { maskImage: grad, WebkitMaskImage: grad };
+  }
+  return undefined;
+});
 
 function updateCatScrollArrows() {
   const el = catBarRef.value;
@@ -245,15 +265,24 @@ const filteredSearchBookmarks = computed(() => {
 });
 
 const activeGroupBookmarks = computed(() => {
+  let list: Bookmark[];
   if (activeGroupId.value === 'all') {
-    return props.bookmarks;
+    list = props.bookmarks;
+  } else if (activeSubId.value) {
+    list = props.bookmarks.filter((b) => b.category_id === activeSubId.value);
+  } else {
+    const subs = currentSubCategories.value;
+    const ids = new Set<number>([activeGroupId.value, ...subs.map((s) => s.id)]);
+    list = props.bookmarks.filter((b) => b.category_id != null && ids.has(b.category_id));
   }
-  if (activeSubId.value) {
-    return props.bookmarks.filter((b) => b.category_id === activeSubId.value);
-  }
-  const subs = currentSubCategories.value;
-  const ids = new Set<number>([activeGroupId.value, ...subs.map((s) => s.id)]);
-  return props.bookmarks.filter((b) => b.category_id != null && ids.has(b.category_id));
+  const q = page2Filter.value.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(
+    (b) =>
+      (b.title && b.title.toLowerCase().includes(q)) ||
+      (b.description && b.description.toLowerCase().includes(q)) ||
+      (b.url && b.url.toLowerCase().includes(q))
+  );
 });
 
 const activeCategoryName = computed(() => {
@@ -566,6 +595,7 @@ const bareIconBtnClass = computed(() =>
               <div
                 ref="catBarRef"
                 class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scroll-smooth touch-pan-x scrollbar-none py-1"
+                :style="catBarMaskStyle"
                 @scroll.passive="updateCatScrollArrows"
                 @wheel="onCatBarWheel"
               >
@@ -627,6 +657,34 @@ const bareIconBtnClass = computed(() =>
                 @click="scrollCatBar(220)"
               >
                 <ChevronRight class="size-3.5" />
+              </button>
+            </div>
+
+            <!-- Inline Bookmark Filter (Page 2) -->
+            <div
+              class="h-8 w-32 sm:w-44 focus-within:w-40 focus-within:sm:w-52 rounded-full backdrop-blur-xl border px-2.5 flex items-center gap-1.5 shrink-0 transition-all"
+              :style="{
+                backgroundColor: 'var(--zen-glass-bg)',
+                borderColor: 'var(--zen-glass-border)',
+              }"
+              :class="isLight ? 'text-zinc-800' : 'text-white/90'"
+            >
+              <Search class="size-3.5 shrink-0 opacity-65" />
+              <input
+                v-model="page2Filter"
+                type="text"
+                placeholder="筛选书签..."
+                class="flex-1 min-w-0 bg-transparent text-xs outline-none"
+                :class="isLight ? 'placeholder:text-zinc-500' : 'placeholder:text-white/55'"
+              />
+              <button
+                v-if="page2Filter"
+                type="button"
+                class="size-4 rounded-full flex items-center justify-center opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+                title="清空筛选"
+                @click="page2Filter = ''"
+              >
+                <X class="size-3" />
               </button>
             </div>
 
