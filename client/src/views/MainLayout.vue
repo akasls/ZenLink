@@ -470,7 +470,7 @@ const imgbedData = ref<ImgbedSidebarState>({
 
 const reminderData = ref<ReminderSidebarState>({
   stats: {},
-  activeFilter: 'upcoming',
+  activeFilter: 'todo',
 });
 
 const clipboardData = ref<ClipboardSidebarState>({

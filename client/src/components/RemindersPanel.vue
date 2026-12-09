@@ -34,11 +34,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import {
   CheckCircle2,
   Circle,
   Bell,
@@ -214,7 +209,7 @@ function openTopSubscription(id: string) {
   const target = reminders.value.find((r) => r.id === id);
   if (target) openEdit(target);
 }
-const activeFilter = ref<string>('upcoming');
+const activeFilter = ref<string>('todo');
 const searchQuery = ref('');
 const loading = ref(false);
 const pushingId = ref<string | null>(null);
@@ -647,19 +642,16 @@ onMounted(loadReminders);
         </Badge>
       </div>
 
-      <Tooltip>
-        <TooltipTrigger as-child>
-          <Button
-            size="icon"
-            variant="ghost"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-            @click="openIcsDialog"
-          >
-            <CalendarPlus class="size-4" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">日历订阅 (.ics)</TooltipContent>
-      </Tooltip>
+      <Button
+        size="sm"
+        variant="ghost"
+        class="h-7 px-2.5 rounded-lg text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+        title="获取日历订阅地址 (.ics)"
+        @click="openIcsDialog"
+      >
+        <CalendarPlus class="size-3.5" />
+        <span>日历订阅</span>
+      </Button>
     </div>
 
     <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4 box-border">

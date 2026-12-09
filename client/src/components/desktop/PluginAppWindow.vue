@@ -207,8 +207,8 @@ const ADMIN_TABS = [
 ];
 
 const REMINDER_FILTERS = [
-  { id: 'upcoming', label: '即将到期', icon: Clock3 },
   { id: 'todo', label: '全部待办', icon: ListTodo },
+  { id: 'upcoming', label: '即将到期', icon: Clock3 },
   { id: 'subscription', label: '订阅续费', icon: Repeat },
   { id: 'completed', label: '已完成', icon: CheckCircle2 },
 ];
