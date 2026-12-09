@@ -197,14 +197,14 @@ let cleanupActiveResize: (() => void) | null = null;
 
 function getGridMetrics() {
   const el = gridRef.value;
-  if (!el) return { totalCols: 10, cellW: 92, cellH: 92, gap: 14, gridWidth: 980, gridLeft: 0 };
+  if (!el) return { totalCols: 10, cellW: 92, cellH: 84, gap: 12, gridWidth: 980, gridLeft: 0 };
   const rect = el.getBoundingClientRect();
   const cs = window.getComputedStyle(el);
   const colsArr = cs.gridTemplateColumns.split(' ').filter(Boolean);
   const totalCols = Math.max(4, colsArr.length || 10);
-  const gap = parseFloat(cs.columnGap || cs.gap || '14') || 14;
+  const gap = parseFloat(cs.columnGap || cs.gap || '12') || 12;
   const cellW = Math.max(64, (rect.width - gap * (totalCols - 1)) / totalCols);
-  const cellH = 92;
+  const cellH = 84;
   return { totalCols, cellW, cellH, gap, gridWidth: rect.width, gridLeft: rect.left };
 }
 
@@ -564,7 +564,7 @@ onUnmounted(() => {
   <section v-if="pluginStore.activeWidgets.length > 0 || pluginStore.editMode" class="w-full">
     <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3 sm:gap-3.5 auto-rows-[5.75rem] grid-flow-dense"
+      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3 auto-rows-[5.25rem] grid-flow-dense"
     >
       <template v-for="w in pluginStore.activeWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框默认态，同样支持右键改样式与可视化拖拽缩放） -->
@@ -572,7 +572,7 @@ onUnmounted(() => {
           v-if="w.size === 'full'"
           class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-opacity"
           :class="[
-            w.pluginId === 'desktop-clock' ? 'min-h-[6.5rem]' : 'min-h-[3.75rem]',
+            w.pluginId === 'desktop-clock' ? 'min-h-[5.75rem]' : 'min-h-[3.5rem]',
             pluginStore.editMode ? 'rounded-2xl ring-1 ring-dashed ring-foreground/30 px-2' : '',
             resizingId === w.id ? 'opacity-45' : '',
           ]"

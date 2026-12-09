@@ -517,7 +517,7 @@ const bareIconBtnClass = computed(() =>
         >
           <div
             class="w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 flex-1 flex flex-col"
-            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-14 sm:pt-16 pb-8'"
+            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-11 sm:pt-12 pb-5'"
           >
             <!-- Clean Wallpaper Mode: Only Clock -->
             <div v-if="wallpaperStore.cleanMode" class="w-full flex flex-col items-center">
@@ -571,7 +571,7 @@ const bareIconBtnClass = computed(() =>
               </div>
 
               <!-- Bottom Scroll-to-Navigation Prompt -->
-              <div v-if="!searchQuery.trim()" class="mt-auto pt-8 flex flex-col items-center justify-center gap-2 select-none">
+              <div v-if="!searchQuery.trim()" class="mt-auto pt-4 flex flex-col items-center justify-center gap-2 select-none">
                 <button
                   type="button"
                   class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full backdrop-blur-md text-xs font-medium transition-all cursor-pointer border-0 hover:translate-y-0.5"
