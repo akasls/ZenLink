@@ -1,0 +1,275 @@
+import { safeFetch, getBoundedResponseBuffer } from './meta-scraper.js';
+
+export interface WeatherCurrent {
+  temp: number;
+  feelsLike: number;
+  humidity: number;
+  pressure: number;
+  precipitation: number;
+  windSpeed: number;
+  windDir: string;
+  windScale: string;
+  code: number;
+  text: string;
+  icon: string;
+  isDay: boolean;
+  tempMax: number;
+  tempMin: number;
+  sunrise: string;
+  sunset: string;
+  aqi: number;
+  aqiLevel: string;
+  advice: string;
+}
+
+export interface WeatherHourlyItem {
+  time: string;
+  temp: number;
+  code: number;
+  text: string;
+  icon: string;
+  precipProb: number;
+  windSpeed: number;
+}
+
+export interface WeatherDailyItem {
+  date: string;
+  label: string;
+  code: number;
+  text: string;
+  icon: string;
+  tempMax: number;
+  tempMin: number;
+  precipProb: number;
+}
+
+export interface WeatherPayload {
+  city: string;
+  region: string;
+  updatedAt: string;
+  current: WeatherCurrent;
+  hourly: WeatherHourlyItem[];
+  daily: WeatherDailyItem[];
+}
+
+export class WeatherServiceError extends Error {
+  statusCode: number;
+  constructor(statusCode: number, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+const WMO_DESC: Record<number, { text: string; icon: string }> = {
+  0: { text: '晴', icon: 'sun' },
+  1: { text: '晴间多云', icon: 'partly-cloudy' },
+  2: { text: '多云', icon: 'partly-cloudy' },
+  3: { text: '阴', icon: 'cloudy' },
+  45: { text: '雾', icon: 'fog' },
+  48: { text: '冻雾', icon: 'fog' },
+  51: { text: '毛毛雨', icon: 'drizzle' },
+  53: { text: '小雨', icon: 'drizzle' },
+  55: { text: '细雨', icon: 'rain' },
+  61: { text: '小雨', icon: 'rain' },
+  63: { text: '中雨', icon: 'rain' },
+  65: { text: '大雨', icon: 'heavy-rain' },
+  66: { text: '冻雨', icon: 'rain' },
+  67: { text: '强冻雨', icon: 'heavy-rain' },
+  71: { text: '小雪', icon: 'snow' },
+  73: { text: '中雪', icon: 'snow' },
+  75: { text: '大雪', icon: 'snow' },
+  77: { text: '雪粒', icon: 'snow' },
+  80: { text: '阵雨', icon: 'rain' },
+  81: { text: '强阵雨', icon: 'heavy-rain' },
+  82: { text: '暴雨', icon: 'heavy-rain' },
+  85: { text: '阵雪', icon: 'snow' },
+  86: { text: '暴雪', icon: 'snow' },
+  95: { text: '雷阵雨', icon: 'storm' },
+  96: { text: '雷阵雨伴冰雹', icon: 'storm' },
+  99: { text: '强雷暴', icon: 'storm' },
+};
+
+function describeWmo(code: number): { text: string; icon: string } {
+  return WMO_DESC[code] || { text: '多云', icon: 'partly-cloudy' };
+}
+
+function windDirLabel(deg: number): string {
+  const dirs = ['北风', '东北风', '东风', '东南风', '南风', '西南风', '西风', '西北风'];
+  return dirs[Math.round((((deg % 360) + 360) % 360) / 45) % 8];
+}
+
+function windScale(kmh: number): string {
+  if (kmh < 1) return '0级';
+  if (kmh < 6) return '1级';
+  if (kmh < 12) return '2级';
+  if (kmh < 20) return '3级';
+  if (kmh < 29) return '4级';
+  if (kmh < 39) return '5级';
+  if (kmh < 50) return '6级';
+  if (kmh < 62) return '7级';
+  return '8级+';
+}
+
+function aqiInfo(aqi: number | null): { value: number; level: string; advice: string } {
+  const v = aqi != null && Number.isFinite(aqi) ? Math.round(aqi) : 28;
+  if (v <= 50) return { value: v, level: '优', advice: '空气清新，非常适合户外活动与开窗通风。' };
+  if (v <= 100) return { value: v, level: '良', advice: '空气质量良好，各类人群均可正常户外活动。' };
+  if (v <= 150) return { value: v, level: '轻度污染', advice: '敏感人群请适当减少长时间户外剧烈运动。' };
+  if (v <= 200) return { value: v, level: '中度污染', advice: '建议减少户外停留，外出可佩戴口罩。' };
+  return { value: v, level: '重度污染', advice: '尽量室内活动并开启空气净化设备。' };
+}
+
+const WEATHER_TTL_MS = 15 * 60 * 1000;
+const WEATHER_MAX_CACHE = 32;
+const weatherCache = new Map<string, { expiresAt: number; data: WeatherPayload }>();
+
+function pruneExpiredWeatherCache(now: number) {
+  for (const [k, entry] of weatherCache.entries()) {
+    if (entry.expiresAt <= now) {
+      weatherCache.delete(k);
+    }
+  }
+}
+
+export function isValidCityQuery(city: string): boolean {
+  return Boolean(city && city.length <= 40 && /^[\u4e00-\u9fa5a-zA-Z0-9\s,·-]+$/.test(city));
+}
+
+export async function fetchCityWeather(cityRaw: string): Promise<WeatherPayload> {
+  if (!isValidCityQuery(cityRaw)) {
+    throw new WeatherServiceError(400, '无效的城市名称');
+  }
+
+  const cacheKey = cityRaw.toLowerCase();
+  const now = Date.now();
+  const cached = weatherCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+  if (cached) {
+    weatherCache.delete(cacheKey);
+  }
+
+  const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityRaw)}&count=1&language=zh&format=json`;
+  const geoRes = await safeFetch(geoUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } });
+  if (!geoRes.ok) {
+    throw new WeatherServiceError(502, '城市地理查询失败');
+  }
+  const geoBuf = await getBoundedResponseBuffer(geoRes, 256 * 1024);
+  const geoJson = JSON.parse(geoBuf.toString('utf8'));
+  const loc = Array.isArray(geoJson?.results) && geoJson.results[0] ? geoJson.results[0] : null;
+  if (!loc || !Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude)) {
+    throw new WeatherServiceError(404, `未找到城市「${cityRaw}」`);
+  }
+
+  const lat = Number(loc.latitude);
+  const lon = Number(loc.longitude);
+  const forecastUrl =
+    `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
+    `&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,surface_pressure,wind_speed_10m,wind_direction_10m,is_day` +
+    `&hourly=temperature_2m,weather_code,precipitation_probability,wind_speed_10m` +
+    `&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max` +
+    `&timezone=auto&forecast_days=7`;
+  const aqiUrl =
+    `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5&timezone=auto`;
+
+  const [fcRes, aqiRes] = await Promise.all([
+    safeFetch(forecastUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }),
+    safeFetch(aqiUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }).catch(() => null),
+  ]);
+
+  if (!fcRes.ok) {
+    throw new WeatherServiceError(502, '气象预报服务暂不可用');
+  }
+  const fcJson = JSON.parse((await getBoundedResponseBuffer(fcRes, 512 * 1024)).toString('utf8'));
+  let aqiVal: number | null = null;
+  if (aqiRes && aqiRes.ok) {
+    try {
+      const aqiJson = JSON.parse((await getBoundedResponseBuffer(aqiRes, 128 * 1024)).toString('utf8'));
+      if (Number.isFinite(aqiJson?.current?.us_aqi)) {
+        aqiVal = Number(aqiJson.current.us_aqi);
+      }
+    } catch {}
+  }
+
+  const cur = fcJson.current || {};
+  const curDesc = describeWmo(Number(cur.weather_code ?? 0));
+  const aqi = aqiInfo(aqiVal);
+  const daily = fcJson.daily || {};
+  const hourlyRaw = fcJson.hourly || {};
+
+  const curTimeStr = String(cur.time || '');
+  const curHourPrefix = curTimeStr.slice(0, 13);
+  const hourlyTimes: string[] = Array.isArray(hourlyRaw.time) ? hourlyRaw.time : [];
+  let startIdx = hourlyTimes.findIndex((t) => t.startsWith(curHourPrefix));
+  if (startIdx < 0) startIdx = 0;
+
+  const hourly: WeatherHourlyItem[] = hourlyTimes.slice(startIdx, startIdx + 24).map((t, i) => {
+    const idx = startIdx + i;
+    const w = describeWmo(Number(hourlyRaw.weather_code?.[idx] ?? 0));
+    return {
+      time: `${t.slice(11, 13)}时`,
+      temp: Math.round(Number(hourlyRaw.temperature_2m?.[idx] ?? 0)),
+      code: Number(hourlyRaw.weather_code?.[idx] ?? 0),
+      text: w.text,
+      icon: w.icon,
+      precipProb: Math.round(Number(hourlyRaw.precipitation_probability?.[idx] ?? 0)),
+      windSpeed: Math.round(Number(hourlyRaw.wind_speed_10m?.[idx] ?? 0)),
+    };
+  });
+
+  const dailyTimes: string[] = Array.isArray(daily.time) ? daily.time : [];
+  const dailyList: WeatherDailyItem[] = dailyTimes.slice(0, 7).map((d, i) => {
+    const w = describeWmo(Number(daily.weather_code?.[i] ?? 0));
+    return {
+      date: d,
+      label: d.slice(5),
+      code: Number(daily.weather_code?.[i] ?? 0),
+      text: w.text,
+      icon: w.icon,
+      tempMax: Math.round(Number(daily.temperature_2m_max?.[i] ?? 0)),
+      tempMin: Math.round(Number(daily.temperature_2m_min?.[i] ?? 0)),
+      precipProb: Math.round(Number(daily.precipitation_probability_max?.[i] ?? 0)),
+    };
+  });
+
+  const sunriseRaw = String(daily.sunrise?.[0] || '');
+  const sunsetRaw = String(daily.sunset?.[0] || '');
+
+  const payload: WeatherPayload = {
+    city: String(loc.name || cityRaw),
+    region: [loc.admin1, loc.country].filter(Boolean).join(' · '),
+    updatedAt: curTimeStr ? curTimeStr.replace('T', ' ').slice(5, 16) : '',
+    current: {
+      temp: Math.round(Number(cur.temperature_2m ?? 0)),
+      feelsLike: Math.round(Number(cur.apparent_temperature ?? cur.temperature_2m ?? 0)),
+      humidity: Math.round(Number(cur.relative_humidity_2m ?? 0)),
+      pressure: Math.round(Number(cur.surface_pressure ?? 1013)),
+      precipitation: Number(Number(cur.precipitation ?? 0).toFixed(1)),
+      windSpeed: Math.round(Number(cur.wind_speed_10m ?? 0)),
+      windDir: windDirLabel(Number(cur.wind_direction_10m ?? 0)),
+      windScale: windScale(Number(cur.wind_speed_10m ?? 0)),
+      code: Number(cur.weather_code ?? 0),
+      text: curDesc.text,
+      icon: curDesc.icon,
+      isDay: cur.is_day !== 0,
+      tempMax: dailyList[0]?.tempMax ?? Math.round(Number(cur.temperature_2m ?? 0)),
+      tempMin: dailyList[0]?.tempMin ?? Math.round(Number(cur.temperature_2m ?? 0)),
+      sunrise: sunriseRaw.includes('T') ? sunriseRaw.split('T')[1].slice(0, 5) : '06:30',
+      sunset: sunsetRaw.includes('T') ? sunsetRaw.split('T')[1].slice(0, 5) : '18:00',
+      aqi: aqi.value,
+      aqiLevel: aqi.level,
+      advice: aqi.advice,
+    },
+    hourly,
+    daily: dailyList,
+  };
+
+  pruneExpiredWeatherCache(now);
+  if (weatherCache.size >= WEATHER_MAX_CACHE) {
+    const oldest = weatherCache.keys().next().value;
+    if (oldest) weatherCache.delete(oldest);
+  }
+  weatherCache.set(cacheKey, { expiresAt: now + WEATHER_TTL_MS, data: payload });
+  return payload;
+}
