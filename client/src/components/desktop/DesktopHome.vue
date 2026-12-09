@@ -549,14 +549,14 @@ const bareIconBtnClass = computed(() =>
               <ChevronUp class="size-4" />
             </button>
 
-            <!-- Horizontally Scrollable Top-Level Categories -->
-            <div class="relative flex-1 min-w-0 flex items-center">
+            <!-- Horizontally Scrollable Top-Level Categories (Non-overlapping Inline Scroll Arrows) -->
+            <div class="flex-1 min-w-0 flex items-center gap-1.5">
               <button
                 v-if="canScrollCatLeft"
                 type="button"
-                class="hidden sm:flex absolute left-0 z-10 size-7 rounded-full backdrop-blur-xl border items-center justify-center cursor-pointer shadow-sm"
+                class="hidden sm:flex size-7 rounded-full backdrop-blur-xl border items-center justify-center shrink-0 cursor-pointer shadow-sm transition-colors"
                 :style="{ backgroundColor: 'var(--zen-glass-bg)', borderColor: 'var(--zen-glass-border)' }"
-                :class="isLight ? 'text-zinc-800' : 'text-white'"
+                :class="isLight ? 'text-zinc-800 hover:bg-white' : 'text-white/90 hover:text-white'"
                 title="向左滑动分类"
                 @click="scrollCatBar(-220)"
               >
@@ -565,8 +565,7 @@ const bareIconBtnClass = computed(() =>
 
               <div
                 ref="catBarRef"
-                class="flex items-center gap-1.5 overflow-x-auto scroll-smooth touch-pan-x scrollbar-none py-1 w-full"
-                :class="[canScrollCatLeft ? 'sm:pl-8' : '', canScrollCatRight ? 'sm:pr-8' : '']"
+                class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scroll-smooth touch-pan-x scrollbar-none py-1"
                 @scroll.passive="updateCatScrollArrows"
                 @wheel="onCatBarWheel"
               >
@@ -621,9 +620,9 @@ const bareIconBtnClass = computed(() =>
               <button
                 v-if="canScrollCatRight"
                 type="button"
-                class="hidden sm:flex absolute right-0 z-10 size-7 rounded-full backdrop-blur-xl border items-center justify-center cursor-pointer shadow-sm"
+                class="hidden sm:flex size-7 rounded-full backdrop-blur-xl border items-center justify-center shrink-0 cursor-pointer shadow-sm transition-colors"
                 :style="{ backgroundColor: 'var(--zen-glass-bg)', borderColor: 'var(--zen-glass-border)' }"
-                :class="isLight ? 'text-zinc-800' : 'text-white'"
+                :class="isLight ? 'text-zinc-800 hover:bg-white' : 'text-white/90 hover:text-white'"
                 title="向右滑动查看更多分类"
                 @click="scrollCatBar(220)"
               >
