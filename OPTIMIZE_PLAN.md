@@ -28,7 +28,7 @@
 
 ### P2: 代码整洁度、死代码清理与模块化重构（9 项）
 
-- [ ] **P2-1** 清理历史侧边栏与旧主页死代码: 删除确认 0 引用的 `client/src/components/TheSidebar.vue`、`SearchBar.vue`、`CategorySection.vue`、`BookmarkGrid.vue` 及 `client/src/components/ui/sidebar/` 整个目录。
+- [x] **P2-1** 清理历史侧边栏与旧主页死代码: 删除确认 0 引用的 `client/src/components/TheSidebar.vue`、`SearchBar.vue`、`CategorySection.vue`、`BookmarkGrid.vue` 及 `client/src/components/ui/sidebar/` 整个目录。（已删除上述全部 0 引用遗留文件与 `ui/sidebar` 目录并通过类型检查）
 - [ ] **P2-2** 抽离共享书签类型并清理废弃抽屉/卡片死文件: 新建 `client/src/types/bookmark.ts` 导出 `Bookmark` / `CategoryItem` / `PluginOpenPayload`，迁移引用并删除已 0 运行时引用的 `BookmarkCard.vue`、`PluginStoreDrawer.vue`、`WallpaperStudio.vue`。
 - [ ] **P2-3** `client/src/plugins/builtin/weather/weather-ui.ts` + `weather/Widget.vue` + `weather/WeatherApp.vue`: 抽离共享天气图标映射与天空渐变计算工具模块，消除两处重复代码。
 - [ ] **P2-4** `client/src/composables/useLongPress.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离移动端长按手势 Composable，消除三处重复的计时器与手势取消样板代码。
