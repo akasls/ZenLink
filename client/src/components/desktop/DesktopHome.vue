@@ -24,6 +24,7 @@ import { useWallpaperStore } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
 import { useLongPress } from '@/composables/useLongPress';
+import { useContextMenu } from '@/composables/useContextMenu';
 import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
@@ -274,45 +275,13 @@ function selectGroup(groupId: number | 'all', ev?: Event) {
 }
 
 // ===== Desktop Canvas Right-Click & Mobile Long-Press Menu =====
-const desktopMenuOpen = ref(false);
-const desktopMenuX = ref(0);
-const desktopMenuY = ref(0);
-let menuBound = false;
-
-function closeDesktopMenu() {
-  desktopMenuOpen.value = false;
-  if (menuBound && typeof window !== 'undefined') {
-    window.removeEventListener('click', closeDesktopMenu);
-    window.removeEventListener('scroll', closeDesktopMenu, true);
-    window.removeEventListener('resize', closeDesktopMenu);
-    window.removeEventListener('keydown', onMenuEsc);
-    window.removeEventListener('zenlink:close-desktop-menus', closeDesktopMenu);
-    menuBound = false;
-  }
-}
-
-function onMenuEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeDesktopMenu();
-}
-
-function openDesktopMenuAt(clientX: number, clientY: number) {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('zenlink:close-desktop-menus'));
-  }
-  const menuW = 204;
-  const menuH = 290;
-  desktopMenuX.value = Math.min(clientX, Math.max(8, window.innerWidth - menuW - 8));
-  desktopMenuY.value = Math.min(clientY, Math.max(8, window.innerHeight - menuH - 8));
-  desktopMenuOpen.value = true;
-  if (!menuBound && typeof window !== 'undefined') {
-    menuBound = true;
-    window.addEventListener('click', closeDesktopMenu);
-    window.addEventListener('scroll', closeDesktopMenu, true);
-    window.addEventListener('resize', closeDesktopMenu);
-    window.addEventListener('keydown', onMenuEsc);
-    window.addEventListener('zenlink:close-desktop-menus', closeDesktopMenu);
-  }
-}
+const {
+  isOpen: desktopMenuOpen,
+  x: desktopMenuX,
+  y: desktopMenuY,
+  openAt: openDesktopMenuAt,
+  close: closeDesktopMenu,
+} = useContextMenu({ width: 204, height: 290 });
 
 function openDesktopMenu(e: MouseEvent) {
   const target = e.target as HTMLElement | null;

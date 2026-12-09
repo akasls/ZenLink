@@ -5,6 +5,7 @@ import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen } from 'lucide-vue
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useLongPress } from '@/composables/useLongPress';
+import { useContextMenu } from '@/composables/useContextMenu';
 import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
@@ -68,48 +69,17 @@ function openUrl(bm: Bookmark, newTab = true) {
 }
 
 // Single lightweight context menu
-const menuOpen = ref(false);
-const menuX = ref(0);
-const menuY = ref(0);
-const menuBookmark = ref<Bookmark | null>(null);
-let menuBound = false;
-
-function closeMenu() {
-  menuOpen.value = false;
-  menuBookmark.value = null;
-  if (menuBound && typeof window !== 'undefined') {
-    window.removeEventListener('click', closeMenu);
-    window.removeEventListener('scroll', closeMenu, true);
-    window.removeEventListener('resize', closeMenu);
-    window.removeEventListener('keydown', onEsc);
-    window.removeEventListener('zenlink:close-desktop-menus', closeMenu);
-    menuBound = false;
-  }
-}
-
-function onEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeMenu();
-}
-
-function openMenuAt(clientX: number, clientY: number, bm: Bookmark) {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('zenlink:close-desktop-menus'));
-  }
-  const menuW = 156;
-  const menuH = props.isLoggedIn ? 156 : 84;
-  menuX.value = Math.min(clientX, Math.max(8, window.innerWidth - menuW - 8));
-  menuY.value = Math.min(clientY, Math.max(8, window.innerHeight - menuH - 8));
-  menuBookmark.value = bm;
-  menuOpen.value = true;
-  if (!menuBound && typeof window !== 'undefined') {
-    menuBound = true;
-    window.addEventListener('click', closeMenu);
-    window.addEventListener('scroll', closeMenu, true);
-    window.addEventListener('resize', closeMenu);
-    window.addEventListener('keydown', onEsc);
-    window.addEventListener('zenlink:close-desktop-menus', closeMenu);
-  }
-}
+const {
+  isOpen: menuOpen,
+  x: menuX,
+  y: menuY,
+  data: menuBookmark,
+  openAt: openMenuAt,
+  close: closeMenu,
+} = useContextMenu<Bookmark>({
+  width: 156,
+  height: () => (props.isLoggedIn ? 156 : 84),
+});
 
 function openMenu(e: MouseEvent, bm: Bookmark) {
   e.preventDefault();

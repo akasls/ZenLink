@@ -30,6 +30,7 @@ import { useSiteStore } from '@/stores/site';
 import { useWeatherStore } from '@/stores/weather';
 import { useClockTick } from '@/composables/useClockTick';
 import { useLongPress } from '@/composables/useLongPress';
+import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
@@ -331,50 +332,16 @@ function startCornerResize(e: PointerEvent, w: DesktopWidgetInstance) {
 }
 
 // ===== Right-Click & Mobile Long-Press Context Menu =====
-const ctxOpen = ref(false);
-const ctxX = ref(0);
-const ctxY = ref(0);
-const ctxWidget = ref<DesktopWidgetInstance | null>(null);
-let ctxBound = false;
+const {
+  isOpen: ctxOpen,
+  x: ctxX,
+  y: ctxY,
+  data: ctxWidget,
+  openAt: openPluginMenuAt,
+  close: closeCtxMenu,
+} = useContextMenu<DesktopWidgetInstance>({ width: 224, height: 268 });
 
 const ctxPlugin = computed(() => (ctxWidget.value ? getPlugin(ctxWidget.value.pluginId) : undefined));
-
-function closeCtxMenu() {
-  ctxOpen.value = false;
-  ctxWidget.value = null;
-  if (ctxBound && typeof window !== 'undefined') {
-    window.removeEventListener('click', closeCtxMenu);
-    window.removeEventListener('scroll', closeCtxMenu, true);
-    window.removeEventListener('resize', closeCtxMenu);
-    window.removeEventListener('keydown', onCtxEsc);
-    window.removeEventListener('zenlink:close-desktop-menus', closeCtxMenu);
-    ctxBound = false;
-  }
-}
-
-function onCtxEsc(e: KeyboardEvent) {
-  if (e.key === 'Escape') closeCtxMenu();
-}
-
-function openPluginMenuAt(clientX: number, clientY: number, w: DesktopWidgetInstance) {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('zenlink:close-desktop-menus'));
-  }
-  const menuW = 224;
-  const menuH = 268;
-  ctxX.value = Math.min(clientX, Math.max(8, window.innerWidth - menuW - 8));
-  ctxY.value = Math.min(clientY, Math.max(8, window.innerHeight - menuH - 8));
-  ctxWidget.value = w;
-  ctxOpen.value = true;
-  if (!ctxBound && typeof window !== 'undefined') {
-    ctxBound = true;
-    window.addEventListener('click', closeCtxMenu);
-    window.addEventListener('scroll', closeCtxMenu, true);
-    window.addEventListener('resize', closeCtxMenu);
-    window.addEventListener('keydown', onCtxEsc);
-    window.addEventListener('zenlink:close-desktop-menus', closeCtxMenu);
-  }
-}
 
 function openPluginMenu(e: MouseEvent, w: DesktopWidgetInstance) {
   e.preventDefault();
