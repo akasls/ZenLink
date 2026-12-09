@@ -22,7 +22,7 @@
 - [x] **P1-4** `client/src/plugins/builtin/quick-memo/MemoApp.vue` + `quick-memo/Widget.vue` + `notes/Widget.vue` + `ai/Widget.vue` + `pomodoro/Widget.vue` + `WidgetGrid.vue`: 将硬编码 `#3b82f6`/`#2563eb` 按钮、激活项与拖拽虚线框统一改为消费壁纸自适应 `primary` 语义令牌，消除暖色/绿系壁纸上的冷蓝割裂。（已全部统一改为消费 `bg-primary`/`border-primary` 壁纸自适应主色）
 - [x] **P1-5** `client/src/components/RemindersPanel.vue` + `SnippetsPanel.vue` + `ImageHostPanel.vue`: 精简应用内部冗余的 `bg-background/75` 粘性二层头栏与重复 `<h1>` 应用名，统一为紧凑透明工具条以融入 `PluginAppWindow`。（已将三个面板顶栏统一为透明 `--zen-glass-border` 紧凑工具条并移除重复标题）
 - [x] **P1-6** `client/src/components/OpenListPanel.vue` + `AIChatPanel.vue` + `PublicImgbedPanel.vue`: 统一内部顶栏底色与分隔线为透明自适应玻璃体系并移除重复 `<h1>` 标题，消除窗口内嵌套旧网页的视觉割裂。（已统一三个面板顶栏为透明 `--zen-glass-border` 并移除 `PublicImgbedPanel` 重复标题）
-- [ ] **P1-7** `client/src/components/desktop/PluginAppWindow.vue`: 为移动端展开的左侧导航抽屉增加半透明点击即关闭遮罩，并补全侧栏导航项的 `focus-visible` 键盘焦点可见态。
+- [x] **P1-7** `client/src/components/desktop/PluginAppWindow.vue`: 为移动端展开的左侧导航抽屉增加半透明点击即关闭遮罩，并补全侧栏导航项的 `focus-visible` 键盘焦点可见态。（已增加移动端侧栏半透明点击关闭遮罩、AI 会话键盘激活与侧栏 `focus-visible` 焦点环）
 - [ ] **P1-8** `client/src/components/desktop/PluginCenterApp.vue` + `WallpaperCenterApp.vue`: 修复窄屏移动端固定左侧栏 `w-48` 挤占右侧内容区的错位问题，改为移动端自动切换顶部横向滑动胶囊导航 + 桌面端左侧栏。
 - [ ] **P1-9** `client/src/components/desktop/DesktopBookmarks.vue` + `client/src/plugins/builtin/weather/WeatherApp.vue`: 将第 2 页书签 `icons` 图标瓷砖底板升级为消费 `.zen-os-glass` 壁纸自适应玻璃；为 `WeatherApp.vue` 城市查询与刷新按钮增加加载禁用态与反馈图标。
 

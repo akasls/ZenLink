@@ -383,9 +383,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
       <!-- Window Body: Unified Left Native Navigation Sidebar + Right Content Stage -->
       <div class="relative flex-1 min-h-0 flex overflow-hidden">
+        <!-- Mobile Sidebar Backdrop -->
+        <div
+          v-if="hasWindowSidebar && mobileListOpen"
+          class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px] transition-opacity"
+          aria-hidden="true"
+          @click="mobileListOpen = false"
+        />
+
         <aside
           v-if="hasWindowSidebar"
-          class="w-52 sm:w-56 border-r flex-col shrink-0 overflow-hidden z-20 transition-all"
+          class="zen-window-aside w-52 sm:w-56 border-r flex-col shrink-0 overflow-hidden z-20 transition-all"
           :class="mobileListOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
           :style="{
             backgroundColor: 'var(--zen-window-header)',
@@ -512,9 +520,13 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               <div
                 v-for="c in filteredAiConversations"
                 :key="c.id"
+                role="button"
+                tabindex="0"
                 class="group flex items-center justify-between gap-1.5 px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
                 :class="aiData.activeConversationId === c.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
                 @click="emit('selectAiChat', c.id); mobileListOpen = false"
+                @keydown.enter="emit('selectAiChat', c.id); mobileListOpen = false"
+                @keydown.space.prevent="emit('selectAiChat', c.id); mobileListOpen = false"
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <MessageSquare class="size-3.5 shrink-0 opacity-80" />
@@ -808,3 +820,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
     </div>
   </div>
 </template>
+
+<style scoped>
+.zen-window-aside button:focus-visible,
+.zen-window-aside [role='button']:focus-visible {
+  outline: 2px solid hsl(var(--primary) / 0.65);
+  outline-offset: -2px;
+}
+</style>
