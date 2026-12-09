@@ -288,16 +288,6 @@ const quickActions = computed<CommandItem[]>(() => {
       },
     },
     {
-      id: 'act-edit-layout',
-      group: 'actions',
-      title: pluginStore.editMode ? '完成桌面排版' : '进入桌面排版模式',
-      subtitle: '自由拖拽排序或右下角缩放组件',
-      run: () => {
-        pluginStore.editMode = !pluginStore.editMode;
-        close();
-      },
-    },
-    {
       id: 'act-home',
       group: 'actions',
       title: '返回桌面主页',

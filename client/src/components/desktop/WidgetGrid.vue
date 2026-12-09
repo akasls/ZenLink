@@ -3,8 +3,6 @@ import { ref, computed, defineAsyncComponent, watch, nextTick, onMounted, onUnmo
 import type Sortable from 'sortablejs';
 import {
   Plus,
-  X,
-  SlidersHorizontal,
   Loader2,
   Trash2,
   Pencil,
@@ -506,7 +504,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-if="pluginStore.activeWidgets.length > 0 || pluginStore.editMode" class="w-full">
+  <section v-if="pluginStore.activeWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
       class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3 auto-rows-[5.25rem] grid-flow-dense"
@@ -518,7 +516,6 @@ onUnmounted(() => {
           class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-opacity"
           :class="[
             w.pluginId === 'desktop-clock' ? 'min-h-[5.75rem]' : 'min-h-[3.5rem]',
-            pluginStore.editMode ? 'rounded-2xl ring-1 ring-dashed ring-foreground/30 px-2' : '',
             resizingId === w.id ? 'opacity-45' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
@@ -527,29 +524,6 @@ onUnmounted(() => {
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
-          <div
-            v-if="pluginStore.editMode"
-            class="absolute top-1 right-1 z-20 flex items-center gap-1"
-            data-no-drag
-          >
-            <button
-              type="button"
-              class="size-6 rounded-lg bg-background/85 backdrop-blur border border-border/70 text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer shadow-sm"
-              title="编辑插件样式"
-              @click.stop="openConfig(w)"
-            >
-              <SlidersHorizontal class="size-3" />
-            </button>
-            <button
-              type="button"
-              class="size-6 rounded-lg bg-destructive text-destructive-foreground flex items-center justify-center cursor-pointer shadow-sm"
-              title="移除插件"
-              @click.stop="pluginStore.removeWidget(w.id)"
-            >
-              <X class="size-3" />
-            </button>
-          </div>
-
           <div class="w-full">
             <Suspense>
               <component
@@ -599,18 +573,6 @@ onUnmounted(() => {
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
-          <!-- 编辑态删除角标（常态零多余按钮） -->
-          <button
-            v-if="pluginStore.editMode"
-            type="button"
-            data-no-drag
-            class="absolute -top-0.5 right-0.5 z-20 size-5 rounded-full bg-destructive text-destructive-foreground flex items-center justify-center shadow-md cursor-pointer hover:scale-110 transition-transform"
-            title="删除插件"
-            @click.stop="pluginStore.removeWidget(w.id)"
-          >
-            <X class="size-3" />
-          </button>
-
           <button
             type="button"
             class="flex flex-col items-center justify-center gap-1.5 w-full cursor-pointer bg-transparent border-0 p-0 outline-none"
@@ -694,7 +656,6 @@ onUnmounted(() => {
               ? 'bg-transparent border-0 p-1'
               : 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
-            pluginStore.editMode ? 'ring-1 ring-white/40' : '',
             resizingId === w.id ? 'opacity-45' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
@@ -703,30 +664,6 @@ onUnmounted(() => {
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
-          <!-- 仅在编辑布局模式显示编辑/删除按钮（常态悬浮零切换尺寸图标！） -->
-          <div
-            v-if="pluginStore.editMode"
-            class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1"
-            data-no-drag
-          >
-            <button
-              type="button"
-              class="size-6 rounded-lg bg-background/85 backdrop-blur border border-border/70 text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer shadow-sm"
-              title="编辑插件"
-              @click.stop="openConfig(w)"
-            >
-              <SlidersHorizontal class="size-3" />
-            </button>
-            <button
-              type="button"
-              class="size-6 rounded-lg bg-destructive text-destructive-foreground flex items-center justify-center cursor-pointer shadow-sm"
-              title="删除插件"
-              @click.stop="pluginStore.removeWidget(w.id)"
-            >
-              <X class="size-3" />
-            </button>
-          </div>
-
           <div class="flex-1 min-h-0 h-full">
             <Suspense>
               <component
@@ -780,31 +717,6 @@ onUnmounted(() => {
           </span>
         </div>
       </Teleport>
-
-      <!-- Edit Mode Quick Add Icon Tile -->
-      <button
-        v-if="pluginStore.editMode"
-        type="button"
-        class="col-span-1 row-span-1 flex flex-col items-center justify-center gap-1.5 select-none cursor-pointer bg-transparent border-0 p-0 outline-none group"
-        @click="emit('openPluginStore')"
-      >
-        <div
-          class="size-[3.375rem] sm:size-[3.625rem] rounded-[16px] border border-dashed backdrop-blur-md flex items-center justify-center transition-all group-hover:-translate-y-1"
-          :class="
-            useDarkGlass
-              ? 'border-white/30 bg-white/10 text-white/85 group-hover:bg-white/15'
-              : 'border-black/25 bg-white/50 text-zinc-700 group-hover:bg-white/80'
-          "
-        >
-          <Plus class="size-5" />
-        </div>
-        <span
-          class="text-[11px] sm:text-xs font-medium opacity-85"
-          :class="isLight ? 'text-zinc-700' : 'text-white/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.5)]'"
-        >
-          添加插件
-        </span>
-      </button>
     </div>
 
     <!-- Right-Click / Long-Press Plugin Context Menu -->

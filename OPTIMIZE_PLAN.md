@@ -56,7 +56,7 @@
 
 ### P2: 二轮组件瘦身、死状态清理与后端校验模块化（4 项）
 
-- [ ] **R2-9** `client/src/stores/plugins.ts` + `DesktopHome.vue` + `WidgetGrid.vue`: 清理已下线的死状态 `pluginStore.editMode` 及依赖它的不可达横幅与编辑态条件分支。
+- [x] **R2-9** `client/src/stores/plugins.ts` + `DesktopHome.vue` + `WidgetGrid.vue`: 清理已下线的死状态 `pluginStore.editMode` 及依赖它的不可达横幅与编辑态条件分支。（已同步清理 `plugins.ts`、`DesktopHome.vue`、`WidgetGrid.vue` 及 `CommandPalette.vue` 中所有废弃 `editMode` 死代码）
 - [ ] **R2-10** `client/src/plugins/builtin/notes/Widget.vue` + `ai/Widget.vue` + `clipboard/Widget.vue` + `openlist/Widget.vue` + `snippets/Widget.vue` + `reminders/Widget.vue`: 避免在非 `1x1` 尺寸互切时重复请求远端接口，并清理各插件中由 `WidgetGrid` 统一接管而不再可达的冗余 `1x1` 模板分支。
 - [ ] **R2-11** `client/src/components/desktop/WidgetConfigDialog.vue` + `client/src/components/desktop/WidgetGrid.vue`: 将约 200 行的桌面插件自定义配置弹窗抽离为独立子组件 `WidgetConfigDialog.vue`，大幅降低 `WidgetGrid.vue` 复杂度。
 - [ ] **R2-12** `server/src/services/settings-sanitizers.ts` + `server/src/routes/settings.ts`: 将壁纸、桌面布局、插件开关与搜索引擎等纯校验清洗函数抽离为独立模块 `settings-sanitizers.ts`，使 `settings.ts` 聚焦于路由编排。

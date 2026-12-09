@@ -190,7 +190,6 @@ function loadLocalEnabledMap(): Record<string, boolean> {
 export const usePluginStore = defineStore('plugins', () => {
   const widgets = ref<DesktopWidgetInstance[]>(loadLocalLayout());
   const enabledOverrides = ref<Record<string, boolean>>(loadLocalEnabledMap());
-  const editMode = ref(false);
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
 
   const allPlugins = computed<ZenPluginManifest[]>(() => getAllPlugins());
@@ -358,7 +357,6 @@ export const usePluginStore = defineStore('plugins', () => {
     widgets,
     activeWidgets,
     enabledOverrides,
-    editMode,
     allPlugins,
     widgetPlugins,
     appPlugins,

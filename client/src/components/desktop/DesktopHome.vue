@@ -5,7 +5,6 @@ import {
   Blocks,
   Loader2,
   FolderOpen,
-  Check,
   Settings,
   LogIn,
   BookmarkPlus,
@@ -21,7 +20,6 @@ import WidgetGrid from './WidgetGrid.vue';
 import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
-import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
 import { useLongPress } from '@/composables/useLongPress';
 import { useContextMenu } from '@/composables/useContextMenu';
@@ -54,7 +52,6 @@ const emit = defineEmits<{
 }>();
 
 const wallpaperStore = useWallpaperStore();
-const pluginStore = usePluginStore();
 const siteStore = useSiteStore();
 
 const activeGroupId = ref<number | 'all'>('all');
@@ -397,16 +394,6 @@ const bareIconBtnClass = computed(() =>
 
       <!-- Right: Bare Minimal Icon Control ONLY (No Theme Switcher, No Outer Wrappers) -->
       <div class="pointer-events-auto flex items-center gap-1">
-        <button
-          v-if="pluginStore.editMode"
-          type="button"
-          class="h-7 px-3 mr-1 rounded-full bg-foreground text-background text-xs font-medium shadow-md inline-flex items-center gap-1 cursor-pointer hover:opacity-90 transition-opacity"
-          @click="pluginStore.editMode = false"
-        >
-          <Check class="size-3.5" />
-          <span>完成排版</span>
-        </button>
-
         <button
           type="button"
           class="size-8 rounded-full bg-transparent border-0 flex items-center justify-center transition-colors cursor-pointer"
