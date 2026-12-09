@@ -1134,7 +1134,7 @@ defineExpose({
   <div class="flex-1 flex flex-col h-full max-h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden bg-transparent text-foreground selection:bg-primary/10 relative">
       <!-- 1. 顶部控制栏 -->
       <div
-        class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
+        class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-transparent border-b border-[var(--zen-glass-border)]"
       >
         <!-- 左上角：精美聊天助手展示与切换 -->
         <div class="flex items-center min-w-0">

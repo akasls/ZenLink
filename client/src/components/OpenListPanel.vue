@@ -897,9 +897,9 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 顶部工具栏（极简单行：左侧面包屑 + 右侧分组纯图标按钮，背景与全站统一） -->
+    <!-- 顶部工具栏（紧凑透明，融入窗口玻璃体系） -->
     <header
-      class="sticky top-0 z-10 w-full min-w-0 bg-background/75 backdrop-blur-xl border-b border-border/50 px-4 sm:px-6 py-2 flex flex-col justify-center gap-1"
+      class="sticky top-0 z-10 w-full min-w-0 bg-transparent border-b border-[var(--zen-glass-border)] px-4 sm:px-6 py-1.5 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
         <!-- 左侧：面包屑导航 -->

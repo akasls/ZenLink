@@ -281,14 +281,15 @@ onUnmounted(() => {
     @dragleave="onDragLeave"
     @drop="onDrop"
   >
-    <!-- 顶部栏（与全站统一 3rem 安全区顶栏高度与磨砂质感） -->
+    <!-- 紧凑透明工具条（融入窗口玻璃体系） -->
     <header
-      class="sticky top-0 z-10 h-11 bg-background/75 backdrop-blur-xl border-b border-border/50 px-4 sm:px-6 flex items-center justify-between gap-3"
+      class="sticky top-0 z-10 h-10 bg-transparent border-b border-[var(--zen-glass-border)] px-4 sm:px-6 flex items-center justify-between gap-3"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <ImageIcon class="size-4 text-primary shrink-0" />
-        <h1 class="text-sm font-semibold text-foreground m-0 truncate">公共图床</h1>
-        <Badge variant="secondary" class="text-[0.625rem] h-5 px-2 hidden sm:inline-flex">渠道直链 · 无需登录</Badge>
+        <Badge variant="secondary" class="text-[0.6875rem] h-5 px-2 inline-flex">渠道直链 · 无需登录</Badge>
+        <span v-if="channels.length > 0" class="text-[0.6875rem] text-muted-foreground hidden sm:inline">
+          {{ channels.length }} 个可用渠道 · 单张 ≤ {{ maxSizeMb }}MB
+        </span>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
