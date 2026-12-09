@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, nextTick, onMounted } from 'vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 
 const wallpaperStore = useWallpaperStore();
@@ -9,9 +9,21 @@ const imgRef = ref<HTMLImageElement | null>(null);
 
 const imageUrl = computed(() => wallpaperStore.activeImageUrl);
 
+function syncIfAlreadyComplete() {
+  const el = imgRef.value;
+  if (el && el.complete && el.naturalWidth > 0) {
+    onImageLoad();
+  }
+}
+
 watch(imageUrl, () => {
   imageFailed.value = false;
   imageLoaded.value = false;
+  nextTick(syncIfAlreadyComplete);
+});
+
+onMounted(() => {
+  nextTick(syncIfAlreadyComplete);
 });
 
 const useImage = computed(() => Boolean(imageUrl.value) && !imageFailed.value);
@@ -41,10 +53,17 @@ const overlayStyle = computed(() => {
 });
 
 function onImageLoad() {
+  if (imageLoaded.value) return;
   imageLoaded.value = true;
   if (imgRef.value) {
     wallpaperStore.applyImageAdaptivePalette(imgRef.value);
   }
+}
+
+function onImageError() {
+  imageFailed.value = true;
+  imageLoaded.value = false;
+  wallpaperStore.clearExtractedPalette();
 }
 </script>
 
@@ -63,10 +82,11 @@ function onImageLoad() {
       :src="imageUrl"
       alt=""
       crossorigin="anonymous"
+      decoding="async"
       class="absolute inset-0 w-full h-full object-cover object-center transition-[filter,transform,opacity] duration-700 ease-out"
       :style="imageStyle"
       @load="onImageLoad"
-      @error="imageFailed = true"
+      @error="onImageError"
     />
 
     <!-- Dimming Scrim -->
