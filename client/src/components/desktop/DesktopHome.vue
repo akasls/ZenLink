@@ -528,14 +528,12 @@ const bareIconBtnClass = computed(() =>
         <!-- ==================== PAGE 2: 网址导航书签页 ==================== -->
         <section
           v-if="!wallpaperStore.cleanMode"
-          ref="page2Ref"
           id="page-bookmarks"
-          class="relative w-full h-full overflow-y-auto overscroll-contain flex flex-col pt-16 sm:pt-20 pb-12"
+          class="relative w-full h-full overflow-hidden flex flex-col pt-12 sm:pt-14"
         >
-      <div class="w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 flex-1 flex flex-col space-y-6">
-        <!-- Page 2 Top Sticky Category Strip (Smooth Swipe + Wheel Scroll + Overflow Arrows) -->
-        <div class="sticky top-14 z-[15] space-y-2.5">
-          <div class="flex items-center gap-2">
+          <!-- Page 2 Fixed Non-Overlapping Category Strip -->
+          <div class="shrink-0 w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 pt-2 pb-3 space-y-2 z-[15]">
+            <div class="flex items-center gap-2">
             <!-- Back to Page 1 -->
             <button
               type="button"
@@ -690,38 +688,42 @@ const bareIconBtnClass = computed(() =>
               {{ sub.name }}
             </button>
           </div>
-        </div>
+          </div>
 
-        <!-- Bookmarks Grid -->
-        <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
-          <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-700' : 'text-white/80'" />
-          <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/70'">正在加载书签...</span>
-        </div>
+          <!-- Scrollable Bookmarks Viewport (Zero overlap with category strip) -->
+          <div ref="page2Ref" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+            <div class="w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 pt-2 pb-12 min-h-full flex flex-col">
+              <!-- Bookmarks Grid -->
+              <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
+                <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-700' : 'text-white/80'" />
+                <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/70'">正在加载书签...</span>
+              </div>
 
-        <DesktopBookmarks
-          v-else
-          :bookmarks="activeGroupBookmarks"
-          :is-logged-in="isLoggedIn"
-          :show-add-tile="true"
-          @copy="(bm) => emit('copyBookmark', bm)"
-          @edit="(bm) => emit('editBookmark', bm)"
-          @delete="(bm) => emit('deleteBookmark', bm)"
-          @reorder="(items) => emit('reorderBookmarks', items)"
-          @add-bookmark="emit('addBookmark')"
-        />
+              <DesktopBookmarks
+                v-else
+                :bookmarks="activeGroupBookmarks"
+                :is-logged-in="isLoggedIn"
+                :show-add-tile="true"
+                @copy="(bm) => emit('copyBookmark', bm)"
+                @edit="(bm) => emit('editBookmark', bm)"
+                @delete="(bm) => emit('deleteBookmark', bm)"
+                @reorder="(items) => emit('reorderBookmarks', items)"
+                @add-bookmark="emit('addBookmark')"
+              />
 
-        <!-- Subtle Footer -->
-        <footer class="mt-auto pt-12 pb-2 text-center select-none">
-          <p
-            class="m-0 text-[11px] flex items-center justify-center gap-2 flex-wrap"
-            :class="isLight ? 'text-zinc-600/75' : 'text-white/50'"
-          >
-            <span>{{ siteStore.siteName }}</span>
-            <span>·</span>
-            <span>右键桌面或长按插件可管理模块、壁纸与样式</span>
-          </p>
-        </footer>
-      </div>
+              <!-- Subtle Footer -->
+              <footer class="mt-auto pt-12 pb-2 text-center select-none">
+                <p
+                  class="m-0 text-[11px] flex items-center justify-center gap-2 flex-wrap"
+                  :class="isLight ? 'text-zinc-600/75' : 'text-white/50'"
+                >
+                  <span>{{ siteStore.siteName }}</span>
+                  <span>·</span>
+                  <span>右键桌面或长按插件可管理模块、壁纸与样式</span>
+                </p>
+              </footer>
+            </div>
+          </div>
         </section>
       </div>
     </div>
