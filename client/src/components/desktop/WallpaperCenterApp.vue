@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   Image as ImageIcon,
   Sparkles,
@@ -225,6 +225,37 @@ function resetAll() {
   wallpaperStore.resetConfig();
   toast.success('已恢复默认壁纸与外观');
 }
+
+let sliderRafId = 0;
+let pendingSliderPatch: Partial<{ blur: number; overlayOpacity: number }> = {};
+
+function onSliderPreview(key: 'blur' | 'overlayOpacity', raw: string) {
+  pendingSliderPatch[key] = Number(raw);
+  if (!sliderRafId) {
+    sliderRafId = requestAnimationFrame(() => {
+      sliderRafId = 0;
+      const patch = pendingSliderPatch;
+      pendingSliderPatch = {};
+      wallpaperStore.updateConfig(patch, false);
+    });
+  }
+}
+
+function onSliderCommit(key: 'blur' | 'overlayOpacity', raw: string) {
+  if (sliderRafId) {
+    cancelAnimationFrame(sliderRafId);
+    sliderRafId = 0;
+    pendingSliderPatch = {};
+  }
+  wallpaperStore.updateConfig({ [key]: Number(raw) }, true);
+}
+
+onUnmounted(() => {
+  if (sliderRafId) {
+    cancelAnimationFrame(sliderRafId);
+    sliderRafId = 0;
+  }
+});
 </script>
 
 <template>
@@ -578,7 +609,8 @@ function resetAll() {
               step="1"
               :value="wallpaperStore.config.blur"
               class="w-full accent-primary cursor-pointer"
-              @input="(e) => wallpaperStore.updateConfig({ blur: Number((e.target as HTMLInputElement).value) })"
+              @input="(e) => onSliderPreview('blur', (e.target as HTMLInputElement).value)"
+              @change="(e) => onSliderCommit('blur', (e.target as HTMLInputElement).value)"
             />
           </div>
 
@@ -594,7 +626,8 @@ function resetAll() {
               step="1"
               :value="wallpaperStore.config.overlayOpacity"
               class="w-full accent-primary cursor-pointer"
-              @input="(e) => wallpaperStore.updateConfig({ overlayOpacity: Number((e.target as HTMLInputElement).value) })"
+              @input="(e) => onSliderPreview('overlayOpacity', (e.target as HTMLInputElement).value)"
+              @change="(e) => onSliderCommit('overlayOpacity', (e.target as HTMLInputElement).value)"
             />
           </div>
         </div>
