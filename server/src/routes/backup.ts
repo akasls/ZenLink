@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { existsSync, readdirSync, statSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
+import { existsSync, readdirSync, statSync, createReadStream, promises as fsPromises } from 'fs';
 import { resolve, sep } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -705,7 +705,7 @@ export async function executeAutoBackup(opts: {
       const victimPath = resolve(BACKUPS_DIR, victim.filename);
       if (victimPath.startsWith(BACKUPS_DIR + sep) && existsSync(victimPath)) {
         try {
-          unlinkSync(victimPath);
+          await fsPromises.unlink(victimPath);
           prunedLocal++;
         } catch {}
       }
@@ -984,7 +984,14 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     if (!full.startsWith(BACKUPS_DIR + sep) || !existsSync(full)) {
       return reply.status(404).send({ error: '备份快照不存在' });
     }
-    unlinkSync(full);
+    try {
+      await fsPromises.unlink(full);
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') {
+        return reply.status(404).send({ error: '备份快照不存在' });
+      }
+      return reply.status(500).send({ error: '删除备份快照失败' });
+    }
     return { success: true, snapshots: listLocalBackupSnapshots() };
   });
 
@@ -1746,7 +1753,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         return reply.status(400).send({ error: '参数验证失败' });
       }
       const { cleanTmp, cleanOrphans, cleanFavicons } = parsed.data;
-      const result = executeStorageCleanup({
+      const result = await executeStorageCleanup({
         cleanTmp,
         cleanOrphans,
         cleanFavicons,
@@ -1906,7 +1913,7 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
   };
 }
 
-export function executeStorageCleanup(opts: {
+export async function executeStorageCleanup(opts: {
   cleanTmp?: boolean;
   cleanOrphans?: boolean;
   cleanFavicons?: boolean;
@@ -1932,12 +1939,12 @@ export function executeStorageCleanup(opts: {
   let removedCount = 0;
   let freedBytes = 0;
 
-  const safeUnlinkList = (list: Array<{ path: string; size: number }>) => {
+  const safeUnlinkList = async (list: Array<{ path: string; size: number }>) => {
     let count = 0;
     let bytes = 0;
     for (const item of list) {
       try {
-        unlinkSync(item.path);
+        await fsPromises.unlink(item.path);
         count++;
         bytes += item.size;
       } catch {}
@@ -1961,9 +1968,9 @@ export function executeStorageCleanup(opts: {
   }
 
   if (cleanOrphans) {
-    const u = safeUnlinkList(s.uploads.orphans);
-    const im = safeUnlinkList(s.imgbed.orphans);
-    const cl = safeUnlinkList(s.clipboard.orphans);
+    const u = await safeUnlinkList(s.uploads.orphans);
+    const im = await safeUnlinkList(s.imgbed.orphans);
+    const cl = await safeUnlinkList(s.clipboard.orphans);
     detail.uploadsOrphansRemoved = u.count;
     detail.imgbedOrphansRemoved = im.count;
     detail.clipboardOrphansRemoved = cl.count;
@@ -1972,7 +1979,7 @@ export function executeStorageCleanup(opts: {
   }
 
   if (cleanFavicons) {
-    const fav = safeUnlinkList(s.favicons.files);
+    const fav = await safeUnlinkList(s.favicons.files);
     detail.faviconsRemoved = fav.count;
     removedCount += fav.count;
     freedBytes += fav.bytes;
@@ -1994,9 +2001,9 @@ export function executeStorageCleanup(opts: {
 let storageCleanupInitTimer: ReturnType<typeof setTimeout> | null = null;
 let storageCleanupInterval: ReturnType<typeof setInterval> | null = null;
 
-export function runScheduledStorageCleanup() {
+export async function runScheduledStorageCleanup() {
   try {
-    const res = executeStorageCleanup({
+    const res = await executeStorageCleanup({
       cleanTmp: true,
       cleanOrphans: true,
       cleanFavicons: false,
@@ -2036,12 +2043,12 @@ export function startStorageCleanupScheduler(): void {
   // 启动 2 分钟后执行首次自动扫描，之后每 6 小时自动巡检一次
   storageCleanupInitTimer = setTimeout(() => {
     storageCleanupInitTimer = null;
-    runScheduledStorageCleanup();
+    void runScheduledStorageCleanup();
   }, 2 * 60 * 1000);
   if (storageCleanupInitTimer.unref) storageCleanupInitTimer.unref();
 
   storageCleanupInterval = setInterval(() => {
-    runScheduledStorageCleanup();
+    void runScheduledStorageCleanup();
   }, 6 * 60 * 60 * 1000);
   if (storageCleanupInterval.unref) storageCleanupInterval.unref();
 }

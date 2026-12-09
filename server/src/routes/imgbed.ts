@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { resolve, sep, extname } from 'path';
-import { existsSync, mkdirSync, unlinkSync, createReadStream, promises as fsPromises } from 'fs';
+import { existsSync, mkdirSync, createReadStream, promises as fsPromises } from 'fs';
 import { PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
@@ -434,7 +434,7 @@ async function cleanupReplicaFiles(replicas: ImgbedReplica[]): Promise<void> {
       const fullPath = resolve(IMGBED_DIR, rep.storage_key);
       if (fullPath.startsWith(IMGBED_DIR + sep) && existsSync(fullPath)) {
         try {
-          unlinkSync(fullPath);
+          await fsPromises.unlink(fullPath);
         } catch {}
       }
     } else if (rep.provider === 'r2' && rep.storage_key) {
