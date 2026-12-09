@@ -630,12 +630,13 @@ onMounted(() => {
 
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground">
-    <!-- 顶部控制栏 -->
+    <!-- 紧凑应用内工具条 -->
     <header
-      class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
+      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
       <div class="flex items-center gap-2 min-w-0">
-        <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">{{ currentViewTitle }}</h1>
+        <span class="text-xs font-semibold tracking-tight text-foreground truncate">{{ currentViewTitle }}</span>
         <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredSnippets.length }})</span>
       </div>
 

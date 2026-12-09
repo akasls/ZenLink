@@ -20,7 +20,7 @@
 - [x] **P1-2** 全站失效 Tailwind v3 阴影类修复（`client/src/components/**`, `client/src/views/**`, `client/src/plugins/**`）: 将 Tailwind v3 中静默失效的 `shadow-xs` / `shadow-2xs` 统一替换为有效的 `shadow-sm` / `shadow`，恢复卡片与按钮层级质感。（已批量修复 22 个文件的 `shadow-xs`/`shadow-2xs` 为 `shadow-sm`）
 - [x] **P1-3** 全站非标准 Tailwind v3 透明度修饰符修复（`client/src/components/**`, `client/src/views/**`）: 将 Tailwind v3 静默失效的 `/45`、`/65` 统一替换为标准 `/50`、`/60` 步进，修复空态图标、边框与占位文字对比度异常。（已批量修复 15 个文件的非标准 `/45` 与 `/65` 修饰符）
 - [x] **P1-4** `client/src/plugins/builtin/quick-memo/MemoApp.vue` + `quick-memo/Widget.vue` + `notes/Widget.vue` + `ai/Widget.vue` + `pomodoro/Widget.vue` + `WidgetGrid.vue`: 将硬编码 `#3b82f6`/`#2563eb` 按钮、激活项与拖拽虚线框统一改为消费壁纸自适应 `primary` 语义令牌，消除暖色/绿系壁纸上的冷蓝割裂。（已全部统一改为消费 `bg-primary`/`border-primary` 壁纸自适应主色）
-- [ ] **P1-5** `client/src/components/RemindersPanel.vue` + `SnippetsPanel.vue` + `ImageHostPanel.vue`: 精简应用内部冗余的 `bg-background/75` 粘性二层头栏与重复 `<h1>` 应用名，统一为紧凑透明工具条以融入 `PluginAppWindow`。
+- [x] **P1-5** `client/src/components/RemindersPanel.vue` + `SnippetsPanel.vue` + `ImageHostPanel.vue`: 精简应用内部冗余的 `bg-background/75` 粘性二层头栏与重复 `<h1>` 应用名，统一为紧凑透明工具条以融入 `PluginAppWindow`。（已将三个面板顶栏统一为透明 `--zen-glass-border` 紧凑工具条并移除重复标题）
 - [ ] **P1-6** `client/src/components/OpenListPanel.vue` + `AIChatPanel.vue` + `PublicImgbedPanel.vue`: 统一内部顶栏底色与分隔线为透明自适应玻璃体系并移除重复 `<h1>` 标题，消除窗口内嵌套旧网页的视觉割裂。
 - [ ] **P1-7** `client/src/components/desktop/PluginAppWindow.vue`: 为移动端展开的左侧导航抽屉增加半透明点击即关闭遮罩，并补全侧栏导航项的 `focus-visible` 键盘焦点可见态。
 - [ ] **P1-8** `client/src/components/desktop/PluginCenterApp.vue` + `WallpaperCenterApp.vue`: 修复窄屏移动端固定左侧栏 `w-48` 挤占右侧内容区的错位问题，改为移动端自动切换顶部横向滑动胶囊导航 + 桌面端左侧栏。

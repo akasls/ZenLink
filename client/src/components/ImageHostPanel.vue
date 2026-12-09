@@ -771,9 +771,10 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 统一极简顶栏（无分割线，对齐 AI/笔记/待办/闪传） -->
+    <!-- 紧凑应用内工具条 -->
     <div
-      class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
+      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
       <template v-if="isSelecting">
         <div class="flex items-center gap-1.5 min-w-0 shrink-0">
@@ -854,9 +855,9 @@ onUnmounted(() => {
 
       <template v-else>
         <div class="flex items-center gap-2 min-w-0">
-          <h1 class="text-sm font-semibold tracking-tight text-foreground m-0 truncate">
+          <span class="text-xs font-semibold tracking-tight text-foreground truncate">
             {{ currentCategoryName }}
-          </h1>
+          </span>
           <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ items.length }})</span>
         </div>
 
