@@ -153,6 +153,14 @@ function selectBing(index: number) {
   wallpaperStore.updateConfig({ mode: 'bing', bingIndex: index });
 }
 
+function formatBingDate(raw?: string): string {
+  const s = (raw || '').trim();
+  if (/^\d{8}$/.test(s)) {
+    return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+  }
+  return s;
+}
+
 function selectSolid(color: string) {
   wallpaperStore.updateConfig({ mode: 'solid', solidColor: color });
 }
@@ -400,7 +408,7 @@ onUnmounted(() => {
             />
             <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-2.5 pt-6">
               <div class="text-xs font-medium text-white truncate">{{ item.title || `Bing #${item.index + 1}` }}</div>
-              <div v-if="item.date" class="text-[10px] text-white/70 font-mono">{{ item.date }}</div>
+              <div v-if="item.date" class="text-[10px] text-white/70 font-mono">{{ formatBingDate(item.date) }}</div>
             </div>
             <span
               v-if="wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index"
