@@ -4,7 +4,7 @@
 
 ### P0: 性能卡顿、内存泄漏与潜在 Bug（9 项）
 
-- [ ] **P0-1** `server/src/routes/settings.ts` (`POST /api/settings/wallpaper/upload`, `GET /api/settings/wallpaper/:filename`): 将同步阻塞的 `writeFileSync`/`readFileSync` 改为 `fs/promises` 异步 `writeFile`/`readFile`，消除大壁纸文件读写阻塞 Fastify 主事件循环。
+- [x] **P0-1** `server/src/routes/settings.ts` (`POST /api/settings/wallpaper/upload`, `GET /api/settings/wallpaper/:filename`): 将同步阻塞的 `writeFileSync`/`readFileSync` 改为 `fs/promises` 异步 `writeFile`/`readFile`，消除大壁纸文件读写阻塞 Fastify 主事件循环。（已改用 `fs/promises` 的 `mkdir`/`writeFile`/`readFile` 并妥善处理 `ENOENT` 404）
 - [ ] **P0-2** `client/src/stores/memos.ts` (`updateMemo`, `persist`): 为备忘录编辑持久化增加 300ms 防抖与 `beforeunload` 兜底刷盘，消除每次按键同步 `JSON.stringify` 写入 `localStorage` 引起的输入卡顿。
 - [ ] **P0-3** `client/src/composables/useClockTick.ts` + `DesktopClock.vue` + `desktop-clock/Widget.vue` + `clock-calendar/Widget.vue`: 抽离智能省电时钟 Hook（不显示秒数时对齐分钟边界而非每秒空转、标签页 `document.hidden` 时暂停刷新、跨午夜自动同步日历日期）。
 - [ ] **P0-4** `client/src/plugins/builtin/world-clock/Widget.vue` (`items`, `Intl.DateTimeFormat`): 按时区缓存 `Intl.DateTimeFormat` 实例并接入 `useClockTick` 分钟级同步，消除每轮刷新重复构造 8 个 ICU 格式化器的开销。

@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { mkdir, readFile, writeFile } from 'fs/promises';
 import { join } from 'path';
 import crypto from 'crypto';
 import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
@@ -618,11 +618,9 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     if (!detected) {
       return reply.status(400).send({ error: '仅支持 PNG、JPEG、WebP 或 GIF 格式图片' });
     }
-    if (!existsSync(WALLPAPER_DIR)) {
-      mkdirSync(WALLPAPER_DIR, { recursive: true });
-    }
+    await mkdir(WALLPAPER_DIR, { recursive: true });
     const filename = `${crypto.randomBytes(16).toString('hex')}.${detected.ext}`;
-    writeFileSync(join(WALLPAPER_DIR, filename), buf);
+    await writeFile(join(WALLPAPER_DIR, filename), buf);
     return reply.send({
       success: true,
       url: `/api/settings/wallpaper/${filename}`,
@@ -638,9 +636,6 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '非法文件名' });
     }
     const filePath = join(WALLPAPER_DIR, filename);
-    if (!existsSync(filePath)) {
-      return reply.status(404).send({ error: '壁纸不存在' });
-    }
     const ext = filename.split('.').pop()?.toLowerCase();
     const mimeMap: Record<string, string> = {
       png: 'image/png',
@@ -649,7 +644,15 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       webp: 'image/webp',
       gif: 'image/gif',
     };
-    const data = readFileSync(filePath);
+    let data: Buffer;
+    try {
+      data = await readFile(filePath);
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') {
+        return reply.status(404).send({ error: '壁纸不存在' });
+      }
+      return reply.status(500).send({ error: '读取壁纸失败' });
+    }
     return reply
       .header('Content-Type', mimeMap[ext || ''] || 'application/octet-stream')
       .header('Cache-Control', 'public, max-age=31536000, immutable')
