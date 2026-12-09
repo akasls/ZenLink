@@ -28,6 +28,20 @@ onMounted(() => {
 const w = computed(() => weatherStore.data);
 const skyGradient = computed(() => getSkyGradient(w.value?.current, 'app'));
 
+const locationLabel = computed(() => {
+  const data = w.value;
+  if (!data) return weatherStore.city;
+  const city = (data.city || '').trim();
+  const region = (data.region || '').trim();
+  if (!region) return city || weatherStore.city;
+  const parts = region
+    .split('·')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const hasCity = city && parts.some((p) => p === city || p.startsWith(city) || city.startsWith(p));
+  return hasCity ? parts.join(' · ') : [...parts, city].filter(Boolean).join(' · ');
+});
+
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function dayTitle(dateStr: string, idx: number): string {
   if (idx === 0) return '今天';
@@ -87,7 +101,7 @@ async function pickCity(c: string) {
 
 <template>
   <div
-    class="relative flex-1 min-h-0 h-full overflow-y-auto text-white select-none p-5 sm:p-7 flex flex-col gap-5"
+    class="relative flex-1 min-h-0 h-full overflow-y-auto text-white select-none px-5 sm:px-7 pt-3.5 pb-6 flex flex-col gap-5"
     :style="{ background: skyGradient }"
   >
     <!-- Soft Atmospheric Cloud Glow -->
@@ -96,12 +110,12 @@ async function pickCity(c: string) {
       style="background: radial-gradient(circle, rgba(255,255,255,0.65) 0%, transparent 70%)"
     />
 
-    <!-- Top Location + City Search Row (Leaves right padding for floating maximize/close controls) -->
-    <div class="relative z-10 flex items-center justify-between gap-3 flex-wrap pr-16">
+    <!-- Top Location + City Search Row (Vertically aligned with floating top-right maximize/close controls) -->
+    <div class="relative z-10 min-h-7 flex items-center justify-between gap-3 flex-wrap pr-16 sm:pr-[4.5rem]">
       <div class="flex items-center gap-2.5 text-xs sm:text-sm text-white/90">
         <span class="inline-flex items-center gap-1 font-semibold">
           <MapPin class="size-3.5" />
-          <span>{{ w?.region ? `${w.region} · ${w.city}` : weatherStore.city }}</span>
+          <span>{{ locationLabel }}</span>
         </span>
         <span v-if="w?.current.text" class="opacity-85">{{ w.current.text }}</span>
         <span v-if="w?.updatedAt" class="text-xs text-white/70 hidden sm:inline">
