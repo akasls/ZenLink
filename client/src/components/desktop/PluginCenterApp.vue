@@ -218,23 +218,29 @@ function handleResetLayout() {
           >
             <div class="flex items-center gap-1.5 flex-wrap">
               <template v-if="plugin.capabilities.widget">
-                <button
-                  v-for="sz in plugin.capabilities.widget.sizes"
-                  :key="sz"
-                  type="button"
-                  class="h-6 px-2 rounded-lg text-[11px] font-medium border transition-colors inline-flex items-center gap-1 cursor-pointer"
-                  :class="
-                    !plugin.capabilities.widget.allowMultiple && isOnDesktop(plugin.id)
-                      ? 'border-border/60 bg-foreground/[0.04] text-muted-foreground'
-                      : 'border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary text-foreground'
-                  "
-                  :disabled="!plugin.capabilities.widget.allowMultiple && isOnDesktop(plugin.id)"
-                  @click="handleAddWidget(plugin, sz)"
-                >
-                  <Check v-if="!plugin.capabilities.widget.allowMultiple && isOnDesktop(plugin.id)" class="size-2.5" />
-                  <Plus v-else class="size-2.5" />
-                  <span>{{ SIZE_BADGE[sz] || sz }}</span>
-                </button>
+                <template v-if="!plugin.capabilities.widget.allowMultiple && isOnDesktop(plugin.id)">
+                  <span
+                    class="h-6 px-2.5 rounded-lg text-[11px] font-medium bg-primary/15 text-primary inline-flex items-center gap-1"
+                  >
+                    <Check class="size-3" />
+                    <span>已在桌面</span>
+                  </span>
+                  <span class="text-[11px] text-muted-foreground">
+                    右键组件可改尺寸
+                  </span>
+                </template>
+                <template v-else>
+                  <button
+                    v-for="sz in plugin.capabilities.widget.sizes"
+                    :key="sz"
+                    type="button"
+                    class="h-6 px-2 rounded-lg text-[11px] font-medium border border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary text-foreground transition-colors inline-flex items-center gap-1 cursor-pointer"
+                    @click="handleAddWidget(plugin, sz)"
+                  >
+                    <Plus class="size-2.5" />
+                    <span>{{ SIZE_BADGE[sz] || sz }}</span>
+                  </button>
+                </template>
               </template>
               <span v-else class="text-[11px] text-muted-foreground">独立工作台应用</span>
             </div>
