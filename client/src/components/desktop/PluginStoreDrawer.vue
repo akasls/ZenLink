@@ -119,7 +119,7 @@ function handleResetLayout() {
               class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors cursor-pointer"
               :class="
                 activeFilter === tab.id
-                  ? 'bg-background text-foreground shadow-xs'
+                  ? 'bg-background text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
               "
               @click="activeFilter = tab.id as any"

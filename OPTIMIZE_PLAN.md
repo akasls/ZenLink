@@ -17,7 +17,7 @@
 ### P1: 界面整洁、视觉统一与交互闭环（9 项）
 
 - [x] **P1-1** `client/src/components/desktop/DesktopHome.vue` + `client/src/components/desktop/WidgetGrid.vue`: 精调第 1 页顶部留白与默认网格行高（`auto-rows-[5.25rem]`），让常见 `1280×800+` 桌面视口一屏完整展示默认插件与「下滑查看网址导航」，实现首屏单次向下滚轮直达第 2 页。（已收紧顶部/底部留白并同步网格 `auto-rows-[5.25rem]` 与 `cellH=84`）
-- [ ] **P1-2** 全站失效 Tailwind v3 阴影类修复（`client/src/components/**`, `client/src/views/**`, `client/src/plugins/**`）: 将 Tailwind v3 中静默失效的 `shadow-xs` / `shadow-2xs` 统一替换为有效的 `shadow-sm` / `shadow`，恢复卡片与按钮层级质感。
+- [x] **P1-2** 全站失效 Tailwind v3 阴影类修复（`client/src/components/**`, `client/src/views/**`, `client/src/plugins/**`）: 将 Tailwind v3 中静默失效的 `shadow-xs` / `shadow-2xs` 统一替换为有效的 `shadow-sm` / `shadow`，恢复卡片与按钮层级质感。（已批量修复 22 个文件的 `shadow-xs`/`shadow-2xs` 为 `shadow-sm`）
 - [ ] **P1-3** 全站非标准 Tailwind v3 透明度修饰符修复（`client/src/components/**`, `client/src/views/**`）: 将 Tailwind v3 静默失效的 `/45`、`/65` 统一替换为标准 `/50`、`/60` 步进，修复空态图标、边框与占位文字对比度异常。
 - [ ] **P1-4** `client/src/plugins/builtin/quick-memo/MemoApp.vue` + `quick-memo/Widget.vue` + `notes/Widget.vue` + `ai/Widget.vue` + `pomodoro/Widget.vue` + `WidgetGrid.vue`: 将硬编码 `#3b82f6`/`#2563eb` 按钮、激活项与拖拽虚线框统一改为消费壁纸自适应 `primary` 语义令牌，消除暖色/绿系壁纸上的冷蓝割裂。
 - [ ] **P1-5** `client/src/components/RemindersPanel.vue` + `SnippetsPanel.vue` + `ImageHostPanel.vue`: 精简应用内部冗余的 `bg-background/75` 粘性二层头栏与重复 `<h1>` 应用名，统一为紧凑透明工具条以融入 `PluginAppWindow`。

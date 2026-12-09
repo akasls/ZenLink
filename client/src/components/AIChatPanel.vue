@@ -1270,7 +1270,7 @@ defineExpose({
           <!-- 空状态 (支持常规探索与私密模式呈现) -->
           <div v-if="messages.length === 0" class="my-auto py-16 text-center max-w-lg select-none">
             <template v-if="isPrivateMode">
-              <div class="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-5 shadow-xs text-primary">
+              <div class="w-14 h-14 rounded-2xl bg-primary/10 border border-primary/20 flex items-center justify-center mx-auto mb-5 shadow-sm text-primary">
                 <VenetianMask class="size-7" />
               </div>
               <h1 class="text-2xl sm:text-3xl font-semibold text-foreground m-0 mb-2.5 tracking-tight">私密对话模式</h1>
@@ -1279,7 +1279,7 @@ defineExpose({
               </p>
             </template>
             <template v-else>
-              <div class="w-14 h-14 rounded-2xl bg-card border border-border flex items-center justify-center text-3xl mx-auto mb-5 shadow-xs">
+              <div class="w-14 h-14 rounded-2xl bg-card border border-border flex items-center justify-center text-3xl mx-auto mb-5 shadow-sm">
                 {{ currentRole?.icon || '✨' }}
               </div>
               <h1 class="text-2xl sm:text-3xl font-semibold text-foreground m-0 mb-2.5 tracking-tight">我们应该探索什么？</h1>
@@ -1301,7 +1301,7 @@ defineExpose({
               <!-- 用户消息 -->
               <template v-if="msg.role === 'user'">
                 <div class="group flex flex-col items-end max-w-[85%]">
-                  <div class="px-4 py-2.5 bg-muted text-foreground text-xs leading-relaxed rounded-2xl rounded-tr-xs border border-border/80 break-words shadow-2xs">
+                  <div class="px-4 py-2.5 bg-muted text-foreground text-xs leading-relaxed rounded-2xl rounded-tr-xs border border-border/80 break-words shadow-sm">
                     <div :class="{ 'line-clamp-6': isLongMessage(msg.content) && !expandedMsgMap[index] }">
                       {{ msg.content }}
                     </div>

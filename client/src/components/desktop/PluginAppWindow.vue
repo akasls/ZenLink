@@ -406,7 +406,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-opacity"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
                 title="新建笔记"
                 @click="emit('createNote'); mobileListOpen = false"
               >
@@ -425,7 +425,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
                     notesData.selectedCategoryId === null && !notesData.selectedTag
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/85 hover:bg-foreground/[0.06]'
                   "
                   @click="emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
@@ -444,7 +444,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
                     notesData.selectedCategoryId === cat.id
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/85 hover:bg-foreground/[0.06]'
                   "
                   @click="emit('filterNoteCategory', cat.id); mobileListOpen = false"
@@ -471,7 +471,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                   class="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
                     notesData.selectedTag === (t.name || t)
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/80 hover:bg-foreground/[0.06]'
                   "
                   @click="emit('filterNoteTag', t.name || t); mobileListOpen = false"
@@ -500,7 +500,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-xs cursor-pointer transition-opacity"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
                 title="开启新对话"
                 @click="emit('newAiChat'); mobileListOpen = false"
               >
@@ -513,7 +513,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 v-for="c in filteredAiConversations"
                 :key="c.id"
                 class="group flex items-center justify-between gap-1.5 px-3 py-2.5 rounded-xl text-xs transition-colors cursor-pointer"
-                :class="aiData.activeConversationId === c.id ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+                :class="aiData.activeConversationId === c.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
                 @click="emit('selectAiChat', c.id); mobileListOpen = false"
               >
                 <div class="flex items-center gap-2 min-w-0">
@@ -545,7 +545,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   clipboardData.activeType === t.id
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectClipboardType', t.id); mobileListOpen = false"
@@ -598,7 +598,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   reminderData.activeFilter === f.id
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectReminderFilter', f.id); mobileListOpen = false"
@@ -638,7 +638,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   snippetData.categoryFilter === c.id
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectSnippetCategory', c.id); mobileListOpen = false"
@@ -673,7 +673,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   !driveData.activeMountPath || driveData.activeMountPath === '/'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectDriveMount', '/'); mobileListOpen = false"
@@ -688,7 +688,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   driveData.activeMountPath === d.mount_path
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectDriveMount', d.mount_path); mobileListOpen = false"
@@ -736,7 +736,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   imgbedData.selectedCategoryId === 'all'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectImgbedCategory', 'all'); mobileListOpen = false"
@@ -754,7 +754,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   String(imgbedData.selectedCategoryId) === String(cat.id)
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectImgbedCategory', cat.id); mobileListOpen = false"
@@ -788,7 +788,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   selectedAdminTab === tab.id
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
                 @click="emit('selectAdminTab', tab.id); mobileListOpen = false"

@@ -548,7 +548,7 @@ watch(
         </svg>
 
         <!-- 左下角图例 -->
-        <div class="absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.625rem] text-muted-foreground bg-background/90 backdrop-blur px-2.5 py-1.5 rounded-lg border border-border/70 shadow-xs">
+        <div class="absolute bottom-2.5 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.625rem] text-muted-foreground bg-background/90 backdrop-blur px-2.5 py-1.5 rounded-lg border border-border/70 shadow-sm">
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-primary" /> 双链核心</span>
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-sky-500" /> 标签关联</span>
           <span class="inline-flex items-center gap-1"><span class="inline-block size-2 rounded-full bg-amber-500" /> 加密笔记</span>

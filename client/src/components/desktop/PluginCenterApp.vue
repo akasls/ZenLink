@@ -129,7 +129,7 @@ function handleResetLayout() {
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
           :class="
             activeCategory === item.id
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/80 hover:bg-foreground/[0.06]'
           "
           @click="activeCategory = item.id"

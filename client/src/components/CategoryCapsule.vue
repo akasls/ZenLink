@@ -38,7 +38,7 @@ function onSelect(id: number) {
         class="h-7 px-3 rounded-full text-[0.8125rem] sm:text-[0.875rem] font-normal leading-none whitespace-nowrap transition-all duration-150 cursor-pointer select-none flex items-center justify-center shrink-0"
         :class="
           modelValue === sub.id
-            ? 'bg-primary text-primary-foreground shadow-xs'
+            ? 'bg-primary text-primary-foreground shadow-sm'
             : 'text-[#888888] dark:text-muted-foreground hover:text-foreground'
         "
         @click="onSelect(sub.id)"

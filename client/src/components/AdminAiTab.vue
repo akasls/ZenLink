@@ -232,7 +232,7 @@ onMounted(loadAiSettings);
             class="flex items-center justify-between px-2.5 py-1.5 rounded-md border transition-colors cursor-pointer"
             :class="[
               (aiSettings.available_models || []).includes(m)
-                ? 'bg-background border-primary/50 text-foreground font-medium shadow-2xs'
+                ? 'bg-background border-primary/50 text-foreground font-medium shadow-sm'
                 : 'bg-muted/40 border-border/60 text-muted-foreground hover:border-border',
             ]"
             @click="toggleModelCheck(m)"

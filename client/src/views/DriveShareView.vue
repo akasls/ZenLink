@@ -394,7 +394,7 @@ onMounted(loadShare);
       </div>
 
       <!-- 密码验证页 -->
-      <div v-else-if="share && !share.unlocked" class="max-w-sm mx-auto mt-16 rounded-xl border border-border/80 bg-card p-6 space-y-4 shadow-xs">
+      <div v-else-if="share && !share.unlocked" class="max-w-sm mx-auto mt-16 rounded-xl border border-border/80 bg-card p-6 space-y-4 shadow-sm">
         <div class="flex flex-col items-center text-center gap-2">
           <div class="size-11 rounded-xl bg-muted flex items-center justify-center text-primary">
             <Lock class="size-5" />

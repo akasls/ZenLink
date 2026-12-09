@@ -382,7 +382,7 @@ onMounted(async () => {
       </Card>
 
       <!-- 主保存表单 -->
-      <Card v-else class="border-border/80 shadow-xs">
+      <Card v-else class="border-border/80 shadow-sm">
         <CardContent class="p-4 sm:p-5 space-y-4">
           <!-- 目标模块切换条 -->
           <div class="grid grid-cols-4 gap-1.5 rounded-lg bg-muted/60 p-1">
@@ -391,7 +391,7 @@ onMounted(async () => {
               :key="tab.key"
               type="button"
               class="flex items-center justify-center gap-1 rounded-md py-1.5 text-xs font-medium transition-colors cursor-pointer"
-              :class="mode === tab.key ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              :class="mode === tab.key ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'"
               @click="mode = tab.key"
             >
               <Bookmark v-if="tab.key === 'bookmark'" class="h-3.5 w-3.5" />

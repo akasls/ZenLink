@@ -348,7 +348,7 @@ onMounted(() => {
             class="inline-flex items-center justify-center gap-1 h-7 px-2.5 rounded-md text-xs font-medium transition-colors cursor-pointer"
             :class="
               settingsForm.preferred_login_method === opt.value
-                ? 'bg-background text-foreground shadow-xs'
+                ? 'bg-background text-foreground shadow-sm'
                 : 'text-muted-foreground hover:text-foreground'
             "
             :disabled="savingSettings || loadingSettings"

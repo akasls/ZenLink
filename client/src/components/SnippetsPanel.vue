@@ -722,7 +722,7 @@ onMounted(() => {
         <article
           v-for="item in filteredSnippets"
           :key="item.id"
-          class="group rounded-xl border border-border/60 bg-card hover:border-border hover:shadow-xs transition-[border-color,box-shadow] duration-150 p-3.5 flex flex-col gap-2.5 cursor-pointer min-w-0"
+          class="group rounded-xl border border-border/60 bg-card hover:border-border hover:shadow-sm transition-[border-color,box-shadow] duration-150 p-3.5 flex flex-col gap-2.5 cursor-pointer min-w-0"
           @click="openDetail(item)"
         >
           <!-- 标题与快捷图标操作 -->

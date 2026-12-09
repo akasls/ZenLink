@@ -1058,7 +1058,7 @@ defineExpose({
         <article
           v-for="item in filteredItems"
           :key="item.id"
-          class="group relative flex flex-col justify-between p-3.5 h-44 rounded-xl border border-border bg-card shadow-2xs hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
+          class="group relative flex flex-col justify-between p-3.5 h-44 rounded-xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
           @click="previewItem = item"
         >
           <!-- 卡片顶部：状态标识 + 悬浮纯图标操作栏 -->
@@ -1634,7 +1634,7 @@ defineExpose({
             </div>
             <!-- 分享链接二维码 -->
             <div class="flex flex-col items-center justify-center pt-2 gap-1.5">
-              <div class="size-40 rounded-xl bg-white p-2 border border-border/60 flex items-center justify-center shadow-xs">
+              <div class="size-40 rounded-xl bg-white p-2 border border-border/60 flex items-center justify-center shadow-sm">
                 <Loader2 v-if="shareQrLoading" class="size-5 animate-spin text-muted-foreground" />
                 <img v-else-if="shareQrDataUrl" :src="shareQrDataUrl" alt="分享二维码" class="size-full object-contain" />
               </div>
@@ -1685,7 +1685,7 @@ defineExpose({
           <DialogDescription class="text-xs break-all line-clamp-2">{{ quickQrSubtitle }}</DialogDescription>
         </DialogHeader>
         <div class="flex flex-col items-center justify-center py-3 gap-2">
-          <div class="size-48 rounded-xl bg-white p-2.5 border border-border/70 flex items-center justify-center shadow-xs">
+          <div class="size-48 rounded-xl bg-white p-2.5 border border-border/70 flex items-center justify-center shadow-sm">
             <Loader2 v-if="quickQrLoading" class="size-6 animate-spin text-muted-foreground" />
             <img v-else-if="quickQrDataUrl" :src="quickQrDataUrl" alt="闪传二维码" class="size-full object-contain" />
           </div>

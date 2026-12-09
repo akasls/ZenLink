@@ -1237,7 +1237,7 @@ onUnmounted(() => {
           <div
             v-for="item in displayEntries"
             :key="item.name"
-            class="group rounded-xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-xs transition-all overflow-hidden flex flex-col cursor-pointer"
+            class="group rounded-xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-sm transition-all overflow-hidden flex flex-col cursor-pointer"
             @click="handleEntryClick(item)"
           >
             <div class="aspect-[4/3] bg-muted/35 flex items-center justify-center relative overflow-hidden">
@@ -1543,7 +1543,7 @@ onUnmounted(() => {
               <button
                 v-if="previewSiblings.length > 1"
                 type="button"
-                class="fixed sm:absolute left-3 top-1/2 -translate-y-1/2 size-8 rounded-full bg-background/80 backdrop-blur border border-border/70 flex items-center justify-center text-foreground hover:bg-background shadow-xs cursor-pointer"
+                class="fixed sm:absolute left-3 top-1/2 -translate-y-1/2 size-8 rounded-full bg-background/80 backdrop-blur border border-border/70 flex items-center justify-center text-foreground hover:bg-background shadow-sm cursor-pointer"
                 title="上一张"
                 @click="previewStepSibling(-1)"
               >
@@ -1552,7 +1552,7 @@ onUnmounted(() => {
               <button
                 v-if="previewSiblings.length > 1"
                 type="button"
-                class="fixed sm:absolute right-3 top-1/2 -translate-y-1/2 size-8 rounded-full bg-background/80 backdrop-blur border border-border/70 flex items-center justify-center text-foreground hover:bg-background shadow-xs cursor-pointer"
+                class="fixed sm:absolute right-3 top-1/2 -translate-y-1/2 size-8 rounded-full bg-background/80 backdrop-blur border border-border/70 flex items-center justify-center text-foreground hover:bg-background shadow-sm cursor-pointer"
                 title="下一张"
                 @click="previewStepSibling(1)"
               >

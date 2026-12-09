@@ -275,7 +275,7 @@ onUnmounted(() => {
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <span
-            class="size-7 rounded-lg shrink-0 border border-white/25 shadow-xs"
+            class="size-7 rounded-lg shrink-0 border border-white/25 shadow-sm"
             :style="{ backgroundColor: wallpaperStore.activePalette.accentHex }"
           />
           <div class="min-w-0">
@@ -297,7 +297,7 @@ onUnmounted(() => {
           class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
           :class="
             activeTab === item.id
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/80 hover:bg-foreground/[0.06]'
           "
           @click="activeTab = item.id"

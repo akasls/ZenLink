@@ -868,7 +868,7 @@ function handleUploadImgbed() {
                 class="relative size-9 md:size-10 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
                 :class="
                   currentView === mod.key
-                    ? 'bg-sidebar-accent text-foreground shadow-2xs'
+                    ? 'bg-sidebar-accent text-foreground shadow-sm'
                     : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95'
                 "
                 @click="handleSwitchMode(mod.key)"
@@ -927,7 +927,7 @@ function handleUploadImgbed() {
               class="relative size-9 md:size-10 rounded-lg flex items-center justify-center transition-all duration-150 cursor-pointer touch-manipulation"
               :class="
                 currentView === 'admin'
-                  ? 'bg-sidebar-accent text-foreground shadow-2xs'
+                  ? 'bg-sidebar-accent text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground hover:bg-sidebar-accent/70 active:scale-95'
               "
               @click="handleSwitchMode('admin')"

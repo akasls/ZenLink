@@ -1760,7 +1760,7 @@ onMounted(() => {
       <!-- 弱口令/初始密码强制改密安全提示横幅 -->
       <div
         v-if="authStore.user?.must_change_password || authStore.user?.mustChangePassword"
-        class="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200 shadow-xs"
+        class="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-3 text-xs text-amber-800 dark:text-amber-200 shadow-sm"
       >
         <div class="flex items-center gap-2 min-w-0">
           <AlertTriangle class="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -1782,7 +1782,7 @@ onMounted(() => {
               class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
               :class="
                 bookmarkSubTab === 'list'
-                  ? 'border-foreground bg-accent/50 shadow-xs'
+                  ? 'border-foreground bg-accent/50 shadow-sm'
                   : 'border-border bg-card hover:border-foreground/30'
               "
               @click="bookmarkSubTab = 'list'"
@@ -1806,7 +1806,7 @@ onMounted(() => {
               class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
               :class="
                 bookmarkSubTab === 'categories'
-                  ? 'border-foreground bg-accent/50 shadow-xs'
+                  ? 'border-foreground bg-accent/50 shadow-sm'
                   : 'border-border bg-card hover:border-foreground/30'
               "
               @click="bookmarkSubTab = 'categories'"
@@ -2488,7 +2488,7 @@ onMounted(() => {
 
               <!-- TOTP 配置中区域 -->
               <div v-if="!authStore.user?.totp_enabled && totpSetup" class="space-y-3 py-3 border border-border/60 bg-muted/20 p-3 rounded-lg my-2">
-                <div class="flex justify-center"><img :src="totpSetup.qrCodeUrl" class="w-32 h-32 border rounded-md shadow-xs bg-white p-1" /></div>
+                <div class="flex justify-center"><img :src="totpSetup.qrCodeUrl" class="w-32 h-32 border rounded-md shadow-sm bg-white p-1" /></div>
                 <p class="text-[0.6875rem] text-muted-foreground text-center break-all font-mono select-all">密钥: {{ totpSetup.secret }}</p>
                 <div class="flex gap-2 max-w-sm mx-auto">
                   <Input

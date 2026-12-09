@@ -347,7 +347,7 @@ onUnmounted(() => {
               class="px-3 py-2 rounded-lg border text-xs flex items-center gap-2 transition-all cursor-pointer"
               :class="
                 activeChannel?.id === ch.id
-                  ? 'border-primary bg-primary/10 text-foreground font-medium shadow-xs'
+                  ? 'border-primary bg-primary/10 text-foreground font-medium shadow-sm'
                   : 'border-border/80 bg-card text-muted-foreground hover:text-foreground hover:border-border'
               "
               @click="selectedChannelId = ch.id"

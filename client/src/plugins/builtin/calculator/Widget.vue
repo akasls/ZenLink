@@ -179,7 +179,7 @@ const KEYS: Array<{
         :class="[
           k.span === 2 ? 'col-span-2' : '',
           k.kind === 'eq'
-            ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-xs'
+            ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm'
             : k.kind === 'op' && operator === k.op && resetNext
               ? 'bg-orange-500 text-white font-semibold ring-2 ring-orange-400/40'
               : k.kind === 'op'

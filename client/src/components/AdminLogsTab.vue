@@ -145,7 +145,7 @@ onMounted(() => loadLogs());
         class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
         :class="
           category === tab.key
-            ? 'border-foreground bg-accent/50 shadow-xs'
+            ? 'border-foreground bg-accent/50 shadow-sm'
             : 'border-border bg-card hover:border-foreground/30'
         "
         @click="category = tab.key"

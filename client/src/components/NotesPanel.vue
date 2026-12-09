@@ -2396,7 +2396,7 @@ watch(
             <Input
               v-model="editTitle"
               type="text"
-              class="flex-1 h-8 text-sm sm:text-base font-semibold px-2.5 rounded-md border border-input bg-muted/20 hover:bg-muted/40 focus:bg-background focus:border-primary/80 focus-visible:ring-1 focus-visible:ring-primary/40 transition-all placeholder:text-muted-foreground/60 shadow-xs"
+              class="flex-1 h-8 text-sm sm:text-base font-semibold px-2.5 rounded-md border border-input bg-muted/20 hover:bg-muted/40 focus:bg-background focus:border-primary/80 focus-visible:ring-1 focus-visible:ring-primary/40 transition-all placeholder:text-muted-foreground/60 shadow-sm"
               placeholder="输入笔记标题..."
               @blur="saveNote"
             />
@@ -2573,7 +2573,7 @@ watch(
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
               <Card
-                class="group relative flex flex-col justify-between p-3.5 shadow-xs hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer h-40 select-none overflow-hidden"
+                class="group relative flex flex-col justify-between p-3.5 shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer h-40 select-none overflow-hidden"
                 :class="{
                   'opacity-50 scale-95': draggedNoteIndex === idx,
                   'ring-2 ring-primary': dragOverNoteIndex === idx
