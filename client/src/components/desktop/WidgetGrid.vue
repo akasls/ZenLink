@@ -813,11 +813,12 @@ onUnmounted(() => {
             右键图标或拖动右下角可将其展开为桌面常驻卡片
           </DialogDescription>
         </DialogHeader>
-        <div v-if="activeUtilityWidget" class="min-h-[16rem] pt-1">
+        <div v-if="activeUtilityWidget" class="h-72 pt-1">
           <Suspense>
             <component
               :is="resolveWidgetComponent(activeUtilityWidget.pluginId)"
               size="2x2"
+              :in-modal="true"
               :config="activeUtilityWidget.config"
               :is-logged-in="isLoggedIn"
               @open-app="(v: string) => { utilityModalOpen = false; emit('openApp', v); }"

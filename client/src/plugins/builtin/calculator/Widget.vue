@@ -1,5 +1,25 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted } from 'vue';
+import type { WidgetSize } from '../../types';
+
+const props = withDefaults(
+  defineProps<{
+    size?: WidgetSize;
+    config?: Record<string, any>;
+    inModal?: boolean;
+  }>(),
+  {
+    size: '2x2',
+    inModal: false,
+  }
+);
+
+const rootRef = ref<HTMLElement | null>(null);
+onMounted(() => {
+  if (props.inModal) {
+    rootRef.value?.focus({ preventScroll: true });
+  }
+});
 
 type Op = '+' | '-' | '*' | '/';
 
@@ -155,38 +175,53 @@ const KEYS: Array<{
 
 <template>
   <div
-    class="h-full min-h-0 flex flex-col justify-between gap-1.5 select-none outline-none"
+    ref="rootRef"
+    class="h-full min-h-0 flex flex-col justify-between select-none outline-none"
+    :class="inModal ? 'gap-2.5' : 'gap-1.5'"
     tabindex="0"
     @keydown="handleKeydown"
   >
     <!-- Two-line Calculator Display (Live Expression + Current Value) -->
-    <div class="px-2 py-1 text-right rounded-lg bg-foreground/[0.06] border border-foreground/10 shrink-0">
-      <div class="h-3 text-[10px] font-mono tabular-nums text-muted-foreground truncate leading-3">
+    <div
+      class="text-right rounded-xl bg-foreground/[0.06] border border-foreground/10 shrink-0"
+      :class="inModal ? 'px-3.5 py-2.5' : 'px-2 py-1 rounded-lg'"
+    >
+      <div
+        class="font-mono tabular-nums text-muted-foreground truncate"
+        :class="inModal ? 'h-4 text-xs leading-4' : 'h-3 text-[10px] leading-3'"
+      >
         {{ expressionLine || '\u00A0' }}
       </div>
-      <div class="text-base sm:text-lg font-semibold tabular-nums tracking-tight text-foreground truncate leading-tight">
+      <div
+        class="font-semibold tabular-nums tracking-tight text-foreground truncate leading-tight"
+        :class="inModal ? 'text-2xl sm:text-3xl mt-0.5' : 'text-base sm:text-lg'"
+      >
         {{ display }}
       </div>
     </div>
 
     <!-- Tactile Keypad -->
-    <div class="grid grid-cols-4 grid-rows-5 gap-1 flex-1 min-h-0">
+    <div
+      class="grid grid-cols-4 grid-rows-5 flex-1 min-h-0"
+      :class="inModal ? 'gap-2' : 'gap-1'"
+    >
       <button
         v-for="k in KEYS"
         :key="k.label"
         type="button"
-        class="rounded-md text-[11px] font-medium transition-all cursor-pointer flex items-center justify-center active:scale-95 min-h-0 leading-none"
+        class="font-medium transition-all cursor-pointer flex items-center justify-center active:scale-95 min-h-0 leading-none"
         :class="[
+          inModal ? 'rounded-xl text-sm sm:text-base' : 'rounded-md text-[11px]',
           k.span === 2 ? 'col-span-2' : '',
           k.kind === 'eq'
-            ? 'bg-orange-500 text-white hover:bg-orange-600 shadow-sm'
+            ? 'bg-orange-500 text-white hover:bg-orange-400 shadow-sm font-semibold'
             : k.kind === 'op' && operator === k.op && resetNext
-              ? 'bg-orange-500 text-white font-semibold ring-2 ring-orange-400/40'
+              ? 'bg-orange-500 text-white font-semibold ring-2 ring-orange-400/50'
               : k.kind === 'op'
-                ? 'bg-orange-500/15 text-orange-500 dark:text-orange-400 hover:bg-orange-500/25 font-semibold'
+                ? 'bg-amber-500/20 text-amber-600 dark:bg-orange-500/25 dark:text-orange-300 hover:bg-amber-500/30 dark:hover:bg-orange-500/35 font-semibold'
                 : k.kind === 'fn'
-                  ? 'bg-foreground/10 text-muted-foreground hover:text-foreground hover:bg-foreground/15'
-                  : 'bg-foreground/[0.05] text-foreground hover:bg-foreground/10',
+                  ? 'bg-foreground/[0.12] text-foreground/85 hover:text-foreground hover:bg-foreground/[0.18]'
+                  : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]',
         ]"
         @click="k.action()"
       >
