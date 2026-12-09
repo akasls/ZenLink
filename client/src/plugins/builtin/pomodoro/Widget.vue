@@ -130,7 +130,12 @@ onUnmounted(() => {
       <div class="flex items-center gap-0.5 shrink-0">
         <button
           type="button"
-          class="size-6 rounded-full bg-foreground/10 hover:bg-foreground/15 text-foreground flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+          :class="
+            running
+              ? 'bg-primary text-primary-foreground shadow-sm hover:opacity-90'
+              : 'bg-foreground/10 hover:bg-foreground/15 text-foreground'
+          "
           :title="running ? '暂停' : '开始'"
           @click="toggleTimer"
         >
@@ -148,19 +153,23 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <div class="flex items-end justify-between gap-2 mt-1">
+    <div class="flex items-baseline justify-between gap-2 my-auto">
       <span
         class="font-semibold tracking-tight tabular-nums text-foreground leading-none"
-        :class="props.size === '2x2' ? 'text-4xl my-auto' : 'text-2xl'"
+        :class="props.size === '2x2' ? 'text-4xl' : 'text-[1.45rem]'"
       >
         {{ formatted }}
       </span>
-      <span class="text-[10px] text-muted-foreground pb-0.5">
-        {{ running ? '计时中' : '就绪' }}
+      <span class="inline-flex items-center gap-1 text-[10px] font-medium" :class="running ? 'text-primary' : 'text-muted-foreground'">
+        <span
+          class="size-1.5 rounded-full"
+          :class="running ? 'bg-primary animate-pulse' : 'bg-muted-foreground/45'"
+        />
+        <span>{{ running ? (mode === 'focus' ? '专注中' : '休息中') : '就绪' }}</span>
       </span>
     </div>
 
-    <div class="w-full h-1 rounded-full bg-foreground/10 overflow-hidden mt-1.5">
+    <div class="w-full h-1 rounded-full bg-foreground/10 overflow-hidden shrink-0">
       <div
         class="h-full rounded-full bg-primary transition-all duration-500"
         :style="{ width: `${progress}%` }"
