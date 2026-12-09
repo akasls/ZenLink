@@ -86,8 +86,8 @@ defineExpose({
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="p-3.5 flex items-center gap-2 shrink-0">
-        <div class="relative flex-1 min-w-0">
+      <div class="p-3.5 shrink-0">
+        <div class="relative">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="searchQuery"
@@ -96,14 +96,6 @@ defineExpose({
             class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
           />
         </div>
-        <button
-          type="button"
-          class="size-8 rounded-full bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
-          title="新建备忘录"
-          @click="handleCreate"
-        >
-          <Plus class="size-4 stroke-[2.2]" />
-        </button>
       </div>
 
       <div class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
