@@ -498,7 +498,7 @@ onUnmounted(() => {
   <section v-if="pluginStore.activeWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2.5 sm:gap-3 auto-rows-[5.25rem] grid-flow-dense"
+      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2 sm:gap-3 auto-rows-[4.75rem] sm:auto-rows-[5.25rem] grid-flow-dense"
     >
       <template v-for="w in pluginStore.activeWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框默认态，同样支持右键改样式与可视化拖拽缩放） -->

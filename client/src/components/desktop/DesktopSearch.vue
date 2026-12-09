@@ -27,6 +27,18 @@ const engineMenuOpen = ref(false);
 const menuWrapperRef = ref<HTMLElement | null>(null);
 const menuDropdownRef = ref<HTMLElement | null>(null);
 const menuCoords = ref<{ left: number; top: number }>({ left: 0, top: 0 });
+const isNarrow = ref(typeof window !== 'undefined' ? window.innerWidth < 640 : false);
+
+function handleViewportResize() {
+  isNarrow.value = window.innerWidth < 640;
+  closeEngineMenu();
+}
+
+const searchPlaceholder = computed(() =>
+  isNarrow.value
+    ? `${selectedEngine.value.name}搜索或筛选书签...`
+    : `使用 ${selectedEngine.value.name} 搜索，或输入关键词筛选书签...`
+);
 
 function updateMenuCoords() {
   const el = menuWrapperRef.value;
@@ -162,14 +174,14 @@ onMounted(() => {
   document.addEventListener('click', handleDocClick);
   window.addEventListener('keydown', handleKeydown);
   window.addEventListener('scroll', closeEngineMenu, true);
-  window.addEventListener('resize', closeEngineMenu);
+  window.addEventListener('resize', handleViewportResize, { passive: true });
 });
 
 onUnmounted(() => {
   document.removeEventListener('click', handleDocClick);
   window.removeEventListener('keydown', handleKeydown);
   window.removeEventListener('scroll', closeEngineMenu, true);
-  window.removeEventListener('resize', closeEngineMenu);
+  window.removeEventListener('resize', handleViewportResize);
 });
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
@@ -282,7 +294,7 @@ const containerClass = computed(() => {
             ? 'text-zinc-900 placeholder:text-zinc-500/85'
             : 'text-white placeholder:text-white/60'
         "
-        :placeholder="`使用 ${selectedEngine.name} 搜索，或输入关键词筛选书签...`"
+        :placeholder="searchPlaceholder"
         autocomplete="off"
         @keyup.enter="handleSearch"
         @keydown.esc="modelValue = ''"
