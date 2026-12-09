@@ -209,8 +209,8 @@ const containerClass = computed(() => {
   if (props.borderless) {
     const radius = searchStyle.value === 'pill' ? 'rounded-full px-2.5' : 'rounded-2xl px-2';
     return isLight.value
-      ? `${radius} border-0 bg-black/[0.04] focus-within:bg-black/[0.08] backdrop-blur-md`
-      : `${radius} border-0 bg-white/[0.07] focus-within:bg-white/[0.13] backdrop-blur-md`;
+      ? `${radius} border border-white/60 bg-white/65 focus-within:bg-white/85 shadow-sm backdrop-blur-xl`
+      : `${radius} border-0 bg-white/[0.08] focus-within:bg-white/[0.14] backdrop-blur-md`;
   }
   if (searchStyle.value === 'minimal') {
     return isLight.value
@@ -296,7 +296,7 @@ const containerClass = computed(() => {
         class="flex-1 min-w-0 bg-transparent px-2 text-[0.875rem] outline-none"
         :class="
           darkTextOnSurface
-            ? 'text-zinc-900 placeholder:text-zinc-500/85'
+            ? 'text-zinc-900 placeholder:text-zinc-600/85'
             : 'text-white placeholder:text-white/60'
         "
         :placeholder="searchPlaceholder"
@@ -324,7 +324,7 @@ const containerClass = computed(() => {
         class="hidden sm:inline-flex items-center gap-0.5 h-6 px-1.5 rounded-md text-[10px] font-mono transition-colors cursor-pointer shrink-0 mr-0.5"
         :class="
           darkTextOnSurface
-            ? 'bg-black/[0.06] text-zinc-600 hover:text-zinc-900'
+            ? 'bg-black/[0.07] text-zinc-700 hover:text-zinc-950'
             : 'bg-white/[0.1] text-white/60 hover:text-white'
         "
         title="全局命令面板 (Ctrl/⌘ + K)"

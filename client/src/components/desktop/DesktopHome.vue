@@ -541,7 +541,7 @@ const bareIconBtnClass = computed(() =>
                   class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full backdrop-blur-md text-xs font-medium transition-all cursor-pointer border-0 hover:translate-y-0.5"
                   :class="
                     isLight
-                      ? 'bg-black/[0.05] hover:bg-black/[0.1] text-zinc-700'
+                      ? 'bg-white/65 hover:bg-white/85 text-zinc-800 shadow-xs'
                       : 'bg-white/[0.08] hover:bg-white/[0.15] text-white/80'
                   "
                   @click="scrollToPage(1)"
