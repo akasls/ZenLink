@@ -28,6 +28,7 @@ import { usePluginStore } from '@/stores/plugins';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
 import { useWeatherStore } from '@/stores/weather';
+import { useClockTick } from '@/composables/useClockTick';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
@@ -79,16 +80,25 @@ const SIZE_DIMS: Record<WidgetSize, { cols: number; rows: number }> = {
   full: { cols: 10, rows: 1 },
 };
 
-// Live calendar day for authentic iOS 1x1 Calendar icon
-const todayMonth = computed(() => `${new Date().getMonth() + 1}月`);
-const todayDay = computed(() => new Date().getDate());
+// Live calendar day for authentic iOS 1x1 Calendar icon (auto-refreshes across midnight)
+const { now: calendarNow } = useClockTick(false);
+const todayMonth = computed(() => `${calendarNow.value.getMonth() + 1}月`);
+const todayDay = computed(() => calendarNow.value.getDate());
+
+const pluginMap = computed(() => {
+  const map = new Map<string, ZenPluginManifest>();
+  for (const p of pluginStore.allPlugins) {
+    map.set(p.id, p);
+  }
+  return map;
+});
 
 const componentCache = new Map<string, Component>();
 
 function resolveWidgetComponent(pluginId: string): Component | null {
   const cached = componentCache.get(pluginId);
   if (cached) return cached;
-  const plugin = getPluginById(pluginId);
+  const plugin = pluginMap.value.get(pluginId) || getPluginById(pluginId);
   if (!plugin?.capabilities.widget) return null;
   const asyncComp = defineAsyncComponent({
     loader: plugin.capabilities.widget.component,
@@ -105,7 +115,7 @@ function resolveWidgetComponent(pluginId: string): Component | null {
 }
 
 function getPlugin(pluginId: string): ZenPluginManifest | undefined {
-  return getPluginById(pluginId);
+  return pluginMap.value.get(pluginId) || getPluginById(pluginId);
 }
 
 function isBorderlessWidget(w: DesktopWidgetInstance): boolean {
@@ -183,6 +193,7 @@ function handlePureIconClick(w: DesktopWidgetInstance) {
 const resizingId = ref<string | null>(null);
 const resizePreviewSize = ref<WidgetSize | null>(null);
 const resizeGhost = ref<{ left: number; top: number; width: number; height: number; label: string } | null>(null);
+let cleanupActiveResize: (() => void) | null = null;
 
 function getGridMetrics() {
   const el = gridRef.value;
@@ -252,15 +263,21 @@ function startCornerResize(e: PointerEvent, w: DesktopWidgetInstance) {
     };
   }
 
+  cleanupActiveResize?.();
   resizingId.value = w.id;
   resizePreviewSize.value = w.size;
   updateGhost(w.size);
   isDragging = true;
   suppressNextClick = true;
 
-  function onMove(ev: PointerEvent) {
-    const dx = ev.clientX - startX;
-    const dy = ev.clientY - startY;
+  let rafId = 0;
+  let lastEv: PointerEvent | null = null;
+
+  function applyMove() {
+    rafId = 0;
+    if (!lastEv) return;
+    const dx = lastEv.clientX - startX;
+    const dy = lastEv.clientY - startY;
     const desiredW = (startRect ? startRect.width : baseDims.cols * metrics.cellW) + dx;
     const desiredH = (startRect ? startRect.height : baseDims.rows * metrics.cellH) + dy;
     const desiredCols = Math.max(1, Math.min(metrics.totalCols, (desiredW + metrics.gap) / (metrics.cellW + metrics.gap)));
@@ -272,10 +289,26 @@ function startCornerResize(e: PointerEvent, w: DesktopWidgetInstance) {
     }
   }
 
-  function onUp() {
+  function onMove(ev: PointerEvent) {
+    lastEv = ev;
+    if (!rafId) {
+      rafId = requestAnimationFrame(applyMove);
+    }
+  }
+
+  function detachListeners() {
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+    }
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
     window.removeEventListener('pointercancel', onUp);
+    cleanupActiveResize = null;
+  }
+
+  function onUp() {
+    detachListeners();
     const next = resizePreviewSize.value;
     resizingId.value = null;
     resizePreviewSize.value = null;
@@ -290,6 +323,7 @@ function startCornerResize(e: PointerEvent, w: DesktopWidgetInstance) {
     }
   }
 
+  cleanupActiveResize = detachListeners;
   window.addEventListener('pointermove', onMove);
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
@@ -518,6 +552,7 @@ watch(
 );
 
 onUnmounted(() => {
+  cleanupActiveResize?.();
   sortable?.destroy();
   sortable = null;
   clearLongPress();
