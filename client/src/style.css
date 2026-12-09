@@ -33,15 +33,6 @@
     --ring: 222 16% 14%;
 
     --radius: 0.75rem;
-
-    --sidebar-background: 0 0% 100%;
-    --sidebar-foreground: 222 12% 26%;
-    --sidebar-primary: 222 16% 12%;
-    --sidebar-primary-foreground: 0 0% 98%;
-    --sidebar-accent: 38 12% 93%;
-    --sidebar-accent-foreground: 222 16% 12%;
-    --sidebar-border: 35 10% 88%;
-    --sidebar-ring: 222 16% 14%;
   }
 
   .dark {
@@ -72,15 +63,6 @@
     --border: 222 12% 18%;
     --input: 222 12% 19%;
     --ring: 210 18% 82%;
-
-    --sidebar-background: 222 16% 10%;
-    --sidebar-foreground: 210 20% 94%;
-    --sidebar-primary: 210 20% 96%;
-    --sidebar-primary-foreground: 222 18% 9%;
-    --sidebar-accent: 222 14% 16%;
-    --sidebar-accent-foreground: 210 20% 96%;
-    --sidebar-border: 222 12% 18%;
-    --sidebar-ring: 210 18% 82%;
   }
 }
 
@@ -292,24 +274,6 @@ body::-webkit-scrollbar,
   border: 1px solid #1e293b;
 }
 
-/* 侧边栏及通用无滚动条样式 */
-.scrollbar-none,
-.no-scrollbar,
-aside,
-aside * {
-  -ms-overflow-style: none !important;
-  scrollbar-width: none !important;
-}
-
-.scrollbar-none::-webkit-scrollbar,
-.no-scrollbar::-webkit-scrollbar,
-aside::-webkit-scrollbar,
-aside *::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-}
-
 /* AI 对话章节跳转高亮动画 */
 .jump-highlight {
   animation: jump-flash 1.6s ease-out;
@@ -501,4 +465,19 @@ aside *::-webkit-scrollbar {
 
 .zen-plugin-stage tr {
   border-color: var(--zen-glass-border) !important;
+}
+
+/* 尊重系统减弱动效偏好（无障碍优化） */
+@media (prefers-reduced-motion: reduce) {
+  .zen-window-enter-active,
+  .zen-window-leave-active,
+  .zen-window-enter-active .zen-window-shell,
+  .zen-window-leave-active .zen-window-shell,
+  .zen-menu-pop-enter-active,
+  .zen-menu-pop-leave-active {
+    transition-duration: 0.01ms !important;
+  }
+  .jump-highlight {
+    animation: none !important;
+  }
 }

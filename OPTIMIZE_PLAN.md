@@ -51,7 +51,7 @@
 
 - [x] **R2-5** `client/src/plugins/builtin/quick-memo/MemoApp.vue`: 为移动端左侧备忘录抽屉补充半透明点击即关闭遮罩、为删除操作增加确认防误删保护，并修复选中态下删除按钮 `text-muted-foreground` 与 `bg-primary` 对比度不足问题。（已增加移动端抽屉关闭遮罩、非空备忘录删除确认保护并修复选中态删除按钮对比度）
 - [x] **R2-6** `client/src/plugins/builtin/clock-calendar/Widget.vue`: 消除 `2x2` 与 `4x2` 互切时重复拉取待办接口的冗余请求，并将“今日”角标与快捷添加按钮统一消费壁纸自适应 `bg-primary` / `text-primary-foreground` 语义色。（已用 `hasLoaded` 消除尺寸切换时的重复请求，并将日历今日角标与待办按钮统一为壁纸自适应 `primary` 语义色）
-- [ ] **R2-7** `client/src/style.css`: 清理已删除旧侧边栏遗留的 16 行 `--sidebar-*` 死变量及重复滚动条隐藏规则，并补充 `@media (prefers-reduced-motion: reduce)` 无障碍减动效规则。
+- [x] **R2-7** `client/src/style.css`: 清理已删除旧侧边栏遗留的 16 行 `--sidebar-*` 死变量及重复滚动条隐藏规则，并补充 `@media (prefers-reduced-motion: reduce)` 无障碍减动效规则。（已清理 36 行废弃样式与重复规则，补充 `prefers-reduced-motion` 规则并通过全量前端构建）
 - [ ] **R2-8** `client/src/components/desktop/DesktopSearch.vue`: 移除无用 `containerInlineStyle` 死计算属性，并为搜索引擎下拉菜单补全 `aria-expanded`、`aria-haspopup="listbox"` 与 `Escape` 键关闭交互。
 
 ### P2: 二轮组件瘦身、死状态清理与后端校验模块化（4 项）
