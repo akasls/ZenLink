@@ -175,12 +175,12 @@ defineExpose({
         <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            class="h-8 px-3 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-opacity"
+            class="h-8 w-8 sm:w-auto sm:px-3 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-opacity"
             title="新建备忘录"
             @click="handleCreate"
           >
             <FilePlus2 class="size-3.5" />
-            <span>新建</span>
+            <span class="hidden sm:inline">新建</span>
           </button>
           <button
             v-if="currentMemo"
@@ -205,11 +205,12 @@ defineExpose({
 
         <!-- Bottom Timestamps Footer (Exact Touch from Reference Screenshot 1) -->
         <div
-          class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 flex-wrap shrink-0"
+          class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <span>最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
-          <span>共 {{ currentMemo.content.length }} 字</span>
+          <span class="truncate sm:hidden">编辑于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
+          <span class="hidden sm:inline truncate">最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
+          <span class="shrink-0">共 {{ currentMemo.content.length }} 字</span>
         </div>
       </div>
 
