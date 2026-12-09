@@ -15,12 +15,7 @@ import {
   DialogHeader,
   DialogTitle,
   DialogDescription,
-  DialogFooter,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
 import { usePluginStore } from '@/stores/plugins';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -32,6 +27,8 @@ import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 import type { PluginOpenPayload } from '@/types/plugin-events';
+
+const WidgetConfigDialog = defineAsyncComponent(() => import('./WidgetConfigDialog.vue'));
 
 const props = defineProps<{
   isLoggedIn: boolean;
@@ -411,8 +408,6 @@ function handleCtxAddMore() {
 // ===== Plugin Edit / Config Dialog =====
 const editingInstance = ref<DesktopWidgetInstance | null>(null);
 const editingPlugin = ref<ZenPluginManifest | null>(null);
-const editingForm = ref<Record<string, any>>({});
-const editingSize = ref<WidgetSize>('1x1');
 const configDialogOpen = ref(false);
 
 function openConfig(w: DesktopWidgetInstance) {
@@ -420,24 +415,20 @@ function openConfig(w: DesktopWidgetInstance) {
   if (!plugin?.capabilities.widget) return;
   editingInstance.value = w;
   editingPlugin.value = plugin;
-  editingSize.value = w.size;
-  editingForm.value = {
-    title: plugin.name,
-    ...(plugin.capabilities.widget.defaultConfig || {}),
-    ...w.config,
-  };
   configDialogOpen.value = true;
 }
 
-function saveConfig() {
-  if (!editingInstance.value) return;
-  const pluginId = editingInstance.value.pluginId;
-  pluginStore.resizeWidget(editingInstance.value.id, editingSize.value);
-  pluginStore.updateWidgetConfig(editingInstance.value.id, { ...editingForm.value });
-  if (pluginId === 'weather' && editingForm.value.city) {
-    weatherStore.fetchWeather(String(editingForm.value.city), true);
+function handleSaveConfig(payload: {
+  instanceId: string;
+  pluginId: string;
+  size: WidgetSize;
+  config: Record<string, any>;
+}) {
+  pluginStore.resizeWidget(payload.instanceId, payload.size);
+  pluginStore.updateWidgetConfig(payload.instanceId, payload.config);
+  if (payload.pluginId === 'weather' && payload.config.city) {
+    weatherStore.fetchWeather(String(payload.config.city), true);
   }
-  configDialogOpen.value = false;
   editingInstance.value = null;
   editingPlugin.value = null;
   toast.success('已保存插件配置');
@@ -853,99 +844,14 @@ onUnmounted(() => {
       </DialogContent>
     </Dialog>
 
-    <!-- Schema-driven Plugin Edit Dialog -->
-    <Dialog v-model:open="configDialogOpen">
-      <DialogContent class="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{{ editingPlugin?.name }} · 编辑插件</DialogTitle>
-          <DialogDescription>调整显示形态、尺寸与配置项，保存后立即生效。</DialogDescription>
-        </DialogHeader>
-
-        <div v-if="editingPlugin?.capabilities.widget" class="space-y-4 py-2">
-          <div v-if="editingPlugin.capabilities.widget.sizes.length > 1" class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground">显示形态 / 尺寸</label>
-            <div class="grid grid-cols-2 gap-1.5">
-              <button
-                v-for="sz in editingPlugin.capabilities.widget.sizes"
-                :key="sz"
-                type="button"
-                class="h-8 px-3 rounded-xl text-xs border transition-colors cursor-pointer"
-                :class="
-                  editingSize === sz
-                    ? 'bg-foreground text-background border-foreground font-semibold'
-                    : 'border-border hover:bg-accent text-foreground'
-                "
-                @click="editingSize = sz"
-              >
-                {{ SIZE_LABELS[sz] || sz }}
-              </button>
-            </div>
-          </div>
-
-          <div
-            v-if="!(editingPlugin.capabilities.widget.configSchema || []).some((f) => f.key === 'title')"
-            class="space-y-1.5"
-          >
-            <label class="text-xs font-medium text-foreground">自定义显示名称</label>
-            <Input v-model="editingForm.title" :placeholder="editingPlugin.name" />
-          </div>
-
-          <div
-            v-for="field in editingPlugin.capabilities.widget.configSchema || []"
-            :key="field.key"
-            class="space-y-1.5"
-          >
-            <label class="text-xs font-medium text-foreground">{{ field.label }}</label>
-            <Input
-              v-if="field.type === 'text' || field.type === 'date'"
-              v-model="editingForm[field.key]"
-              :type="field.type"
-              :placeholder="field.placeholder"
-            />
-            <Input
-              v-else-if="field.type === 'number'"
-              v-model.number="editingForm[field.key]"
-              type="number"
-              :min="field.min"
-              :max="field.max"
-            />
-            <Textarea
-              v-else-if="field.type === 'textarea'"
-              v-model="editingForm[field.key]"
-              :placeholder="field.placeholder"
-              rows="3"
-            />
-            <div v-else-if="field.type === 'select' && field.options?.length" class="grid grid-cols-2 gap-1.5">
-              <button
-                v-for="opt in field.options"
-                :key="opt.value"
-                type="button"
-                class="h-8 px-2.5 rounded-xl text-xs border transition-colors cursor-pointer truncate"
-                :class="
-                  editingForm[field.key] === opt.value
-                    ? 'bg-foreground text-background border-foreground font-semibold'
-                    : 'border-border hover:bg-accent text-foreground'
-                "
-                @click="editingForm[field.key] = opt.value"
-              >
-                {{ opt.label }}
-              </button>
-            </div>
-            <div v-else-if="field.type === 'switch'" class="flex items-center justify-between pt-1">
-              <span class="text-xs text-muted-foreground">{{ field.placeholder || field.label }}</span>
-              <Switch
-                :checked="Boolean(editingForm[field.key])"
-                @update:checked="(v: boolean) => (editingForm[field.key] = v)"
-              />
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" size="sm" @click="configDialogOpen = false">取消</Button>
-          <Button size="sm" @click="saveConfig">保存设置</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- Schema-driven Plugin Edit Dialog (Lazy-loaded) -->
+    <WidgetConfigDialog
+      v-if="configDialogOpen"
+      v-model:open="configDialogOpen"
+      :instance="editingInstance"
+      :plugin="editingPlugin"
+      :size-labels="SIZE_LABELS"
+      @save="handleSaveConfig"
+    />
   </section>
 </template>
