@@ -33,6 +33,7 @@ import { useLongPress } from '@/composables/useLongPress';
 import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
+import type { PluginOpenPayload } from '@/types/plugin-events';
 
 const props = defineProps<{
   isLoggedIn: boolean;
@@ -41,7 +42,7 @@ const props = defineProps<{
 const searchQuery = defineModel<string>('searchQuery', { default: '' });
 
 const emit = defineEmits<{
-  openApp: [viewId: string, payload?: Record<string, any>];
+  openApp: [viewId: string, payload?: PluginOpenPayload];
   openLogin: [targetView: string];
   openPluginStore: [];
   openCommandPalette: [];

@@ -16,21 +16,11 @@ export interface Bookmark {
 export interface CategoryItem {
   id: number;
   name: string;
-  icon?: string | null;
-  parent_id?: number | null;
-  sort_order?: number;
+  icon: string;
+  parent_id: number | null;
+  sort_order: number;
   is_private?: number;
   children?: CategoryItem[];
 }
 
-export interface PluginOpenPayload {
-  noteId?: number;
-  createNew?: boolean;
-  memoId?: string;
-  conversationId?: string;
-  filter?: string;
-  date?: string;
-  city?: string;
-  mountPath?: string;
-  [key: string]: unknown;
-}
+export type { PluginOpenPayload } from './plugin-events';

@@ -8,6 +8,25 @@ import { bookmarkApi, categoryApi, bootstrapApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { getAppPlugins, getAppPluginByViewId } from '@/plugins/registry';
+import type { Bookmark, CategoryItem } from '@/types/bookmark';
+import type {
+  PluginOpenPayload,
+  NotesPanelHandle,
+  SnippetsPanelHandle,
+  AiChatPanelHandle,
+  ImageHostPanelHandle,
+  OpenListPanelHandle,
+  RemindersPanelHandle,
+  ClipboardPanelHandle,
+  MemoAppHandle,
+  NotesSidebarState,
+  AiSidebarState,
+  ImgbedSidebarState,
+  ReminderSidebarState,
+  ClipboardSidebarState,
+  DriveSidebarState,
+  SnippetSidebarState,
+} from '@/types/plugin-events';
 
 import DesktopHome from '@/components/desktop/DesktopHome.vue';
 
@@ -151,7 +170,7 @@ function navigateAdminTab(tabRaw: string, sub?: string) {
   }
 }
 
-function dispatchAppPayload(viewId: string, payload?: Record<string, any>, attempt = 0) {
+function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt = 0) {
   if (!payload || attempt > 14) return;
   const retry = () => setTimeout(() => dispatchAppPayload(viewId, payload, attempt + 1), 90);
 
@@ -219,7 +238,7 @@ function dispatchAppPayload(viewId: string, payload?: Record<string, any>, attem
   }
 }
 
-function onChangeAppView(v: string, payload?: Record<string, any>) {
+function onChangeAppView(v: string, payload?: PluginOpenPayload) {
   if (!authStore.token && !canGuestAccessView(v)) {
     onOpenLogin(v);
     return;
@@ -328,13 +347,13 @@ watch(
 );
 
 // ==================== Bookmarks & Categories ====================
-const bookmarks = ref<any[]>([]);
-const categories = ref<any[]>([]);
+const bookmarks = ref<Bookmark[]>([]);
+const categories = ref<CategoryItem[]>([]);
 const searchQuery = ref('');
 const loading = ref(false);
 const showAddDialog = ref(false);
 const showEditDialog = ref(false);
-const editingBookmark = ref<any>(null);
+const editingBookmark = ref<Bookmark | null>(null);
 
 const topCategories = computed(() => categories.value.filter((c) => !c.parent_id));
 
@@ -370,17 +389,17 @@ watch(
   }
 );
 
-function onCopy(bm: any) {
+function onCopy(bm: Bookmark) {
   navigator.clipboard.writeText(bm.url).catch(() => {});
   toast.success('已复制链接');
 }
 
-function onEdit(bm: any) {
+function onEdit(bm: Bookmark) {
   editingBookmark.value = { ...bm };
   showEditDialog.value = true;
 }
 
-async function onDelete(bm: any) {
+async function onDelete(bm: Bookmark) {
   try {
     await confirmBox(`确定要删除书签「${bm.title}」吗？此操作不可撤销。`, '确认删除书签', {
       confirmText: '删除',
@@ -404,7 +423,7 @@ function onSaved() {
   loadBookmarks(false);
 }
 
-async function onReorder(items: any[]) {
+async function onReorder(items: Bookmark[]) {
   try {
     await bookmarkApi.reorder(items.map((b) => b.id));
     for (let i = 0; i < items.length; i++) {
@@ -416,23 +435,16 @@ async function onReorder(items: any[]) {
 }
 
 // ==================== Plugin Workspace Refs & Shared State ====================
-const notesPanelRef = ref<any>(null);
-const snippetsPanelRef = ref<any>(null);
-const aiChatPanelRef = ref<any>(null);
-const imageHostPanelRef = ref<any>(null);
-const openListPanelRef = ref<any>(null);
-const remindersPanelRef = ref<any>(null);
-const clipboardPanelRef = ref<any>(null);
-const memoAppRef = ref<any>(null);
+const notesPanelRef = ref<NotesPanelHandle | null>(null);
+const snippetsPanelRef = ref<SnippetsPanelHandle | null>(null);
+const aiChatPanelRef = ref<AiChatPanelHandle | null>(null);
+const imageHostPanelRef = ref<ImageHostPanelHandle | null>(null);
+const openListPanelRef = ref<OpenListPanelHandle | null>(null);
+const remindersPanelRef = ref<RemindersPanelHandle | null>(null);
+const clipboardPanelRef = ref<ClipboardPanelHandle | null>(null);
+const memoAppRef = ref<MemoAppHandle | null>(null);
 
-const notesData = ref<{
-  notes: any[];
-  tags: any[];
-  categories: any[];
-  selectedTag: string | null;
-  selectedCategoryId: number | null;
-  selectedNoteId: number | null;
-}>({
+const notesData = ref<NotesSidebarState>({
   notes: [],
   tags: [],
   categories: [],
@@ -441,13 +453,7 @@ const notesData = ref<{
   selectedNoteId: null,
 });
 
-const aiData = ref<{
-  conversations: any[];
-  activeConversationId: string | null;
-  projects: any[];
-  selectedProjectId: string | null;
-  isPrivateMode: boolean;
-}>({
+const aiData = ref<AiSidebarState>({
   conversations: [],
   activeConversationId: null,
   projects: [],
@@ -455,30 +461,19 @@ const aiData = ref<{
   isPrivateMode: false,
 });
 
-const imgbedData = ref<{
-  categories: Array<{ id: number; name: string; count: number }>;
-  total: number;
-  uncategorized: number;
-  selectedCategoryId: string | number;
-}>({
+const imgbedData = ref<ImgbedSidebarState>({
   categories: [],
   total: 0,
   uncategorized: 0,
   selectedCategoryId: 'all',
 });
 
-const reminderData = ref<{ stats: Record<string, any>; activeFilter: string }>({
+const reminderData = ref<ReminderSidebarState>({
   stats: {},
   activeFilter: 'upcoming',
 });
 
-const clipboardData = ref<{
-  total: number;
-  textCount: number;
-  imageCount: number;
-  fileCount: number;
-  activeType: 'all' | 'text' | 'image' | 'file';
-}>({
+const clipboardData = ref<ClipboardSidebarState>({
   total: 0,
   textCount: 0,
   imageCount: 0,
@@ -486,20 +481,13 @@ const clipboardData = ref<{
   activeType: 'all',
 });
 
-const driveData = ref<{
-  drives: Array<{ id: string; mount_path: string; name: string }>;
-  activeMountPath: string;
-  canUpload?: boolean;
-}>({
+const driveData = ref<DriveSidebarState>({
   drives: [],
   activeMountPath: '',
   canUpload: false,
 });
 
-const snippetData = ref<{
-  categoryFilter: string;
-  categoryCounts: Record<string, number>;
-}>({
+const snippetData = ref<SnippetSidebarState>({
   categoryFilter: 'all',
   categoryCounts: {},
 });

@@ -35,5 +35,5 @@
 - [x] **P2-5** `client/src/composables/useContextMenu.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离上下文菜单视口防溢出定位、全局互斥关闭与窗口事件管理 Composable，消除三处重复样板代码。（已抽离 `useContextMenu` 并在三个组件复用，净删 123 行重复菜单定位与事件绑定代码）
 - [x] **P2-6** `server/src/services/weather-service.ts` + `server/src/routes/settings.ts`: 将天气 WMO 代码表、风向风力/AQI 格式化、Open-Meteo 抓取与带定期过期淘汰的 TTL 缓存抽离为独立后端服务模块。（已抽离 `weather-service.ts` 并加入过期淘汰与类型化异常，`settings.ts` 净减 188 行）
 - [x] **P2-7** `server/src/services/bing-wallpaper-service.ts` + `server/src/routes/settings.ts`: 将 Bing 每日壁纸元数据与图片缓冲代理及带过期淘汰的缓存抽离为独立后端服务模块，为 `settings.ts` 瘦身。（已抽离 `bing-wallpaper-service.ts` 并加入图片缓存过期淘汰，`settings.ts` 再减 112 行）
-- [ ] **P2-8** `client/src/types/plugin-events.ts` + `MainLayout.vue` + `DesktopHome.vue` + `WidgetGrid.vue` + `PluginAppWindow.vue`: 用明确 TypeScript 接口替换核心桌面壳层与插件事件总线中的宽泛 `any` 类型。
+- [x] **P2-8** `client/src/types/plugin-events.ts` + `MainLayout.vue` + `DesktopHome.vue` + `WidgetGrid.vue` + `PluginAppWindow.vue`: 用明确 TypeScript 接口替换核心桌面壳层与插件事件总线中的宽泛 `any` 类型。（已新建 `plugin-events.ts` 定义面板句柄与侧栏状态接口，替换四个核心桌面壳层文件中的宽泛 `any` 类型并通过 `vue-tsc`）
 - [ ] **P2-9** `client/src/plugins/builtin/desktop-clock/Widget.vue` + `DesktopClock.vue` + `countdown/Widget.vue`: 合并复用时钟渲染逻辑消除 `DesktopClock.vue` 与 `desktop-clock/Widget.vue` 重复代码，并为 `countdown/Widget.vue` 接入 `useClockTick` 支持跨午夜自动更新。

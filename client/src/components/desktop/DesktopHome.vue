@@ -25,12 +25,13 @@ import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
 import { useLongPress } from '@/composables/useLongPress';
 import { useContextMenu } from '@/composables/useContextMenu';
-import type { Bookmark } from '@/types/bookmark';
+import type { Bookmark, CategoryItem } from '@/types/bookmark';
+import type { PluginOpenPayload } from '@/types/plugin-events';
 
 const props = defineProps<{
   bookmarks: Bookmark[];
-  categories: any[];
-  topCategories: any[];
+  categories: CategoryItem[];
+  topCategories: CategoryItem[];
   loading: boolean;
   isLoggedIn: boolean;
   windowOpen?: boolean;
@@ -39,7 +40,7 @@ const props = defineProps<{
 const searchQuery = defineModel<string>('searchQuery', { default: '' });
 
 const emit = defineEmits<{
-  openApp: [viewId: string, payload?: Record<string, any>];
+  openApp: [viewId: string, payload?: PluginOpenPayload];
   openAdmin: [];
   openLogin: [targetView?: string];
   openCommandPalette: [];
@@ -212,7 +213,7 @@ watch(
 );
 
 const subCategoriesByParent = computed(() => {
-  const map = new Map<number, any[]>();
+  const map = new Map<number, CategoryItem[]>();
   for (const c of props.categories) {
     if (c.parent_id) {
       let arr = map.get(c.parent_id);

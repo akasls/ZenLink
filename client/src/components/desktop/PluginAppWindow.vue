@@ -44,56 +44,38 @@ import { useWallpaperStore } from '@/stores/wallpaper';
 import { useAuthStore } from '@/stores/auth';
 import { confirmBox } from '@/utils/confirm';
 import { toast } from '@/components/ui/sonner';
+import type {
+  NoteSummary,
+  NotesSidebarState,
+  AiSidebarState,
+  ImgbedSidebarState,
+  ReminderSidebarState,
+  ClipboardSidebarState,
+  ClipboardFilterType,
+  DriveSidebarState,
+  SnippetSidebarState,
+  SnippetCategoryFilter,
+  SidebarNavOption,
+} from '@/types/plugin-events';
 
 const props = defineProps<{
   activeView: string;
   isLoggedIn: boolean;
   selectedAdminTab: string;
-  notesData: {
-    notes: any[];
-    tags: any[];
-    categories: any[];
-    selectedTag: string | null;
-    selectedCategoryId: number | null;
-    selectedNoteId: number | null;
-  };
-  aiData: {
-    conversations: any[];
-    activeConversationId: string | null;
-  };
-  imgbedData: {
-    categories: Array<{ id: number; name: string; count: number }>;
-    total: number;
-    uncategorized: number;
-    selectedCategoryId: string | number;
-  };
-  reminderData: {
-    stats: Record<string, any>;
-    activeFilter: string;
-  };
-  clipboardData: {
-    total: number;
-    textCount: number;
-    imageCount: number;
-    fileCount: number;
-    activeType: 'all' | 'text' | 'image' | 'file';
-  };
-  driveData: {
-    drives: Array<{ id: string; mount_path: string; name: string }>;
-    activeMountPath: string;
-    canUpload?: boolean;
-  };
-  snippetData: {
-    categoryFilter: string;
-    categoryCounts: Record<string, number>;
-  };
+  notesData: NotesSidebarState;
+  aiData: AiSidebarState;
+  imgbedData: ImgbedSidebarState;
+  reminderData: ReminderSidebarState;
+  clipboardData: ClipboardSidebarState;
+  driveData: DriveSidebarState;
+  snippetData: SnippetSidebarState;
 }>();
 
 const emit = defineEmits<{
   close: [];
   selectAdminTab: [tab: string];
   createNote: [];
-  selectNote: [note: any];
+  selectNote: [note: NoteSummary];
   filterNoteCategory: [catId: number | null];
   filterNoteTag: [tag: string | null];
   searchNote: [q: string];
@@ -107,13 +89,13 @@ const emit = defineEmits<{
   selectReminderFilter: [f: string];
   createReminder: [];
   searchReminder: [q: string];
-  selectClipboardType: [t: 'all' | 'text' | 'image' | 'file'];
+  selectClipboardType: [t: ClipboardFilterType];
   uploadClipboard: [];
   searchClipboard: [q: string];
   selectDriveMount: [mp: string];
   driveUpload: [];
   searchDrive: [q: string];
-  selectSnippetCategory: [c: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other'];
+  selectSnippetCategory: [c: SnippetCategoryFilter];
   createSnippet: [];
   searchSnippet: [q: string];
 }>();
@@ -231,18 +213,14 @@ const REMINDER_FILTERS = [
   { id: 'completed', label: '已完成', icon: CheckCircle2 },
 ];
 
-const CLIPBOARD_TYPES: Array<{ id: 'all' | 'text' | 'image' | 'file'; label: string; icon: any }> = [
+const CLIPBOARD_TYPES: Array<SidebarNavOption<ClipboardFilterType>> = [
   { id: 'all', label: '全部内容', icon: Clipboard },
   { id: 'text', label: '文本片段', icon: FileText },
   { id: 'image', label: '图片记录', icon: ImageIcon },
   { id: 'file', label: '文件传输', icon: Folder },
 ];
 
-const SNIPPET_CATS: Array<{
-  id: 'all' | 'command' | 'code' | 'prompt' | 'sql' | 'config' | 'other';
-  label: string;
-  icon: any;
-}> = [
+const SNIPPET_CATS: Array<SidebarNavOption<SnippetCategoryFilter>> = [
   { id: 'all', label: '全部片段', icon: FileCode2 },
   { id: 'command', label: '终端命令', icon: Terminal },
   { id: 'code', label: '代码模板', icon: FileCode2 },
@@ -474,21 +452,21 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 </div>
                 <button
                   v-for="t in notesData.tags"
-                  :key="t.name || t"
+                  :key="t.name"
                   type="button"
                   class="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
-                    notesData.selectedTag === (t.name || t)
+                    notesData.selectedTag === t.name
                       ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/80 hover:bg-foreground/[0.06]'
                   "
-                  @click="emit('filterNoteTag', t.name || t); mobileListOpen = false"
+                  @click="emit('filterNoteTag', t.name); mobileListOpen = false"
                 >
                   <span class="flex items-center gap-2 min-w-0">
                     <Hash class="size-3 shrink-0 opacity-75" />
-                    <span class="truncate">{{ t.name || t }}</span>
+                    <span class="truncate">{{ t.name }}</span>
                   </span>
-                  <span v-if="t.count != null" class="text-[10px] font-mono opacity-75">{{ t.count }}</span>
+                  <span class="text-[10px] font-mono opacity-75">{{ t.count }}</span>
                 </button>
               </div>
             </div>
