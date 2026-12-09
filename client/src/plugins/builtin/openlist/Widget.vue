@@ -18,15 +18,19 @@ const emit = defineEmits<{
 
 const siteStore = useSiteStore();
 const drives = ref<any[]>([]);
+let hasLoaded = false;
 
-async function load() {
-  if (props.size === '1x1' || (!props.isLoggedIn && !siteStore.openlistPublicEnabled)) {
+async function load(force = false) {
+  if (!props.isLoggedIn && !siteStore.openlistPublicEnabled) {
     drives.value = [];
+    hasLoaded = false;
     return;
   }
+  if (!force && hasLoaded) return;
   try {
     const { data } = await openlistApi.getDrives();
     drives.value = (data?.drives || []).slice(0, 4);
+    hasLoaded = true;
   } catch {
     drives.value = [];
   }
@@ -40,26 +44,12 @@ function openDrive(path?: string) {
   }
 }
 
-onMounted(load);
-watch([() => props.isLoggedIn, () => props.size], load);
+onMounted(() => load(true));
+watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => load(true));
 </script>
 
 <template>
-  <button
-    v-if="size === '1x1'"
-    type="button"
-    class="w-full h-full flex flex-col items-center justify-center gap-2 text-center select-none cursor-pointer bg-transparent border-0 p-0 outline-none group"
-    @click="openDrive()"
-  >
-    <div class="size-11 rounded-2xl bg-foreground/10 group-hover:bg-foreground/15 flex items-center justify-center transition-all group-hover:scale-105">
-      <HardDrive class="size-5 text-foreground/90 stroke-[1.8]" />
-    </div>
-    <span class="text-xs font-medium text-foreground/90 truncate max-w-full">
-      {{ config?.title || '云盘文件' }}
-    </span>
-  </button>
-
-  <div v-else class="h-full flex flex-col justify-between select-none">
+  <div class="h-full flex flex-col justify-between select-none">
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">
         <div class="size-7 rounded-lg bg-foreground/10 flex items-center justify-center shrink-0">

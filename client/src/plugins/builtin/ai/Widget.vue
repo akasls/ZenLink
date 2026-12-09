@@ -16,22 +16,26 @@ const emit = defineEmits<{
 }>();
 
 const conversations = ref<any[]>([]);
+let hasLoaded = false;
 
-async function load() {
-  if (!props.isLoggedIn || props.size === '1x1') {
+async function load(force = false) {
+  if (!props.isLoggedIn) {
     conversations.value = [];
+    hasLoaded = false;
     return;
   }
+  if (!force && hasLoaded) return;
   try {
     const { data } = await aiApi.getConversations();
     conversations.value = (data?.conversations || []).slice(0, 5);
+    hasLoaded = true;
   } catch {
     conversations.value = [];
   }
 }
 
-onMounted(load);
-watch([() => props.isLoggedIn, () => props.size], load);
+onMounted(() => load(true));
+watch(() => props.isLoggedIn, () => load(true));
 
 function openAi(payload?: Record<string, any>) {
   if (props.isLoggedIn) emit('openApp', 'ai', payload);

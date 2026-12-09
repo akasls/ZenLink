@@ -17,15 +17,19 @@ const emit = defineEmits<{
 }>();
 
 const items = ref<any[]>([]);
+let hasLoaded = false;
 
-async function load() {
-  if (!props.isLoggedIn || props.size === '1x1') {
+async function load(force = false) {
+  if (!props.isLoggedIn) {
     items.value = [];
+    hasLoaded = false;
     return;
   }
+  if (!force && hasLoaded) return;
   try {
     const { data } = await snippetsApi.getAll();
     items.value = (data?.snippets || []).slice(0, 5);
+    hasLoaded = true;
   } catch {
     items.value = [];
   }
@@ -40,26 +44,12 @@ function copySnippet(item: any) {
   );
 }
 
-onMounted(load);
-watch([() => props.isLoggedIn, () => props.size], load);
+onMounted(() => load(true));
+watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <button
-    v-if="size === '1x1'"
-    type="button"
-    class="w-full h-full flex flex-col items-center justify-center gap-2 text-center select-none cursor-pointer bg-transparent border-0 p-0 outline-none group"
-    @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
-  >
-    <div class="size-11 rounded-2xl bg-foreground/10 group-hover:bg-foreground/15 flex items-center justify-center transition-all group-hover:scale-105">
-      <Terminal class="size-5 text-foreground/90 stroke-[1.8]" />
-    </div>
-    <span class="text-xs font-medium text-foreground/90 truncate max-w-full">
-      {{ config?.title || '代码片段' }}
-    </span>
-  </button>
-
-  <div v-else class="h-full flex flex-col justify-between">
+  <div class="h-full flex flex-col justify-between">
     <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-foreground/10 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
         <Terminal class="size-3.5 text-foreground/75 shrink-0" />

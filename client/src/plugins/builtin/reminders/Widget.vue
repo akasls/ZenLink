@@ -20,16 +20,20 @@ const items = ref<any[]>([]);
 const loading = ref(false);
 const quickText = ref('');
 const adding = ref(false);
+let hasLoaded = false;
 
-async function load() {
-  if (!props.isLoggedIn || props.size === '1x1') {
+async function load(force = false) {
+  if (!props.isLoggedIn) {
     items.value = [];
+    hasLoaded = false;
     return;
   }
+  if (!force && hasLoaded) return;
   loading.value = true;
   try {
     const { data } = await remindersApi.getAll({ status: 'pending' });
     items.value = (data?.reminders || []).slice(0, 8);
+    hasLoaded = true;
   } catch {
     items.value = [];
   } finally {
@@ -44,7 +48,7 @@ async function handleQuickAdd() {
   try {
     await remindersApi.quickCreate({ text, type: 'todo' });
     quickText.value = '';
-    await load();
+    await load(true);
   } catch {
     toast.error('创建待办失败');
   } finally {
@@ -62,26 +66,12 @@ async function toggleDone(item: any) {
   }
 }
 
-onMounted(load);
-watch([() => props.isLoggedIn, () => props.size], load);
+onMounted(() => load(true));
+watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <button
-    v-if="size === '1x1'"
-    type="button"
-    class="w-full h-full flex flex-col items-center justify-center gap-2 text-center select-none cursor-pointer bg-transparent border-0 p-0 outline-none group"
-    @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
-  >
-    <div class="size-11 rounded-2xl bg-foreground/10 group-hover:bg-foreground/15 flex items-center justify-center transition-all group-hover:scale-105">
-      <CheckSquare class="size-5 text-foreground/90 stroke-[1.8]" />
-    </div>
-    <span class="text-xs font-medium text-foreground/90 truncate max-w-full">
-      {{ config?.title || '待办提醒' }}
-    </span>
-  </button>
-
-  <div v-else class="h-full flex flex-col justify-between">
+  <div class="h-full flex flex-col justify-between">
     <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-foreground/10 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
         <CheckSquare class="size-3.5 text-foreground/75 shrink-0" />
