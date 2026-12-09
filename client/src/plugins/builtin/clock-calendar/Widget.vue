@@ -20,6 +20,7 @@ const emit = defineEmits<{
 const { now } = useClockTick(false);
 const selectedDay = ref(now.value.getDate());
 const reminders = ref<any[]>([]);
+const hasLoaded = ref(false);
 const quickText = ref('');
 const adding = ref(false);
 
@@ -43,24 +44,46 @@ function extractItemDateKey(item: any): string | null {
   return m ? m[1] : null;
 }
 
-async function loadReminders() {
+async function loadReminders(force = false) {
   if (!props.isLoggedIn || props.size === '1x1') {
     reminders.value = [];
+    hasLoaded.value = false;
     return;
   }
+  if (!force && hasLoaded.value) return;
   try {
     const { data } = await remindersApi.getAll({ status: 'pending' });
     reminders.value = Array.isArray(data?.reminders) ? data.reminders : [];
+    hasLoaded.value = true;
   } catch {
     reminders.value = [];
   }
 }
 
 onMounted(() => {
-  loadReminders();
+  loadReminders(true);
 });
 
-watch([() => props.isLoggedIn, () => props.size], loadReminders);
+watch(
+  () => props.isLoggedIn,
+  (logged) => {
+    if (!logged) {
+      reminders.value = [];
+      hasLoaded.value = false;
+    } else {
+      loadReminders(true);
+    }
+  }
+);
+
+watch(
+  () => props.size,
+  (sz) => {
+    if (sz !== '1x1' && props.isLoggedIn && !hasLoaded.value) {
+      loadReminders(true);
+    }
+  }
+);
 
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
 const WEEKDAYS_FULL = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
@@ -129,7 +152,7 @@ async function handleQuickAdd() {
     const datePrefix = selectedDay.value !== day.value ? `${selectedDateKey.value} ` : '';
     await remindersApi.quickCreate({ text: `${datePrefix}${text}`, type: 'todo' });
     quickText.value = '';
-    await loadReminders();
+    await loadReminders(true);
     toast.success('已添加到待办');
   } catch {
     toast.error('创建待办失败');
@@ -155,7 +178,7 @@ function openReminderDetail(item?: any) {
   <!-- 2x1 宽条：今日日期 + 今日待办联动摘要 -->
   <div v-if="size === '2x1'" class="h-full flex items-center justify-between gap-3 px-0.5 select-none">
     <div class="flex items-baseline gap-2.5 shrink-0">
-      <span class="text-4xl font-semibold tracking-tight tabular-nums leading-none text-rose-500 dark:text-rose-400">
+      <span class="text-4xl font-semibold tracking-tight tabular-nums leading-none text-primary">
         {{ day }}
       </span>
       <div class="flex flex-col">
@@ -203,7 +226,7 @@ function openReminderDetail(item?: any) {
           class="relative mx-auto size-[1.2rem] sm:size-[1.3rem] flex items-center justify-center rounded-full text-[10px] sm:text-[11px] tabular-nums transition-colors"
           :class="
             cell.isToday
-              ? 'bg-rose-500 text-white font-semibold cursor-pointer'
+              ? 'bg-primary text-primary-foreground font-semibold cursor-pointer shadow-sm'
               : cell.isSelected && cell.day
                 ? 'bg-foreground text-background font-semibold cursor-pointer'
                 : cell.day
@@ -216,7 +239,7 @@ function openReminderDetail(item?: any) {
           <span
             v-if="cell.hasTodo && cell.day"
             class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-            :class="cell.isToday || cell.isSelected ? 'bg-white' : 'bg-rose-500'"
+            :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
           />
         </button>
       </div>
@@ -298,7 +321,7 @@ function openReminderDetail(item?: any) {
           <button
             type="submit"
             :disabled="adding || !quickText.trim()"
-            class="size-6 rounded-lg bg-foreground text-background disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer"
+            class="size-6 rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer transition-opacity"
           >
             <Plus class="size-3.5" />
           </button>
@@ -318,7 +341,7 @@ function openReminderDetail(item?: any) {
       </div>
       <button
         type="button"
-        class="text-[10px] font-medium text-rose-500 hover:underline bg-transparent border-0 p-0 cursor-pointer"
+        class="text-[10px] font-medium text-primary hover:underline bg-transparent border-0 p-0 cursor-pointer"
         @click="openReminderDetail()"
       >
         {{ isLoggedIn ? `${reminders.length} 待办` : year }}
@@ -337,7 +360,7 @@ function openReminderDetail(item?: any) {
         class="relative mx-auto size-[1.1rem] sm:size-[1.2rem] flex items-center justify-center rounded-full text-[10px] tabular-nums transition-colors"
         :class="
           cell.isToday
-            ? 'bg-rose-500 text-white font-semibold cursor-pointer'
+            ? 'bg-primary text-primary-foreground font-semibold cursor-pointer shadow-sm'
             : cell.isSelected && cell.day
               ? 'bg-foreground text-background font-semibold cursor-pointer'
               : cell.day
@@ -350,7 +373,7 @@ function openReminderDetail(item?: any) {
         <span
           v-if="cell.hasTodo && cell.day"
           class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-          :class="cell.isToday || cell.isSelected ? 'bg-white' : 'bg-rose-500'"
+          :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
         />
       </button>
     </div>
