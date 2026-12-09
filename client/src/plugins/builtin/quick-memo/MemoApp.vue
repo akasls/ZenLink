@@ -3,6 +3,7 @@ import { ref, computed, nextTick } from 'vue';
 import { Search, Plus, Trash2, FilePlus2, List } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 
 const memoStore = useMemoStore();
 const searchQuery = ref('');
@@ -31,7 +32,18 @@ function handleCreate() {
   nextTick(() => titleInputRef.value?.focus());
 }
 
-function handleDelete(id: string) {
+async function handleDelete(id: string) {
+  const target = memoStore.memos.find((m) => m.id === id);
+  if (target && (target.title.trim() || target.content.trim())) {
+    try {
+      await confirmBox(`确定要删除备忘录「${target.title.trim() || '无标题备忘录'}」吗？`, '删除备忘录', {
+        confirmText: '删除',
+        destructive: true,
+      });
+    } catch {
+      return;
+    }
+  }
   memoStore.deleteMemo(id);
   toast.success('已删除备忘录');
 }
@@ -57,7 +69,15 @@ defineExpose({
 
 <template>
   <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
-    <!-- Left Column: Search + Blue '+' Button + Memo List (Matching Reference Screenshot 1) -->
+    <!-- Mobile Drawer Backdrop -->
+    <div
+      v-if="mobileListOpen"
+      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px] transition-opacity"
+      aria-hidden="true"
+      @click="mobileListOpen = false"
+    />
+
+    <!-- Left Column: Search + '+' Button + Memo List -->
     <aside
       class="w-60 sm:w-64 border-r flex-col shrink-0 overflow-hidden z-20"
       :class="mobileListOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
@@ -104,7 +124,12 @@ defineExpose({
             </span>
             <button
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center shrink-0 transition-all cursor-pointer"
+              class="opacity-0 group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer"
+              :class="
+                currentMemo?.id === m.id
+                  ? 'text-primary-foreground/80 hover:text-primary-foreground hover:bg-black/15'
+                  : 'text-muted-foreground hover:text-destructive hover:bg-destructive/15'
+              "
               title="删除此条"
               @click.stop="handleDelete(m.id)"
             >
