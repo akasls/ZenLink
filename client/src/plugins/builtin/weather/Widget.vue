@@ -1,18 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
-import {
-  Sun,
-  CloudSun,
-  Cloud,
-  CloudRain,
-  CloudDrizzle,
-  CloudLightning,
-  CloudSnow,
-  CloudFog,
-  MapPin,
-} from 'lucide-vue-next';
+import { MapPin } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
 import type { WidgetSize } from '../../types';
+import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
 const props = defineProps<{
   size: WidgetSize;
@@ -31,40 +22,7 @@ onMounted(() => {
 });
 
 const w = computed(() => weatherStore.data);
-
-function iconFor(key?: string) {
-  switch (key) {
-    case 'sun':
-      return Sun;
-    case 'partly-cloudy':
-      return CloudSun;
-    case 'cloudy':
-      return Cloud;
-    case 'drizzle':
-      return CloudDrizzle;
-    case 'rain':
-    case 'heavy-rain':
-      return CloudRain;
-    case 'snow':
-      return CloudSnow;
-    case 'storm':
-      return CloudLightning;
-    case 'fog':
-      return CloudFog;
-    default:
-      return CloudSun;
-  }
-}
-
-const cardSkyBg = computed(() => {
-  const cur = w.value?.current;
-  if (!cur) return 'linear-gradient(155deg, rgba(43, 117, 201, 0.82) 0%, rgba(30, 82, 152, 0.88) 100%)';
-  if (!cur.isDay) return 'linear-gradient(155deg, rgba(22, 34, 56, 0.86) 0%, rgba(31, 51, 84, 0.90) 100%)';
-  if (cur.icon === 'rain' || cur.icon === 'heavy-rain' || cur.icon === 'storm') {
-    return 'linear-gradient(155deg, rgba(51, 78, 111, 0.86) 0%, rgba(43, 66, 94, 0.90) 100%)';
-  }
-  return 'linear-gradient(155deg, rgba(45, 116, 198, 0.84) 0%, rgba(35, 92, 166, 0.90) 100%)';
-});
+const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
 </script>
 
 <template>
@@ -86,7 +44,7 @@ const cardSkyBg = computed(() => {
       </div>
     </div>
     <div class="flex flex-col items-end justify-center gap-0.5 shrink-0">
-      <component :is="iconFor(w?.current.icon)" class="size-5 text-white" />
+      <component :is="getWeatherIcon(w?.current.icon)" class="size-5 text-white" />
       <span class="text-[11px] text-white/85">{{ w?.current.text || '加载中' }}</span>
       <span v-if="w" class="text-[10px] text-white/75 tabular-nums">
         {{ w.current.tempMin }}° ~ {{ w.current.tempMax }}°
@@ -113,7 +71,7 @@ const cardSkyBg = computed(() => {
         </div>
       </div>
 
-      <component :is="iconFor(w?.current.icon)" class="size-8 text-white/95 shrink-0 drop-shadow-sm" />
+      <component :is="getWeatherIcon(w?.current.icon)" class="size-8 text-white/95 shrink-0 drop-shadow-sm" />
     </div>
 
     <!-- 4x2 附带未来 4 日天气预报 -->
@@ -124,7 +82,7 @@ const cardSkyBg = computed(() => {
         class="rounded-xl bg-white/10 px-2 py-1.5 flex flex-col items-center gap-0.5 text-center"
       >
         <span class="text-[10px] text-white/80">{{ idx === 0 ? '今天' : d.label }}</span>
-        <component :is="iconFor(d.icon)" class="size-3.5 text-white" />
+        <component :is="getWeatherIcon(d.icon)" class="size-3.5 text-white" />
         <span class="text-[10px] tabular-nums font-medium">{{ d.tempMin }}°/{{ d.tempMax }}°</span>
       </div>
     </div>

@@ -1,14 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue';
 import {
-  Sun,
   CloudSun,
-  Cloud,
-  CloudRain,
-  CloudDrizzle,
-  CloudLightning,
-  CloudSnow,
-  CloudFog,
   MapPin,
   Search,
   Wind,
@@ -19,6 +12,7 @@ import {
 } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
 import { toast } from '@/components/ui/sonner';
+import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
 const weatherStore = useWeatherStore();
 const cityInput = ref('');
@@ -32,43 +26,7 @@ onMounted(() => {
 });
 
 const w = computed(() => weatherStore.data);
-
-function iconFor(key?: string) {
-  switch (key) {
-    case 'sun':
-      return Sun;
-    case 'partly-cloudy':
-      return CloudSun;
-    case 'cloudy':
-      return Cloud;
-    case 'drizzle':
-      return CloudDrizzle;
-    case 'rain':
-    case 'heavy-rain':
-      return CloudRain;
-    case 'snow':
-      return CloudSnow;
-    case 'storm':
-      return CloudLightning;
-    case 'fog':
-      return CloudFog;
-    default:
-      return CloudSun;
-  }
-}
-
-const skyGradient = computed(() => {
-  const cur = w.value?.current;
-  if (!cur) return 'linear-gradient(155deg, #2d73c4 0%, #3d84cf 48%, #2560a8 100%)';
-  if (!cur.isDay) return 'linear-gradient(155deg, #162238 0%, #1f3354 50%, #142033 100%)';
-  if (cur.icon === 'rain' || cur.icon === 'heavy-rain' || cur.icon === 'storm') {
-    return 'linear-gradient(155deg, #334e6f 0%, #446285 50%, #2b425e 100%)';
-  }
-  if (cur.icon === 'cloudy' || cur.icon === 'fog') {
-    return 'linear-gradient(155deg, #4b709c 0%, #5c83b0 50%, #3d5d85 100%)';
-  }
-  return 'linear-gradient(155deg, #2b75c9 0%, #418bd8 48%, #2969b5 100%)';
-});
+const skyGradient = computed(() => getSkyGradient(w.value?.current, 'app'));
 
 const WEEKDAY_NAMES = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 function dayTitle(dateStr: string, idx: number): string {
@@ -218,7 +176,7 @@ async function pickCity(c: string) {
               <span>{{ w.current.aqiLevel }} / {{ w.current.aqi }}</span>
             </div>
             <div class="flex items-center gap-2 text-sm text-white/90">
-              <component :is="iconFor(w.current.icon)" class="size-4" />
+              <component :is="getWeatherIcon(w.current.icon)" class="size-4" />
               <span>{{ w.current.text }}</span>
               <span>{{ w.current.windDir }} {{ w.current.windScale }}</span>
             </div>
@@ -301,7 +259,7 @@ async function pickCity(c: string) {
                 :style="{ width: `${HOURLY_COL_W}px` }"
               >
                 <span class="text-[11px] text-white/80 tabular-nums">{{ idx === 0 ? '现在' : h.time }}</span>
-                <component :is="iconFor(h.icon)" class="size-4 text-white/95" />
+                <component :is="getWeatherIcon(h.icon)" class="size-4 text-white/95" />
               </div>
             </div>
 
@@ -347,7 +305,7 @@ async function pickCity(c: string) {
           >
             <span class="text-xs font-semibold">{{ dayTitle(d.date, idx) }}</span>
             <span class="text-[10px] text-white/70 tabular-nums">{{ d.label }}</span>
-            <component :is="iconFor(d.icon)" class="size-5 my-0.5 text-white" />
+            <component :is="getWeatherIcon(d.icon)" class="size-5 my-0.5 text-white" />
             <span class="text-[11px] text-white/90 truncate max-w-full">{{ d.text }}</span>
             <span class="text-xs font-semibold tabular-nums mt-0.5">
               {{ d.tempMin }}° / {{ d.tempMax }}°
