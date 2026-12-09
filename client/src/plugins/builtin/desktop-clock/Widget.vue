@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { computed } from 'vue';
 import { useWallpaperStore, type ClockStyle, type ClockSize } from '@/stores/wallpaper';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -9,18 +10,6 @@ const props = defineProps<{
 }>();
 
 const wallpaperStore = useWallpaperStore();
-const now = ref(new Date());
-let timer: ReturnType<typeof setInterval> | null = null;
-
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = new Date();
-  }, 1000);
-});
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
 
 const styleMode = computed<ClockStyle>(() => {
   const c = props.config?.clockStyle;
@@ -43,6 +32,8 @@ const showSeconds = computed(() =>
 const showDate = computed(() =>
   props.config?.clockShowDate !== undefined ? Boolean(props.config.clockShowDate) : wallpaperStore.config.clockShowDate
 );
+
+const { now } = useClockTick(showSeconds);
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
 const isFullBanner = computed(() => props.size === 'full' || props.config?.borderless !== false);

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { Circle, CheckCircle2, Plus, ArrowUpRight, Lock } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -16,12 +17,20 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
-const now = ref(new Date());
+const { now } = useClockTick(false);
 const selectedDay = ref(now.value.getDate());
 const reminders = ref<any[]>([]);
 const quickText = ref('');
 const adding = ref(false);
-let timer: ReturnType<typeof setInterval> | null = null;
+
+watch(
+  () => now.value.getDate(),
+  (nextDay, prevDay) => {
+    if (selectedDay.value === prevDay) {
+      selectedDay.value = nextDay;
+    }
+  }
+);
 
 function toDateKey(y: number, mZero: number, d: number): string {
   return `${y}-${String(mZero + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
@@ -49,13 +58,6 @@ async function loadReminders() {
 
 onMounted(() => {
   loadReminders();
-  timer = setInterval(() => {
-    now.value = new Date();
-  }, 60_000);
-});
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
 });
 
 watch([() => props.isLoggedIn, () => props.size], loadReminders);

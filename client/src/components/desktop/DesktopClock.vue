@@ -1,21 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { computed } from 'vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
+import { useClockTick } from '@/composables/useClockTick';
 
 const wallpaperStore = useWallpaperStore();
-
-const now = ref(new Date());
-let timer: ReturnType<typeof setInterval> | null = null;
-
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = new Date();
-  }, 1000);
-});
-
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
+const { now } = useClockTick(computed(() => wallpaperStore.config.clockShowSeconds));
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 
