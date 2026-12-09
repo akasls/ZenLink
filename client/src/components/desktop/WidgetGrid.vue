@@ -536,21 +536,6 @@ onUnmounted(() => {
               </template>
             </Suspense>
           </div>
-
-          <!-- 通栏右下角可视化拖拽缩放手柄 -->
-          <div
-            v-if="(getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
-            data-no-drag
-            class="absolute bottom-0.5 right-0.5 z-20 size-5 cursor-nwse-resize flex items-end justify-end p-1 opacity-0 group-hover:opacity-65 hover:!opacity-100 transition-opacity"
-            title="拖拽右下角可视化调整大小"
-            @mousedown.stop
-            @pointerdown.stop="startCornerResize($event, w)"
-          >
-            <span
-              class="block size-2 rounded-br-[4px] border-r-2 border-b-2"
-              :class="isLight ? 'border-zinc-700/60' : 'border-white/60'"
-            />
-          </div>
         </div>
 
         <!-- 形态 A：多彩 iOS 风格纯图标模式 (1x1，同样支持可视化右下角拖拽放大！) -->
