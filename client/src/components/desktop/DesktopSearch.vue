@@ -25,6 +25,29 @@ const ENGINE_ACTIVE_KEY = 'zenlink_search_hero_engine';
 const inputRef = ref<HTMLInputElement | null>(null);
 const engineMenuOpen = ref(false);
 const menuWrapperRef = ref<HTMLElement | null>(null);
+const menuDropdownRef = ref<HTMLElement | null>(null);
+const menuCoords = ref<{ left: number; top: number }>({ left: 0, top: 0 });
+
+function updateMenuCoords() {
+  const el = menuWrapperRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const menuW = 160;
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - menuW - 8));
+  menuCoords.value = {
+    left,
+    top: rect.bottom + 8,
+  };
+}
+
+function toggleEngineMenu() {
+  if (engineMenuOpen.value) {
+    engineMenuOpen.value = false;
+    return;
+  }
+  updateMenuCoords();
+  engineMenuOpen.value = true;
+}
 
 const searchEngines = computed<SearchEngineItem[]>(() =>
   siteStore.searchEngines.length > 0 ? siteStore.searchEngines : DEFAULT_SEARCH_ENGINES
@@ -102,7 +125,16 @@ function handleSearch() {
 }
 
 function handleDocClick(e: MouseEvent) {
-  if (engineMenuOpen.value && menuWrapperRef.value && !menuWrapperRef.value.contains(e.target as Node)) {
+  if (!engineMenuOpen.value) return;
+  const target = e.target as Node | null;
+  if (menuWrapperRef.value?.contains(target) || menuDropdownRef.value?.contains(target)) {
+    return;
+  }
+  engineMenuOpen.value = false;
+}
+
+function closeEngineMenu() {
+  if (engineMenuOpen.value) {
     engineMenuOpen.value = false;
   }
 }
@@ -129,11 +161,15 @@ function handleKeydown(e: KeyboardEvent) {
 onMounted(() => {
   document.addEventListener('click', handleDocClick);
   window.addEventListener('keydown', handleKeydown);
+  window.addEventListener('scroll', closeEngineMenu, true);
+  window.addEventListener('resize', closeEngineMenu);
 });
 
 onUnmounted(() => {
   document.removeEventListener('click', handleDocClick);
   window.removeEventListener('keydown', handleKeydown);
+  window.removeEventListener('scroll', closeEngineMenu, true);
+  window.removeEventListener('resize', closeEngineMenu);
 });
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
@@ -193,48 +229,46 @@ const containerClass = computed(() => {
               : 'bg-white/[0.1] hover:bg-white/[0.18] text-white/90',
           ]"
           title="切换搜索引擎"
-          @click.stop="engineMenuOpen = !engineMenuOpen"
+          @click.stop="toggleEngineMenu"
         >
           <span class="max-w-[4.5rem] truncate">{{ selectedEngine.name }}</span>
           <ChevronDown class="size-3 opacity-70 transition-transform duration-150" :class="{ 'rotate-180': engineMenuOpen }" />
         </button>
 
-        <Transition
-          enter-active-class="transition duration-150 ease-out"
-          enter-from-class="opacity-0 translate-y-1 scale-95"
-          enter-to-class="opacity-100 translate-y-0 scale-100"
-          leave-active-class="transition duration-100 ease-in"
-          leave-from-class="opacity-100 translate-y-0 scale-100"
-          leave-to-class="opacity-0 translate-y-1 scale-95"
-        >
-          <div
-            v-if="engineMenuOpen"
-            role="listbox"
-            aria-label="搜索引擎"
-            class="zen-os-menu absolute left-0 top-full mt-2 z-50 min-w-[9.5rem] p-1.5 rounded-xl border"
-          >
-            <button
-              v-for="eng in searchEngines"
-              :key="eng.id"
-              type="button"
-              role="option"
-              :aria-selected="selectedEngine.id === eng.id"
-              class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left"
-              :class="
-                selectedEngine.id === eng.id
-                  ? 'bg-accent text-foreground font-semibold'
-                  : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground'
-              "
-              @click="selectEngine(eng)"
+        <Teleport to="body">
+          <Transition name="zen-menu-pop">
+            <div
+              v-if="engineMenuOpen"
+              ref="menuDropdownRef"
+              role="listbox"
+              aria-label="搜索引擎"
+              class="zen-os-menu fixed z-[70] min-w-[10rem] p-1.5 rounded-xl border text-popover-foreground"
+              :style="{ left: `${menuCoords.left}px`, top: `${menuCoords.top}px` }"
+              @click.stop
             >
-              <span class="truncate">{{ eng.name }}</span>
-              <span
-                v-if="selectedEngine.id === eng.id"
-                class="size-1.5 rounded-full bg-foreground shrink-0"
-              />
-            </button>
-          </div>
-        </Transition>
+              <button
+                v-for="eng in searchEngines"
+                :key="eng.id"
+                type="button"
+                role="option"
+                :aria-selected="selectedEngine.id === eng.id"
+                class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  selectedEngine.id === eng.id
+                    ? 'bg-primary text-primary-foreground font-semibold'
+                    : 'text-foreground/85 hover:bg-foreground/[0.07]'
+                "
+                @click="selectEngine(eng)"
+              >
+                <span class="truncate">{{ eng.name }}</span>
+                <span
+                  v-if="selectedEngine.id === eng.id"
+                  class="size-1.5 rounded-full bg-primary-foreground shrink-0"
+                />
+              </button>
+            </div>
+          </Transition>
+        </Teleport>
       </div>
 
       <!-- Search Input -->
