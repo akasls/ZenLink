@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { Play, Pause, RotateCcw } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -23,6 +23,7 @@ const durationSeconds = computed(() => {
 
 const remaining = ref(durationSeconds.value);
 let timer: ReturnType<typeof setInterval> | null = null;
+let endAtMs = 0;
 
 watch(durationSeconds, (next) => {
   if (!running.value) remaining.value = next;
@@ -44,25 +45,32 @@ function stopTimer() {
     clearInterval(timer);
     timer = null;
   }
+  endAtMs = 0;
   running.value = false;
+}
+
+function syncRemainingFromClock() {
+  if (!running.value || !endAtMs) return;
+  const left = Math.max(0, Math.ceil((endAtMs - Date.now()) / 1000));
+  if (left > 0) {
+    remaining.value = left;
+  } else {
+    remaining.value = 0;
+    stopTimer();
+    toast.success(mode.value === 'focus' ? '专注时段已完成，休息一下吧' : '休息结束，准备下一轮专注');
+  }
 }
 
 function toggleTimer() {
   if (running.value) {
+    syncRemainingFromClock();
     stopTimer();
     return;
   }
   if (remaining.value <= 0) remaining.value = durationSeconds.value;
+  endAtMs = Date.now() + remaining.value * 1000;
   running.value = true;
-  timer = setInterval(() => {
-    if (remaining.value > 1) {
-      remaining.value -= 1;
-    } else {
-      remaining.value = 0;
-      stopTimer();
-      toast.success(mode.value === 'focus' ? '专注时段已完成，休息一下吧' : '休息结束，准备下一轮专注');
-    }
-  }, 1000);
+  timer = setInterval(syncRemainingFromClock, 500);
 }
 
 function resetTimer() {
@@ -76,7 +84,24 @@ function switchMode(next: Mode) {
   remaining.value = durationSeconds.value;
 }
 
-onUnmounted(stopTimer);
+function onVisibilityChange() {
+  if (typeof document !== 'undefined' && !document.hidden && running.value) {
+    syncRemainingFromClock();
+  }
+}
+
+onMounted(() => {
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+});
+
+onUnmounted(() => {
+  stopTimer();
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('visibilitychange', onVisibilityChange);
+  }
+});
 </script>
 
 <template>
