@@ -7,8 +7,13 @@ import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
-import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { fetchCityWeather, WeatherServiceError } from '../services/weather-service.js';
+import {
+  detectWallpaperImageType,
+  getBingWallpapers,
+  getBingWallpaperImage,
+  BingWallpaperError,
+} from '../services/bing-wallpaper-service.js';
 
 function isSafeImageSettingUrl(val: string): boolean {
   const v = val.trim();
@@ -285,30 +290,6 @@ function sanitizeEnabledPlugins(raw: unknown): string | null {
     clean[k] = Boolean(v);
   }
   return JSON.stringify(clean);
-}
-
-function detectWallpaperImageType(buf: Buffer): { ext: string; mime: string } | null {
-  if (buf.length < 12) return null;
-  // PNG
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) {
-    return { ext: 'png', mime: 'image/png' };
-  }
-  // JPEG
-  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
-    return { ext: 'jpg', mime: 'image/jpeg' };
-  }
-  // GIF
-  if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
-    return { ext: 'gif', mime: 'image/gif' };
-  }
-  // WEBP
-  if (
-    buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
-    buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
-  ) {
-    return { ext: 'webp', mime: 'image/webp' };
-  }
-  return null;
 }
 
 const settingsUpdateSchema = z.object({
@@ -661,119 +642,26 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       .send(data);
   });
 
-  // 2.3 Bing 每日壁纸列表与同源代理（严格走 safeFetch + 内存缓存 + 固定下标白名单 0~7，零 SSRF 风险且支持前端 Canvas 自适应取色）
-  interface BingFeedItem {
-    index: number;
-    title: string;
-    copyright: string;
-    date: string;
-    rawUrl: string;
-    rawThumbUrl: string;
-  }
-  let bingFeedCache: { expiresAt: number; items: BingFeedItem[] } | null = null;
-  const bingImageBufCache = new Map<string, { expiresAt: number; buf: Buffer; mime: string }>();
-
-  async function loadBingFeed(): Promise<BingFeedItem[]> {
-    const now = Date.now();
-    if (bingFeedCache && bingFeedCache.expiresAt > now) {
-      return bingFeedCache.items;
-    }
-    try {
-      const res = await safeFetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', {
-        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
-      });
-      if (!res.ok) return bingFeedCache?.items || [];
-      const text = await getBoundedResponseText(res, 256 * 1024);
-      const parsed = JSON.parse(text);
-      const images = Array.isArray(parsed?.images) ? parsed.images.slice(0, 8) : [];
-      const items: BingFeedItem[] = [];
-      for (let i = 0; i < images.length; i++) {
-        const img = images[i];
-        const urlPart = typeof img?.url === 'string' ? img.url : '';
-        if (!urlPart.startsWith('/th?')) continue;
-        const basePart = typeof img?.urlbase === 'string' && img.urlbase.startsWith('/th?') ? img.urlbase : '';
-        const rawUrl = `https://cn.bing.com${basePart ? `${basePart}_1920x1080.jpg` : urlPart}`;
-        const rawThumbUrl = `https://cn.bing.com${basePart ? `${basePart}_480x360.jpg` : urlPart}`;
-        items.push({
-          index: items.length,
-          title: String(img?.title || `Bing 每日壁纸 #${i + 1}`).slice(0, 80),
-          copyright: String(img?.copyright || '').slice(0, 160),
-          date: String(img?.startdate || '').slice(0, 16),
-          rawUrl,
-          rawThumbUrl,
-        });
-      }
-      if (items.length > 0) {
-        bingFeedCache = { expiresAt: now + 2 * 60 * 60 * 1000, items };
-      }
-      return items;
-    } catch {
-      return bingFeedCache?.items || [];
-    }
-  }
-
+  // 2.3 Bing 每日壁纸列表与同源代理（已抽离至 services/bing-wallpaper-service.ts）
   fastify.get('/api/settings/wallpapers/bing', async (_request: FastifyRequest, reply: FastifyReply) => {
-    const items = await loadBingFeed();
-    return reply
-      .header('Cache-Control', 'public, max-age=1800')
-      .send({
-        items: items.map((it) => ({
-          index: it.index,
-          title: it.title,
-          copyright: it.copyright,
-          date: it.date,
-          imageUrl: `/api/settings/wallpapers/bing-image/${it.index}`,
-          thumbUrl: `/api/settings/wallpapers/bing-image/${it.index}?thumb=1`,
-        })),
-      });
+    const items = await getBingWallpapers();
+    return reply.header('Cache-Control', 'public, max-age=1800').send({ items });
   });
 
   fastify.get('/api/settings/wallpapers/bing-image/:index', async (request: FastifyRequest, reply: FastifyReply) => {
     const { index } = request.params as { index?: string };
     const { thumb } = request.query as { thumb?: string };
-    if (!index || !/^[0-7]$/.test(index)) {
-      return reply.status(400).send({ error: '无效的 Bing 壁纸索引' });
-    }
-    const idx = Number(index);
-    const isThumb = thumb === '1';
-    const cacheKey = `${idx}:${isThumb ? 't' : 'f'}`;
-    const now = Date.now();
-    const hit = bingImageBufCache.get(cacheKey);
-    if (hit && hit.expiresAt > now) {
-      return reply
-        .header('Content-Type', hit.mime)
-        .header('Cache-Control', 'public, max-age=7200')
-        .header('X-Content-Type-Options', 'nosniff')
-        .send(hit.buf);
-    }
-
-    const items = await loadBingFeed();
-    const item = items[idx];
-    if (!item) {
-      return reply.status(404).send({ error: 'Bing 壁纸暂不可用' });
-    }
     try {
-      const targetUrl = isThumb ? item.rawThumbUrl : item.rawUrl;
-      const res = await safeFetch(targetUrl, {
-        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
-      });
-      if (!res.ok) {
-        return reply.status(502).send({ error: '获取 Bing 壁纸失败' });
-      }
-      const buf = await getBoundedResponseBuffer(res, 6 * 1024 * 1024);
-      const detected = detectWallpaperImageType(buf);
-      const mime = detected?.mime || 'image/jpeg';
-      if (bingImageBufCache.size >= 24) {
-        const oldest = bingImageBufCache.keys().next().value;
-        if (oldest) bingImageBufCache.delete(oldest);
-      }
-      bingImageBufCache.set(cacheKey, { expiresAt: now + 2 * 60 * 60 * 1000, buf, mime });
+      const { buf, mime } = await getBingWallpaperImage(index, thumb === '1');
       return reply
         .header('Content-Type', mime)
         .header('Cache-Control', 'public, max-age=7200')
         .header('X-Content-Type-Options', 'nosniff')
         .send(buf);
-    } catch {
+    } catch (err) {
+      if (err instanceof BingWallpaperError) {
+        return reply.status(err.statusCode).send({ error: err.message });
+      }
       return reply.status(502).send({ error: '拉取 Bing 壁纸超时' });
     }
   });
