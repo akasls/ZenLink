@@ -110,11 +110,47 @@ export const useWeatherStore = defineStore('weather', () => {
     return promise;
   }
 
+  async function fetchWeatherByCoords(lat: number, lon: number): Promise<WeatherData | null> {
+    const seq = ++reqSeq;
+    loading.value = true;
+    error.value = '';
+    try {
+      const res = await settingsApi.getWeatherByCoords(lat, lon);
+      if (seq !== reqSeq) return data.value;
+      if (res.data) {
+        const resolvedCity = (res.data.city || '').trim() || city.value;
+        const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
+        data.value = res.data;
+        city.value = resolvedCity;
+        cachedQueryKey = resolvedCity.toLowerCase();
+        cachedExpiresAt = expiresAt;
+        try {
+          localStorage.setItem(CITY_STORAGE_KEY, resolvedCity);
+          localStorage.setItem(
+            CACHE_STORAGE_KEY,
+            JSON.stringify({ queriedCity: resolvedCity, data: res.data, expiresAt })
+          );
+        } catch {}
+        return res.data;
+      }
+    } catch (err: any) {
+      if (seq === reqSeq) {
+        error.value = err?.response?.data?.error || '定位城市天气加载失败';
+      }
+    } finally {
+      if (seq === reqSeq) {
+        loading.value = false;
+      }
+    }
+    return null;
+  }
+
   return {
     city,
     data,
     loading,
     error,
     fetchWeather,
+    fetchWeatherByCoords,
   };
 });

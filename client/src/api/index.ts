@@ -539,6 +539,12 @@ export const settingsApi = {
       timeout: 15000,
     });
   },
+  getWeatherByCoords(lat: number, lon: number) {
+    return api.get<WeatherData>('/settings/weather', {
+      params: { lat: lat.toFixed(4), lon: lon.toFixed(4) },
+      timeout: 15000,
+    });
+  },
 };
 
 export interface WeatherData {

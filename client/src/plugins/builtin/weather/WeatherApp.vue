@@ -3,6 +3,7 @@ import { ref, computed, onMounted } from 'vue';
 import {
   CloudSun,
   MapPin,
+  LocateFixed,
   Search,
   Wind,
   Droplets,
@@ -16,6 +17,7 @@ import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
 const weatherStore = useWeatherStore();
 const cityInput = ref('');
+const locating = ref(false);
 const hourlyTab = ref<'temp' | 'precip' | 'wind'>('temp');
 const selectedDayIdx = ref(0);
 
@@ -97,6 +99,41 @@ async function pickCity(c: string) {
     selectedDayIdx.value = 0;
   }
 }
+
+function handleAutoLocate() {
+  if (locating.value || weatherStore.loading) return;
+  if (typeof navigator === 'undefined' || !navigator.geolocation) {
+    toast.warning('当前浏览器不支持定位，请手动输入或点选下方快捷城市');
+    return;
+  }
+  locating.value = true;
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      try {
+        const res = await weatherStore.fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude);
+        if (res) {
+          selectedDayIdx.value = 0;
+          toast.success(`已定位到 ${res.city}`);
+        } else {
+          toast.error(weatherStore.error || '获取定位天气失败，请手动切换城市');
+        }
+      } finally {
+        locating.value = false;
+      }
+    },
+    (err) => {
+      locating.value = false;
+      const reason =
+        err.code === err.PERMISSION_DENIED
+          ? '定位权限已被拒绝'
+          : err.code === err.TIMEOUT
+            ? '定位请求超时'
+            : '暂时无法获取当前位置';
+      toast.warning(`${reason}，请手动输入或点选下方快捷城市`);
+    },
+    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
+  );
+}
 </script>
 
 <template>
@@ -132,27 +169,40 @@ async function pickCity(c: string) {
         </button>
       </div>
 
-      <!-- City Search Bar -->
-      <form class="flex items-center gap-1.5" @submit.prevent="handleCitySearch">
-        <div class="relative">
-          <input
-            v-model="cityInput"
-            type="text"
-            placeholder="输入城市名切换..."
-            :disabled="weatherStore.loading"
-            class="h-7 w-36 sm:w-44 pl-3 pr-7 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
-          />
-          <button
-            type="submit"
-            :disabled="weatherStore.loading || !cityInput.trim()"
-            class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            title="查询城市天气"
-          >
-            <Loader2 v-if="weatherStore.loading" class="size-3 animate-spin" />
-            <Search v-else class="size-3" />
-          </button>
-        </div>
-      </form>
+      <!-- City Search Bar + Auto-Locate -->
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          :disabled="locating || weatherStore.loading"
+          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+          title="自动定位当前城市"
+          @click="handleAutoLocate"
+        >
+          <Loader2 v-if="locating" class="size-3.5 animate-spin" />
+          <LocateFixed v-else class="size-3.5" />
+        </button>
+
+        <form class="flex items-center gap-1.5" @submit.prevent="handleCitySearch">
+          <div class="relative">
+            <input
+              v-model="cityInput"
+              type="text"
+              placeholder="输入城市名切换..."
+              :disabled="weatherStore.loading"
+              class="h-7 w-36 sm:w-44 pl-3 pr-7 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              :disabled="weatherStore.loading || !cityInput.trim()"
+              class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              title="查询城市天气"
+            >
+              <Loader2 v-if="weatherStore.loading" class="size-3 animate-spin" />
+              <Search v-else class="size-3" />
+            </button>
+          </div>
+        </form>
+      </div>
     </div>
 
     <!-- Loading / Error Fallback -->

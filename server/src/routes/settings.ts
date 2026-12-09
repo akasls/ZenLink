@@ -7,7 +7,7 @@ import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
-import { fetchCityWeather, WeatherServiceError } from '../services/weather-service.js';
+import { fetchCityWeather, fetchWeatherByCoords, WeatherServiceError } from '../services/weather-service.js';
 import {
   detectWallpaperImageType,
   getBingWallpapers,
@@ -402,9 +402,13 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 2.6 天气数据安全代理（Open-Meteo 免费公开源，已抽离至 services/weather-service.ts）
   fastify.get('/api/settings/weather', async (request: FastifyRequest, reply: FastifyReply) => {
-    const q = (request.query || {}) as { city?: string };
-    const cityRaw = (q.city || '北京').trim();
+    const q = (request.query || {}) as { city?: string; lat?: string; lon?: string };
     try {
+      if (q.lat !== undefined && q.lon !== undefined && q.lat !== '' && q.lon !== '') {
+        const payload = await fetchWeatherByCoords(Number(q.lat), Number(q.lon));
+        return reply.header('Cache-Control', 'public, max-age=600').send(payload);
+      }
+      const cityRaw = (q.city || '北京').trim();
       const payload = await fetchCityWeather(cityRaw);
       return reply.header('Cache-Control', 'public, max-age=600').send(payload);
     } catch (err) {
