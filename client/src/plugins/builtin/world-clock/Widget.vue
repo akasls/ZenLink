@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { computed } from 'vue';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -18,45 +19,57 @@ const CITY_MAP: Record<string, string> = {
   'Australia/Sydney': '悉尼',
 };
 
-const now = ref(new Date());
-let timer: ReturnType<typeof setInterval> | null = null;
+const timeFormatCache = new Map<string, Intl.DateTimeFormat>();
+const dayFormatCache = new Map<string, Intl.DateTimeFormat>();
 
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = new Date();
-  }, 15_000);
-});
+function getFormatters(tz: string): { timeFmt: Intl.DateTimeFormat; dayFmt: Intl.DateTimeFormat } | null {
+  try {
+    let timeFmt = timeFormatCache.get(tz);
+    if (!timeFmt) {
+      timeFmt = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      });
+      timeFormatCache.set(tz, timeFmt);
+    }
+    let dayFmt = dayFormatCache.get(tz);
+    if (!dayFmt) {
+      dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, day: 'numeric' });
+      dayFormatCache.set(tz, dayFmt);
+    }
+    return { timeFmt, dayFmt };
+  } catch {
+    return null;
+  }
+}
 
-onUnmounted(() => {
-  if (timer) clearInterval(timer);
-});
+const { now } = useClockTick(false);
 
 const zones = computed<string[]>(() => {
   const raw = props.config?.zones;
-  const maxItems = props.size === '2x1' ? 2 : props.size === '4x2' ? 4 : 4;
+  const maxItems = props.size === '2x1' ? 2 : 4;
   if (Array.isArray(raw) && raw.length > 0) return raw.slice(0, maxItems);
   return ['Asia/Shanghai', 'Asia/Tokyo', 'Europe/London', 'America/New_York'].slice(0, maxItems);
 });
 
 const items = computed(() => {
+  const current = now.value;
+  const localDay = current.getDate();
   return zones.value.map((tz) => {
     let time = '--:--';
     let dayNote = '';
-    try {
-      time = new Intl.DateTimeFormat('zh-CN', {
-        timeZone: tz,
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      }).format(now.value);
-      const localDay = now.value.getDate();
-      const tzDay = Number(
-        new Intl.DateTimeFormat('en-US', { timeZone: tz, day: 'numeric' }).format(now.value)
-      );
-      if (tzDay !== localDay) {
-        dayNote = tzDay > localDay ? '+1d' : '-1d';
-      }
-    } catch {}
+    const fmts = getFormatters(tz);
+    if (fmts) {
+      try {
+        time = fmts.timeFmt.format(current);
+        const tzDay = Number(fmts.dayFmt.format(current));
+        if (tzDay !== localDay) {
+          dayNote = tzDay > localDay ? '+1d' : '-1d';
+        }
+      } catch {}
+    }
     return {
       tz,
       city: CITY_MAP[tz] || tz.split('/').pop() || tz,
