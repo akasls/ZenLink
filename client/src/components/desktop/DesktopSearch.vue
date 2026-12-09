@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Search, X, ChevronDown, Command } from 'lucide-vue-next';
+import SearchEngineIcon from './SearchEngineIcon.vue';
 import {
   useSiteStore,
   DEFAULT_SEARCH_ENGINES,
@@ -243,6 +244,7 @@ const containerClass = computed(() => {
           title="切换搜索引擎"
           @click.stop="toggleEngineMenu"
         >
+          <SearchEngineIcon :engine-id="selectedEngine.id" :engine-url="selectedEngine.url" />
           <span class="max-w-[4.5rem] truncate">{{ selectedEngine.name }}</span>
           <ChevronDown class="size-3 opacity-70 transition-transform duration-150" :class="{ 'rotate-180': engineMenuOpen }" />
         </button>
@@ -254,7 +256,7 @@ const containerClass = computed(() => {
               ref="menuDropdownRef"
               role="listbox"
               aria-label="搜索引擎"
-              class="zen-os-menu fixed z-[70] min-w-[10rem] p-1.5 rounded-xl border text-popover-foreground"
+              class="zen-os-menu fixed z-[70] min-w-[10.5rem] p-1.5 rounded-xl border text-popover-foreground"
               :style="{ left: `${menuCoords.left}px`, top: `${menuCoords.top}px` }"
               @click.stop
             >
@@ -272,7 +274,10 @@ const containerClass = computed(() => {
                 "
                 @click="selectEngine(eng)"
               >
-                <span class="truncate">{{ eng.name }}</span>
+                <span class="flex items-center gap-2 min-w-0">
+                  <SearchEngineIcon :engine-id="eng.id" :engine-url="eng.url" />
+                  <span class="truncate">{{ eng.name }}</span>
+                </span>
                 <span
                   v-if="selectedEngine.id === eng.id"
                   class="size-1.5 rounded-full bg-primary-foreground shrink-0"
