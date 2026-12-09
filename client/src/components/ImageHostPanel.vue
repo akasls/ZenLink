@@ -35,6 +35,7 @@ import {
   ExternalLink,
   Loader2,
   Image as ImageIcon,
+  ImageOff,
   Film,
   Check,
   CheckSquare,
@@ -94,6 +95,7 @@ const batchMovePlaceholder = ref('');
 
 // 记录每张图片当前已尝试到的容灾副本索引（优先走本站容灾跳转 /api/imgbed/v/:id，异常时依次回退具体副本）
 const replicaAttemptMap = ref<Record<string, number>>({});
+const failedMediaIds = ref<Record<string, boolean>>({});
 
 const previewItem = ref<ImgbedItem | null>(null);
 
@@ -181,7 +183,16 @@ function onMediaError(item: ImgbedItem) {
   const cur = replicaAttemptMap.value[item.id] || 0;
   if (cur + 1 < candidates.length) {
     replicaAttemptMap.value = { ...replicaAttemptMap.value, [item.id]: cur + 1 };
+  } else {
+    failedMediaIds.value = { ...failedMediaIds.value, [item.id]: true };
   }
+}
+
+function retryMedia(item: ImgbedItem) {
+  const nextFailed = { ...failedMediaIds.value };
+  delete nextFailed[item.id];
+  failedMediaIds.value = nextFailed;
+  replicaAttemptMap.value = { ...replicaAttemptMap.value, [item.id]: 0 };
 }
 
 function formatSnippet(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode'): string {
@@ -937,8 +948,22 @@ onUnmounted(() => {
             :title="item.filename"
             @click="onCardMediaClick(item, idx, $event)"
           >
+            <div
+              v-if="failedMediaIds[item.id]"
+              class="flex flex-col items-center justify-center gap-1.5 text-muted-foreground/70 p-3 text-center"
+            >
+              <ImageOff class="size-6 opacity-70" />
+              <span class="text-[11px]">图片加载失败</span>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-md bg-foreground/[0.08] hover:bg-foreground/15 text-[10px] text-foreground/85 transition-colors cursor-pointer"
+                @click.stop="retryMedia(item)"
+              >
+                重试
+              </button>
+            </div>
             <video
-              v-if="isVideo(item)"
+              v-else-if="isVideo(item)"
               :src="getMediaSrc(item)"
               class="h-full w-full object-cover"
               muted
