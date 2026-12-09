@@ -53,15 +53,38 @@ function loadMemos(): MemoItem[] {
 export const useMemoStore = defineStore('memos', () => {
   const memos = ref<MemoItem[]>(loadMemos());
   const activeMemoId = ref<string>(memos.value[0]?.id || '');
+  let persistTimer: ReturnType<typeof setTimeout> | null = null;
+  let dirty = false;
 
   const activeMemo = computed<MemoItem | null>(
     () => memos.value.find((m) => m.id === activeMemoId.value) || memos.value[0] || null
   );
 
-  function persist() {
+  function flushPersist() {
+    if (persistTimer) {
+      clearTimeout(persistTimer);
+      persistTimer = null;
+    }
+    if (!dirty) return;
+    dirty = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(memos.value));
     } catch {}
+  }
+
+  function persist(immediate = false) {
+    dirty = true;
+    if (immediate) {
+      flushPersist();
+      return;
+    }
+    if (persistTimer) clearTimeout(persistTimer);
+    persistTimer = setTimeout(flushPersist, 300);
+  }
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', flushPersist);
+    window.addEventListener('pagehide', flushPersist);
   }
 
   function migrateLegacyText(legacyContent?: string) {
@@ -78,7 +101,7 @@ export const useMemoStore = defineStore('memos', () => {
     };
     memos.value = [item, ...memos.value];
     activeMemoId.value = item.id;
-    persist();
+    persist(true);
   }
 
   function selectMemo(id: string) {
@@ -98,7 +121,7 @@ export const useMemoStore = defineStore('memos', () => {
     };
     memos.value = [item, ...memos.value];
     activeMemoId.value = item.id;
-    persist();
+    persist(true);
     return item;
   }
 
@@ -114,7 +137,7 @@ export const useMemoStore = defineStore('memos', () => {
           }
         : m
     );
-    persist();
+    persist(false);
   }
 
   function deleteMemo(id: string) {
@@ -124,7 +147,7 @@ export const useMemoStore = defineStore('memos', () => {
     if (activeMemoId.value === id) {
       activeMemoId.value = memos.value[Math.min(idx, memos.value.length - 1)]?.id || '';
     }
-    persist();
+    persist(true);
   }
 
   return {
