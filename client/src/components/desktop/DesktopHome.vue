@@ -87,11 +87,12 @@ function scrollToPage(page: 0 | 1) {
 function isInsideInnerScrollable(target: HTMLElement | null, deltaY: number, pageEl: HTMLElement | null): boolean {
   let el = target;
   while (el && el !== pageEl && el !== document.body) {
-    const style = window.getComputedStyle(el);
-    const canScrollY = (style.overflowY === 'auto' || style.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 2;
-    if (canScrollY) {
-      if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) return true;
-      if (deltaY < 0 && el.scrollTop > 2) return true;
+    if (el.scrollHeight > el.clientHeight + 2) {
+      const style = window.getComputedStyle(el);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+        if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) return true;
+        if (deltaY < 0 && el.scrollTop > 2) return true;
+      }
     }
     el = el.parentElement;
   }
@@ -100,8 +101,7 @@ function isInsideInnerScrollable(target: HTMLElement | null, deltaY: number, pag
 
 function onDesktopWheel(e: WheelEvent) {
   if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
-  if (document.querySelector('[role="dialog"]')) return;
-  if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.deltaY === 0) return;
 
   const now = Date.now();
   if (now < pageLockUntil) {
@@ -109,35 +109,37 @@ function onDesktopWheel(e: WheelEvent) {
     return;
   }
 
+  const wantsNext = activePage.value === 0 && e.deltaY > 0;
+  const wantsPrev = activePage.value === 1 && e.deltaY < 0;
+  if (!wantsNext && !wantsPrev) {
+    wheelAccum = 0;
+    return;
+  }
+
   const pageEl = activePage.value === 0 ? page1Ref.value : page2Ref.value;
   if (!pageEl) return;
+
+  const atBoundary = wantsNext
+    ? pageEl.scrollTop + pageEl.clientHeight >= pageEl.scrollHeight - 6
+    : pageEl.scrollTop <= 6;
+  if (!atBoundary) {
+    wheelAccum = 0;
+    return;
+  }
+
+  if (document.querySelector('[role="dialog"]')) return;
   if (isInsideInnerScrollable(e.target as HTMLElement | null, e.deltaY, pageEl)) return;
 
-  const atBottom = pageEl.scrollTop + pageEl.clientHeight >= pageEl.scrollHeight - 6;
-  const atTop = pageEl.scrollTop <= 6;
-
-  if (activePage.value === 0 && e.deltaY > 0 && atBottom) {
-    e.preventDefault();
-    wheelAccum += e.deltaY;
-    if (wheelResetTimer) clearTimeout(wheelResetTimer);
-    wheelResetTimer = setTimeout(() => {
-      wheelAccum = 0;
-    }, 180);
-    if (wheelAccum >= 26) {
-      scrollToPage(1);
-    }
-  } else if (activePage.value === 1 && e.deltaY < 0 && atTop) {
-    e.preventDefault();
-    wheelAccum += e.deltaY;
-    if (wheelResetTimer) clearTimeout(wheelResetTimer);
-    wheelResetTimer = setTimeout(() => {
-      wheelAccum = 0;
-    }, 180);
-    if (wheelAccum <= -26) {
-      scrollToPage(0);
-    }
-  } else {
+  e.preventDefault();
+  wheelAccum += e.deltaY;
+  if (wheelResetTimer) clearTimeout(wheelResetTimer);
+  wheelResetTimer = setTimeout(() => {
     wheelAccum = 0;
+  }, 180);
+  if (wantsNext && wheelAccum >= 26) {
+    scrollToPage(1);
+  } else if (wantsPrev && wheelAccum <= -26) {
+    scrollToPage(0);
   }
 }
 
