@@ -52,6 +52,7 @@ import {
   Pencil,
   Search,
   Image as ImageIcon,
+  ImageOff,
   Recycle,
   QrCode,
 } from 'lucide-vue-next';
@@ -62,6 +63,8 @@ const props = withDefaults(
   }>(),
   { active: false }
 );
+
+const failedCoverUrls = ref<Record<string, boolean>>({});
 
 const emit = defineEmits<{
   stateChange: [
@@ -1050,8 +1053,8 @@ defineExpose({
           <div class="size-10 rounded-full bg-muted/70 group-hover:bg-primary/10 group-hover:text-primary flex items-center justify-center transition-colors">
             <Plus class="size-5" />
           </div>
-          <div class="text-xs font-semibold text-foreground/90">添加闪传</div>
-          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图 · 附件</div>
+          <div class="text-xs font-semibold text-foreground/90">新建文本闪传</div>
+          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图</div>
         </button>
 
         <!-- 各闪传方块卡片 -->
@@ -1178,17 +1181,28 @@ defineExpose({
             </div>
           </div>
 
-          <!-- 卡片主体预览（支持图文混排缩略图 + Markdown 摘要） -->
+          <!-- 卡片主体预览（支持图文混排缩略图 + 破图优雅占位 + Markdown 摘要） -->
           <div class="flex-1 min-h-0 flex items-start gap-2.5 my-1.5 overflow-hidden">
-            <img
-              v-if="getCardCoverImage(item)"
-              :src="getCardCoverImage(item)!"
-              :alt="item.filename || '图片'"
-              loading="lazy"
-              decoding="async"
-              class="size-16 rounded-lg object-cover border border-border/70 shrink-0 bg-muted/30"
-              @click.stop="lightboxUrl = getCardCoverImage(item)"
-            />
+            <template v-if="getCardCoverImage(item)">
+              <img
+                v-if="!failedCoverUrls[getCardCoverImage(item)!]"
+                :src="getCardCoverImage(item)!"
+                :alt="item.filename || '图片'"
+                loading="lazy"
+                decoding="async"
+                class="size-16 rounded-lg object-cover border border-border/70 shrink-0 bg-muted/30"
+                @click.stop="lightboxUrl = getCardCoverImage(item)"
+                @error="failedCoverUrls[getCardCoverImage(item)!] = true"
+              />
+              <div
+                v-else
+                class="size-16 rounded-lg border border-border/60 bg-muted/40 flex flex-col items-center justify-center gap-0.5 text-muted-foreground/60 shrink-0"
+                title="图片资源已失效"
+              >
+                <ImageOff class="size-4" />
+                <span class="text-[10px]">已失效</span>
+              </div>
+            </template>
             <div class="min-w-0 flex-1">
               <p class="text-xs text-foreground/85 leading-relaxed line-clamp-4 m-0 break-words">
                 {{ getPreviewSnippet(item) }}
