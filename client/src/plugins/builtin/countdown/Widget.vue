@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -7,15 +8,18 @@ const props = defineProps<{
   config: Record<string, any>;
 }>();
 
+const { now } = useClockTick(false);
+
 const title = computed(() => String(props.config?.title || '目标日').trim());
-const targetDateStr = computed(() => String(props.config?.targetDate || `${new Date().getFullYear() + 1}-01-01`));
+const targetDateStr = computed(() =>
+  String(props.config?.targetDate || `${now.value.getFullYear() + 1}-01-01`)
+);
 
 const diffDays = computed(() => {
   const parts = targetDateStr.value.split('-').map(Number);
   if (parts.length !== 3 || parts.some((n) => !Number.isFinite(n))) return 0;
   const target = new Date(parts[0], parts[1] - 1, parts[2]);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const today = new Date(now.value.getFullYear(), now.value.getMonth(), now.value.getDate());
   return Math.round((target.getTime() - today.getTime()) / 86400000);
 });
 

@@ -73,7 +73,9 @@ const digitClasses = computed(() => {
           : 'font-extralight tracking-[-0.03em]';
 
   let sizeClass = 'text-3xl sm:text-4xl';
-  if (isFullBanner.value) {
+  if (wallpaperStore.cleanMode) {
+    sizeClass = 'text-6xl sm:text-8xl';
+  } else if (isFullBanner.value) {
     if (sizeMode.value === 'sm') sizeClass = 'text-5xl sm:text-[3.75rem]';
     else if (sizeMode.value === 'lg') sizeClass = 'text-7xl sm:text-[5.5rem]';
     else sizeClass = 'text-6xl sm:text-[4.5rem]';
@@ -138,7 +140,7 @@ const digitClasses = computed(() => {
         class="text-[11px]"
         :class="isFullBanner ? (isLight ? 'text-zinc-600' : 'text-white/70') : 'text-muted-foreground'"
       >
-        {{ WEEKDAYS[now.getDay()] }}
+        {{ WEEKDAYS[now.getDay()] }}<template v-if="wallpaperStore.cleanMode"> · 点击恢复</template>
       </span>
     </div>
 
@@ -153,7 +155,7 @@ const digitClasses = computed(() => {
           : 'text-muted-foreground'
       "
     >
-      {{ dateText }}
+      {{ dateText }}<span v-if="wallpaperStore.cleanMode" class="opacity-70"> · 点击恢复桌面</span>
     </div>
   </div>
 </template>

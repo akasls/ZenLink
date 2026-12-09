@@ -16,7 +16,7 @@ import {
   Shuffle,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
-import DesktopClock from './DesktopClock.vue';
+import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
 import WidgetGrid from './WidgetGrid.vue';
 import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
@@ -469,7 +469,7 @@ const bareIconBtnClass = computed(() =>
           >
             <!-- Clean Wallpaper Mode: Only Clock -->
             <div v-if="wallpaperStore.cleanMode" class="w-full flex flex-col items-center">
-              <DesktopClock />
+              <DesktopClockWidget v-if="wallpaperStore.config.clockEnabled" size="full" />
             </div>
 
             <!-- Standard Modular Plugin Canvas -->
