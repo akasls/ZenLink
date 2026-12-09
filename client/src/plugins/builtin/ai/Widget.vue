@@ -45,7 +45,10 @@ function openAi(payload?: Record<string, any>) {
 
 <template>
   <div class="h-full flex flex-col justify-between select-none">
-    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-foreground/10 shrink-0">
+    <div
+      class="flex items-center justify-between gap-2 border-b border-foreground/10 shrink-0"
+      :class="size === '2x1' ? 'pb-1' : 'pb-1.5'"
+    >
       <div class="flex items-center gap-1.5 min-w-0">
         <Bot class="size-3.5 text-foreground/80 shrink-0" />
         <span class="text-xs font-semibold text-foreground/95 truncate">{{ config?.title || 'AI 助手' }}</span>
@@ -71,12 +74,17 @@ function openAi(payload?: Record<string, any>) {
       </div>
     </div>
 
-    <div v-if="isLoggedIn && conversations.length > 0" class="flex-1 overflow-y-auto py-1.5 space-y-1 min-h-0">
+    <div
+      v-if="isLoggedIn && conversations.length > 0"
+      class="flex-1 overflow-y-auto min-h-0"
+      :class="size === '2x1' ? 'pt-1 flex items-center' : 'py-1.5 space-y-1'"
+    >
       <button
-        v-for="c in conversations.slice(0, size === '2x1' ? 2 : 4)"
+        v-for="c in conversations.slice(0, size === '2x1' ? 1 : 4)"
         :key="c.id"
         type="button"
-        class="w-full flex items-center gap-2 px-1.5 py-1.5 rounded-md hover:bg-foreground/[0.06] text-left transition-colors cursor-pointer"
+        class="w-full flex items-center gap-2 px-1.5 rounded-md hover:bg-foreground/[0.06] text-left transition-colors cursor-pointer"
+        :class="size === '2x1' ? 'py-0.5' : 'py-1.5'"
         @click="openAi({ conversationId: c.id })"
       >
         <MessageSquare class="size-3.5 text-muted-foreground shrink-0" />

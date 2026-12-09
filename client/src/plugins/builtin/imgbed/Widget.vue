@@ -18,6 +18,7 @@ const emit = defineEmits<{
 
 const siteStore = useSiteStore();
 const recent = ref<any[]>([]);
+const failedThumbIds = ref<Record<string | number, boolean>>({});
 let hasLoaded = false;
 
 async function load(force = false) {
@@ -76,10 +77,18 @@ watch(() => props.isLoggedIn, () => load(true));
       <div
         v-for="img in recent"
         :key="img.id"
-        class="aspect-square rounded-md overflow-hidden bg-foreground/[0.06] cursor-pointer"
+        class="aspect-square rounded-md overflow-hidden bg-foreground/[0.06] cursor-pointer flex items-center justify-center"
         @click="openImgbed"
       >
-        <img :src="img.url" :alt="img.filename" class="w-full h-full object-cover" loading="lazy" />
+        <img
+          v-if="!failedThumbIds[img.id]"
+          :src="img.url"
+          :alt="img.filename"
+          class="w-full h-full object-cover"
+          loading="lazy"
+          @error="failedThumbIds[img.id] = true"
+        />
+        <ImageIcon v-else class="size-4 text-muted-foreground/50" />
       </div>
     </div>
   </div>

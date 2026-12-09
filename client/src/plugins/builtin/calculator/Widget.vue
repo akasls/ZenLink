@@ -155,27 +155,27 @@ const KEYS: Array<{
 
 <template>
   <div
-    class="h-full flex flex-col justify-between gap-2 select-none outline-none"
+    class="h-full min-h-0 flex flex-col justify-between gap-1.5 select-none outline-none"
     tabindex="0"
     @keydown="handleKeydown"
   >
     <!-- Two-line Calculator Display (Live Expression + Current Value) -->
-    <div class="px-2.5 py-1.5 text-right rounded-xl bg-foreground/[0.06] border border-foreground/10">
-      <div class="h-4 text-[11px] font-mono tabular-nums text-muted-foreground truncate leading-4">
+    <div class="px-2 py-1 text-right rounded-lg bg-foreground/[0.06] border border-foreground/10 shrink-0">
+      <div class="h-3 text-[10px] font-mono tabular-nums text-muted-foreground truncate leading-3">
         {{ expressionLine || '\u00A0' }}
       </div>
-      <div class="text-xl font-semibold tabular-nums tracking-tight text-foreground truncate leading-snug">
+      <div class="text-base sm:text-lg font-semibold tabular-nums tracking-tight text-foreground truncate leading-tight">
         {{ display }}
       </div>
     </div>
 
     <!-- Tactile Keypad -->
-    <div class="grid grid-cols-4 gap-1.5 flex-1">
+    <div class="grid grid-cols-4 grid-rows-5 gap-1 flex-1 min-h-0">
       <button
         v-for="k in KEYS"
         :key="k.label"
         type="button"
-        class="rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center justify-center active:scale-95"
+        class="rounded-md text-[11px] font-medium transition-all cursor-pointer flex items-center justify-center active:scale-95 min-h-0 leading-none"
         :class="[
           k.span === 2 ? 'col-span-2' : '',
           k.kind === 'eq'
