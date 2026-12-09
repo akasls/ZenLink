@@ -63,7 +63,14 @@ const emit = defineEmits<{
 const authStore = useAuthStore();
 
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
-function handleResize() { isMobile.value = window.innerWidth < 768; }
+let resizeRafId = 0;
+function handleResize() {
+  if (resizeRafId) return;
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = 0;
+    isMobile.value = window.innerWidth < 768;
+  });
+}
 
 // ==================== @ 引用我的笔记上下文 ====================
 const notePickerOpen = ref(false);
@@ -1096,13 +1103,17 @@ watch(
 );
 
 onMounted(() => {
-  window.addEventListener('resize', handleResize);
+  window.addEventListener('resize', handleResize, { passive: true });
 });
 
 onUnmounted(() => {
   if (scrollRafId !== null) {
     cancelAnimationFrame(scrollRafId);
     scrollRafId = null;
+  }
+  if (resizeRafId) {
+    cancelAnimationFrame(resizeRafId);
+    resizeRafId = 0;
   }
   window.removeEventListener('resize', handleResize);
   stopGenerating();

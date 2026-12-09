@@ -12,7 +12,7 @@
 - [x] **P0-6** `client/src/components/desktop/WidgetGrid.vue` (`startCornerResize`, `onUnmounted`, `pluginMap`): 拖拽缩放 `onMove` 使用 `requestAnimationFrame` 合帧、卸载时清理悬挂的 `window` 指针监听器防内存泄漏、预构建 `pluginMap` 缓存插件查找，并让 `1x1` 实时日历图标随 `useClockTick` 跨午夜自动刷新。（已完成 RAF 合帧、卸载监听器清理、`pluginMap` 缓存与日历跨午夜自动刷新）
 - [x] **P0-7** `client/src/components/desktop/WallpaperCenterApp.vue` (`blur` / `overlayOpacity` 滑块事件): 滑块拖动使用 `requestAnimationFrame` 合并渲染预览，消除每像素拖动高频重写 `:root` CSS 变量与同步写入 `localStorage` 导致的掉帧。（已实现 RAF 预览节流与松手 `@change` 提交远端同步）
 - [x] **P0-8** `client/src/components/desktop/DesktopHome.vue` (`onDesktopWheel`, `isInsideInnerScrollable`): 调整判断顺序，仅在已到达页面首尾且滚轮方向将触发翻页时才向上遍历调用 `getComputedStyle`，消除常规滚动的强制同步回流。（已提前短路方向与页边界判断并在 `isInsideInnerScrollable` 先做整数溢出快速筛选）
-- [ ] **P0-9** `client/src/components/AdminPanel.vue` + `NotesPanel.vue` + `AIChatPanel.vue` + `client/src/stores/auth.ts` + `client/src/stores/e2ee.ts`: 为三处全局 `window.resize` 监听接入 `requestAnimationFrame` 节流，并为 `auth.ts`/`e2ee.ts` 的 `zenlink:unauthorized` 监听加入幂等去重守卫防止重复注册。
+- [x] **P0-9** `client/src/components/AdminPanel.vue` + `NotesPanel.vue` + `AIChatPanel.vue` + `client/src/stores/auth.ts` + `client/src/utils/e2ee.ts`: 为三处全局 `window.resize` 监听接入 `requestAnimationFrame` 节流，并为 `auth.ts`/`e2ee.ts` 的 `zenlink:unauthorized` 监听加入幂等去重守卫防止重复注册。（已为三处 resize 监听接入 RAF 节流与卸载清理，并为全局未授权事件加幂等守卫）
 
 ### P1: 界面整洁、视觉统一与交互闭环（9 项）
 

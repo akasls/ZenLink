@@ -24,7 +24,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isLoggedIn = computed(() => !!token.value);
 
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && !(window as any).__zlAuthUnauthBound) {
+    (window as any).__zlAuthUnauthBound = true;
     window.addEventListener('zenlink:unauthorized', () => {
       clearLocalAuth();
     });

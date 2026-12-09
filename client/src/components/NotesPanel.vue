@@ -143,11 +143,23 @@ function onResize() {
     }
   }
 }
+let resizeRafId = 0;
+function onResizeThrottled() {
+  if (resizeRafId) return;
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = 0;
+    onResize();
+  });
+}
 onMounted(() => {
-  window.addEventListener('resize', onResize);
+  window.addEventListener('resize', onResizeThrottled, { passive: true });
 });
 onUnmounted(() => {
-  window.removeEventListener('resize', onResize);
+  if (resizeRafId) {
+    cancelAnimationFrame(resizeRafId);
+    resizeRafId = 0;
+  }
+  window.removeEventListener('resize', onResizeThrottled);
 });
 
 interface NoteTag {

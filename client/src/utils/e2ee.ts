@@ -48,7 +48,8 @@ function resetAutoLockTimer() {
   }
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && !(window as any).__zlE2eeUnauthBound) {
+  (window as any).__zlE2eeUnauthBound = true;
   window.addEventListener('zenlink:unauthorized', () => {
     lockVault();
   });

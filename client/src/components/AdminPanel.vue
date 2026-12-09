@@ -132,11 +132,20 @@ const rowImgErrors = ref<Record<number, boolean>>({});
 const modalImgError = ref(false);
 
 const isMobile = ref(typeof window !== 'undefined' ? window.innerWidth < 768 : false);
+let resizeRafId = 0;
 function onResize() {
-  isMobile.value = window.innerWidth < 768;
+  if (resizeRafId) return;
+  resizeRafId = requestAnimationFrame(() => {
+    resizeRafId = 0;
+    isMobile.value = window.innerWidth < 768;
+  });
 }
-onMounted(() => window.addEventListener('resize', onResize));
+onMounted(() => window.addEventListener('resize', onResize, { passive: true }));
 onUnmounted(() => {
+  if (resizeRafId) {
+    cancelAnimationFrame(resizeRafId);
+    resizeRafId = 0;
+  }
   window.removeEventListener('resize', onResize);
   bookmarkSortable?.destroy();
   bookmarkSortable = null;
