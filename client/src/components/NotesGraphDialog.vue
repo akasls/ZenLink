@@ -485,7 +485,7 @@ watch(
                     : activeFocusId !== null
                       ? 'text-muted-foreground opacity-10'
                       : edge.kind === 'wikilink'
-                        ? 'text-primary/65'
+                        ? 'text-primary/60'
                         : 'text-muted-foreground/35'
                 "
               />

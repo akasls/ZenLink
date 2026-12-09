@@ -223,7 +223,7 @@ onMounted(() => loadLogs());
       </div>
 
       <div v-else-if="logs.length === 0" class="py-16 flex flex-col items-center justify-center text-center text-muted-foreground px-4">
-        <ScrollText class="size-8 mb-2.5 stroke-[1.5] text-muted-foreground/45" />
+        <ScrollText class="size-8 mb-2.5 stroke-[1.5] text-muted-foreground/50" />
         <p class="text-xs font-medium text-foreground/80 m-0 mb-1">暂无匹配的日志记录</p>
         <p class="text-[0.6875rem] text-muted-foreground m-0">
           系统会自动保留每类最近 300 条推送/运行日志及最近 200 条安全审计日志

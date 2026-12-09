@@ -451,7 +451,7 @@ onUnmounted(() => {
 
       <!-- 居中暗色毛玻璃胶囊搜索框（输入即自动筛选下方站内书签，回车/点击按钮跳转所选引擎） -->
       <div
-        class="w-full h-11 sm:h-12 rounded-full bg-black/45 hover:bg-black/55 focus-within:bg-black/65 backdrop-blur-md border border-white/15 focus-within:border-white/35 shadow-[0_8px_30px_rgba(0,0,0,0.28)] flex items-center pl-5 pr-2 transition-all duration-200"
+        class="w-full h-11 sm:h-12 rounded-full bg-black/50 hover:bg-black/55 focus-within:bg-black/60 backdrop-blur-md border border-white/15 focus-within:border-white/35 shadow-[0_8px_30px_rgba(0,0,0,0.28)] flex items-center pl-5 pr-2 transition-all duration-200"
       >
         <input
           v-model="modelValue"

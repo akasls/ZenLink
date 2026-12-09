@@ -905,7 +905,7 @@ onUnmounted(() => {
         <!-- 左侧：面包屑导航 -->
         <nav class="flex items-center gap-0.5 sm:gap-1 text-xs min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5 -ml-1.5">
           <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
-            <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/45 shrink-0" />
+            <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/50 shrink-0" />
             <button
               type="button"
               class="px-1.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer"
@@ -1034,7 +1034,7 @@ onUnmounted(() => {
         v-if="!configured && !loading"
         class="py-24 flex flex-col items-center justify-center text-center space-y-3"
       >
-        <HardDrive class="size-10 stroke-[1.5] text-muted-foreground/45" />
+        <HardDrive class="size-10 stroke-[1.5] text-muted-foreground/50" />
         <div class="space-y-1">
           <h2 class="text-sm font-medium text-foreground/85 m-0">尚未挂载网盘</h2>
           <p class="text-xs text-muted-foreground m-0">

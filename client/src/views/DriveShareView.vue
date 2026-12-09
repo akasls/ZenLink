@@ -328,7 +328,7 @@ onMounted(loadShare);
         <template v-if="share?.is_dir && share.unlocked">
           <nav class="flex items-center gap-1 text-xs min-w-0 overflow-x-auto scrollbar-none">
             <template v-for="(c, idx) in breadcrumbs" :key="c.path">
-              <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/45 shrink-0" />
+              <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/50 shrink-0" />
               <button
                 type="button"
                 class="px-1.5 py-0.5 rounded-md whitespace-nowrap cursor-pointer transition-colors"

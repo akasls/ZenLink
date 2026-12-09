@@ -1797,7 +1797,7 @@ function handleUploadImgbed() {
         <!-- 5. 系统设置模式：分组导航列表 -->
         <SidebarGroup v-else-if="currentView === 'admin'" class="p-2 space-y-3.5">
           <div v-for="group in adminTabGroups" :key="group.label" class="space-y-0.5">
-            <div class="px-2.5 pb-1 text-[0.6875rem] font-medium text-muted-foreground/65 tracking-wide select-none">
+            <div class="px-2.5 pb-1 text-[0.6875rem] font-medium text-muted-foreground/60 tracking-wide select-none">
               {{ group.label }}
             </div>
             <button

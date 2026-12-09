@@ -547,7 +547,7 @@ const bareIconBtnClass = computed(() =>
                   </span>
                   <span
                     class="text-[11px] font-mono"
-                    :class="isLight ? 'text-zinc-600' : 'text-white/65'"
+                    :class="isLight ? 'text-zinc-600' : 'text-white/60'"
                   >
                     ({{ filteredSearchBookmarks.length }})
                   </span>
@@ -730,7 +730,7 @@ const bareIconBtnClass = computed(() =>
                     : 'bg-white/20 text-white font-semibold'
                   : isLight
                     ? 'text-zinc-600 hover:bg-black/5'
-                    : 'text-white/65 hover:bg-white/10'
+                    : 'text-white/60 hover:bg-white/10'
               "
               @click="activeSubId = null"
             >
@@ -748,7 +748,7 @@ const bareIconBtnClass = computed(() =>
                     : 'bg-white/20 text-white font-semibold'
                   : isLight
                     ? 'text-zinc-600 hover:bg-black/5'
-                    : 'text-white/65 hover:bg-white/10'
+                    : 'text-white/60 hover:bg-white/10'
               "
               @click="activeSubId = sub.id"
             >
@@ -779,7 +779,7 @@ const bareIconBtnClass = computed(() =>
         <footer class="mt-auto pt-12 pb-2 text-center select-none">
           <p
             class="m-0 text-[11px] flex items-center justify-center gap-2 flex-wrap"
-            :class="isLight ? 'text-zinc-600/75' : 'text-white/45'"
+            :class="isLight ? 'text-zinc-600/75' : 'text-white/50'"
           >
             <span>{{ siteStore.siteName }}</span>
             <span>·</span>

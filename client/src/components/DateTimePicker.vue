@@ -302,7 +302,7 @@ function clearValue(e?: Event) {
                 ? 'border border-primary/50 text-foreground font-semibold hover:bg-accent'
                 : cell.isCurrentMonth
                   ? 'text-foreground hover:bg-accent'
-                  : 'text-muted-foreground/45 hover:bg-accent/50',
+                  : 'text-muted-foreground/50 hover:bg-accent/50',
           ]"
           @click="selectDay(cell)"
         >

@@ -767,7 +767,7 @@ onMounted(() => {
           </div>
 
           <!-- 精简 3 行代码预览 -->
-          <pre class="flex-1 text-[0.71875rem] font-mono text-muted-foreground bg-muted/45 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
+          <pre class="flex-1 text-[0.71875rem] font-mono text-muted-foreground bg-muted/50 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
 
           <!-- 极简底栏元信息（无堆叠彩色徽章噪音） -->
           <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/80 min-w-0">

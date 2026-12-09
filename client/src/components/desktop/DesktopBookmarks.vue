@@ -214,7 +214,7 @@ onUnmounted(() => {
 <template>
   <div v-if="bookmarks.length === 0 && !showAddTile" class="py-12 flex flex-col items-center justify-center text-center">
     <FolderOpen class="size-8 mb-2 stroke-[1.5]" :class="isLight ? 'text-zinc-500/70' : 'text-white/50'" />
-    <p class="text-xs m-0" :class="isLight ? 'text-zinc-600' : 'text-white/65'">当前分组暂无书签</p>
+    <p class="text-xs m-0" :class="isLight ? 'text-zinc-600' : 'text-white/60'">当前分组暂无书签</p>
   </div>
 
   <!-- 1. iTab 图标瓷砖模式 (Icons Mode) -->
@@ -288,7 +288,7 @@ onUnmounted(() => {
         class="size-[3.25rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-md border border-dashed flex items-center justify-center transition-all duration-200 group-hover:-translate-y-1"
         :class="
           isLight
-            ? 'bg-white/40 border-zinc-500/35 text-zinc-600 group-hover:bg-white/65'
+            ? 'bg-white/40 border-zinc-500/35 text-zinc-600 group-hover:bg-white/60'
             : 'bg-white/[0.08] border-white/25 text-white/75 group-hover:bg-white/[0.14]'
         "
       >
@@ -370,7 +370,7 @@ onUnmounted(() => {
       class="flex items-center justify-center gap-1.5 rounded-xl border border-dashed backdrop-blur-md transition-colors cursor-pointer px-3 py-2.5 text-xs font-medium"
       :class="
         isLight
-          ? 'bg-white/40 border-zinc-500/30 text-zinc-700 hover:bg-white/65'
+          ? 'bg-white/40 border-zinc-500/30 text-zinc-700 hover:bg-white/60'
           : 'bg-white/[0.08] border-white/25 text-white/80 hover:bg-white/[0.14]'
       "
       @click="emit('addBookmark')"

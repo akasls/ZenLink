@@ -1286,7 +1286,7 @@ defineExpose({
             rows="11"
             autofocus
             placeholder="输入内容（支持 Markdown 语法，可直接 Ctrl+V 粘贴截图或拖拽文件）... Ctrl+Enter 发送"
-            class="w-full px-3.5 py-3 text-xs sm:text-sm rounded-lg border border-border bg-muted/20 focus:bg-background focus:border-primary/60 text-foreground placeholder:text-muted-foreground/65 outline-none resize-y leading-relaxed min-h-[240px] sm:min-h-[300px] max-h-[58vh]"
+            class="w-full px-3.5 py-3 text-xs sm:text-sm rounded-lg border border-border bg-muted/20 focus:bg-background focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60 outline-none resize-y leading-relaxed min-h-[240px] sm:min-h-[300px] max-h-[58vh]"
             @keydown.ctrl.enter.prevent="handleSaveEditor"
             @keydown.meta.enter.prevent="handleSaveEditor"
           />

@@ -252,7 +252,7 @@ const containerInlineStyle = computed(() => undefined);
         v-if="modelValue"
         type="button"
         class="size-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        :class="darkTextOnSurface ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/5' : 'text-white/65 hover:text-white hover:bg-white/10'"
+        :class="darkTextOnSurface ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/5' : 'text-white/60 hover:text-white hover:bg-white/10'"
         title="清空"
         @click="modelValue = ''"
       >
@@ -267,7 +267,7 @@ const containerInlineStyle = computed(() => undefined);
         :class="
           darkTextOnSurface
             ? 'bg-black/[0.06] text-zinc-600 hover:text-zinc-900'
-            : 'bg-white/[0.1] text-white/65 hover:text-white'
+            : 'bg-white/[0.1] text-white/60 hover:text-white'
         "
         title="全局命令面板 (Ctrl/⌘ + K)"
         @click="emit('openCommandPalette')"

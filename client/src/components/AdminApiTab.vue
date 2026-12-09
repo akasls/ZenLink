@@ -301,7 +301,7 @@ onMounted(loadKeys);
       </div>
 
       <div v-else-if="keys.length === 0" class="py-12 text-center px-4">
-        <KeyRound class="size-8 mx-auto mb-2.5 text-muted-foreground/45 stroke-[1.5]" />
+        <KeyRound class="size-8 mx-auto mb-2.5 text-muted-foreground/50 stroke-[1.5]" />
         <p class="text-xs font-medium text-foreground/80 m-0 mb-1">尚未创建任何 API Key</p>
         <p class="text-[0.6875rem] text-muted-foreground m-0">点击右上角「生成 API Key」为自动化工具或脚本授权接入</p>
       </div>
