@@ -29,6 +29,7 @@ import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
 import { useWeatherStore } from '@/stores/weather';
 import { useClockTick } from '@/composables/useClockTick';
+import { useLongPress } from '@/composables/useLongPress';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
@@ -382,46 +383,22 @@ function openPluginMenu(e: MouseEvent, w: DesktopWidgetInstance) {
 }
 
 // Mobile Long-Press Gesture (hold 480ms without moving > 8px)
-let longPressTimer: ReturnType<typeof setTimeout> | null = null;
-let lpStartX = 0;
-let lpStartY = 0;
-
-function clearLongPress() {
-  if (longPressTimer) {
-    clearTimeout(longPressTimer);
-    longPressTimer = null;
-  }
-}
-
-function onWidgetTouchStart(e: TouchEvent, w: DesktopWidgetInstance) {
-  if (e.touches.length !== 1) return;
-  const target = e.target as HTMLElement | null;
-  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
-  const t = e.touches[0];
-  lpStartX = t.clientX;
-  lpStartY = t.clientY;
-  clearLongPress();
-  longPressTimer = setTimeout(() => {
-    longPressTimer = null;
+const widgetLongPress = useLongPress<DesktopWidgetInstance>({
+  delay: 480,
+  moveThreshold: 8,
+  shouldIgnore: (e) => {
+    const target = e.target as HTMLElement | null;
+    return Boolean(target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'));
+  },
+  onLongPress: (x, y, w) => {
     suppressNextClick = true;
-    try {
-      navigator.vibrate?.(12);
-    } catch {}
-    openPluginMenuAt(lpStartX, lpStartY, w);
-  }, 480);
-}
-
-function onWidgetTouchMove(e: TouchEvent) {
-  if (!longPressTimer || e.touches.length !== 1) return;
-  const t = e.touches[0];
-  if (Math.hypot(t.clientX - lpStartX, t.clientY - lpStartY) > 8) {
-    clearLongPress();
-  }
-}
-
-function onWidgetTouchEnd() {
-  clearLongPress();
-}
+    openPluginMenuAt(x, y, w);
+  },
+});
+const clearLongPress = widgetLongPress.cancel;
+const onWidgetTouchStart = widgetLongPress.onTouchStart;
+const onWidgetTouchMove = widgetLongPress.onTouchMove;
+const onWidgetTouchEnd = widgetLongPress.onTouchEnd;
 
 function handleCtxOpen() {
   const w = ctxWidget.value;

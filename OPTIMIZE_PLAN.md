@@ -31,7 +31,7 @@
 - [x] **P2-1** 清理历史侧边栏与旧主页死代码: 删除确认 0 引用的 `client/src/components/TheSidebar.vue`、`SearchBar.vue`、`CategorySection.vue`、`BookmarkGrid.vue` 及 `client/src/components/ui/sidebar/` 整个目录。（已删除上述全部 0 引用遗留文件与 `ui/sidebar` 目录并通过类型检查）
 - [x] **P2-2** 抽离共享书签类型并清理废弃抽屉/卡片死文件: 新建 `client/src/types/bookmark.ts` 导出 `Bookmark` / `CategoryItem` / `PluginOpenPayload`，迁移引用并删除已 0 运行时引用的 `BookmarkCard.vue`、`PluginStoreDrawer.vue`、`WallpaperStudio.vue`。（已新建共享类型文件、完成迁移并删除三个废弃组件，通过类型检查）
 - [x] **P2-3** `client/src/plugins/builtin/weather/weather-ui.ts` + `weather/Widget.vue` + `weather/WeatherApp.vue`: 抽离共享天气图标映射与天空渐变计算工具模块，消除两处重复代码。（已抽离 `weather-ui.ts` 并在两个天气组件中复用，净删 95 行重复代码）
-- [ ] **P2-4** `client/src/composables/useLongPress.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离移动端长按手势 Composable，消除三处重复的计时器与手势取消样板代码。
+- [x] **P2-4** `client/src/composables/useLongPress.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离移动端长按手势 Composable，消除三处重复的计时器与手势取消样板代码。（已抽离 `useLongPress` 并在三个组件复用，净删 106 行重复长按手势代码）
 - [ ] **P2-5** `client/src/composables/useContextMenu.ts` + `DesktopHome.vue` + `WidgetGrid.vue` + `DesktopBookmarks.vue`: 抽离上下文菜单视口防溢出定位、全局互斥关闭与窗口事件管理 Composable，消除三处重复样板代码。
 - [ ] **P2-6** `server/src/services/weather-service.ts` + `server/src/routes/settings.ts`: 将天气 WMO 代码表、风向风力/AQI 格式化、Open-Meteo 抓取与带定期过期淘汰的 TTL 缓存抽离为独立后端服务模块。
 - [ ] **P2-7** `server/src/services/bing-wallpaper-service.ts` + `server/src/routes/settings.ts`: 将 Bing 每日壁纸元数据与图片缓冲代理及带过期淘汰的缓存抽离为独立后端服务模块，为 `settings.ts` 瘦身。

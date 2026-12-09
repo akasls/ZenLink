@@ -23,6 +23,7 @@ import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
+import { useLongPress } from '@/composables/useLongPress';
 import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
@@ -323,41 +324,18 @@ function openDesktopMenu(e: MouseEvent) {
 }
 
 // Mobile long-press on empty desktop background
-let bgLpTimer: ReturnType<typeof setTimeout> | null = null;
-let bgLpX = 0;
-let bgLpY = 0;
-
-function clearBgLp() {
-  if (bgLpTimer) {
-    clearTimeout(bgLpTimer);
-    bgLpTimer = null;
-  }
-}
-
-function onDesktopTouchStart(e: TouchEvent) {
-  if (e.touches.length !== 1) return;
-  const target = e.target as HTMLElement | null;
-  if (target?.closest('.widget-card-item, .bm-draggable-item, button, input, textarea, a')) return;
-  const t = e.touches[0];
-  bgLpX = t.clientX;
-  bgLpY = t.clientY;
-  clearBgLp();
-  bgLpTimer = setTimeout(() => {
-    bgLpTimer = null;
-    try {
-      navigator.vibrate?.(12);
-    } catch {}
-    openDesktopMenuAt(bgLpX, bgLpY);
-  }, 520);
-}
-
-function onDesktopTouchMove(e: TouchEvent) {
-  if (!bgLpTimer || e.touches.length !== 1) return;
-  const t = e.touches[0];
-  if (Math.hypot(t.clientX - bgLpX, t.clientY - bgLpY) > 10) {
-    clearBgLp();
-  }
-}
+const bgLongPress = useLongPress({
+  delay: 520,
+  moveThreshold: 10,
+  shouldIgnore: (e) => {
+    const target = e.target as HTMLElement | null;
+    return Boolean(target?.closest('.widget-card-item, .bm-draggable-item, button, input, textarea, a'));
+  },
+  onLongPress: (x, y) => openDesktopMenuAt(x, y),
+});
+const clearBgLp = bgLongPress.cancel;
+const onDesktopTouchStart = (e: TouchEvent) => bgLongPress.onTouchStart(e, undefined);
+const onDesktopTouchMove = bgLongPress.onTouchMove;
 
 function runDesktopAction(fn: () => void) {
   closeDesktopMenu();

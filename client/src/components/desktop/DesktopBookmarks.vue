@@ -4,6 +4,7 @@ import type Sortable from 'sortablejs';
 import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { useWallpaperStore } from '@/stores/wallpaper';
+import { useLongPress } from '@/composables/useLongPress';
 import type { Bookmark } from '@/types/bookmark';
 
 const props = defineProps<{
@@ -53,16 +54,6 @@ let sortable: Sortable | null = null;
 let isDragging = false;
 let sortSeq = 0;
 let suppressNextBmClick = false;
-let bmLpTimer: ReturnType<typeof setTimeout> | null = null;
-let bmLpX = 0;
-let bmLpY = 0;
-
-function clearBmLongPress() {
-  if (bmLpTimer) {
-    clearTimeout(bmLpTimer);
-    bmLpTimer = null;
-  }
-}
 
 function openUrl(bm: Bookmark, newTab = true) {
   if (isDragging || suppressNextBmClick || !isSafeProtocol(bm.url)) {
@@ -126,29 +117,17 @@ function openMenu(e: MouseEvent, bm: Bookmark) {
   openMenuAt(e.clientX, e.clientY, bm);
 }
 
-function onBmTouchStart(e: TouchEvent, bm: Bookmark) {
-  if (e.touches.length !== 1) return;
-  const t = e.touches[0];
-  bmLpX = t.clientX;
-  bmLpY = t.clientY;
-  clearBmLongPress();
-  bmLpTimer = setTimeout(() => {
-    bmLpTimer = null;
+const bmLongPress = useLongPress<Bookmark>({
+  delay: 480,
+  moveThreshold: 8,
+  onLongPress: (x, y, bm) => {
     suppressNextBmClick = true;
-    try {
-      navigator.vibrate?.(12);
-    } catch {}
-    openMenuAt(bmLpX, bmLpY, bm);
-  }, 480);
-}
-
-function onBmTouchMove(e: TouchEvent) {
-  if (!bmLpTimer || e.touches.length !== 1) return;
-  const t = e.touches[0];
-  if (Math.hypot(t.clientX - bmLpX, t.clientY - bmLpY) > 8) {
-    clearBmLongPress();
-  }
-}
+    openMenuAt(x, y, bm);
+  },
+});
+const clearBmLongPress = bmLongPress.cancel;
+const onBmTouchStart = bmLongPress.onTouchStart;
+const onBmTouchMove = bmLongPress.onTouchMove;
 
 function handleAction(action: 'current' | 'copy' | 'edit' | 'delete') {
   const target = menuBookmark.value;
