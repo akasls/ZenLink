@@ -44,6 +44,7 @@ import {
   Download,
   BookOpen,
   ExternalLink,
+  Settings,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -58,6 +59,7 @@ const emit = defineEmits<{
     selectedProjectId: string | null;
     isPrivateMode: boolean;
   }];
+  openSettings: [];
 }>();
 
 const authStore = useAuthStore();
@@ -545,6 +547,12 @@ const modelPopoverVisible = ref(false);
 const modelSearchQuery = ref('');
 const selectedModel = ref('');
 const modelOptions = ref<string[]>([]);
+const aiSettingsLoaded = ref(false);
+
+function goToAiSettings() {
+  modelPopoverVisible.value = false;
+  emit('openSettings');
+}
 
 const filteredModelOptions = computed(() => {
   if (!modelSearchQuery.value.trim()) return modelOptions.value;
@@ -630,6 +638,8 @@ async function loadAiSettings() {
     console.error('加载 AI 设置失败', e);
     modelOptions.value = [];
     selectedModel.value = '';
+  } finally {
+    aiSettingsLoaded.value = true;
   }
 }
 
@@ -1286,6 +1296,20 @@ defineExpose({
               <p class="text-xs sm:text-sm text-muted-foreground m-0 leading-relaxed max-w-sm mx-auto">
                 当前预设：<strong class="text-foreground font-medium">{{ currentRole?.name || '默认助手' }}</strong> · 智能推理与多轮深度对话
               </p>
+              <div
+                v-if="aiSettingsLoaded && modelOptions.length === 0 && !selectedModel"
+                class="mt-5 inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-700 dark:text-amber-300"
+              >
+                <span>尚未配置可用 AI 模型</span>
+                <Button
+                  size="xs"
+                  class="h-6 px-2.5 text-[0.6875rem] gap-1 cursor-pointer"
+                  @click="goToAiSettings"
+                >
+                  <Settings class="size-3" />
+                  <span>前往设置配置模型</span>
+                </Button>
+              </div>
             </template>
           </div>
 
@@ -1702,8 +1726,21 @@ defineExpose({
                       />
                       <ScrollArea class="h-40">
                         <div v-if="filteredModelOptions.length === 0" class="flex flex-col items-center justify-center h-32 text-center text-xs text-muted-foreground px-2">
-                          <p class="m-0 font-medium text-foreground/80">暂无模型</p>
-                          <p class="m-0 text-[0.6875rem] text-muted-foreground/70 mt-1">请前往系统设置添加并启用模型</p>
+                          <p class="m-0 font-medium text-foreground/80">
+                            {{ modelOptions.length === 0 ? '尚未配置 AI 模型' : '未找到匹配模型' }}
+                          </p>
+                          <p class="m-0 text-[0.6875rem] text-muted-foreground/70 mt-1">
+                            {{ modelOptions.length === 0 ? '配置接口地址与 API Key 后即可开始对话' : '请尝试其他搜索关键词' }}
+                          </p>
+                          <Button
+                            v-if="modelOptions.length === 0"
+                            size="xs"
+                            class="mt-2.5 h-7 px-2.5 text-[0.6875rem] gap-1 cursor-pointer"
+                            @click="goToAiSettings"
+                          >
+                            <Settings class="size-3" />
+                            <span>前往设置配置模型</span>
+                          </Button>
                         </div>
                         <div v-else class="space-y-0.5 pr-2">
                           <div
@@ -1722,8 +1759,23 @@ defineExpose({
                           </div>
                         </div>
                       </ScrollArea>
-                      <div class="pt-1 border-t border-border flex justify-end">
-                        <Button variant="link" size="xs" class="p-0 h-auto text-[0.6875rem] text-primary cursor-pointer" @click="setDefaultModel">
+                      <div class="pt-1 border-t border-border flex items-center justify-between gap-2">
+                        <Button
+                          variant="link"
+                          size="xs"
+                          class="p-0 h-auto text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer inline-flex items-center gap-1"
+                          @click="goToAiSettings"
+                        >
+                          <Settings class="size-3" />
+                          <span>配置模型</span>
+                        </Button>
+                        <Button
+                          v-if="modelOptions.length > 0"
+                          variant="link"
+                          size="xs"
+                          class="p-0 h-auto text-[0.6875rem] text-primary cursor-pointer"
+                          @click="setDefaultModel"
+                        >
                           设为默认模型
                         </Button>
                       </div>

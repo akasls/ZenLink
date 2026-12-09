@@ -603,6 +603,7 @@ onUnmounted(() => {
       v-show="currentView === 'ai'"
       :active="currentView === 'ai'"
       @state-change="(s) => (aiData = s)"
+      @open-settings="navigateAdminTab('ai')"
     />
     <ImageHostPanel
       v-if="visitedViews.imgbed && authStore.isLoggedIn"
