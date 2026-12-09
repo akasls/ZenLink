@@ -977,31 +977,33 @@ onUnmounted(() => {
 
           <Button
             v-if="authStore.isLoggedIn && configured"
-            size="icon"
+            size="sm"
             variant="ghost"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 inline-flex items-center gap-1 cursor-pointer"
             :title="currentPath === '/' ? '管理分享' : '分享当前目录 / 管理分享'"
             @click="openShareCurrentFolder"
           >
-            <Share2 class="size-4" />
+            <Share2 class="size-3.5" />
+            <span class="hidden sm:inline">分享</span>
           </Button>
 
           <Button
             v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
-            size="icon"
+            size="sm"
             variant="ghost"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 inline-flex items-center gap-1 cursor-pointer"
             title="新建文件夹"
             @click="openMkdir"
           >
-            <FolderPlus class="size-4" />
+            <FolderPlus class="size-3.5" />
+            <span class="hidden sm:inline">新建文件夹</span>
           </Button>
 
           <Button
             v-if="canUpload && configured && currentPath !== '/'"
             size="icon"
             variant="ghost"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+            class="md:hidden size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
             :disabled="uploading"
             title="上传文件"
             @click="triggerUpload"
