@@ -4,6 +4,13 @@ import { settingsApi, type WeatherData } from '@/api';
 
 const CITY_STORAGE_KEY = 'zl_weather_city_v1';
 const CACHE_STORAGE_KEY = 'zl_weather_cache_v1';
+const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
+
+interface CachedWeatherRecord {
+  queriedCity: string;
+  data: WeatherData;
+  expiresAt: number;
+}
 
 function loadSavedCity(): string {
   try {
@@ -13,51 +20,94 @@ function loadSavedCity(): string {
   return '北京';
 }
 
-function loadCachedData(): WeatherData | null {
+function loadCachedRecord(): CachedWeatherRecord | null {
   try {
     const raw = localStorage.getItem(CACHE_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (parsed?.data && parsed?.expiresAt > Date.now()) {
-      return parsed.data as WeatherData;
+      return {
+        queriedCity: typeof parsed.queriedCity === 'string' ? parsed.queriedCity : String(parsed.data.city || ''),
+        data: parsed.data as WeatherData,
+        expiresAt: Number(parsed.expiresAt),
+      };
     }
   } catch {}
   return null;
 }
 
 export const useWeatherStore = defineStore('weather', () => {
+  const initialCache = loadCachedRecord();
   const city = ref<string>(loadSavedCity());
-  const data = ref<WeatherData | null>(loadCachedData());
+  const data = ref<WeatherData | null>(initialCache?.data ?? null);
   const loading = ref(false);
   const error = ref('');
 
-  async function fetchWeather(targetCity?: string, force = false) {
+  let cachedQueryKey = initialCache ? initialCache.queriedCity.trim().toLowerCase() : '';
+  let cachedExpiresAt = initialCache ? initialCache.expiresAt : 0;
+  let reqSeq = 0;
+  let inFlightKey = '';
+  let inFlightPromise: Promise<WeatherData | null> | null = null;
+
+  async function fetchWeather(targetCity?: string, force = false): Promise<WeatherData | null> {
     const queryCity = (targetCity ?? city.value).trim() || '北京';
-    if (!force && data.value && data.value.city === queryCity && !error.value) {
+    const key = queryCity.toLowerCase();
+    const now = Date.now();
+
+    if (
+      !force &&
+      data.value &&
+      !error.value &&
+      cachedExpiresAt > now &&
+      (cachedQueryKey === key || data.value.city.trim().toLowerCase() === key)
+    ) {
       return data.value;
     }
+
+    if (!force && inFlightPromise && inFlightKey === key) {
+      return inFlightPromise;
+    }
+
+    const seq = ++reqSeq;
     loading.value = true;
     error.value = '';
-    try {
-      const res = await settingsApi.getWeather(queryCity);
-      if (res.data) {
-        data.value = res.data;
-        city.value = queryCity;
-        try {
-          localStorage.setItem(CITY_STORAGE_KEY, queryCity);
-          localStorage.setItem(
-            CACHE_STORAGE_KEY,
-            JSON.stringify({ data: res.data, expiresAt: Date.now() + 15 * 60 * 1000 })
-          );
-        } catch {}
-        return res.data;
+    inFlightKey = key;
+
+    const promise = (async (): Promise<WeatherData | null> => {
+      try {
+        const res = await settingsApi.getWeather(queryCity);
+        if (seq !== reqSeq) return data.value;
+        if (res.data) {
+          const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
+          data.value = res.data;
+          city.value = queryCity;
+          cachedQueryKey = key;
+          cachedExpiresAt = expiresAt;
+          try {
+            localStorage.setItem(CITY_STORAGE_KEY, queryCity);
+            localStorage.setItem(
+              CACHE_STORAGE_KEY,
+              JSON.stringify({ queriedCity: queryCity, data: res.data, expiresAt })
+            );
+          } catch {}
+          return res.data;
+        }
+      } catch (err: any) {
+        if (seq === reqSeq) {
+          error.value = err?.response?.data?.error || '天气数据加载失败';
+        }
+      } finally {
+        if (seq === reqSeq) {
+          loading.value = false;
+          inFlightPromise = null;
+          inFlightKey = '';
+        }
       }
-    } catch (err: any) {
-      error.value = err?.response?.data?.error || '天气数据加载失败';
-    } finally {
-      loading.value = false;
-    }
-    return null;
+      return null;
+    })();
+
+    inFlightPromise = promise;
+    return promise;
   }
 
   return {
