@@ -108,6 +108,10 @@ function handleDocClick(e: MouseEvent) {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && engineMenuOpen.value) {
+    engineMenuOpen.value = false;
+    return;
+  }
   if (
     e.key === '/' &&
     !e.ctrlKey &&
@@ -167,8 +171,6 @@ const containerClass = computed(() => {
   const radius = searchStyle.value === 'pill' ? 'rounded-full pl-2.5 pr-2.5' : 'rounded-2xl pl-2 pr-2';
   return `${radius} zen-os-glass backdrop-blur-2xl border`;
 });
-
-const containerInlineStyle = computed(() => undefined);
 </script>
 
 <template>
@@ -176,12 +178,13 @@ const containerInlineStyle = computed(() => undefined);
     <div
       class="w-full h-12 sm:h-[3.25rem] flex items-center gap-1.5 transition-all duration-200"
       :class="containerClass"
-      :style="containerInlineStyle"
     >
       <!-- Engine Picker -->
       <div ref="menuWrapperRef" class="relative shrink-0">
         <button
           type="button"
+          :aria-expanded="engineMenuOpen"
+          aria-haspopup="listbox"
           class="h-8 sm:h-9 px-2.5 sm:px-3 flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
           :class="[
             searchStyle === 'pill' ? 'rounded-full' : 'rounded-xl',
@@ -206,12 +209,16 @@ const containerInlineStyle = computed(() => undefined);
         >
           <div
             v-if="engineMenuOpen"
+            role="listbox"
+            aria-label="搜索引擎"
             class="zen-os-menu absolute left-0 top-full mt-2 z-50 min-w-[9.5rem] p-1.5 rounded-xl border"
           >
             <button
               v-for="eng in searchEngines"
               :key="eng.id"
               type="button"
+              role="option"
+              :aria-selected="selectedEngine.id === eng.id"
               class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left"
               :class="
                 selectedEngine.id === eng.id
