@@ -59,7 +59,7 @@ function createAndOpen() {
       <div class="flex items-center gap-1 shrink-0">
         <button
           type="button"
-          class="size-5 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center transition-opacity cursor-pointer"
           title="新建备忘录"
           @click.stop="createAndOpen"
         >

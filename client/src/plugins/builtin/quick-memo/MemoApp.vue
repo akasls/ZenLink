@@ -78,7 +78,7 @@ defineExpose({
         </div>
         <button
           type="button"
-          class="size-8 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-colors"
+          class="size-8 rounded-full bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
           title="新建备忘录"
           @click="handleCreate"
         >
@@ -93,7 +93,7 @@ defineExpose({
           class="group relative rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
           :class="
             currentMemo?.id === m.id
-              ? 'bg-blue-500/15 text-[#2563eb] dark:text-[#60a5fa]'
+              ? 'bg-primary text-primary-foreground shadow-sm'
               : 'text-foreground/85 hover:bg-foreground/[0.05]'
           "
           @click="memoStore.selectMemo(m.id); mobileListOpen = false"
@@ -111,7 +111,10 @@ defineExpose({
               <Trash2 class="size-3" />
             </button>
           </div>
-          <div class="text-[11px] text-muted-foreground/80 tabular-nums mt-0.5 truncate">
+          <div
+            class="text-[11px] tabular-nums mt-0.5 truncate"
+            :class="currentMemo?.id === m.id ? 'opacity-80' : 'text-muted-foreground/80'"
+          >
             {{ formatListDate(m.updatedAt) }}
           </div>
         </div>
@@ -155,7 +158,7 @@ defineExpose({
         <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            class="h-8 px-3 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+            class="h-8 px-3 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-opacity"
             title="新建备忘录"
             @click="handleCreate"
           >
@@ -198,7 +201,7 @@ defineExpose({
         <p class="text-sm text-muted-foreground m-0">还没有备忘录，立即新建一条吧</p>
         <button
           type="button"
-          class="h-8 px-4 rounded-full bg-[#3b82f6] hover:bg-[#2563eb] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+          class="h-8 px-4 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity"
           @click="handleCreate"
         >
           <Plus class="size-3.5" />

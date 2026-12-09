@@ -119,7 +119,7 @@ onUnmounted(() => {
           class="px-1.5 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           :class="
             mode === item.id
-              ? 'bg-foreground text-background'
+              ? 'bg-primary text-primary-foreground'
               : 'text-muted-foreground hover:text-foreground hover:bg-foreground/10'
           "
           @click="switchMode(item.id as Mode)"
@@ -162,7 +162,7 @@ onUnmounted(() => {
 
     <div class="w-full h-1 rounded-full bg-foreground/10 overflow-hidden mt-1.5">
       <div
-        class="h-full rounded-full bg-foreground/100 transition-all duration-500"
+        class="h-full rounded-full bg-primary transition-all duration-500"
         :style="{ width: `${progress}%` }"
       />
     </div>

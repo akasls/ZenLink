@@ -822,7 +822,7 @@ onUnmounted(() => {
       <Teleport to="body">
         <div
           v-if="resizeGhost"
-          class="fixed z-50 rounded-2xl border-2 border-dashed border-[#3b82f6] bg-blue-500/15 backdrop-blur-md pointer-events-none transition-[width,height,left] duration-150 ease-out shadow-[0_12px_36px_rgba(37,99,235,0.22)] flex items-end justify-end p-2.5"
+          class="fixed z-50 rounded-2xl border-2 border-dashed border-primary bg-primary/15 backdrop-blur-md pointer-events-none transition-[width,height,left] duration-150 ease-out shadow-xl flex items-end justify-end p-2.5"
           :style="{
             left: `${resizeGhost.left}px`,
             top: `${resizeGhost.top}px`,
@@ -830,7 +830,7 @@ onUnmounted(() => {
             height: `${resizeGhost.height}px`,
           }"
         >
-          <span class="px-2 py-0.5 rounded-full bg-[#3b82f6] text-white text-[11px] font-semibold font-mono shadow-sm">
+          <span class="px-2 py-0.5 rounded-full bg-primary text-primary-foreground text-[11px] font-semibold font-mono shadow-sm">
             {{ resizeGhost.label }}
           </span>
         </div>
