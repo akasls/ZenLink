@@ -151,8 +151,9 @@ async function pickCity(c: string) {
         </span>
         <button
           type="button"
-          class="size-6 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           title="刷新天气"
+          :disabled="weatherStore.loading"
           @click="weatherStore.fetchWeather(weatherStore.city, true)"
         >
           <RefreshCw class="size-3" :class="{ 'animate-spin': weatherStore.loading }" />
@@ -166,14 +167,17 @@ async function pickCity(c: string) {
             v-model="cityInput"
             type="text"
             placeholder="输入城市名切换..."
-            class="h-7 w-36 sm:w-44 pl-3 pr-7 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors"
+            :disabled="weatherStore.loading"
+            class="h-7 w-36 sm:w-44 pl-3 pr-7 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
           />
           <button
             type="submit"
-            class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white cursor-pointer"
+            :disabled="weatherStore.loading || !cityInput.trim()"
+            class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             title="查询城市天气"
           >
-            <Search class="size-3" />
+            <Loader2 v-if="weatherStore.loading" class="size-3 animate-spin" />
+            <Search v-else class="size-3" />
           </button>
         </div>
       </form>
@@ -241,7 +245,8 @@ async function pickCity(c: string) {
             v-for="c in QUICK_CITIES"
             :key="c"
             type="button"
-            class="px-2.5 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer"
+            :disabled="weatherStore.loading"
+            class="px-2.5 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             :class="w.city.includes(c) ? 'bg-white text-[#2560a8] font-semibold' : 'bg-white/15 hover:bg-white/25 text-white/90'"
             @click="pickCity(c)"
           >

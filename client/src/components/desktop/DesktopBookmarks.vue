@@ -4,7 +4,6 @@ import type Sortable from 'sortablejs';
 import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { useWallpaperStore } from '@/stores/wallpaper';
-import { useThemeStore } from '@/stores/theme';
 import type { Bookmark } from '@/components/BookmarkCard.vue';
 
 const props = defineProps<{
@@ -22,10 +21,9 @@ const emit = defineEmits<{
 }>();
 
 const wallpaperStore = useWallpaperStore();
-const themeStore = useThemeStore();
 const style = computed(() => wallpaperStore.config.homeBookmarkStyle);
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
-const useDarkGlass = computed(() => !wallpaperStore.isLightWallpaper || themeStore.isDark);
+const useDarkGlass = computed(() => !wallpaperStore.isLightWallpaper);
 
 const failedIcons = ref<Record<number, boolean>>({});
 
@@ -239,12 +237,8 @@ onUnmounted(() => {
       @touchcancel="clearBmLongPress"
     >
       <div
-        class="size-[3.25rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
-        :class="
-          themeStore.isDark
-            ? 'bg-zinc-900/75 border-white/15 shadow-[0_8px_24px_rgba(0,0,0,0.34)] group-hover:bg-zinc-800/85'
-            : 'bg-white/90 border-white/50 shadow-[0_6px_20px_rgba(0,0,0,0.14)] group-hover:bg-white group-hover:shadow-[0_14px_28px_rgba(0,0,0,0.2)]'
-        "
+        class="zen-os-glass size-[3.25rem] sm:size-[3.75rem] rounded-[16px] flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
+        :class="useDarkGlass ? 'dark' : ''"
       >
         <img
           v-if="!failedIcons[bm.id]"
