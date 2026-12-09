@@ -259,23 +259,23 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden">
-    <!-- Left Navigation Sidebar -->
+  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden">
+    <!-- Left Navigation Sidebar (Desktop) / Compact Top Strip (Mobile) -->
     <aside
-      class="w-48 sm:w-56 border-r flex flex-col shrink-0 overflow-hidden"
+      class="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r flex flex-col shrink-0 overflow-hidden"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <!-- Live Adaptive Palette Status Pill -->
-      <div class="p-3.5 pb-2 shrink-0">
+      <!-- Live Adaptive Palette Status Pill + Mobile Quick Actions -->
+      <div class="p-2.5 md:p-3.5 md:pb-2 flex md:block items-center justify-between gap-2 shrink-0">
         <div
-          class="rounded-xl border p-2.5 flex items-center gap-2.5"
+          class="rounded-xl border px-2.5 py-1.5 md:p-2.5 flex items-center gap-2 md:gap-2.5 min-w-0 flex-1"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <span
-            class="size-7 rounded-lg shrink-0 border border-white/25 shadow-sm"
+            class="size-6 md:size-7 rounded-lg shrink-0 border border-white/25 shadow-sm"
             :style="{ backgroundColor: wallpaperStore.activePalette.accentHex }"
           />
           <div class="min-w-0">
@@ -287,14 +287,33 @@ onUnmounted(() => {
             </div>
           </div>
         </div>
+        <div class="flex md:hidden items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="size-8 rounded-xl bg-primary text-primary-foreground inline-flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer"
+            title="随机换一张"
+            @click="handleRotateNow"
+          >
+            <Shuffle class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="size-8 rounded-xl border text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center justify-center transition-colors cursor-pointer"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            title="恢复默认"
+            @click="resetAll"
+          >
+            <RotateCcw class="size-3.5" />
+          </button>
+        </div>
       </div>
 
-      <nav class="flex-1 overflow-y-auto px-2 py-1 space-y-0.5">
+      <nav class="flex md:flex-col items-center md:items-stretch gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto px-2.5 md:px-2 pb-2.5 md:py-1 scrollbar-none md:flex-1">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.id"
           type="button"
-          class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:shrink md:w-full flex items-center gap-2 md:gap-2.5 px-3 py-1.5 md:py-2 rounded-full md:rounded-xl text-xs transition-colors cursor-pointer text-left whitespace-nowrap"
           :class="
             activeTab === item.id
               ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
@@ -308,7 +327,7 @@ onUnmounted(() => {
       </nav>
 
       <div
-        class="p-3 border-t space-y-1.5 shrink-0"
+        class="hidden md:block p-3 border-t space-y-1.5 shrink-0"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
       >
         <button

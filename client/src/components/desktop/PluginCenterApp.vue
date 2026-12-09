@@ -100,17 +100,17 @@ function handleResetLayout() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden">
-    <!-- Left Category Sidebar -->
+  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden">
+    <!-- Left Category Sidebar (Desktop) / Compact Top Strip (Mobile) -->
     <aside
-      class="w-48 sm:w-56 border-r flex flex-col shrink-0 overflow-hidden"
+      class="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r flex flex-col shrink-0 overflow-hidden"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="p-3 shrink-0">
-        <div class="relative">
+      <div class="p-2.5 md:p-3 flex items-center gap-2 shrink-0">
+        <div class="relative flex-1 min-w-0">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="query"
@@ -119,14 +119,24 @@ function handleResetLayout() {
             class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
           />
         </div>
+        <button
+          type="button"
+          class="md:hidden h-8 px-2.5 rounded-full border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+          title="恢复默认桌面"
+          @click="handleResetLayout"
+        >
+          <RotateCcw class="size-3.5" />
+          <span>重置</span>
+        </button>
       </div>
 
-      <nav class="flex-1 overflow-y-auto px-2 pb-3 space-y-0.5">
+      <nav class="flex md:flex-col items-center md:items-stretch gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto px-2.5 md:px-2 pb-2.5 md:pb-3 scrollbar-none md:flex-1">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.id"
           type="button"
-          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:shrink md:w-full flex items-center justify-between gap-2 px-3 py-1.5 md:py-2 rounded-full md:rounded-xl text-xs transition-colors cursor-pointer text-left whitespace-nowrap"
           :class="
             activeCategory === item.id
               ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
@@ -134,7 +144,7 @@ function handleResetLayout() {
           "
           @click="activeCategory = item.id"
         >
-          <span class="flex items-center gap-2 min-w-0">
+          <span class="flex items-center gap-1.5 md:gap-2 min-w-0">
             <component :is="item.icon" class="size-3.5 shrink-0 opacity-85" />
             <span class="truncate">{{ item.label }}</span>
           </span>
@@ -148,7 +158,7 @@ function handleResetLayout() {
       </nav>
 
       <div
-        class="p-3 border-t shrink-0"
+        class="hidden md:block p-3 border-t shrink-0"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
       >
         <button
