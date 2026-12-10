@@ -4,6 +4,7 @@ import { Circle, CheckCircle2, Plus, Lock } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { getLunarInfo } from '@/utils/lunar';
 import type { WidgetSize } from '../../types';
 
@@ -40,7 +41,7 @@ function toDateKey(y: number, mZero: number, d: number): string {
 }
 
 function extractItemDateKey(item: any): string | null {
-  const raw = item?.due_date || item?.remind_at || item?.next_due_date || '';
+  const raw = item?.due_at || item?.due_date || item?.remind_at || item?.next_due_date || '';
   if (!raw || typeof raw !== 'string') return null;
   const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
   return m ? m[1] : null;
@@ -65,6 +66,8 @@ async function loadReminders(force = false) {
 onMounted(() => {
   loadReminders(true);
 });
+
+useWindowCloseRefresh('reminders', () => loadReminders(true));
 
 watch(
   () => props.isLoggedIn,

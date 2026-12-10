@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, onMounted } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 
 const wallpaperStore = useWallpaperStore();
 const imageFailed = ref(false);
 const imageLoaded = ref(false);
+const prevImageUrl = ref('');
 const imgRef = ref<HTMLImageElement | null>(null);
+let clearPrevTimer: ReturnType<typeof setTimeout> | null = null;
 
 const imageUrl = computed(() => wallpaperStore.activeImageUrl);
 
@@ -16,7 +18,14 @@ function syncIfAlreadyComplete() {
   }
 }
 
-watch(imageUrl, () => {
+watch(imageUrl, (nextUrl, oldUrl) => {
+  if (oldUrl && oldUrl !== nextUrl && imageLoaded.value && !imageFailed.value) {
+    prevImageUrl.value = oldUrl;
+  }
+  if (clearPrevTimer) {
+    clearTimeout(clearPrevTimer);
+    clearPrevTimer = null;
+  }
   imageFailed.value = false;
   imageLoaded.value = false;
   nextTick(syncIfAlreadyComplete);
@@ -24,6 +33,13 @@ watch(imageUrl, () => {
 
 onMounted(() => {
   nextTick(syncIfAlreadyComplete);
+});
+
+onUnmounted(() => {
+  if (clearPrevTimer) {
+    clearTimeout(clearPrevTimer);
+    clearPrevTimer = null;
+  }
 });
 
 const useImage = computed(() => Boolean(imageUrl.value) && !imageFailed.value);
@@ -63,11 +79,19 @@ function onImageLoad() {
   if (imgRef.value) {
     wallpaperStore.applyImageAdaptivePalette(imgRef.value);
   }
+  if (prevImageUrl.value) {
+    if (clearPrevTimer) clearTimeout(clearPrevTimer);
+    clearPrevTimer = setTimeout(() => {
+      prevImageUrl.value = '';
+      clearPrevTimer = null;
+    }, 750);
+  }
 }
 
 function onImageError() {
   imageFailed.value = true;
   imageLoaded.value = false;
+  prevImageUrl.value = '';
   wallpaperStore.clearExtractedPalette();
 }
 </script>
@@ -78,6 +102,19 @@ function onImageError() {
     <div
       class="absolute inset-0 transition-[background] duration-700 ease-out"
       :style="backdropStyle"
+    />
+
+    <!-- Previous Wallpaper Layer for Seamless Zero-Flash Crossfade -->
+    <img
+      v-if="prevImageUrl"
+      :src="prevImageUrl"
+      alt=""
+      decoding="async"
+      class="absolute inset-0 w-full h-full object-cover object-center"
+      :style="{
+        filter: wallpaperStore.config.blur > 0 ? `blur(${wallpaperStore.config.blur}px)` : 'none',
+        transform: wallpaperStore.config.blur > 0 ? 'scale(1.05)' : 'scale(1)',
+      }"
     />
 
     <!-- Bing / Custom / Uploaded Image Wallpaper (Smooth Fade-In) -->

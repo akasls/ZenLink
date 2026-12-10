@@ -184,7 +184,9 @@ onUnmounted(() => {
     <div
       v-for="bm in bookmarks"
       :key="bm.id"
-      class="bm-draggable-item group flex items-center gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5"
+      role="link"
+      tabindex="0"
+      class="bm-draggable-item group flex items-center gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
       :class="
         useDarkGlass
           ? 'bg-[#1a1d24] hover:bg-[#1f232c] border-white/[0.07] hover:border-white/[0.14] text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.2)] hover:shadow-[0_6px_18px_rgba(0,0,0,0.32)]'
@@ -192,6 +194,8 @@ onUnmounted(() => {
       "
       :title="bm.description ? `${bm.title} — ${bm.description}` : bm.title"
       @click="openUrl(bm, true)"
+      @auxclick.middle.prevent="openUrl(bm, true)"
+      @keydown.enter.prevent="openUrl(bm, true)"
       @contextmenu="openMenu($event, bm)"
       @touchstart.passive="onBmTouchStart($event, bm)"
       @touchmove.passive="onBmTouchMove"

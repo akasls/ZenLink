@@ -291,7 +291,11 @@ function onChangeAppView(v: string, payload?: PluginOpenPayload) {
 }
 
 function closePluginWindow() {
+  const closingView = currentView.value;
   onChangeAppView('home');
+  if (closingView && closingView !== 'home') {
+    window.dispatchEvent(new CustomEvent('zenlink:window-closed', { detail: { viewId: closingView } }));
+  }
 }
 
 // 快捷键：⌘K (Spotlight), ⌘1 (桌面), ⌘2-8 (插件应用动态映射), ⌘, (系统设置)

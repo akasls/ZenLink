@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Image as ImageIcon } from 'lucide-vue-next';
 import { imgbedApi } from '@/api';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '../../types';
 
@@ -47,6 +48,7 @@ function openImgbed() {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+useWindowCloseRefresh('imgbed', () => load(true));
 </script>
 
 <template>

@@ -3,6 +3,7 @@ import { ref, onMounted, watch } from 'vue';
 import { HardDrive, Folder } from 'lucide-vue-next';
 import { openlistApi } from '@/api';
 import { useSiteStore } from '@/stores/site';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -46,6 +47,7 @@ function openDrive(path?: string) {
 
 onMounted(() => load(true));
 watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => load(true));
+useWindowCloseRefresh('openlist', () => load(true));
 </script>
 
 <template>

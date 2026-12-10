@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { SquarePen, Lock, Plus } from 'lucide-vue-next';
 import { noteApi } from '@/api';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -36,6 +37,7 @@ async function load(force = false) {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+useWindowCloseRefresh('notes', () => load(true));
 </script>
 
 <template>

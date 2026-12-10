@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Clipboard, Copy, Lock } from 'lucide-vue-next';
 import { clipboardApi } from '@/api';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
@@ -46,6 +47,7 @@ function copyText(item: any) {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+useWindowCloseRefresh('clipboard', () => load(true));
 </script>
 
 <template>

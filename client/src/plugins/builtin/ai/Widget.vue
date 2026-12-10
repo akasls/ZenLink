@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Bot, MessageSquare, Plus } from 'lucide-vue-next';
 import { aiApi } from '@/api';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -36,6 +37,7 @@ async function load(force = false) {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+useWindowCloseRefresh('ai', () => load(true));
 
 function openAi(payload?: Record<string, any>) {
   if (props.isLoggedIn) emit('openApp', 'ai', payload);
