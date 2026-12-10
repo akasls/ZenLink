@@ -37,12 +37,12 @@ function createAndOpen() {
 
 <template>
   <div
-    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    class="h-full flex flex-col text-zinc-900 select-none cursor-pointer"
     @click="emit('openApp', 'memo')"
   >
     <!-- Iconic iOS Notes Warm Amber Header -->
     <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      class="px-3.5 py-2 rounded-t-2xl flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -68,7 +68,7 @@ function createAndOpen() {
     </div>
 
     <!-- Crisp Paper Body: Multi-Memo List -->
-    <div class="flex-1 overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
+    <div class="flex-1 bg-white rounded-b-2xl overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
       <button
         v-for="m in visibleMemos"
         :key="m.id"

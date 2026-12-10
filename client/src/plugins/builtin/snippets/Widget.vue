@@ -50,11 +50,11 @@ watch(() => props.isLoggedIn, () => load(true));
 
 <template>
   <div
-    class="h-full flex flex-col bg-[#111827] text-slate-100 select-none overflow-hidden cursor-pointer"
+    class="h-full flex flex-col text-slate-100 select-none cursor-pointer"
     @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
   >
     <!-- macOS Terminal Header -->
-    <div class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 bg-[#1e293b] border-b border-white/10">
+    <div class="px-3.5 py-2 rounded-t-2xl flex items-center justify-between gap-2 shrink-0 bg-[#1e293b] border-b border-white/10">
       <div class="flex items-center gap-2 min-w-0">
         <span class="flex items-center gap-1 shrink-0">
           <span class="size-2 rounded-full bg-rose-400" />
@@ -66,12 +66,12 @@ watch(() => props.isLoggedIn, () => load(true));
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-2 p-3">
+    <div v-if="!isLoggedIn" class="flex-1 bg-[#111827] rounded-b-2xl flex flex-col items-center justify-center text-center gap-2 p-3">
       <Lock class="size-4 text-slate-500" />
       <p class="text-[11px] text-slate-400 m-0">登录后快速复制常用片段</p>
     </div>
 
-    <div v-else class="flex-1 overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
+    <div v-else class="flex-1 bg-[#111827] rounded-b-2xl overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
       <div
         v-for="item in items.slice(0, size === '2x1' ? 2 : 4)"
         :key="item.id"

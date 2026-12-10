@@ -666,8 +666,8 @@ onUnmounted(() => {
             isBorderlessWidget(w)
               ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
               : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
-                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-hidden'
-                : 'zen-widget-card p-0 overflow-hidden',
+                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-clip'
+                : 'zen-widget-card p-0 overflow-clip',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode ? 'ring-2 ring-primary/65 cursor-grab active:cursor-grabbing' : '',

@@ -30,7 +30,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
   <button
     v-if="size === '2x1'"
     type="button"
-    class="absolute inset-0 p-3 sm:p-3.5 text-white flex items-center justify-between gap-2.5 cursor-pointer border-0 text-left select-none"
+    class="absolute inset-0 p-3 sm:p-3.5 rounded-2xl text-white flex items-center justify-between gap-2.5 cursor-pointer border-0 text-left select-none"
     :style="{ background: cardSkyBg }"
     @click="emit('openApp', 'weather')"
   >
@@ -58,7 +58,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
   <button
     v-else
     type="button"
-    class="absolute inset-0 p-3.5 sm:p-4 text-white flex flex-col justify-between cursor-pointer border-0 text-left select-none overflow-hidden"
+    class="absolute inset-0 p-3.5 sm:p-4 rounded-2xl text-white flex flex-col justify-between cursor-pointer border-0 text-left select-none"
     :style="{ background: cardSkyBg }"
     @click="emit('openApp', 'weather')"
   >
