@@ -113,6 +113,13 @@ function handleAddWidget(plugin: ZenPluginManifest, size?: WidgetSize) {
   }
 }
 
+function handleRemoveFromDesktop(plugin: ZenPluginManifest) {
+  const target = pluginStore.widgets.find((w) => w.pluginId === plugin.id);
+  if (!target) return;
+  pluginStore.removeWidget(target.id);
+  toast.success(`已将「${plugin.name}」从桌面移出`);
+}
+
 function handleResetLayout() {
   pluginStore.resetDefaultLayout();
   toast.success('已恢复默认桌面插件布局');
@@ -180,7 +187,7 @@ function handleResetLayout() {
             <span class="truncate">{{ item.label }}</span>
           </span>
           <span
-            class="text-[10px] font-mono"
+            class="text-[10px] font-mono tabular-nums"
             :class="activeCategory === item.id ? 'opacity-85' : 'text-muted-foreground'"
           >
             {{ countForNav(item.id) }}
@@ -189,12 +196,16 @@ function handleResetLayout() {
       </nav>
 
       <div
-        class="hidden md:block p-3 border-t shrink-0"
+        class="hidden md:block p-3 border-t space-y-2 shrink-0"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
       >
+        <div class="flex items-center justify-between text-[11px] text-muted-foreground px-1 tabular-nums">
+          <span>已启用插件</span>
+          <span class="font-mono font-semibold text-foreground">{{ countForNav('enabled') }} / {{ countForNav('all') }}</span>
+        </div>
         <button
           type="button"
-          class="w-full h-8 px-3 rounded-xl border text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          class="w-full h-8 px-3 rounded-xl border text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
           @click="handleResetLayout"
         >
@@ -253,9 +264,14 @@ function handleResetLayout() {
                     <Check class="size-3" />
                     <span>已在桌面</span>
                   </span>
-                  <span class="text-[11px] text-muted-foreground">
-                    右键组件可改尺寸
-                  </span>
+                  <button
+                    type="button"
+                    class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-95 transition-all cursor-pointer"
+                    :aria-label="`从桌面移出 ${plugin.name}`"
+                    @click="handleRemoveFromDesktop(plugin)"
+                  >
+                    移出桌面
+                  </button>
                 </template>
                 <template v-else>
                   <button

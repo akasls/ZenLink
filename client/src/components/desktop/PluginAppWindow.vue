@@ -237,17 +237,32 @@ const windowTitle = computed(() => {
   return activePlugin.value?.name || '应用';
 });
 
-const ADMIN_TABS = [
-  { id: 'bookmarks', label: '书签导航', icon: Bookmark },
-  { id: 'notes', label: '笔记设置', icon: FileText },
-  { id: 'imgbed', label: '图床配置', icon: ImageIcon },
-  { id: 'drive', label: '网盘挂载', icon: HardDrive },
-  { id: 'ai', label: 'AI 模型', icon: Bot },
-  { id: 'notify', label: '通知推送', icon: Bell },
-  { id: 'site', label: '常规外观', icon: Globe },
-  { id: 'security', label: '账号安全', icon: Shield },
-  { id: 'api', label: '开放 API', icon: KeyRound },
-  { id: 'logs', label: '系统日志', icon: ScrollText },
+const ADMIN_TAB_GROUPS = [
+  {
+    label: '内容与存储',
+    tabs: [
+      { id: 'bookmarks', label: '书签导航', icon: Bookmark },
+      { id: 'notes', label: '笔记设置', icon: FileText },
+      { id: 'imgbed', label: '图床配置', icon: ImageIcon },
+      { id: 'drive', label: '网盘挂载', icon: HardDrive },
+    ],
+  },
+  {
+    label: '智能与推送',
+    tabs: [
+      { id: 'ai', label: 'AI 模型', icon: Bot },
+      { id: 'notify', label: '通知推送', icon: Bell },
+    ],
+  },
+  {
+    label: '系统与安全',
+    tabs: [
+      { id: 'site', label: '常规外观', icon: Globe },
+      { id: 'security', label: '账号安全', icon: Shield },
+      { id: 'api', label: '开放 API', icon: KeyRound },
+      { id: 'logs', label: '系统日志', icon: ScrollText },
+    ],
+  },
 ];
 
 const REMINDER_FILTERS = [
@@ -282,6 +297,11 @@ function clipboardCount(id: 'all' | 'text' | 'image' | 'file'): number {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+    e.preventDefault();
+    maximized.value = !maximized.value;
+    return;
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && hasWindowSidebar.value) {
     const input = asideRef.value?.querySelector<HTMLInputElement>('input[data-sidebar-search]');
     if (input) {
@@ -315,8 +335,21 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown));
-onUnmounted(() => window.removeEventListener('keydown', onKeydown));
+let previousFocusEl: HTMLElement | null = null;
+
+onMounted(() => {
+  previousFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  window.addEventListener('keydown', onKeydown);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown);
+  if (previousFocusEl && document.contains(previousFocusEl)) {
+    try {
+      previousFocusEl.focus({ preventScroll: true });
+    } catch {}
+  }
+  previousFocusEl = null;
+});
 </script>
 
 <template>
@@ -495,8 +528,18 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-4">
               <!-- 分类目录 -->
               <div class="space-y-0.5">
-                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                  笔记本分类
+                <div class="px-3 py-1 flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                    笔记本分类
+                  </span>
+                  <button
+                    v-if="notesData.selectedCategoryId !== null || notesData.selectedTag"
+                    type="button"
+                    class="text-[10px] text-primary hover:underline cursor-pointer"
+                    @click="emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
+                  >
+                    清除筛选
+                  </button>
                 </div>
                 <button
                   type="button"
@@ -907,10 +950,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                挂载网盘
+              </div>
               <button
                 v-for="d in driveData.drives"
                 :key="d.id"
                 type="button"
+                :aria-current="driveData.activeMountPath === d.mount_path ? 'page' : undefined"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   driveData.activeMountPath === d.mount_path
@@ -981,8 +1028,12 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+              <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+                相册分类
+              </div>
               <button
                 type="button"
+                :aria-current="imgbedData.selectedCategoryId === 'all' ? 'page' : undefined"
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
                   imgbedData.selectedCategoryId === 'all'
@@ -1036,24 +1087,30 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             </div>
           </template>
 
-          <!-- 8. 系统设置：原生 macOS 设置左侧菜单 -->
+          <!-- 8. 系统设置：原生 macOS 分组左侧菜单 -->
           <template v-else-if="activeView === 'admin'">
-            <nav class="flex-1 overflow-y-auto p-2.5 space-y-0.5">
-              <button
-                v-for="tab in ADMIN_TABS"
-                :key="tab.id"
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  selectedAdminTab === tab.id
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
-                "
-                @click="emit('selectAdminTab', tab.id); mobileListOpen = false"
-              >
-                <component :is="tab.icon" class="size-3.5 opacity-85 shrink-0" />
-                <span class="truncate">{{ tab.label }}</span>
-              </button>
+            <nav class="flex-1 overflow-y-auto p-2.5 space-y-3.5">
+              <div v-for="group in ADMIN_TAB_GROUPS" :key="group.label" class="space-y-0.5">
+                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
+                  {{ group.label }}
+                </div>
+                <button
+                  v-for="tab in group.tabs"
+                  :key="tab.id"
+                  type="button"
+                  :aria-current="selectedAdminTab === tab.id ? 'page' : undefined"
+                  class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                  :class="
+                    selectedAdminTab === tab.id
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                      : 'text-foreground/85 hover:bg-foreground/[0.06]'
+                  "
+                  @click="emit('selectAdminTab', tab.id); mobileListOpen = false"
+                >
+                  <component :is="tab.icon" class="size-3.5 opacity-85 shrink-0" />
+                  <span class="truncate">{{ tab.label }}</span>
+                </button>
+              </div>
             </nav>
           </template>
         </aside>

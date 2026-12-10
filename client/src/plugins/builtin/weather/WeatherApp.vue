@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   CloudSun,
   MapPin,
@@ -11,6 +11,8 @@ import {
   Loader2,
   RefreshCw,
   X,
+  Copy,
+  Check,
 } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
 import { toast } from '@/components/ui/sonner';
@@ -21,11 +23,59 @@ const cityInput = ref('');
 const locating = ref(false);
 const hourlyTab = ref<'temp' | 'precip' | 'wind'>('temp');
 const selectedDayIdx = ref(0);
+const copiedWeather = ref(false);
 
 const QUICK_CITIES = ['北京', '上海', '广州', '深圳', '杭州', '成都', '南京', '武汉'];
 
+const weekTempBounds = computed(() => {
+  const list = w.value?.daily || [];
+  if (list.length === 0) return { min: 0, max: 30 };
+  let min = Infinity;
+  let max = -Infinity;
+  for (const d of list) {
+    if (d.tempMin < min) min = d.tempMin;
+    if (d.tempMax > max) max = d.tempMax;
+  }
+  return { min, max: Math.max(min + 1, max) };
+});
+
+function dayBarStyle(minT: number, maxT: number) {
+  const { min, max } = weekTempBounds.value;
+  const span = Math.max(1, max - min);
+  const left = ((minT - min) / span) * 100;
+  const width = Math.max(14, ((maxT - minT) / span) * 100);
+  return { left: `${left}%`, width: `${Math.min(100 - left, width)}%` };
+}
+
+async function copyWeatherSummary() {
+  if (!w.value) return;
+  const c = w.value.current;
+  const summary = `${locationLabel.value} · ${c.text} ${c.temp}° (${c.tempMin}°~${c.tempMax}°) · 湿度 ${c.humidity}% · ${c.windDir} ${c.windScale}`;
+  try {
+    await navigator.clipboard.writeText(summary);
+    copiedWeather.value = true;
+    setTimeout(() => { copiedWeather.value = false; }, 1400);
+    toast.success('已复制天气实况');
+  } catch {
+    toast.error('复制失败');
+  }
+}
+
+function handleWeatherKeydown(e: KeyboardEvent) {
+  const tag = (document.activeElement?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key.toLowerCase() === 'r' && !weatherStore.loading) {
+    e.preventDefault();
+    weatherStore.fetchWeather(weatherStore.city, true);
+  }
+}
+
 onMounted(() => {
   weatherStore.fetchWeather(weatherStore.city, false);
+  window.addEventListener('keydown', handleWeatherKeydown);
+});
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleWeatherKeydown);
 });
 
 const w = computed(() => weatherStore.data);
@@ -144,12 +194,23 @@ async function handleAutoLocate() {
         <button
           type="button"
           class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          title="刷新天气"
+          title="刷新天气 (R)"
           aria-label="刷新天气"
           :disabled="weatherStore.loading"
           @click="weatherStore.fetchWeather(weatherStore.city, true)"
         >
           <RefreshCw class="size-3" :class="{ 'animate-spin': weatherStore.loading }" />
+        </button>
+        <button
+          v-if="w"
+          type="button"
+          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+          title="复制当前天气实况"
+          aria-label="复制当前天气实况"
+          @click="copyWeatherSummary"
+        >
+          <Check v-if="copiedWeather" class="size-3 text-emerald-300" />
+          <Copy v-else class="size-3" />
         </button>
       </div>
 
@@ -376,6 +437,12 @@ async function handleAutoLocate() {
             <span class="text-xs font-semibold tabular-nums mt-0.5">
               {{ d.tempMin }}° / {{ d.tempMax }}°
             </span>
+            <div class="w-full h-1 rounded-full bg-white/15 relative overflow-hidden mt-0.5">
+              <span
+                class="absolute inset-y-0 rounded-full bg-gradient-to-r from-sky-300 via-amber-200 to-orange-300"
+                :style="dayBarStyle(d.tempMin, d.tempMax)"
+              />
+            </div>
           </button>
         </div>
       </section>

@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
+import IosAppIcon from './IosAppIcon.vue';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
 const open = defineModel<boolean>('open', { default: false });
@@ -43,6 +44,14 @@ watch(
   { immediate: true }
 );
 
+function handleResetDefaults() {
+  if (!props.plugin?.capabilities.widget) return;
+  form.value = {
+    title: props.plugin.name,
+    ...(props.plugin.capabilities.widget.defaultConfig || {}),
+  };
+}
+
 function handleSave() {
   if (!props.instance) return;
   emit('save', {
@@ -57,9 +66,12 @@ function handleSave() {
 
 <template>
   <Dialog v-model:open="open">
-    <DialogContent class="sm:max-w-md">
+    <DialogContent class="zen-os-surface sm:max-w-md rounded-2xl border shadow-2xl">
       <DialogHeader>
-        <DialogTitle>{{ plugin?.name }} · 编辑插件</DialogTitle>
+        <DialogTitle class="flex items-center gap-2 text-sm">
+          <IosAppIcon v-if="plugin" :plugin-id="plugin.id" size="sm" class="shadow-xs" />
+          <span>{{ plugin?.name }} · 编辑插件</span>
+        </DialogTitle>
         <DialogDescription>调整显示形态、尺寸与配置项，保存后立即生效。</DialogDescription>
       </DialogHeader>
 
@@ -71,10 +83,10 @@ function handleSave() {
               v-for="sz in plugin.capabilities.widget.sizes"
               :key="sz"
               type="button"
-              class="h-8 px-3 rounded-xl text-xs border transition-colors cursor-pointer"
+              class="h-8 px-3 rounded-xl text-xs border transition-all active:scale-95 cursor-pointer"
               :class="
                 size === sz
-                  ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                  ? 'bg-primary text-primary-foreground border-primary font-semibold shadow-xs'
                   : 'border-border hover:bg-accent text-foreground'
               "
               @click="size = sz"
@@ -89,7 +101,7 @@ function handleSave() {
           class="space-y-1.5"
         >
           <label class="text-xs font-medium text-foreground">自定义显示名称</label>
-          <Input v-model="form.title" :placeholder="plugin.name" />
+          <Input v-model="form.title" :placeholder="plugin.name" @keyup.enter="handleSave" />
         </div>
 
         <div
@@ -103,6 +115,7 @@ function handleSave() {
             v-model="form[field.key]"
             :type="field.type"
             :placeholder="field.placeholder"
+            @keyup.enter="handleSave"
           />
           <Input
             v-else-if="field.type === 'number'"
@@ -110,6 +123,7 @@ function handleSave() {
             type="number"
             :min="field.min"
             :max="field.max"
+            @keyup.enter="handleSave"
           />
           <Textarea
             v-else-if="field.type === 'textarea'"
@@ -122,10 +136,10 @@ function handleSave() {
               v-for="opt in field.options"
               :key="opt.value"
               type="button"
-              class="h-8 px-2.5 rounded-xl text-xs border transition-colors cursor-pointer truncate"
+              class="h-8 px-2.5 rounded-xl text-xs border transition-all active:scale-95 cursor-pointer truncate"
               :class="
                 form[field.key] === opt.value
-                  ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                  ? 'bg-primary text-primary-foreground border-primary font-semibold shadow-xs'
                   : 'border-border hover:bg-accent text-foreground'
               "
               @click="form[field.key] = opt.value"
@@ -143,9 +157,14 @@ function handleSave() {
         </div>
       </div>
 
-      <DialogFooter>
-        <Button variant="outline" size="sm" @click="open = false">取消</Button>
-        <Button size="sm" @click="handleSave">保存设置</Button>
+      <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
+        <Button variant="ghost" size="sm" class="text-xs text-muted-foreground cursor-pointer" @click="handleResetDefaults">
+          恢复默认
+        </Button>
+        <div class="flex items-center gap-2">
+          <Button variant="outline" size="sm" class="cursor-pointer" @click="open = false">取消</Button>
+          <Button size="sm" class="cursor-pointer" @click="handleSave">保存设置</Button>
+        </div>
       </DialogFooter>
     </DialogContent>
   </Dialog>

@@ -14,6 +14,8 @@ import {
   ChevronRight,
   Search,
   X,
+  Copy,
+  Check,
 } from 'lucide-vue-next';
 import {
   useCountdownStore,
@@ -208,6 +210,34 @@ function saveForm() {
   editorOpen.value = false;
 }
 
+const DATE_PRESETS = [
+  { label: '+7天', days: 7 },
+  { label: '+30天', days: 30 },
+  { label: '+100天', days: 100 },
+  { label: '明年今日', days: 365 },
+] as const;
+
+const copiedCountdown = ref(false);
+
+function applyDatePreset(daysOffset: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + daysOffset);
+  formDate.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+async function copySelectedCountdown() {
+  if (!selectedEvent.value || !selectedMetrics.value) return;
+  const text = `「${selectedEvent.value.title}」${selectedMetrics.value.statusLabel} ${selectedMetrics.value.absDays} 天 (${selectedMetrics.value.displayDate})`;
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedCountdown.value = true;
+    setTimeout(() => { copiedCountdown.value = false; }, 1400);
+    toast.success('已复制倒数日摘要');
+  } catch {
+    toast.error('复制失败');
+  }
+}
+
 async function handleDelete(ev: CountdownEvent) {
   try {
     await confirmBox(`确定要删除倒数日「${ev.title}」吗？`, '删除倒数日', {
@@ -352,21 +382,26 @@ defineExpose({
       </div>
 
       <div class="flex items-center justify-between gap-2 shrink-0">
-        <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
-          <button
-            v-for="tab in STATUS_TABS"
-            :key="tab.id"
-            type="button"
-            class="h-7 px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
-            :class="
-              statusFilter === tab.id
-                ? 'bg-card text-foreground shadow-xs font-semibold'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="statusFilter = tab.id"
-          >
-            {{ tab.label }}
-          </button>
+        <div class="flex items-center gap-2 min-w-0">
+          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
+            <button
+              v-for="tab in STATUS_TABS"
+              :key="tab.id"
+              type="button"
+              class="h-7 px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
+              :class="
+                statusFilter === tab.id
+                  ? 'bg-card text-foreground shadow-xs font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="statusFilter = tab.id"
+            >
+              {{ tab.label }}
+            </button>
+          </div>
+          <span class="hidden sm:inline text-[11px] text-muted-foreground tabular-nums">
+            共 {{ filteredEvents.length }} 项
+          </span>
         </div>
 
         <button
@@ -543,7 +578,7 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Bottom Edit / Delete Actions -->
+      <!-- Bottom Edit / Copy / Delete Actions -->
       <div class="flex items-center gap-2 pt-4">
         <button
           type="button"
@@ -552,6 +587,16 @@ defineExpose({
         >
           <Pencil class="size-3.5" />
           <span>编辑</span>
+        </button>
+        <button
+          type="button"
+          class="size-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer shrink-0"
+          title="复制倒数日摘要"
+          aria-label="复制倒数日摘要"
+          @click="copySelectedCountdown"
+        >
+          <Check v-if="copiedCountdown" class="size-4 text-emerald-500" />
+          <Copy v-else class="size-4" />
         </button>
         <button
           type="button"
@@ -581,7 +626,9 @@ defineExpose({
 
           <div class="grid grid-cols-2 gap-3">
             <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground">目标日期</label>
+              <div class="flex items-center justify-between gap-1">
+                <label class="text-xs font-medium text-foreground">目标日期</label>
+              </div>
               <Input v-model="formDate" type="date" />
             </div>
             <div class="space-y-1.5">
@@ -595,6 +642,19 @@ defineExpose({
                 <option value="monthly">每月重复</option>
               </select>
             </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] text-muted-foreground">快捷日期：</span>
+            <button
+              v-for="p in DATE_PRESETS"
+              :key="p.label"
+              type="button"
+              class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-[11px] text-foreground/85 transition-all cursor-pointer"
+              @click="applyDatePreset(p.days)"
+            >
+              {{ p.label }}
+            </button>
           </div>
 
           <div class="space-y-1.5">
@@ -624,12 +684,14 @@ defineExpose({
                 v-for="(cov, cid) in COUNTDOWN_COVERS"
                 :key="cid"
                 type="button"
-                class="h-10 rounded-xl cursor-pointer transition-all"
-                :class="formCover === cid ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-background scale-105' : 'opacity-80 hover:opacity-100'"
+                class="h-10 rounded-xl cursor-pointer transition-all flex items-end justify-center pb-1"
+                :class="formCover === cid ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105' : 'opacity-80 hover:opacity-100'"
                 :style="{ background: cov.background }"
                 :title="cov.label"
                 @click="formCover = cid as CountdownCoverId"
-              />
+              >
+                <span class="text-[9px] text-white/90 font-medium drop-shadow">{{ cov.label }}</span>
+              </button>
             </div>
           </div>
 
@@ -639,9 +701,27 @@ defineExpose({
           </div>
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" size="sm" @click="editorOpen = false">取消</Button>
-          <Button size="sm" @click="saveForm">保存</Button>
+        <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
+          <Button
+            v-if="editingId"
+            variant="ghost"
+            size="sm"
+            class="text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+            @click="
+              const target = store.events.find((e) => e.id === editingId);
+              if (target) {
+                editorOpen = false;
+                handleDelete(target);
+              }
+            "
+          >
+            删除
+          </Button>
+          <span v-else />
+          <div class="flex items-center gap-2">
+            <Button variant="outline" size="sm" class="cursor-pointer" @click="editorOpen = false">取消</Button>
+            <Button size="sm" class="cursor-pointer" @click="saveForm">保存</Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

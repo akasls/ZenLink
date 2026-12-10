@@ -43,9 +43,23 @@ const wallpaperStore = useWallpaperStore();
 const pluginStore = usePluginStore();
 
 const activeTab = ref<'bing' | 'presets' | 'custom' | 'effects' | 'widgets'>('bing');
+const presetMoodFilter = ref<'all' | 'light' | 'dark'>('all');
 const urlInput = ref(wallpaperStore.config.customUrl || '');
 const uploading = ref(false);
 const fileInputRef = ref<HTMLInputElement | null>(null);
+
+const filteredPresets = computed(() => {
+  if (presetMoodFilter.value === 'all') return WALLPAPER_PRESETS;
+  return WALLPAPER_PRESETS.filter((p) => p.mood === presetMoodFilter.value);
+});
+
+const activeModeBadge = computed(() => {
+  const m = wallpaperStore.config.mode;
+  if (m === 'bing') return 'Bing 每日';
+  if (m === 'preset') return '质感库';
+  if (m === 'solid') return '纯色画布';
+  return '自定义壁纸';
+});
 
 watch(
   () => wallpaperStore.config.customUrl,
@@ -288,8 +302,13 @@ onUnmounted(() => {
             :style="{ backgroundColor: wallpaperStore.activePalette.accentHex }"
           />
           <div class="min-w-0">
-            <div class="text-[11px] font-semibold text-foreground truncate">
-              {{ wallpaperStore.isLightWallpaper ? '浅色壁纸自适应' : '深色壁纸自适应' }}
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-[11px] font-semibold text-foreground truncate">
+                {{ wallpaperStore.isLightWallpaper ? '浅色自适应' : '深色自适应' }}
+              </span>
+              <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-primary/12 text-primary font-medium shrink-0">
+                {{ activeModeBadge }}
+              </span>
             </div>
             <div class="text-[10px] text-muted-foreground font-mono tabular-nums truncate">
               色相 {{ wallpaperStore.activePalette.hue }}° · {{ wallpaperStore.activePalette.accentHex }}
@@ -424,14 +443,36 @@ onUnmounted(() => {
 
       <!-- TAB 2: 精选质感壁纸库 -->
       <template v-else-if="activeTab === 'presets'">
-        <div>
-          <h3 class="text-sm font-semibold text-foreground m-0">精选低饱和质感壁纸</h3>
-          <p class="text-xs text-muted-foreground m-0 mt-0.5">包含浅色纸感与深色沉浸多套方案，组件自动匹配浅/深色系与强调色</p>
+        <div class="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h3 class="text-sm font-semibold text-foreground m-0">精选低饱和质感壁纸</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">包含浅色纸感与深色沉浸多套方案，组件自动匹配浅/深色系与强调色</p>
+          </div>
+          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0">
+            <button
+              v-for="m in [
+                { id: 'all', label: '全部' },
+                { id: 'light', label: '浅色' },
+                { id: 'dark', label: '深色' },
+              ]"
+              :key="m.id"
+              type="button"
+              class="h-6 px-2.5 rounded-full text-[11px] font-medium transition-all cursor-pointer"
+              :class="
+                presetMoodFilter === m.id
+                  ? 'bg-card text-foreground shadow-xs font-semibold'
+                  : 'text-muted-foreground hover:text-foreground'
+              "
+              @click="presetMoodFilter = m.id as 'all' | 'light' | 'dark'"
+            >
+              {{ m.label }}
+            </button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
           <button
-            v-for="preset in WALLPAPER_PRESETS"
+            v-for="preset in filteredPresets"
             :key="preset.id"
             type="button"
             class="group relative h-28 rounded-2xl overflow-hidden border text-left p-3.5 flex flex-col justify-between transition-all cursor-pointer"
@@ -640,7 +681,17 @@ onUnmounted(() => {
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="text-muted-foreground">壁纸柔和模糊</span>
-              <span class="font-mono text-foreground">{{ wallpaperStore.config.blur }}px</span>
+              <div class="flex items-center gap-2">
+                <button
+                  v-if="wallpaperStore.config.blur > 0"
+                  type="button"
+                  class="text-[10px] text-primary hover:underline cursor-pointer"
+                  @click="onSliderCommit('blur', '0')"
+                >
+                  归零
+                </button>
+                <span class="font-mono tabular-nums text-foreground">{{ wallpaperStore.config.blur }}px</span>
+              </div>
             </div>
             <input
               type="range"
@@ -657,7 +708,17 @@ onUnmounted(() => {
           <div class="space-y-1.5">
             <div class="flex items-center justify-between text-xs">
               <span class="text-muted-foreground">暗色压暗遮罩（降低遮罩可增强浅色壁纸通透感）</span>
-              <span class="font-mono text-foreground">{{ wallpaperStore.config.overlayOpacity }}%</span>
+              <div class="flex items-center gap-2">
+                <button
+                  v-if="wallpaperStore.config.overlayOpacity > 0"
+                  type="button"
+                  class="text-[10px] text-primary hover:underline cursor-pointer"
+                  @click="onSliderCommit('overlayOpacity', '0')"
+                >
+                  归零
+                </button>
+                <span class="font-mono tabular-nums text-foreground">{{ wallpaperStore.config.overlayOpacity }}%</span>
+              </div>
             </div>
             <input
               type="range"

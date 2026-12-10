@@ -2531,26 +2531,51 @@ watch(
           <h3 class="text-sm font-semibold text-foreground m-0 mb-1">暂无匹配笔记</h3>
           <p v-if="searchQuery" class="text-xs text-muted-foreground m-0 mb-4">没有搜索到包含「{{ searchQuery }}」的笔记</p>
           <p v-else-if="selectedTag" class="text-xs text-muted-foreground m-0 mb-4">当前标签 #{{ selectedTag }} 下暂无笔记</p>
-          <p v-else class="text-xs text-muted-foreground m-0 mb-4">点击右上角「新建」开启您的第一篇知识笔记</p>
-          <Button size="sm" class="gap-1.5" @click="createNote">
-            <Plus class="h-3.5 w-3.5" />
-            <span>立即新建</span>
-          </Button>
+          <p v-else class="text-xs text-muted-foreground m-0 mb-4">点击左侧「+」开启您的第一篇知识笔记</p>
+          <div class="flex items-center justify-center gap-2">
+            <Button
+              v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
+              size="sm"
+              variant="outline"
+              class="cursor-pointer"
+              @click="searchQuery = ''; filterByCategory(null); filterByTag(null)"
+            >
+              清空筛选
+            </Button>
+            <Button size="sm" class="gap-1.5 cursor-pointer" @click="createNote">
+              <Plus class="h-3.5 w-3.5" />
+              <span>立即新建</span>
+            </Button>
+          </div>
         </div>
 
         <!-- 笔记卡片网格 -->
         <div v-else class="space-y-3">
-          <!-- 搜索状态结果提示 -->
-          <div v-if="searchQuery.trim()" class="flex items-center gap-2 mb-2">
-            <span class="text-xs font-semibold text-foreground/80">搜索结果</span>
-            <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredNotes.length }})</span>
+          <!-- 当前筛选条件摘要条（仅在搜索/分类/标签筛选激活时显示） -->
+          <div
+            v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
+            class="flex items-center justify-between gap-2 mb-1 px-1"
+          >
+            <div class="flex items-center gap-1.5 flex-wrap text-xs">
+              <span class="font-semibold text-foreground/85">
+                {{ searchQuery.trim() ? `搜索「${searchQuery.trim()}」` : selectedTag ? `标签 #${selectedTag}` : `分类：${getCategoryName(selectedCategoryId)}` }}
+              </span>
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground">({{ filteredNotes.length }})</span>
+            </div>
+            <button
+              type="button"
+              class="text-[11px] text-primary hover:underline cursor-pointer shrink-0"
+              @click="searchQuery = ''; filterByCategory(null); filterByTag(null)"
+            >
+              清除筛选
+            </button>
           </div>
 
           <div class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(15.625rem,1fr))] gap-3">
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
               <Card
-                class="group relative flex flex-col justify-between p-3.5 shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer h-40 select-none overflow-hidden"
+                class="group relative flex flex-col justify-between p-3.5 shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer h-40 select-none overflow-hidden"
                 :class="{
                   'opacity-50 scale-95': draggedNoteIndex === idx,
                   'ring-2 ring-primary': dragOverNoteIndex === idx
@@ -2715,13 +2740,25 @@ watch(
               </template>
             </div>
 
-            <!-- 右侧阅读时长与更新时间 (固定不换行) -->
-            <span
-              v-if="selectedNote?.updated_at"
-              class="font-mono tabular-nums text-[0.6875rem] text-muted-foreground/70 shrink-0 whitespace-nowrap"
-            >
-              <template v-if="editContent.trim()">约 {{ noteStats.readMinutes }} 分钟 · </template>更新于 {{ formatDate(selectedNote.updated_at) }}
-            </span>
+            <!-- 右侧阅读时长、复制与更新时间 (固定不换行) -->
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                v-if="editContent.trim() && !noteLockedWaitingVault"
+                type="button"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-foreground/[0.08] text-[0.6875rem] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
+                title="复制 Markdown 正文"
+                @click="copyNoteContent(editContent)"
+              >
+                <Copy class="size-3" />
+                <span class="hidden sm:inline">复制</span>
+              </button>
+              <span
+                v-if="selectedNote?.updated_at"
+                class="font-mono tabular-nums text-[0.6875rem] text-muted-foreground/70 whitespace-nowrap"
+              >
+                <template v-if="editContent.trim()">约 {{ noteStats.readMinutes }} 分钟 · </template>更新于 {{ formatDate(selectedNote.updated_at) }}
+              </span>
+            </div>
           </div>
 
           <!-- 端到端加密待解锁占位 -->
@@ -2759,7 +2796,7 @@ watch(
 
           <!-- 反向链接 (引用了当前笔记的其他笔记) -->
           <div v-if="backlinks.length > 0" class="mt-8 pt-4 border-t border-border">
-            <div class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-2.5">
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground mb-2.5 tabular-nums">
               <Link2 class="size-3.5 text-primary" />
               <span>反向链接 ({{ backlinks.length }})</span>
             </div>

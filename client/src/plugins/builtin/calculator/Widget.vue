@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { Check, Copy } from 'lucide-vue-next';
+import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
 const props = withDefaults(
@@ -35,6 +37,25 @@ const prevValue = ref<number | null>(null);
 const operator = ref<Op | null>(null);
 const resetNext = ref(false);
 const lastEquation = ref('');
+const copiedResult = ref(false);
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function copyDisplayResult() {
+  if (!display.value || display.value === '错误') return;
+  try {
+    await navigator.clipboard.writeText(display.value);
+    copiedResult.value = true;
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => { copiedResult.value = false; }, 1400);
+    toast.success(`已复制结果 ${display.value}`);
+  } catch {
+    toast.error('复制失败');
+  }
+}
+
+onUnmounted(() => {
+  if (copiedTimer) clearTimeout(copiedTimer);
+});
 
 const expressionLine = computed(() => {
   if (prevValue.value !== null && operator.value) {
@@ -127,6 +148,11 @@ function percent() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c') {
+    e.preventDefault();
+    copyDisplayResult();
+    return;
+  }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[0-9.]$/.test(e.key)) {
     e.preventDefault();
@@ -134,6 +160,9 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === '+' || e.key === '-' || e.key === '*' || e.key === '/') {
     e.preventDefault();
     selectOp(e.key as Op);
+  } else if (e.key === '%') {
+    e.preventDefault();
+    percent();
   } else if (e.key === 'Enter' || e.key === '=') {
     e.preventDefault();
     evaluate();
@@ -183,20 +212,33 @@ const KEYS: Array<{
   <div
     ref="rootRef"
     class="h-full min-h-0 flex flex-col justify-between bg-[#1c1c1e] text-white select-none outline-none"
-    :class="inModal ? 'gap-2.5 p-1 rounded-xl bg-transparent' : 'gap-1.5 p-2.5'"
+    :class="inModal ? 'gap-2.5 p-3 rounded-2xl shadow-inner' : 'gap-1.5 p-2.5'"
     tabindex="0"
     @keydown="handleKeydown"
   >
-    <!-- Two-line Calculator Display (Live Expression + Current Value) -->
-    <div
-      class="text-right rounded-xl bg-white/[0.07] border border-white/10 shrink-0"
+    <!-- Two-line Calculator Display (Live Expression + Click-to-Copy Current Value) -->
+    <button
+      type="button"
+      class="group relative w-full text-right rounded-xl bg-white/[0.08] hover:bg-white/[0.11] border border-white/10 shrink-0 transition-colors cursor-pointer"
       :class="inModal ? 'px-3.5 py-2.5' : 'px-2.5 py-1.5 rounded-lg'"
+      title="点击复制计算结果 (Ctrl+C)"
+      aria-label="点击复制计算结果"
+      @click="copyDisplayResult"
     >
-      <div
-        class="font-mono tabular-nums text-zinc-400 truncate"
-        :class="inModal ? 'h-4 text-xs leading-4' : 'h-3 text-[10px] leading-3'"
-      >
-        {{ expressionLine || '\u00A0' }}
+      <div class="flex items-center justify-between gap-2">
+        <span
+          class="inline-flex items-center text-zinc-400 group-hover:text-white/80 transition-colors shrink-0"
+          :class="inModal ? 'opacity-80' : 'opacity-0 group-hover:opacity-80'"
+        >
+          <Check v-if="copiedResult" class="size-3 text-emerald-400" />
+          <Copy v-else class="size-3" />
+        </span>
+        <div
+          class="font-mono tabular-nums text-zinc-400 truncate flex-1"
+          :class="inModal ? 'h-4 text-xs leading-4' : 'h-3 text-[10px] leading-3'"
+        >
+          {{ expressionLine || '\u00A0' }}
+        </div>
       </div>
       <div
         class="font-semibold tabular-nums tracking-tight text-white truncate leading-tight"
@@ -204,7 +246,7 @@ const KEYS: Array<{
       >
         {{ display }}
       </div>
-    </div>
+    </button>
 
     <!-- Tactile iOS Calculator Keypad -->
     <div

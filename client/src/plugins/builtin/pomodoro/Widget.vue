@@ -25,6 +25,31 @@ const running = ref(false);
 const editingTime = ref(false);
 const draftMinutes = ref('');
 const timeInputRef = ref<HTMLInputElement | null>(null);
+const rootRef = ref<HTMLElement | null>(null);
+const completedSessions = ref(0);
+
+const QUICK_PRESETS = computed(() =>
+  mode.value === 'focus' ? [15, 25, 45, 60] : mode.value === 'short' ? [3, 5, 10] : [15, 20, 30]
+);
+
+function applyQuickPreset(mins: number) {
+  stopTimer();
+  remaining.value = mins * 60;
+  if (mode.value === 'focus') emit('updateConfig', { focusMinutes: mins });
+  else if (mode.value === 'short') emit('updateConfig', { breakMinutes: mins });
+  else emit('updateConfig', { longBreakMinutes: mins });
+}
+
+function handlePomoKeydown(e: KeyboardEvent) {
+  if (!props.inModal || editingTime.value) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    toggleTimer();
+  } else if (e.key.toLowerCase() === 'r' && !e.ctrlKey && !e.metaKey) {
+    e.preventDefault();
+    resetTimer();
+  }
+}
 
 const durationSeconds = computed(() => {
   const focus = Math.max(1, Math.min(180, Number(props.config?.focusMinutes) || 25));
@@ -94,6 +119,7 @@ function syncRemainingFromClock() {
   } else {
     remaining.value = 0;
     stopTimer();
+    if (mode.value === 'focus') completedSessions.value++;
     toast.success(mode.value === 'focus' ? '专注时段已完成，休息一下吧' : '休息结束，准备下一轮专注');
   }
 }
@@ -131,6 +157,9 @@ onMounted(() => {
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onVisibilityChange);
   }
+  if (props.inModal) {
+    rootRef.value?.focus({ preventScroll: true });
+  }
 });
 
 onUnmounted(() => {
@@ -143,12 +172,15 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="h-full flex flex-col justify-between select-none"
+    ref="rootRef"
+    :tabindex="inModal ? 0 : undefined"
+    class="h-full flex flex-col justify-between select-none outline-none"
     :class="
       inModal
         ? 'bg-transparent text-foreground px-1 py-1'
         : 'bg-white text-zinc-900 px-3.5 py-2.5'
     "
+    @keydown="handlePomoKeydown"
   >
     <div class="flex items-center justify-between gap-1">
       <div class="flex items-center gap-0.5 min-w-0">
@@ -156,7 +188,7 @@ onUnmounted(() => {
           v-for="item in MODES"
           :key="item.id"
           type="button"
-          class="px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          class="px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"
           :class="
             mode === item.id
               ? 'bg-rose-500 text-white shadow-xs'
@@ -172,7 +204,7 @@ onUnmounted(() => {
       <div class="flex items-center gap-1 shrink-0">
         <button
           type="button"
-          class="size-6 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer"
           :class="
             running
               ? 'bg-rose-500 text-white shadow-xs hover:bg-rose-600'
@@ -180,7 +212,8 @@ onUnmounted(() => {
                 ? 'bg-foreground/[0.08] hover:bg-foreground/[0.15] text-foreground'
                 : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800'
           "
-          :title="running ? '暂停' : '开始'"
+          :title="running ? '暂停 (Space)' : '开始 (Space)'"
+          :aria-label="running ? '暂停计时' : '开始计时'"
           @click="toggleTimer"
         >
           <Pause v-if="running" class="size-3" />
@@ -188,13 +221,14 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-6 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer"
           :class="
             inModal
               ? 'hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground'
               : 'hover:bg-zinc-100 text-zinc-400 hover:text-zinc-800'
           "
-          title="重置"
+          title="重置 (R)"
+          aria-label="重置计时"
           @click="resetTimer"
         >
           <RotateCcw class="size-3" />
@@ -239,6 +273,31 @@ onUnmounted(() => {
           :class="running ? 'bg-rose-500 animate-pulse' : (inModal ? 'bg-foreground/25' : 'bg-zinc-300')"
         />
         <span>{{ running ? (mode === 'focus' ? '专注中' : '休息中') : '就绪' }}</span>
+      </span>
+    </div>
+
+    <div v-if="inModal" class="flex items-center justify-between gap-2 pb-1">
+      <div class="flex items-center gap-1">
+        <button
+          v-for="mins in QUICK_PRESETS"
+          :key="mins"
+          type="button"
+          class="h-6 px-2 rounded-full text-[11px] font-medium tabular-nums transition-all active:scale-95 cursor-pointer"
+          :class="
+            Math.round(durationSeconds / 60) === mins
+              ? 'bg-rose-500/15 text-rose-500 font-semibold'
+              : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.12]'
+          "
+          @click="applyQuickPreset(mins)"
+        >
+          {{ mins }}分
+        </button>
+      </div>
+      <span v-if="completedSessions > 0" class="text-[11px] text-muted-foreground tabular-nums">
+        已完成 {{ completedSessions }} 轮
+      </span>
+      <span v-else class="text-[10px] text-muted-foreground/70">
+        Space 开始/暂停
       </span>
     </div>
 

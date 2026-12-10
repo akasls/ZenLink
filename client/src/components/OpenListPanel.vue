@@ -63,6 +63,7 @@ import {
   ZoomIn,
   ZoomOut,
   Check,
+  RefreshCw,
   Code,
 } from 'lucide-vue-next';
 
@@ -907,8 +908,18 @@ onUnmounted(() => {
       class="sticky top-0 z-10 w-full min-w-0 bg-transparent border-b border-[var(--zen-glass-border)] px-4 sm:px-6 py-1.5 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
-        <!-- 左侧：面包屑导航 -->
+        <!-- 左侧：返回上级 + 面包屑导航 -->
         <nav class="flex items-center gap-0.5 sm:gap-1 text-xs min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5 -ml-1.5">
+          <button
+            v-if="breadcrumbs.length > 1"
+            type="button"
+            aria-label="返回上级目录"
+            title="返回上级目录"
+            class="size-7 rounded-md hover:bg-accent/70 active:scale-95 text-muted-foreground hover:text-foreground inline-flex items-center justify-center shrink-0 transition-all cursor-pointer mr-0.5"
+            @click="navigateTo(breadcrumbs[breadcrumbs.length - 2].path)"
+          >
+            <ChevronLeft class="size-4" />
+          </button>
           <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
             <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/50 shrink-0" />
             <button
@@ -968,6 +979,18 @@ onUnmounted(() => {
           <Button
             size="icon"
             variant="ghost"
+            aria-label="刷新当前目录"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
+            title="刷新当前目录"
+            :disabled="loading"
+            @click="loadDirectory(currentPath, page, true)"
+          >
+            <RefreshCw class="size-3.5" :class="{ 'animate-spin': loading }" />
+          </Button>
+
+          <Button
+            size="icon"
+            variant="ghost"
             :aria-label="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
             class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
             :title="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
@@ -986,7 +1009,7 @@ onUnmounted(() => {
             v-if="authStore.isLoggedIn && configured"
             size="sm"
             variant="ghost"
-            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 inline-flex items-center gap-1 cursor-pointer"
+            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all inline-flex items-center gap-1 cursor-pointer"
             :title="currentPath === '/' ? '管理分享' : '分享当前目录 / 管理分享'"
             @click="openShareCurrentFolder"
           >
@@ -998,7 +1021,7 @@ onUnmounted(() => {
             v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
             size="sm"
             variant="ghost"
-            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 inline-flex items-center gap-1 cursor-pointer"
+            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all inline-flex items-center gap-1 cursor-pointer"
             title="新建文件夹"
             @click="openMkdir"
           >
@@ -1113,7 +1136,7 @@ onUnmounted(() => {
                 <div class="text-[0.6875rem] text-muted-foreground truncate font-mono">{{ hit.parent }}</div>
               </div>
             </div>
-            <span class="text-[0.6875rem] text-muted-foreground font-mono shrink-0">
+            <span class="text-[0.6875rem] text-muted-foreground font-mono tabular-nums shrink-0">
               {{ hit.is_dir ? '文件夹' : formatSize(hit.size) }}
             </span>
           </div>
@@ -1150,8 +1173,8 @@ onUnmounted(() => {
 
         <!-- 列表视图（移动端紧凑三列防溢出，桌面端完整展示） -->
         <div v-else-if="viewMode === 'list'" class="rounded-xl border border-border/80 bg-card overflow-hidden">
-          <div class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[0.6875rem] font-medium text-muted-foreground select-none">
-            <span>名称</span>
+          <div class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[0.6875rem] font-medium text-muted-foreground select-none tabular-nums">
+            <span>名称 ({{ displayEntries.length }})</span>
             <span class="text-right">大小</span>
             <span class="text-right hidden sm:block">修改时间</span>
             <span class="text-right">操作</span>
@@ -1270,7 +1293,7 @@ onUnmounted(() => {
           <div
             v-for="item in displayEntries"
             :key="item.name"
-            class="group rounded-xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-sm transition-all overflow-hidden flex flex-col cursor-pointer"
+            class="group rounded-xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.985] transition-all overflow-hidden flex flex-col cursor-pointer"
             @click="handleEntryClick(item)"
           >
             <div class="aspect-[4/3] bg-muted/35 flex items-center justify-center relative overflow-hidden">
@@ -1285,12 +1308,13 @@ onUnmounted(() => {
 
               <div
                 v-if="!item.is_dir && canDownload"
-                class="absolute top-1.5 right-1.5 opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1"
+                class="absolute top-1.5 right-1.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1"
                 @click.stop
               >
                 <button
                   type="button"
-                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background cursor-pointer"
+                  aria-label="复制直链"
+                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer"
                   title="复制直链"
                   @click="copyDirectLinkForEntry(joinPath(currentPath, item.name))"
                 >
@@ -1298,7 +1322,8 @@ onUnmounted(() => {
                 </button>
                 <button
                   type="button"
-                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background cursor-pointer"
+                  aria-label="下载文件"
+                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer"
                   title="下载"
                   @click="downloadEntry(joinPath(currentPath, item.name))"
                 >

@@ -1436,14 +1436,17 @@ defineExpose({
 
               <!-- AI 回复 -->
               <template v-else>
-                <!-- 思考阶段 (无正文内容时)：不显示图标和文字，仅显示动态思考波纹 -->
+                <!-- 思考阶段 (无正文内容时)：动态思考波纹 + 轻量状态文案 -->
                 <div
                   v-if="!msg.content && isStreaming && index === messages.length - 1"
-                  class="flex items-center gap-1.5 py-3.5 px-1 select-none"
+                  class="flex items-center gap-2 py-3.5 px-1 select-none"
                 >
-                  <span class="inline-block size-2 rounded-full bg-primary animate-bounce" style="animation-duration: 0.85s; animation-delay: 0ms;" />
-                  <span class="inline-block size-2 rounded-full bg-primary/80 animate-bounce" style="animation-duration: 0.85s; animation-delay: 170ms;" />
-                  <span class="inline-block size-2 rounded-full bg-primary/55 animate-bounce" style="animation-duration: 0.85s; animation-delay: 340ms;" />
+                  <div class="flex items-center gap-1.5">
+                    <span class="inline-block size-2 rounded-full bg-primary animate-bounce" style="animation-duration: 0.85s; animation-delay: 0ms;" />
+                    <span class="inline-block size-2 rounded-full bg-primary/80 animate-bounce" style="animation-duration: 0.85s; animation-delay: 170ms;" />
+                    <span class="inline-block size-2 rounded-full bg-primary/55 animate-bounce" style="animation-duration: 0.85s; animation-delay: 340ms;" />
+                  </div>
+                  <span class="text-xs text-muted-foreground/80">正在思考中...</span>
                 </div>
 
                 <div v-else class="group flex flex-col items-start w-full">
@@ -1587,6 +1590,18 @@ defineExpose({
           </Tooltip>
         </div>
 
+        <!-- 悬浮回到底部按钮（向上翻阅长对话时浮现） -->
+        <button
+          v-if="showScrollBottomBtn && messages.length > 0"
+          type="button"
+          aria-label="滚动到最新消息"
+          class="absolute bottom-36 left-1/2 -translate-x-1/2 z-30 h-8 px-3 rounded-full bg-card/95 border border-border/80 shadow-lg backdrop-blur-md text-xs text-foreground/85 hover:text-foreground hover:border-primary/40 active:scale-95 inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          @click="scrollToBottomSmooth"
+        >
+          <ChevronDown class="size-3.5 text-primary" />
+          <span>回到底部</span>
+        </button>
+
         <!-- 3. 底部输入卡片 (默认多层柔和深阴影，底色与主页完全统一) -->
         <div
           class="sticky bottom-0 w-full max-w-4xl 2xl:max-w-5xl mx-auto px-4 pt-1 bg-gradient-to-t from-background via-background/90 to-transparent shrink-0"
@@ -1633,16 +1648,28 @@ defineExpose({
             </div>
 
             <!-- 输入文本框 (Grok 占位符 "畅所欲言") -->
-            <textarea
-              ref="textareaRef"
-              v-model="inputPrompt"
-              class="w-full px-1.5 py-1 text-xs sm:text-[0.8125rem] bg-transparent text-foreground outline-none resize-none min-h-[44px] max-h-48 leading-relaxed placeholder:text-muted-foreground/60 scrollbar-none"
-              placeholder="畅所欲言，或点击左下角 @ 引用我的笔记上下文"
-              rows="2"
-              :disabled="isStreaming"
-              @keydown="handleKeyDown"
-              @paste="handlePaste"
-            />
+            <div class="relative">
+              <textarea
+                ref="textareaRef"
+                v-model="inputPrompt"
+                class="w-full px-1.5 py-1 pr-7 text-xs sm:text-[0.8125rem] bg-transparent text-foreground outline-none resize-none min-h-[44px] max-h-48 leading-relaxed placeholder:text-muted-foreground/60 scrollbar-none"
+                placeholder="畅所欲言，或点击左下角 @ 引用我的笔记上下文"
+                rows="2"
+                :disabled="isStreaming"
+                @keydown="handleKeyDown"
+                @paste="handlePaste"
+              />
+              <button
+                v-if="inputPrompt.length > 40 && !isStreaming"
+                type="button"
+                aria-label="清空输入"
+                title="清空输入"
+                class="absolute right-1 top-1 size-5 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.16] text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+                @click="inputPrompt = ''; textareaRef?.focus()"
+              >
+                <X class="size-3" />
+              </button>
+            </div>
 
             <!-- 底部操作行 (左侧：+ 附件、@ 引用笔记；右侧：模型切换与 Grok 圆形发送钮) -->
             <div class="flex items-center justify-between pt-0.5">
@@ -1706,11 +1733,22 @@ defineExpose({
                   </PopoverTrigger>
                   <PopoverContent side="top" align="start" class="w-72 p-2 shadow-lg">
                     <div class="space-y-1.5">
-                      <Input
-                        v-model="notePickerQuery"
-                        placeholder="搜索我的笔记标题或正文..."
-                        class="h-7 text-xs w-full"
-                      />
+                      <div class="relative">
+                        <Input
+                          v-model="notePickerQuery"
+                          placeholder="搜索我的笔记标题或正文..."
+                          class="h-7 pr-6 text-xs w-full"
+                        />
+                        <button
+                          v-if="notePickerQuery"
+                          type="button"
+                          aria-label="清空搜索"
+                          class="absolute right-1.5 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                          @click="notePickerQuery = ''"
+                        >
+                          <X class="size-2.5" />
+                        </button>
+                      </div>
                       <ScrollArea class="h-44">
                         <div v-if="loadingRefNotes" class="py-10 text-center text-xs text-muted-foreground">
                           正在加载笔记...
@@ -1752,9 +1790,15 @@ defineExpose({
                 </Popover>
               </div>
 
-              <!-- 右侧操作区：快捷键提示 + 模型选择 + 圆形发送钮 -->
+              <!-- 右侧操作区：字数/快捷键提示 + 模型选择 + 圆形发送钮 -->
               <div class="flex items-center gap-2">
-                <span class="hidden lg:inline text-[10px] text-muted-foreground/55 select-none">
+                <span
+                  v-if="inputPrompt.length > 100"
+                  class="text-[10px] font-mono tabular-nums text-muted-foreground/70 select-none"
+                >
+                  {{ inputPrompt.length }} 字
+                </span>
+                <span v-else class="hidden lg:inline text-[10px] text-muted-foreground/55 select-none">
                   Enter 发送 · Shift+Enter 换行
                 </span>
                 <!-- 模型选择 Popover (与左上角助手一致的通透样式，无底色包裹) -->
@@ -1771,9 +1815,22 @@ defineExpose({
 
                   <PopoverContent side="top" align="end" class="w-64 p-2 shadow-lg">
                     <div class="space-y-1.5">
-                      <Input
-                        v-model="modelSearchQuery"
-                        placeholder="搜索模型..."
+                      <div class="relative">
+                        <Input
+                          v-model="modelSearchQuery"
+                          placeholder="搜索模型..."
+                          class="h-7 pr-6 text-xs w-full"
+                        />
+                        <button
+                          v-if="modelSearchQuery"
+                          type="button"
+                          aria-label="清空搜索"
+                          class="absolute right-1.5 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                          @click="modelSearchQuery = ''"
+                        >
+                          <X class="size-2.5" />
+                        </button>
+                      </div>
                         class="h-7 text-xs w-full"
                       />
                       <ScrollArea class="h-40">

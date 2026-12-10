@@ -510,6 +510,24 @@ function onPaste(e: ClipboardEvent) {
   }
 }
 
+const previewZoomed = ref(false);
+const copiedItemKey = ref('');
+let copiedItemTimer: ReturnType<typeof setTimeout> | null = null;
+
+function copyFormatWithFlash(item: ImgbedItem, fmt: 'url' | 'markdown' | 'html' | 'bbcode') {
+  copyFormat(item, fmt);
+  copiedItemKey.value = `${item.id}:${fmt}`;
+  if (copiedItemTimer) clearTimeout(copiedItemTimer);
+  copiedItemTimer = setTimeout(() => { copiedItemKey.value = ''; }, 1400);
+}
+
+function formatImgSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 const previewIndex = computed(() => {
   if (!previewItem.value) return -1;
   return items.value.findIndex((x) => x.id === previewItem.value?.id);
@@ -519,6 +537,7 @@ function stepPreview(delta: number) {
   if (!previewItem.value || items.value.length <= 1) return;
   const idx = previewIndex.value;
   if (idx < 0) return;
+  previewZoomed.value = false;
   const nextIdx = (idx + delta + items.value.length) % items.value.length;
   previewItem.value = items.value[nextIdx];
 }
@@ -768,6 +787,7 @@ onUnmounted(() => {
   window.removeEventListener('paste', onPaste);
   window.removeEventListener('keydown', onKeydown);
   if (searchTimer) clearTimeout(searchTimer);
+  if (copiedItemTimer) clearTimeout(copiedItemTimer);
 });
 </script>
 
@@ -810,7 +830,7 @@ onUnmounted(() => {
       :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
       <div class="flex items-center gap-1.5 min-w-0 shrink-0">
-        <span class="text-xs font-semibold text-foreground whitespace-nowrap">已选 {{ selectedCount }}</span>
+        <span class="text-xs font-semibold text-foreground whitespace-nowrap tabular-nums">已选 {{ selectedCount }}</span>
         <Button
           size="sm"
           variant="ghost"
@@ -998,7 +1018,7 @@ onUnmounted(() => {
         <div
           v-for="(item, idx) in items"
           :key="item.id"
-          class="group rounded-xl border bg-card overflow-hidden flex flex-col transition-all hover:shadow-md min-w-0"
+          class="group rounded-xl border bg-card overflow-hidden flex flex-col transition-all hover:shadow-md hover:-translate-y-0.5 min-w-0"
           :class="
             selectedIds.has(item.id)
               ? 'border-primary ring-2 ring-primary/30'
@@ -1085,19 +1105,20 @@ onUnmounted(() => {
                 variant="secondary"
                 aria-label="复制直链"
                 class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 active:scale-95 transition-all cursor-pointer gap-1"
-                @click="copyFormat(item, 'url')"
+                @click="copyFormatWithFlash(item, 'url')"
               >
-                <Copy class="h-3 w-3 shrink-0" />
-                <span class="truncate">链接</span>
+                <Check v-if="copiedItemKey === `${item.id}:url`" class="h-3 w-3 shrink-0 text-emerald-500" />
+                <Copy v-else class="h-3 w-3 shrink-0" />
+                <span class="truncate">{{ copiedItemKey === `${item.id}:url` ? '已复制' : '链接' }}</span>
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 aria-label="复制 Markdown"
                 class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 active:scale-95 transition-all cursor-pointer"
-                @click="copyFormat(item, 'markdown')"
+                @click="copyFormatWithFlash(item, 'markdown')"
               >
-                MD
+                {{ copiedItemKey === `${item.id}:markdown` ? '已复制' : 'MD' }}
               </Button>
               <Button
                 size="sm"
@@ -1117,7 +1138,7 @@ onUnmounted(() => {
     </div>
 
     <!-- 媒体预览、分类调整与统一容灾链接弹窗（上传成功后自动弹出） -->
-    <Dialog :open="!!previewItem" @update:open="(v) => { if (!v) previewItem = null; }">
+    <Dialog :open="!!previewItem" @update:open="(v) => { if (!v) { previewItem = null; previewZoomed = false; } }">
       <DialogContent class="sm:max-w-[43.75rem] overflow-hidden">
         <DialogHeader>
           <DialogTitle class="flex items-center justify-between gap-2 pr-7 text-sm">
@@ -1128,7 +1149,7 @@ onUnmounted(() => {
                 variant="ghost"
                 aria-label="上一张"
                 title="上一张 (←)"
-                class="size-6 rounded-md cursor-pointer"
+                class="size-6 rounded-md active:scale-95 transition-all cursor-pointer"
                 @click="stepPreview(-1)"
               >
                 <ChevronLeft class="size-3.5" />
@@ -1141,7 +1162,7 @@ onUnmounted(() => {
                 variant="ghost"
                 aria-label="下一张"
                 title="下一张 (→)"
-                class="size-6 rounded-md cursor-pointer"
+                class="size-6 rounded-md active:scale-95 transition-all cursor-pointer"
                 @click="stepPreview(1)"
               >
                 <ChevronRight class="size-3.5" />
@@ -1151,7 +1172,7 @@ onUnmounted(() => {
           <DialogDescription class="sr-only">预览图片、修改分类或复制本站容灾链接</DialogDescription>
         </DialogHeader>
         <div v-if="previewItem" class="space-y-3 min-w-0">
-          <div class="max-h-[52vh] overflow-auto rounded-lg bg-muted/40 border border-border flex items-center justify-center p-2">
+          <div class="relative max-h-[52vh] overflow-auto rounded-lg bg-muted/40 border border-border flex items-center justify-center p-2">
             <video
               v-if="isVideo(previewItem)"
               :src="getMediaSrc(previewItem)"
@@ -1163,9 +1184,26 @@ onUnmounted(() => {
               v-else
               :src="getMediaSrc(previewItem)"
               :alt="previewItem.filename"
-              class="max-h-[48vh] max-w-full object-contain rounded"
+              class="rounded transition-all"
+              :class="previewZoomed ? 'max-w-none cursor-zoom-out' : 'max-h-[48vh] max-w-full object-contain cursor-zoom-in'"
+              :title="previewZoomed ? '点击还原适应窗口' : '点击放大原图'"
+              @click="previewZoomed = !previewZoomed"
               @error="onMediaError(previewItem)"
             />
+            <span
+              v-if="!isVideo(previewItem)"
+              class="pointer-events-none absolute bottom-2 right-2 px-2 py-0.5 rounded-full bg-black/55 text-[10px] text-white/90 backdrop-blur-xs"
+            >
+              {{ previewZoomed ? '已放大 · 点击还原' : '点击图片放大' }}
+            </span>
+          </div>
+
+          <div
+            v-if="previewItem.size || previewItem.created_at"
+            class="flex items-center justify-between gap-2 text-[11px] text-muted-foreground tabular-nums px-0.5"
+          >
+            <span>{{ formatImgSize(previewItem.size) || '未知大小' }}</span>
+            <span v-if="previewItem.created_at">上传于 {{ String(previewItem.created_at).slice(0, 16) }}</span>
           </div>
 
           <!-- 本站统一容灾跳转地址展示 -->
@@ -1173,16 +1211,18 @@ onUnmounted(() => {
             <span class="text-[0.6875rem] font-mono text-foreground/85 truncate flex-1 min-w-0" :title="getCopyUrl(previewItem)">
               {{ getCopyUrl(previewItem) }}
             </span>
-            <Button size="sm" class="h-7 px-2.5 text-xs shrink-0 cursor-pointer gap-1" @click="copyFormat(previewItem, 'url')">
-              <Copy class="h-3 w-3" /> 复制链接
+            <Button size="sm" class="h-7 px-2.5 text-xs shrink-0 active:scale-95 transition-all cursor-pointer gap-1" @click="copyFormatWithFlash(previewItem, 'url')">
+              <Check v-if="copiedItemKey === `${previewItem.id}:url`" class="h-3 w-3" />
+              <Copy v-else class="h-3 w-3" />
+              <span>{{ copiedItemKey === `${previewItem.id}:url` ? '已复制' : '复制链接' }}</span>
             </Button>
           </div>
 
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5 flex-wrap">
-              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'markdown')">Markdown</Button>
-              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'html')">HTML</Button>
-              <Button size="sm" variant="outline" class="h-8 text-xs cursor-pointer" @click="copyFormat(previewItem, 'bbcode')">BBCode</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="copyFormatWithFlash(previewItem, 'markdown')">Markdown</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="copyFormatWithFlash(previewItem, 'html')">HTML</Button>
+              <Button size="sm" variant="outline" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="copyFormatWithFlash(previewItem, 'bbcode')">BBCode</Button>
             </div>
 
             <div class="flex items-center gap-2">

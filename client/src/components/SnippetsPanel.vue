@@ -600,6 +600,20 @@ async function resetNextermToken() {
   }
 }
 
+function countTemplateVars(content: string): number {
+  return extractParams(content || '').length;
+}
+
+function resetActiveParams() {
+  for (const k of Object.keys(varValues)) {
+    delete varValues[k];
+  }
+  for (const p of activeParams.value) {
+    varValues[p.key] = p.defaultVal || '';
+  }
+  toast.success('已重置参数为默认值');
+}
+
 function setCategoryFilter(cat: SnippetCategoryFilter) {
   showTrashDialog.value = false;
   categoryFilter.value = cat;
@@ -789,7 +803,7 @@ onMounted(() => {
           <pre class="flex-1 text-[0.71875rem] font-mono text-muted-foreground bg-muted/50 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
 
           <!-- 极简底栏元信息（无堆叠彩色徽章噪音） -->
-          <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/80 min-w-0">
+          <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/80 min-w-0 tabular-nums">
             <div class="flex items-center gap-1.5 min-w-0 truncate">
               <span class="font-mono shrink-0">{{ item.language }}</span>
               <span v-if="item.description" class="truncate opacity-80">· {{ item.description }}</span>
@@ -797,12 +811,20 @@ onMounted(() => {
                 <span v-for="tag in item.tags.slice(0, 2)" :key="tag" class="truncate opacity-80">#{{ tag }}</span>
               </template>
             </div>
-            <span
-              v-if="item.nexterm_effective_kind"
-              class="text-[0.625rem] text-emerald-600 dark:text-emerald-400 shrink-0"
-            >
-              Nexterm
-            </span>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span
+                v-if="countTemplateVars(item.content) > 0"
+                class="text-[0.625rem] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium"
+              >
+                {{ countTemplateVars(item.content) }} 参数
+              </span>
+              <span
+                v-if="item.nexterm_effective_kind"
+                class="text-[0.625rem] text-emerald-600 dark:text-emerald-400"
+              >
+                Nexterm
+              </span>
+            </div>
           </div>
         </article>
       </div>
@@ -841,9 +863,18 @@ onMounted(() => {
 
           <!-- 参数填空（仅含 {{变量}} 时展示） -->
           <div v-if="activeParams.length > 0" class="rounded-lg border border-border/70 bg-muted/30 p-3 space-y-2.5">
-            <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
-              <Sliders class="size-3.5 text-primary" />
-              <span>参数填空</span>
+            <div class="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
+              <span class="inline-flex items-center gap-1.5">
+                <Sliders class="size-3.5 text-primary" />
+                <span>参数填空</span>
+              </span>
+              <button
+                type="button"
+                class="text-[11px] font-normal text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                @click="resetActiveParams"
+              >
+                重置参数
+              </button>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div v-for="p in activeParams" :key="p.key" class="space-y-1">
@@ -865,7 +896,8 @@ onMounted(() => {
             <Button
               size="icon"
               variant="ghost"
-              class="size-8 cursor-pointer"
+              :aria-label="activeSnippet.is_pinned ? '取消置顶' : '置顶片段'"
+              class="size-8 active:scale-95 transition-all cursor-pointer"
               :title="activeSnippet.is_pinned ? '取消置顶' : '置顶'"
               @click="togglePin(activeSnippet)"
             >
@@ -874,7 +906,8 @@ onMounted(() => {
             <Button
               size="icon"
               variant="ghost"
-              class="size-8 cursor-pointer text-muted-foreground hover:text-foreground"
+              aria-label="编辑片段"
+              class="size-8 active:scale-95 transition-all cursor-pointer text-muted-foreground hover:text-foreground"
               title="编辑"
               @click="showDetailDialog = false; openEdit(activeSnippet)"
             >
@@ -883,7 +916,8 @@ onMounted(() => {
             <Button
               size="icon"
               variant="ghost"
-              class="size-8 cursor-pointer text-muted-foreground hover:text-destructive"
+              aria-label="移入回收站"
+              class="size-8 active:scale-95 transition-all cursor-pointer text-muted-foreground hover:text-destructive"
               title="移入回收站"
               @click="handleDelete(activeSnippet)"
             >
@@ -896,19 +930,19 @@ onMounted(() => {
               v-if="activeParams.length > 0"
               size="sm"
               variant="outline"
-              class="h-8 text-xs cursor-pointer"
+              class="h-8 text-xs active:scale-95 transition-all cursor-pointer"
               @click="copyText(activeSnippet.content, '原模板', 'raw')"
             >
               复制模板
             </Button>
             <Button
               size="sm"
-              class="h-8 text-xs gap-1.5 cursor-pointer"
+              class="h-8 text-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
               @click="copyText(renderedActiveContent, '内容', 'rendered')"
             >
               <Check v-if="copiedId === 'rendered'" class="size-3.5" />
               <Copy v-else class="size-3.5" />
-              <span>一键复制</span>
+              <span>{{ copiedId === 'rendered' ? '已复制' : '一键复制' }}</span>
             </Button>
           </div>
         </DialogFooter>
@@ -917,7 +951,11 @@ onMounted(() => {
 
     <!-- 新建 / 编辑片段弹窗（清爽直观 + 内置 AI 脚本助手） -->
     <Dialog :open="showEditor" @update:open="showEditor = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent
+        class="w-[calc(100%-2rem)] max-w-2xl max-h-[90vh] flex flex-col"
+        @keydown.ctrl.enter.prevent="handleSaveSnippet"
+        @keydown.meta.enter.prevent="handleSaveSnippet"
+      >
         <DialogHeader class="shrink-0">
           <DialogTitle class="text-sm">{{ editingId ? '编辑片段 / 脚本' : '新建片段 / 脚本' }}</DialogTitle>
           <DialogDescription class="sr-only">编辑片段标题、分类与脚本内容</DialogDescription>

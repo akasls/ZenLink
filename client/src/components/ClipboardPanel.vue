@@ -1340,9 +1340,24 @@ defineExpose({
     <Dialog :open="showEditorDialog" @update:open="showEditorDialog = $event">
       <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[48.75rem] p-0 gap-0 overflow-hidden">
         <DialogHeader class="px-5 pt-4 pb-3 border-b border-border/60">
-          <DialogTitle class="text-sm font-semibold">
-            {{ editingItemId ? '编辑闪传' : '添加闪传' }}
-          </DialogTitle>
+          <div class="flex items-center justify-between gap-2 pr-7">
+            <DialogTitle class="text-sm font-semibold">
+              {{ editingItemId ? '编辑闪传' : '添加闪传' }}
+            </DialogTitle>
+            <div class="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+              <span v-if="draftContent.length > 0">
+                {{ draftContent.split(/\r?\n/).length }} 行 · {{ draftContent.length }} 字
+              </span>
+              <button
+                v-if="draftContent.length > 0"
+                type="button"
+                class="text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                @click="draftContent = ''"
+              >
+                清空
+              </button>
+            </div>
+          </div>
           <DialogDescription class="sr-only">输入 Markdown 文本、粘贴截图或添加文件</DialogDescription>
         </DialogHeader>
 
@@ -1392,7 +1407,8 @@ defineExpose({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                    aria-label="上传图片或文件"
+                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer shrink-0"
                     :disabled="uploadingAsset"
                     @click="fileInputRef?.click()"
                   >
@@ -1410,7 +1426,8 @@ defineExpose({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-primary cursor-pointer shrink-0"
+                    aria-label="AI 智能整理"
+                    class="size-8 rounded-lg text-muted-foreground hover:text-primary active:scale-95 transition-all cursor-pointer shrink-0"
                     :disabled="organizing || !draftContent.trim()"
                     @click="handleAiOrganize"
                   >

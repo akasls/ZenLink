@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, ArrowLeft, X, Copy, Check } from 'lucide-vue-next';
+import { Search, Plus, Trash2, Recycle, RotateCcw, ArrowLeft, X, Copy, Check, Download, ListChecks } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -14,6 +14,54 @@ const titleInputRef = ref<HTMLInputElement | null>(null);
 const contentTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const copiedMemo = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+const currentMemoLineCount = computed(() => {
+  const c = currentMemo.value?.content || '';
+  if (!c) return 0;
+  return c.split(/\r?\n/).length;
+});
+
+function getMemoSnippet(content: string): string {
+  const firstLine = (content || '').split(/\r?\n/).map((s) => s.trim()).find(Boolean) || '';
+  return firstLine.slice(0, 48);
+}
+
+function handleExportMemo() {
+  if (!currentMemo.value) return;
+  const title = (currentMemo.value.title || '备忘录').trim();
+  const body = `# ${title}\n\n${currentMemo.value.content || ''}`;
+  const blob = new Blob([body], { type: 'text/markdown;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${title.replace(/[\\/:*?"<>|]/g, '_')}.md`;
+  a.click();
+  URL.revokeObjectURL(url);
+  toast.success('已导出备忘录 (.md)');
+}
+
+function insertChecklistItem() {
+  if (!currentMemo.value) return;
+  const cur = currentMemo.value.content || '';
+  const prefix = cur && !cur.endsWith('\n') ? '\n- [ ] ' : '- [ ] ';
+  memoStore.updateMemo(currentMemo.value.id, { content: cur + prefix });
+  nextTick(() => {
+    const el = contentTextareaRef.value;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    }
+  });
+}
+
+function handleSearchNavigate(delta: number) {
+  const list = filteredMemos.value;
+  if (list.length === 0) return;
+  const idx = list.findIndex((m) => m.id === currentMemo.value?.id);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+  trashOpen.value = false;
+  memoStore.selectMemo(list[nextIdx].id);
+}
 
 async function handleCopyMemo() {
   if (!currentMemo.value) return;
@@ -167,6 +215,8 @@ defineExpose({
             aria-label="搜索备忘录"
             class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
             @keydown.esc.stop="searchQuery ? (searchQuery = '') : ($event.target as HTMLInputElement).blur()"
+            @keydown.down.prevent="handleSearchNavigate(1)"
+            @keydown.up.prevent="handleSearchNavigate(-1)"
           />
           <button
             v-if="searchQuery"
@@ -220,8 +270,15 @@ defineExpose({
             </button>
           </div>
           <div
-            class="text-[11px] tabular-nums mt-0.5 truncate"
-            :class="currentMemo?.id === m.id ? 'opacity-80' : 'text-muted-foreground/80'"
+            v-if="getMemoSnippet(m.content)"
+            class="text-[11px] mt-0.5 truncate"
+            :class="currentMemo?.id === m.id ? 'opacity-85' : 'text-muted-foreground'"
+          >
+            {{ getMemoSnippet(m.content) }}
+          </div>
+          <div
+            class="text-[10px] tabular-nums mt-0.5 truncate"
+            :class="currentMemo?.id === m.id ? 'opacity-70' : 'text-muted-foreground/70'"
           >
             {{ formatListDate(m.updatedAt) }}
           </div>
@@ -356,12 +413,33 @@ defineExpose({
             <span class="truncate sm:hidden">编辑于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
             <span class="hidden sm:inline truncate">最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
           </div>
-          <div class="flex items-center gap-2.5 shrink-0">
-            <span>共 {{ currentMemo.content.length }} 字</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span>{{ currentMemoLineCount }} 行 · {{ currentMemo.content.length }} 字</span>
             <button
               type="button"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
+              title="插入待办清单项"
+              aria-label="插入待办清单项"
+              @click="insertChecklistItem"
+            >
+              <ListChecks class="size-3" />
+              <span class="hidden sm:inline">清单</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
+              title="导出为 Markdown 文件"
+              aria-label="导出备忘录"
+              @click="handleExportMemo"
+            >
+              <Download class="size-3" />
+              <span class="hidden sm:inline">导出</span>
+            </button>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
               title="复制当前备忘录"
+              aria-label="复制当前备忘录"
               @click="handleCopyMemo"
             >
               <Check v-if="copiedMemo" class="size-3 text-emerald-500" />

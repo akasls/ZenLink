@@ -1808,11 +1808,11 @@ onMounted(() => {
 
           <!-- 死链巡检与状态筛选栏 -->
           <div class="flex items-center justify-between gap-2 flex-wrap rounded-lg border border-border/70 bg-muted/20 px-2.5 py-1.5 text-xs">
-            <div class="flex items-center gap-1 flex-wrap">
+            <div class="flex items-center gap-1 flex-wrap tabular-nums">
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'all' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] active:scale-95 transition-all cursor-pointer"
                 @click="bookmarkStatusFilter = 'all'"
               >
                 全部 ({{ bookmarks.length }})
@@ -1820,7 +1820,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'offline' ? 'destructive' : 'ghost'"
-                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] active:scale-95 transition-all cursor-pointer"
                 @click="bookmarkStatusFilter = 'offline'"
               >
                 仅看失效 ({{ offlineBookmarkCount }})
@@ -1828,7 +1828,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'online' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] active:scale-95 transition-all cursor-pointer"
                 @click="bookmarkStatusFilter = 'online'"
               >
                 正常
@@ -1836,11 +1836,19 @@ onMounted(() => {
               <Button
                 size="sm"
                 :variant="bookmarkStatusFilter === 'unknown' ? 'default' : 'ghost'"
-                class="h-6 px-2 text-[0.6875rem] cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] active:scale-95 transition-all cursor-pointer"
                 @click="bookmarkStatusFilter = 'unknown'"
               >
                 未检测
               </Button>
+              <button
+                v-if="bookmarkFilter.trim() || bookmarkCategoryFilter !== 0 || bookmarkStatusFilter !== 'all'"
+                type="button"
+                class="h-6 px-2 text-[0.6875rem] text-primary hover:underline cursor-pointer"
+                @click="bookmarkFilter = ''; bookmarkCategoryFilter = 0; bookmarkStatusFilter = 'all'"
+              >
+                重置筛选
+              </button>
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
@@ -1866,7 +1874,7 @@ onMounted(() => {
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-2 text-[0.6875rem] gap-1 cursor-pointer"
+                class="h-6 px-2 text-[0.6875rem] gap-1 active:scale-95 transition-all cursor-pointer"
                 :disabled="checkingAllLinks"
                 @click="handleCheckAllBookmarks"
               >

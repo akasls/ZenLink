@@ -302,6 +302,55 @@ const pushingId = ref<string | null>(null);
 const showDialog = ref(false);
 const editingId = ref<string | null>(null);
 const saving = ref(false);
+const quickAddTitle = ref('');
+const quickAdding = ref(false);
+
+const DUE_QUICK_PRESETS = [
+  { label: '今天 18:00', offsetDays: 0, hour: 18 },
+  { label: '明天 09:00', offsetDays: 1, hour: 9 },
+  { label: '3 天后', offsetDays: 3, hour: 9 },
+  { label: '7 天后', offsetDays: 7, hour: 9 },
+] as const;
+
+function applyDueQuickPreset(offsetDays: number, hour: number) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  d.setHours(hour, 0, 0, 0);
+  form.dueLocal = toLocalDatetimeInput(d.toISOString());
+}
+
+async function handleQuickAdd() {
+  const title = quickAddTitle.value.trim();
+  if (!title || quickAdding.value) return;
+  quickAdding.value = true;
+  try {
+    let dueIso: string | null = null;
+    if (selectedCalDateKey.value) {
+      const dt = new Date(`${selectedCalDateKey.value}T09:00:00`);
+      if (!Number.isNaN(dt.getTime())) dueIso = dt.toISOString();
+    }
+    await remindersApi.create({
+      type: 'todo',
+      title,
+      notes: '',
+      priority: 'medium',
+      due_at: dueIso,
+      advance_days: 0,
+      billing_cycle: 'once',
+      price: null,
+      currency: 'CNY',
+      auto_renew: false,
+      notify_channels: [],
+    });
+    quickAddTitle.value = '';
+    toast.success('已快速添加待办');
+    await loadReminders();
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '快速添加失败');
+  } finally {
+    quickAdding.value = false;
+  }
+}
 
 const showIcsDialog = ref(false);
 const icsLoading = ref(false);
@@ -1001,6 +1050,32 @@ onMounted(loadReminders);
         </template>
       </section>
 
+      <!-- 快速添加待办行（无需弹窗，回车秒建） -->
+      <form
+        v-if="activeFilter !== 'completed' && activeFilter !== 'subscription'"
+        class="flex items-center gap-2 rounded-xl border border-border/70 bg-card/85 px-3 py-1.5 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition-all"
+        @submit.prevent="handleQuickAdd"
+      >
+        <input
+          v-model="quickAddTitle"
+          type="text"
+          :placeholder="selectedCalDateKey ? `快速添加 ${selectedCalDateKey} 的待办，回车确认...` : '快速添加待办事项，回车确认...'"
+          aria-label="快速添加待办事项"
+          :disabled="quickAdding"
+          class="flex-1 min-w-0 h-7 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/65 outline-none"
+        />
+        <Button
+          v-if="quickAddTitle.trim()"
+          type="submit"
+          size="xs"
+          class="h-6 px-2.5 text-[11px] rounded-full cursor-pointer shrink-0"
+          :disabled="quickAdding"
+        >
+          <Loader2 v-if="quickAdding" class="size-3 animate-spin" />
+          <span v-else>添加</span>
+        </Button>
+      </form>
+
       <!-- 列表 -->
       <div v-if="loading && !reminders.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
         <Loader2 class="h-6 w-6 animate-spin mb-2" />
@@ -1036,14 +1111,15 @@ onMounted(loadReminders);
         <div
           v-for="item in visibleReminders"
           :key="item.id"
-          class="rounded-xl border border-border/80 bg-card px-3.5 py-3 flex items-start sm:items-center justify-between gap-3 transition-colors hover:border-foreground/25"
+          class="rounded-xl border border-border/80 bg-card px-3.5 py-3 flex items-start sm:items-center justify-between gap-3 transition-all hover:border-foreground/25 hover:shadow-xs"
           :class="{ 'opacity-60': item.status === 'completed' }"
         >
           <div class="flex items-start gap-3 min-w-0 flex-1">
             <button
               type="button"
-              class="mt-0.5 text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+              class="mt-0.5 text-muted-foreground hover:text-foreground active:scale-90 transition-all cursor-pointer shrink-0"
               :title="item.status === 'completed' ? '标记为未完成' : '标记为已完成'"
+              :aria-label="item.status === 'completed' ? '标记为未完成' : '标记为已完成'"
               @click="toggleComplete(item)"
             >
               <CheckCircle2 v-if="item.status === 'completed'" class="h-4.5 w-4.5 text-primary" />
@@ -1208,6 +1284,19 @@ onMounted(loadReminders);
               <label class="text-xs font-medium text-foreground/80">提前几天推送通知</label>
               <Input v-model.number="form.advance_days" type="number" min="0" max="365" placeholder="0" class="h-9 text-xs font-mono" />
             </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] text-muted-foreground">快捷时间：</span>
+            <button
+              v-for="preset in DUE_QUICK_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-[11px] text-foreground/85 transition-all cursor-pointer"
+              @click="applyDueQuickPreset(preset.offsetDays, preset.hour)"
+            >
+              {{ preset.label }}
+            </button>
           </div>
 
           <!-- 订阅专属字段 -->
