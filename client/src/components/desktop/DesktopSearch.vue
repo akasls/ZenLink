@@ -86,7 +86,11 @@ const selectedEngine = computed<SearchEngineItem>(() => findEngine(selectedEngin
 watch(
   () => siteStore.defaultEngine,
   (next) => {
-    if (next && searchEngines.value.some((e) => e.id === next)) {
+    let hasUserChoice = false;
+    try {
+      hasUserChoice = Boolean(localStorage.getItem(ENGINE_ACTIVE_KEY));
+    } catch {}
+    if (!hasUserChoice && next && searchEngines.value.some((e) => e.id === next)) {
       selectedEngineId.value = next;
     }
   }
@@ -171,17 +175,29 @@ function handleKeydown(e: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
+function attachMenuListeners() {
   document.addEventListener('click', handleDocClick);
+  window.addEventListener('scroll', closeEngineMenu, { capture: true, passive: true });
+}
+
+function detachMenuListeners() {
+  document.removeEventListener('click', handleDocClick);
+  window.removeEventListener('scroll', closeEngineMenu, true);
+}
+
+watch(engineMenuOpen, (open) => {
+  if (open) attachMenuListeners();
+  else detachMenuListeners();
+});
+
+onMounted(() => {
   window.addEventListener('keydown', handleKeydown);
-  window.addEventListener('scroll', closeEngineMenu, true);
   window.addEventListener('resize', handleViewportResize, { passive: true });
 });
 
 onUnmounted(() => {
-  document.removeEventListener('click', handleDocClick);
+  detachMenuListeners();
   window.removeEventListener('keydown', handleKeydown);
-  window.removeEventListener('scroll', closeEngineMenu, true);
   window.removeEventListener('resize', handleViewportResize);
 });
 

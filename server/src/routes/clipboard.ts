@@ -539,6 +539,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
         closeSseClient(sseClient);
       }
     }, 25_000);
+    pingTimer.unref();
 
     request.raw.on('close', () => {
       clearInterval(pingTimer);
@@ -611,9 +612,14 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     return { items };
   });
 
-  // 1.5 回收站列表
-  fastify.get('/api/clipboard/trash', { preHandler: [requireAuth] }, async () => {
+  // 1.5 回收站列表（版本化 ETag 304 协商缓存）
+  fastify.get('/api/clipboard/trash', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredClipboardItems();
+    const etag = buildWeakEtag('clipboard', 'trash');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const rows = dbHelper.all(
       'SELECT * FROM clipboard_items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC'
     );

@@ -120,11 +120,22 @@ function convertToCny(amount: number, currency: string, rateMap: Record<string, 
   return amount * rate;
 }
 
+let cachedFxVersion = -1;
+let cachedFxResult: {
+  rates: Record<string, number>;
+  overrides: Record<string, number>;
+  updatedAt: string | null;
+} | null = null;
+
 function getEffectiveFxRates(): {
   rates: Record<string, number>;
   overrides: Record<string, number>;
   updatedAt: string | null;
 } {
+  const settingsVer = getCacheVersion('settings');
+  if (cachedFxResult && cachedFxVersion === settingsVer) {
+    return cachedFxResult;
+  }
   const rows = dbHelper.all(
     "SELECT key, value FROM system_settings WHERE key IN ('reminder_fx_rates', 'reminder_fx_updated_at')"
   ) as Array<{ key: string; value: string }>;
@@ -147,11 +158,13 @@ function getEffectiveFxRates(): {
     } catch {}
   }
 
-  return {
+  cachedFxResult = {
     rates: { ...CURRENCY_TO_CNY_RATE, ...overrides, CNY: 1 },
     overrides,
     updatedAt: map.reminder_fx_updated_at || null,
   };
+  cachedFxVersion = settingsVer;
+  return cachedFxResult;
 }
 
 const createReminderSchema = z.object({

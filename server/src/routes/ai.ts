@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildWeakEtag } from '../utils/cache.js';
-import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
+import { isSafeUrl, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import {
   hasExplicitReminderIntent,
   parseReminderFromNaturalText,
@@ -444,7 +444,8 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       }
     }
     if (reasoning_mode !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['reasoning_mode', String(Boolean(reasoning_mode))]);
+      const enabled = reasoning_mode === true || reasoning_mode === 'true' || reasoning_mode === '1';
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['reasoning_mode', String(enabled)]);
     }
 
     saveDatabase();
@@ -494,7 +495,8 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         return reply.status(res.status).send({ error: `接口响应异常 (${res.status}): ${txt.slice(0, 150)}` });
       }
 
-      const data: any = await res.json();
+      const buf = await getBoundedResponseBuffer(res, 2 * 1024 * 1024);
+      const data: any = JSON.parse(buf.toString('utf8'));
       let models: string[] = [];
       if (Array.isArray(data.data)) {
         models = data.data.map((m: any) => m.id).filter(Boolean);
@@ -718,7 +720,8 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           }, 0);
 
           if (res.ok) {
-            const data: any = await res.json();
+            const buf = await getBoundedResponseBuffer(res, 2 * 1024 * 1024);
+      const data: any = JSON.parse(buf.toString('utf8'));
             let title = data.choices?.[0]?.message?.content?.trim() || '';
             title = title.replace(/^["'《「『【]+|["'》」』】]+$/g, '').trim();
             if (title.length > 20) title = title.slice(0, 20);

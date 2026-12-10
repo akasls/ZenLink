@@ -47,8 +47,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   // ==================== 笔记分类 (兼容旧数据) ====================
 
-  // 获取所有笔记分类
-  fastify.get('/api/note-categories', { preHandler: [authenticate] }, async () => {
+  // 获取所有笔记分类（版本化 ETag 304）
+  fastify.get('/api/note-categories', { preHandler: [authenticate] }, async (request, reply) => {
+    const etag = buildWeakEtag('notes', 'note-categories');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const categories = dbHelper.all('SELECT * FROM note_categories ORDER BY sort_order ASC, id ASC');
     return { categories };
   });
@@ -123,23 +128,30 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { category };
   });
 
-  // 删除笔记分类
+  // 删除笔记分类（事务原子化）
   fastify.delete('/api/note-categories/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的分类 ID' });
     }
-    dbHelper.run('UPDATE notes SET category_id = NULL WHERE category_id = ?', [numId]);
-    dbHelper.run('DELETE FROM note_categories WHERE id = ?', [numId]);
+    dbHelper.transaction(() => {
+      dbHelper.run('UPDATE notes SET category_id = NULL WHERE category_id = ?', [numId]);
+      dbHelper.run('DELETE FROM note_categories WHERE id = ?', [numId]);
+    });
     saveDatabase();
     return { success: true };
   });
 
   // ==================== 笔记标签与笔记 ====================
 
-  // 获取所有使用中的笔记标签及其文章数量
-  fastify.get('/api/notes/tags', { preHandler: [authenticate] }, async () => {
+  // 获取所有使用中的笔记标签及其文章数量（版本化 ETag 304）
+  fastify.get('/api/notes/tags', { preHandler: [authenticate] }, async (request, reply) => {
+    const etag = buildWeakEtag('notes', 'note-tags');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const rows = dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND tags IS NOT NULL AND tags != "" AND tags != "[]"');
     const tagCountMap = new Map<string, number>();
     for (const row of rows) {
@@ -200,8 +212,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       params.push(tag.trim());
     }
     if (search && search.trim()) {
-      conditions.push('(title LIKE ? OR content LIKE ? OR tags LIKE ?)');
-      params.push(`%${search.trim()}%`, `%${search.trim()}%`, `%${search.trim()}%`);
+      const escaped = search.trim().replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+      const pat = `%${escaped}%`;
+      conditions.push("(title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR tags LIKE ? ESCAPE '\\')");
+      params.push(pat, pat, pat);
     }
 
     if (conditions.length) {
@@ -305,9 +319,11 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
-    dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
-    const res = dbHelper.run('DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    const res = dbHelper.transaction(() => {
+      dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+      dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
+      return dbHelper.run('DELETE FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    });
     if (res.changes === 0) return reply.status(404).send({ error: '回收站中未找到该笔记' });
     saveDatabase();
     return { success: true };

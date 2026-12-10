@@ -102,7 +102,15 @@ function timingSafeTokenEqual(provided: string, expected: string): boolean {
   return crypto.timingSafeEqual(a, b);
 }
 
-function purgeExpiredSnippetTrash(): number {
+let lastSnippetTrashPurgeMs = 0;
+const SNIPPET_TRASH_PURGE_THROTTLE_MS = 5 * 60 * 1000;
+
+function purgeExpiredSnippetTrash(force = false): number {
+  const now = Date.now();
+  if (!force && process.env.NODE_ENV !== 'test' && now - lastSnippetTrashPurgeMs < SNIPPET_TRASH_PURGE_THROTTLE_MS) {
+    return 0;
+  }
+  lastSnippetTrashPurgeMs = now;
   const days = getTrashRetentionDays();
   const res = dbHelper.run(
     `DELETE FROM snippets WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,

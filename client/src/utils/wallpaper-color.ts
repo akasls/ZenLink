@@ -87,11 +87,24 @@ export function paletteFromHex(baseHex: string, accentHex?: string, forceMood?: 
   };
 }
 
+const IMAGE_PALETTE_CACHE = new Map<string, AdaptivePalette>();
+const MAX_PALETTE_CACHE = 24;
+
 /**
  * Sample a loaded same-origin or CORS-enabled image via a 32x32 offscreen canvas
  * using 12 hue buckets to find the true dominant wallpaper color (avoiding muddy gray averages).
  */
 export function extractPaletteFromImage(img: HTMLImageElement): AdaptivePalette | null {
+  const cacheKey = img.currentSrc || img.src || '';
+  if (cacheKey) {
+    const hit = IMAGE_PALETTE_CACHE.get(cacheKey);
+    if (hit) {
+      // LRU refresh
+      IMAGE_PALETTE_CACHE.delete(cacheKey);
+      IMAGE_PALETTE_CACHE.set(cacheKey, hit);
+      return hit;
+    }
+  }
   try {
     const canvas = document.createElement('canvas');
     const size = 32;
@@ -169,7 +182,7 @@ export function extractPaletteFromImage(img: HTMLImageElement): AdaptivePalette 
     }
     const [domH, domS] = rgbToHsl(domR, domG, domB);
 
-    return {
+    const result: AdaptivePalette = {
       baseRgb: [domR, domG, domB],
       accentHex: bestAccentScore > 0 ? rgbToHex(...bestAccent) : rgbToHex(domR, domG, domB),
       hue: domH,
@@ -177,6 +190,14 @@ export function extractPaletteFromImage(img: HTMLImageElement): AdaptivePalette 
       luminance: avgLum,
       isLight: avgLum > 0.54,
     };
+    if (cacheKey) {
+      if (IMAGE_PALETTE_CACHE.size >= MAX_PALETTE_CACHE) {
+        const oldest = IMAGE_PALETTE_CACHE.keys().next().value;
+        if (oldest) IMAGE_PALETTE_CACHE.delete(oldest);
+      }
+      IMAGE_PALETTE_CACHE.set(cacheKey, result);
+    }
+    return result;
   } catch {
     return null;
   }
@@ -188,6 +209,8 @@ export function extractPaletteFromImage(img: HTMLImageElement): AdaptivePalette 
  * `--card`, `--primary`, `--accent`, `--muted`, `--border`) so every widget, button, switch,
  * input, dialog, and expanded plugin app visibly harmonizes with the active wallpaper.
  */
+let lastAppliedCssSignature = '';
+
 export function applyAdaptiveCssVars(
   palette: AdaptivePalette | null,
   useDarkGlass: boolean,
@@ -203,6 +226,10 @@ export function applyAdaptiveCssVars(
   // Crisp, vibrant wallpaper-adaptive accent color for primary controls, switches, focus rings & active pills
   const accentH = enabled && palette ? rgbToHsl(...hexToRgb(palette.accentHex))[0] : 211;
   const accentSat = enabled && palette ? clamp(Math.round(Math.max(rawS * 1.05, 62)), 62, 86) : 84;
+
+  const signature = `${useDarkGlass ? 'd' : 'l'}:${h}:${microSat}:${accentH}:${accentSat}`;
+  if (signature === lastAppliedCssSignature) return;
+  lastAppliedCssSignature = signature;
 
   if (useDarkGlass) {
     // Modern Apple-grade dark obsidian surfaces with subtle wallpaper warmth/coolness

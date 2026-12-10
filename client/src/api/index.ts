@@ -377,7 +377,7 @@ export const noteApi = {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
   },
-  getAll(params?: { categoryId?: number; tag?: string; search?: string }) {
+  getAll(params?: { categoryId?: number; tag?: string; search?: string; summary?: number | string }) {
     return api.get('/notes', { params });
   },
   getTags() {

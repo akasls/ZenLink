@@ -127,6 +127,7 @@ function percent() {
 }
 
 function handleKeydown(e: KeyboardEvent) {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (/^[0-9.]$/.test(e.key)) {
     e.preventDefault();
     inputDigit(e.key);
@@ -139,7 +140,12 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (e.key === 'Backspace') {
     e.preventDefault();
     backspace();
-  } else if (e.key === 'Escape' || e.key.toLowerCase() === 'c') {
+  } else if (e.key === 'Escape') {
+    if (display.value !== '0' || prevValue.value !== null || operator.value !== null) {
+      e.stopPropagation();
+      clearAll();
+    }
+  } else if (e.key.toLowerCase() === 'c') {
     clearAll();
   }
 }

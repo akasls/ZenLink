@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue';
+import { computed, onMounted, watch } from 'vue';
 import { MapPin } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
 import type { WidgetSize } from '../../types';
@@ -20,6 +20,15 @@ onMounted(() => {
   const cfgCity = props.config?.city;
   weatherStore.fetchWeather(cfgCity || weatherStore.city, false);
 });
+
+watch(
+  () => props.config?.city,
+  (nextCity, prevCity) => {
+    if (nextCity !== prevCity && typeof nextCity === 'string' && nextCity.trim()) {
+      weatherStore.fetchWeather(nextCity.trim(), false);
+    }
+  }
+);
 
 const w = computed(() => weatherStore.data);
 const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));

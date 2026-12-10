@@ -31,7 +31,7 @@ async function load(force = false) {
   if ((!force && hasLoaded) || inFlight) return;
   inFlight = true;
   try {
-    const { data } = await noteApi.getAll();
+    const { data } = await noteApi.getAll({ summary: 1 });
     notes.value = (data?.notes || []).slice(0, 6);
     hasLoaded = true;
   } catch {

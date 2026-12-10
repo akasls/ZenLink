@@ -74,11 +74,10 @@ const overlayStyle = computed(() => {
 });
 
 function onImageLoad() {
-  if (imageLoaded.value) return;
+  const el = imgRef.value;
+  if (imageLoaded.value || !el || el.naturalWidth === 0) return;
   imageLoaded.value = true;
-  if (imgRef.value) {
-    wallpaperStore.applyImageAdaptivePalette(imgRef.value);
-  }
+  wallpaperStore.applyImageAdaptivePalette(el);
   if (prevImageUrl.value) {
     if (clearPrevTimer) clearTimeout(clearPrevTimer);
     clearPrevTimer = setTimeout(() => {

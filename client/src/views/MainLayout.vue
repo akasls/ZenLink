@@ -173,9 +173,42 @@ function navigateAdminTab(tabRaw: string, sub?: string) {
   }
 }
 
-function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt = 0) {
-  if (!payload || attempt > 14) return;
-  const retry = () => setTimeout(() => dispatchAppPayload(viewId, payload, attempt + 1), 90);
+let payloadDispatchTimer: ReturnType<typeof setTimeout> | null = null;
+let payloadDispatchSeq = 0;
+
+function cancelPendingPayloadDispatch() {
+  payloadDispatchSeq++;
+  if (payloadDispatchTimer) {
+    clearTimeout(payloadDispatchTimer);
+    payloadDispatchTimer = null;
+  }
+}
+
+const APP_VIEW_ROUTES: Record<string, string> = (() => {
+  const routes: Record<string, string> = {
+    home: '/',
+    memo: '/memo',
+    countdown: '/countdown',
+    weather: '/weather',
+    plugins: '/plugins',
+    wallpapers: '/wallpapers',
+  };
+  for (const p of getAppPlugins()) {
+    if (p.capabilities.app) {
+      routes[p.capabilities.app.viewId] = p.capabilities.app.route;
+    }
+  }
+  return routes;
+})();
+
+function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt = 0, seq = ++payloadDispatchSeq) {
+  if (!payload || attempt > 14 || seq !== payloadDispatchSeq || currentView.value !== viewId) return;
+  const retry = () => {
+    payloadDispatchTimer = setTimeout(() => {
+      payloadDispatchTimer = null;
+      dispatchAppPayload(viewId, payload, attempt + 1, seq);
+    }, 90);
+  };
 
   if (viewId === 'notes') {
     if (!notesPanelRef.value) return retry();
@@ -252,6 +285,7 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
 }
 
 function onChangeAppView(v: string, payload?: PluginOpenPayload) {
+  cancelPendingPayloadDispatch();
   if (!authStore.token && !canGuestAccessView(v)) {
     onOpenLogin(v);
     return;
@@ -268,20 +302,7 @@ function onChangeAppView(v: string, payload?: PluginOpenPayload) {
     return;
   }
 
-  const routes: Record<string, string> = {
-    home: '/',
-    memo: '/memo',
-    countdown: '/countdown',
-    weather: '/weather',
-    plugins: '/plugins',
-    wallpapers: '/wallpapers',
-  };
-  for (const p of getAppPlugins()) {
-    if (p.capabilities.app) {
-      routes[p.capabilities.app.viewId] = p.capabilities.app.route;
-    }
-  }
-  const nextPath = routes[v] || '/';
+  const nextPath = APP_VIEW_ROUTES[v] || '/';
   if (route.path !== nextPath) {
     router.push(nextPath);
   }
@@ -525,6 +546,7 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  cancelPendingPayloadDispatch();
   window.removeEventListener('keydown', handleGlobalShortcuts);
 });
 </script>

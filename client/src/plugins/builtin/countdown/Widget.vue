@@ -5,6 +5,7 @@ import {
   computeCountdownMetrics,
   COUNTDOWN_COVERS,
 } from '@/stores/countdown';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -17,8 +18,11 @@ const emit = defineEmits<{
 }>();
 
 const store = useCountdownStore();
+const { now } = useClockTick(false);
+const todayKey = computed(() => `${now.value.getFullYear()}-${now.value.getMonth()}-${now.value.getDate()}`);
 
 const items = computed(() => {
+  void todayKey.value;
   const limit = props.size === '2x1' ? 2 : props.size === '4x2' ? 4 : 3;
   return store.sortedEvents.slice(0, limit).map((ev) => ({
     ev,
