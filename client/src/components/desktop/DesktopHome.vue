@@ -609,14 +609,14 @@ onUnmounted(() => {
       />
     </div>
 
-    <!-- OS Depth-Recessed Full-Viewport Two-Page Track (Always Snaps Cleanly Between Page 1 & Page 2) -->
+    <!-- OS Depth-Recessed Full-Viewport Two-Page Track (No idle GPU transform layer so text & edges stay razor-sharp) -->
     <div
       class="relative z-10 w-full h-full transition-[transform,opacity] duration-300 ease-out origin-center"
-      :class="windowOpen ? 'scale-[0.986] opacity-90 pointer-events-none select-none' : 'scale-100 opacity-100'"
+      :class="windowOpen ? 'scale-[0.986] opacity-90 pointer-events-none select-none' : 'opacity-100'"
     >
       <div
-        class="w-full h-full will-change-transform transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
-        :style="{ transform: `translate3d(0, ${activePage === 0 ? '0%' : '-100%'}, 0)` }"
+        class="w-full h-full transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+        :style="activePage === 1 ? { transform: 'translateY(-100%)' } : undefined"
       >
         <!-- ==================== PAGE 1: 全模块化插件桌面（时钟/搜索均为一等公民插件） ==================== -->
         <section

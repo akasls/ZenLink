@@ -633,11 +633,11 @@ onUnmounted(() => {
             </div>
 
             <span
-              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
+              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased"
               :class="
                 isLight
-                  ? 'text-zinc-900 drop-shadow-[0_1px_2px_rgba(255,255,255,0.85)]'
-                  : 'text-white/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]'
+                  ? 'text-zinc-900'
+                  : 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]'
               "
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
