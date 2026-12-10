@@ -30,7 +30,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
   <button
     v-if="size === '2x1'"
     type="button"
-    class="absolute inset-0 p-3 sm:p-3.5 rounded-2xl text-white flex items-center justify-between gap-3 cursor-pointer border-0 text-left select-none"
+    class="absolute inset-0 p-3 sm:p-3.5 text-white flex items-center justify-between gap-2.5 cursor-pointer border-0 text-left select-none"
     :style="{ background: cardSkyBg }"
     @click="emit('openApp', 'weather')"
   >
@@ -44,19 +44,21 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
       </div>
     </div>
     <div class="flex flex-col items-end justify-center gap-0.5 shrink-0">
-      <component :is="getWeatherIcon(w?.current.icon)" class="size-5 text-white" />
-      <span class="text-[11px] text-white/85">{{ w?.current.text || '加载中' }}</span>
+      <div class="flex items-center gap-1">
+        <component :is="getWeatherIcon(w?.current.icon)" class="size-4 text-white" />
+        <span class="text-xs font-medium text-white/95">{{ w?.current.text || '加载中' }}</span>
+      </div>
       <span v-if="w" class="text-[10px] text-white/75 tabular-nums">
         {{ w.current.tempMin }}° ~ {{ w.current.tempMax }}°
       </span>
     </div>
   </button>
 
-  <!-- 2x2 / 4x2 天空氛围天气卡片（呼应参考图 2 左侧桌面天气小组件） -->
+  <!-- 2x2 / 4x2 天空氛围天气卡片 -->
   <button
     v-else
     type="button"
-    class="absolute inset-0 p-3.5 sm:p-4 rounded-2xl text-white flex flex-col justify-between cursor-pointer border-0 text-left select-none overflow-hidden"
+    class="absolute inset-0 p-3.5 sm:p-4 text-white flex flex-col justify-between cursor-pointer border-0 text-left select-none overflow-hidden"
     :style="{ background: cardSkyBg }"
     @click="emit('openApp', 'weather')"
   >
@@ -71,7 +73,13 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
         </div>
       </div>
 
-      <component :is="getWeatherIcon(w?.current.icon)" class="size-8 text-white/95 shrink-0 drop-shadow-sm" />
+      <!-- 天气图标与晴/多云状态统一置于右上角 -->
+      <div class="flex flex-col items-end gap-1 shrink-0">
+        <component :is="getWeatherIcon(w?.current.icon)" class="size-7 text-white/95 drop-shadow-sm" />
+        <span class="text-xs font-medium text-white/95 leading-none">
+          {{ w?.current.text || '...' }}
+        </span>
+      </div>
     </div>
 
     <!-- 4x2 附带未来 4 日天气预报 -->
@@ -79,7 +87,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
       <div
         v-for="(d, idx) in w.daily.slice(0, 4)"
         :key="d.date"
-        class="rounded-xl bg-white/10 px-2 py-1.5 flex flex-col items-center gap-0.5 text-center"
+        class="rounded-lg bg-white/10 px-2 py-1.5 flex flex-col items-center gap-0.5 text-center"
       >
         <span class="text-[10px] text-white/80">{{ idx === 0 ? '今天' : d.label }}</span>
         <component :is="getWeatherIcon(d.icon)" class="size-3.5 text-white" />
@@ -87,16 +95,14 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
       </div>
     </div>
 
-    <div class="w-full space-y-0.5 text-[11px] text-white/85">
-      <div class="flex items-center justify-between gap-2">
-        <span>{{ w?.current.text || '获取实况中...' }}</span>
-        <span v-if="w" class="px-1.5 py-0.5 rounded bg-white/15 text-[10px]">
-          AQI {{ w.current.aqiLevel }}/{{ w.current.aqi }}
-        </span>
-      </div>
-      <div v-if="w" class="text-[11px] text-white/75 tabular-nums">
+    <div class="w-full flex items-center justify-between gap-2 text-[11px] text-white/80">
+      <span v-if="w" class="tabular-nums truncate">
         最高 {{ w.current.tempMax }}° · 最低 {{ w.current.tempMin }}°
-      </div>
+      </span>
+      <span v-else class="truncate">获取实况中...</span>
+      <span v-if="w" class="px-1.5 py-0.5 rounded bg-white/15 text-[10px] text-white/95 shrink-0">
+        AQI {{ w.current.aqiLevel }}/{{ w.current.aqi }}
+      </span>
     </div>
   </button>
 </template>

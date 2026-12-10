@@ -81,7 +81,7 @@ function nextQuote() {
   quoteIndex.value = (quoteIndex.value + 1) % HITOKOTO_QUOTES.length;
 }
 
-const activeGroupId = ref<number | 'all'>('all');
+const activeGroupId = ref<number | null>(null);
 const activeSubId = ref<number | null>(null);
 const activePage = ref<0 | 1>(0);
 const page1Ref = ref<HTMLElement | null>(null);
@@ -268,9 +268,23 @@ const subCategoriesByParent = computed(() => {
 });
 
 const currentSubCategories = computed(() => {
-  if (activeGroupId.value === 'all') return [];
+  if (activeGroupId.value === null) return [];
   return subCategoriesByParent.value.get(activeGroupId.value) || [];
 });
+
+watch(
+  () => props.topCategories,
+  (cats) => {
+    if (!cats.length) {
+      activeGroupId.value = null;
+      return;
+    }
+    if (activeGroupId.value === null || !cats.some((c) => c.id === activeGroupId.value)) {
+      activeGroupId.value = cats[0].id;
+    }
+  },
+  { immediate: true }
+);
 
 watch(
   [activeGroupId, currentSubCategories],
@@ -287,6 +301,12 @@ watch(
   { immediate: true }
 );
 
+const activeTopCategory = computed(() =>
+  activeGroupId.value === null
+    ? null
+    : props.topCategories.find((c) => c.id === activeGroupId.value) || null
+);
+
 const filteredSearchBookmarks = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return [];
@@ -299,7 +319,7 @@ const filteredSearchBookmarks = computed(() => {
 });
 
 const activeGroupBookmarks = computed(() => {
-  if (activeGroupId.value === 'all') {
+  if (activeGroupId.value === null) {
     return props.bookmarks;
   }
   if (activeSubId.value) {
@@ -310,30 +330,7 @@ const activeGroupBookmarks = computed(() => {
   return props.bookmarks.filter((b) => b.category_id != null && ids.has(b.category_id));
 });
 
-// Page 2 按分类清晰分组，告别杂乱平铺
-const groupedPage2Sections = computed(() => {
-  if (activeGroupId.value !== 'all') return [];
-  const list = activeGroupBookmarks.value;
-  const sections: Array<{ id: number | 'uncat'; name: string; icon?: string; items: Bookmark[] }> = [];
-  const usedIds = new Set<number>();
-
-  for (const cat of props.topCategories) {
-    const subs = subCategoriesByParent.value.get(cat.id) || [];
-    const catIds = new Set<number>([cat.id, ...subs.map((s) => s.id)]);
-    const items = list.filter((b) => b.category_id != null && catIds.has(b.category_id));
-    if (items.length > 0) {
-      items.forEach((b) => usedIds.add(b.id));
-      sections.push({ id: cat.id, name: cat.name, icon: cat.icon, items });
-    }
-  }
-  const rest = list.filter((b) => !usedIds.has(b.id));
-  if (rest.length > 0) {
-    sections.push({ id: 'uncat', name: '未分类', items: rest });
-  }
-  return sections;
-});
-
-function selectGroup(groupId: number | 'all', ev?: Event) {
+function selectGroup(groupId: number, ev?: Event) {
   activeGroupId.value = groupId;
   searchQuery.value = '';
   if (wallpaperStore.cleanMode) {
@@ -427,29 +424,33 @@ onUnmounted(() => {
     <!-- Full-Bleed Immersive Wallpaper -->
     <WallpaperLayer />
 
-    <!-- Borderless Airy Top Scrim on Page 2 to Keep Bare Top Controls Effortlessly Legible -->
-    <div
-      class="fixed top-0 inset-x-0 h-16 z-[15] pointer-events-none transition-opacity duration-300"
-      :class="activePage === 1 && !wallpaperStore.cleanMode ? 'opacity-100' : 'opacity-0'"
-      :style="
-        isLight
-          ? { background: 'linear-gradient(180deg, rgba(245,246,248,0.68) 0%, rgba(245,246,248,0) 100%)' }
-          : { background: 'linear-gradient(180deg, rgba(8,10,14,0.58) 0%, rgba(8,10,14,0) 100%)' }
-      "
-      aria-hidden="true"
-    />
-
-    <!-- Minimal Bare Unboxed Top Header (No pill borders, no Plugin/Wallpaper buttons!) -->
+    <!-- Top Header: Bare on Page 1; Solid Clean Menu Topbar on Page 2 -->
     <nav
-      class="fixed top-3.5 inset-x-4 sm:inset-x-7 z-20 flex items-center justify-between gap-2 pointer-events-none transition-all duration-300"
-      :class="wallpaperStore.cleanMode ? 'opacity-0 -translate-y-4' : 'opacity-100'"
+      class="fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 transition-all duration-300"
+      :class="[
+        wallpaperStore.cleanMode ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100',
+        activePage === 1
+          ? 'h-14 px-4 sm:px-7 border-b pointer-events-auto ' +
+            (isLight
+              ? 'bg-white/95 border-zinc-200/80 shadow-[0_1px_2px_rgba(0,0,0,0.03)]'
+              : 'bg-[#161920]/95 border-white/[0.08] shadow-[0_1px_4px_rgba(0,0,0,0.3)]')
+          : 'pt-3.5 px-4 sm:px-7 pointer-events-none',
+      ]"
       aria-label="顶部导航"
     >
-      <!-- Left: Bare Brand Logo + Title (No outer box/wrapper) -->
+      <!-- Left: Brand Logo + Title -->
       <button
         type="button"
-        class="pointer-events-auto inline-flex items-center gap-2 bg-transparent border-0 p-1 text-sm font-semibold tracking-tight transition-opacity hover:opacity-85 cursor-pointer select-none"
-        :class="isLight ? 'text-zinc-900/90' : 'text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.5)]'"
+        class="pointer-events-auto inline-flex items-center gap-2 bg-transparent border-0 p-1 text-sm font-semibold tracking-tight transition-opacity hover:opacity-85 cursor-pointer select-none shrink-0"
+        :class="
+          activePage === 1
+            ? isLight
+              ? 'text-zinc-900'
+              : 'text-zinc-100'
+            : isLight
+              ? 'text-zinc-900/90'
+              : 'text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.5)]'
+        "
         @click="scrollToPage(0)"
       >
         <img
@@ -461,17 +462,16 @@ onUnmounted(() => {
         <span class="truncate max-w-[11rem]">{{ siteStore.siteName }}</span>
       </button>
 
-      <!-- Center (Page 2 only): Top-Level Categories Inline in Header Bar -->
+      <!-- Center (Page 2 only): Top-Level Menu Bar (NO "全部") -->
       <div
         v-if="activePage === 1 && !wallpaperStore.cleanMode"
-        class="pointer-events-auto flex-1 min-w-0 flex items-center gap-1 mx-2 sm:mx-4"
+        class="pointer-events-auto flex-1 min-w-0 flex items-center gap-1 mx-2 sm:mx-5"
       >
         <button
           v-if="canScrollCatLeft"
           type="button"
-          class="hidden sm:flex size-7 rounded-full backdrop-blur-xl border items-center justify-center shrink-0 cursor-pointer shadow-xs transition-colors"
-          :style="{ backgroundColor: 'var(--zen-glass-bg)', borderColor: 'var(--zen-glass-border)' }"
-          :class="isLight ? 'text-zinc-800 hover:bg-white' : 'text-white/90 hover:text-white'"
+          class="hidden sm:flex size-7 rounded-md items-center justify-center shrink-0 cursor-pointer transition-colors"
+          :class="isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'"
           title="向左滑动分类"
           @click="scrollCatBar(-220)"
         >
@@ -480,37 +480,24 @@ onUnmounted(() => {
 
         <div
           ref="catBarRef"
-          class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scroll-smooth touch-pan-x scrollbar-none py-0.5"
+          class="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scroll-smooth touch-pan-x scrollbar-none py-1"
           :style="catBarMaskStyle"
           @scroll.passive="updateCatScrollArrows"
           @wheel="onCatBarWheel"
         >
           <button
-            type="button"
-            class="h-7 px-3 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 border"
-            :class="
-              activeGroupId === 'all'
-                ? 'bg-primary text-primary-foreground border-primary shadow-xs font-semibold'
-                : isLight
-                  ? 'bg-white/75 hover:bg-white text-zinc-800 border-black/[0.08]'
-                  : 'bg-zinc-900/70 hover:bg-zinc-900 text-white/90 border-white/[0.12]'
-            "
-            @click="selectGroup('all', $event)"
-          >
-            全部
-          </button>
-
-          <button
             v-for="cat in topCategories"
             :key="cat.id"
             type="button"
-            class="h-7 px-3 rounded-lg text-xs font-medium transition-all cursor-pointer shrink-0 border inline-flex items-center gap-1.5"
+            class="h-8 px-3 rounded-lg text-[13px] transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1.5 border-0"
             :class="
               activeGroupId === cat.id
-                ? 'bg-primary text-primary-foreground border-primary shadow-xs font-semibold'
+                ? isLight
+                  ? 'bg-primary/12 text-primary font-semibold'
+                  : 'bg-primary/20 text-primary font-semibold'
                 : isLight
-                  ? 'bg-white/75 hover:bg-white text-zinc-800 border-black/[0.08]'
-                  : 'bg-zinc-900/70 hover:bg-zinc-900 text-white/90 border-white/[0.12]'
+                  ? 'bg-transparent text-zinc-600 hover:text-zinc-900 hover:bg-zinc-100 font-medium'
+                  : 'bg-transparent text-zinc-400 hover:text-zinc-100 hover:bg-white/[0.06] font-medium'
             "
             @click="selectGroup(cat.id, $event)"
           >
@@ -522,9 +509,8 @@ onUnmounted(() => {
         <button
           v-if="canScrollCatRight"
           type="button"
-          class="hidden sm:flex size-7 rounded-full backdrop-blur-xl border items-center justify-center shrink-0 cursor-pointer shadow-xs transition-colors"
-          :style="{ backgroundColor: 'var(--zen-glass-bg)', borderColor: 'var(--zen-glass-border)' }"
-          :class="isLight ? 'text-zinc-800 hover:bg-white' : 'text-white/90 hover:text-white'"
+          class="hidden sm:flex size-7 rounded-md items-center justify-center shrink-0 cursor-pointer transition-colors"
+          :class="isLight ? 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100' : 'text-zinc-400 hover:text-white hover:bg-white/10'"
           title="向右滑动查看更多分类"
           @click="scrollCatBar(220)"
         >
@@ -532,7 +518,7 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Right: Page 1 (Edit Done / Daily Quote) OR Page 2 (Back to Desktop + Add Bookmark) -->
+      <!-- Right: Page 1 (Edit Done / Daily Quote) OR Page 2 (Add Bookmark + Back to Desktop) -->
       <div
         v-if="activePage === 1"
         class="pointer-events-auto flex items-center gap-1.5 shrink-0"
@@ -540,11 +526,11 @@ onUnmounted(() => {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="h-7 px-2.5 rounded-lg text-xs font-medium border transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          class="h-8 px-3 rounded-lg text-xs font-medium border transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
           :class="
             isLight
-              ? 'bg-white/80 hover:bg-white text-zinc-800 border-black/[0.08]'
-              : 'bg-zinc-900/75 hover:bg-zinc-900 text-white/90 border-white/[0.12]'
+              ? 'bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border-zinc-200'
+              : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border-white/[0.1]'
           "
           @click="emit('addBookmark')"
         >
@@ -553,11 +539,11 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-7 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+          class="size-8 rounded-lg border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           :class="
             isLight
-              ? 'bg-white/80 hover:bg-white text-zinc-800 border-black/[0.08]'
-              : 'bg-zinc-900/75 hover:bg-zinc-900 text-white/90 border-white/[0.12]'
+              ? 'bg-zinc-50 hover:bg-zinc-100 text-zinc-700 border-zinc-200'
+              : 'bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 border-white/[0.1]'
           "
           title="返回插件桌面"
           @click="scrollToPage(0)"
@@ -713,133 +699,82 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <!-- ==================== PAGE 2: 网址导航书签页 ==================== -->
+        <!-- ==================== PAGE 2: 纯净现代网址导航页（实体画布，无透明壁纸干扰） ==================== -->
         <section
           v-if="!wallpaperStore.cleanMode"
           id="page-bookmarks"
-          class="relative w-full h-full overflow-hidden flex flex-col pt-14 sm:pt-16"
+          class="relative w-full h-full overflow-hidden flex flex-col pt-14"
+          :class="isLight ? 'bg-[#f6f7f9] text-zinc-900' : 'bg-[#101217] text-zinc-100'"
         >
           <!-- Scrollable Bookmarks Viewport -->
           <div ref="page2Ref" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            <div class="w-full max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8 pt-1 pb-12 min-h-full flex flex-col">
-              <!-- Bookmarks Grid -->
-              <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
-                <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-700' : 'text-white/80'" />
-                <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/70'">正在加载书签...</span>
-              </div>
+            <div class="w-full max-w-[92rem] mx-auto px-4 sm:px-7 lg:px-10 pt-6 pb-12 min-h-full flex flex-col space-y-5">
+              <!-- Category Heading + Segmented Subcategory Pill Track (Matching Reference Design) -->
+              <div class="space-y-3.5">
+                <div v-if="activeTopCategory" class="flex items-center gap-2">
+                  <span
+                    class="size-6 rounded-md flex items-center justify-center shrink-0"
+                    :class="isLight ? 'bg-zinc-200/80 text-zinc-700' : 'bg-white/10 text-zinc-200'"
+                  >
+                    <CategorySolidIcon :icon="activeTopCategory.icon" class="size-3.5" />
+                  </span>
+                  <h2 class="text-[15px] font-semibold tracking-tight m-0">
+                    {{ activeTopCategory.name }}
+                  </h2>
+                </div>
 
-              <!-- 全部视图：按分类结构化分区展示，利落清晰 -->
-              <div v-else-if="activeGroupId === 'all' && groupedPage2Sections.length > 0" class="space-y-5">
-                <section
-                  v-for="sec in groupedPage2Sections"
-                  :key="sec.id"
-                  class="rounded-xl border p-4 sm:p-5 backdrop-blur-2xl space-y-3.5"
-                  :class="
-                    isLight
-                      ? 'bg-white/78 border-black/[0.08] shadow-sm'
-                      : 'bg-zinc-950/60 border-white/[0.12] shadow-lg'
-                  "
-                >
-                  <div class="flex items-center justify-between gap-2 pb-2.5 border-b" :class="isLight ? 'border-black/[0.06]' : 'border-white/[0.08]'">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span
-                        class="size-6 rounded-md flex items-center justify-center shrink-0"
-                        :class="isLight ? 'bg-zinc-900/10 text-zinc-800' : 'bg-white/12 text-white'"
-                      >
-                        <CategorySolidIcon v-if="sec.icon" :icon="sec.icon" class="size-3.5" />
-                        <FolderOpen v-else class="size-3.5" />
-                      </span>
-                      <h3
-                        class="text-sm font-semibold tracking-tight truncate m-0"
-                        :class="isLight ? 'text-zinc-900' : 'text-white'"
-                      >
-                        {{ sec.name }}
-                      </h3>
-                      <span
-                        class="text-[11px] font-mono px-1.5 py-0.5 rounded-md"
-                        :class="isLight ? 'bg-black/[0.06] text-zinc-600' : 'bg-white/10 text-white/70'"
-                      >
-                        {{ sec.items.length }}
-                      </span>
-                    </div>
-                    <button
-                      v-if="sec.id !== 'uncat'"
-                      type="button"
-                      class="text-[11px] font-medium px-2.5 py-1 rounded-md transition-colors cursor-pointer bg-transparent border-0"
-                      :class="isLight ? 'text-zinc-600 hover:bg-black/[0.06] hover:text-zinc-900' : 'text-white/70 hover:bg-white/10 hover:text-white'"
-                      @click="selectGroup(sec.id as number)"
-                    >
-                      进入分类
-                    </button>
-                  </div>
-
-                  <DesktopBookmarks
-                    :bookmarks="sec.items"
-                    :is-logged-in="isLoggedIn"
-                    :show-add-tile="false"
-                    @copy="(bm) => emit('copyBookmark', bm)"
-                    @edit="(bm) => emit('editBookmark', bm)"
-                    @delete="(bm) => emit('deleteBookmark', bm)"
-                    @reorder="(items) => emit('reorderBookmarks', items)"
-                    @add-bookmark="emit('addBookmark')"
-                  />
-                </section>
-              </div>
-
-              <!-- 单分类视图：二级分类内嵌在同一书签卡片顶部，默认选中第一个二级分类 -->
-              <section
-                v-else
-                class="rounded-xl border p-4 sm:p-5 backdrop-blur-2xl space-y-4"
-                :class="
-                  isLight
-                    ? 'bg-white/78 border-black/[0.08] shadow-sm'
-                    : 'bg-zinc-950/60 border-white/[0.12] shadow-lg'
-                "
-              >
                 <div
                   v-if="currentSubCategories.length > 0"
-                  class="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-3 border-b"
-                  :class="isLight ? 'border-black/[0.07]' : 'border-white/[0.1]'"
+                  class="inline-flex max-w-full items-center gap-1 p-1 rounded-full overflow-x-auto scrollbar-none"
+                  :class="isLight ? 'bg-[#e7eaef]' : 'bg-white/[0.07]'"
                 >
                   <button
                     v-for="sub in currentSubCategories"
                     :key="sub.id"
                     type="button"
-                    class="h-7 px-3 rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0 border-0"
+                    class="h-7 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer shrink-0 border-0"
                     :class="
                       activeSubId === sub.id
                         ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
                         : isLight
-                          ? 'bg-black/[0.05] text-zinc-700 hover:bg-black/[0.1]'
-                          : 'bg-white/[0.08] text-white/80 hover:bg-white/[0.14]'
+                          ? 'bg-transparent text-zinc-600 hover:text-zinc-900'
+                          : 'bg-transparent text-zinc-400 hover:text-zinc-100'
                     "
                     @click="activeSubId = sub.id"
                   >
                     {{ sub.name }}
                   </button>
                 </div>
+              </div>
 
-                <DesktopBookmarks
-                  :bookmarks="activeGroupBookmarks"
-                  :is-logged-in="isLoggedIn"
-                  :show-add-tile="true"
-                  @copy="(bm) => emit('copyBookmark', bm)"
-                  @edit="(bm) => emit('editBookmark', bm)"
-                  @delete="(bm) => emit('deleteBookmark', bm)"
-                  @reorder="(items) => emit('reorderBookmarks', items)"
-                  @add-bookmark="emit('addBookmark')"
-                />
-              </section>
+              <!-- Bookmarks Grid -->
+              <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
+                <Loader2 class="size-6 animate-spin text-muted-foreground" />
+                <span class="text-xs text-muted-foreground">正在加载书签...</span>
+              </div>
+
+              <DesktopBookmarks
+                v-else
+                :bookmarks="activeGroupBookmarks"
+                :is-logged-in="isLoggedIn"
+                :solid-page="true"
+                :show-add-tile="false"
+                @copy="(bm) => emit('copyBookmark', bm)"
+                @edit="(bm) => emit('editBookmark', bm)"
+                @delete="(bm) => emit('deleteBookmark', bm)"
+                @reorder="(items) => emit('reorderBookmarks', items)"
+                @add-bookmark="emit('addBookmark')"
+              />
 
               <!-- Subtle Footer -->
               <footer class="mt-auto pt-12 pb-2 text-center select-none">
                 <p
                   class="m-0 text-[11px] flex items-center justify-center gap-2 flex-wrap"
-                  :class="isLight ? 'text-zinc-600/75' : 'text-white/50'"
+                  :class="isLight ? 'text-zinc-400' : 'text-zinc-500'"
                 >
                   <span>{{ siteStore.siteName }}</span>
                   <span>·</span>
-                  <span>右键桌面或长按插件可管理模块、壁纸与样式</span>
+                  <span>向上滑动或点击右上角箭头返回插件桌面</span>
                 </p>
               </footer>
             </div>

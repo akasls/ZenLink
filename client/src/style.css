@@ -467,59 +467,56 @@ body::-webkit-scrollbar,
   border-color: var(--zen-glass-border) !important;
 }
 
-/* 桌面插件卡片质感：清晰物理边缘描边 + 悬停淡淡发光光晕 */
+/* 桌面插件卡片质感：锐利清晰圆角边缘 + 悬停柔和中性发光阴影（无彩色边框高亮） */
 .zen-widget-card {
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  background-clip: padding-box;
+  transform: translateZ(0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 10px 28px rgba(0, 0, 0, 0.16),
-    0 0 0 1px rgba(15, 23, 42, 0.1),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 2px 6px rgba(15, 23, 42, 0.06),
+    0 10px 24px rgba(15, 23, 42, 0.11);
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 180ms ease;
 }
 
 .zen-widget-card.dark {
+  border-color: rgba(255, 255, 255, 0.13);
   box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.25),
-    0 12px 32px rgba(0, 0, 0, 0.32),
-    0 0 0 1px rgba(255, 255, 255, 0.16),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 2px 8px rgba(0, 0, 0, 0.24),
+    0 12px 28px rgba(0, 0, 0, 0.32);
 }
 
 .zen-widget-card:hover {
-  transform: translateY(-1.5px);
+  transform: translateY(-1.5px) translateZ(0);
   box-shadow:
-    0 14px 34px rgba(15, 23, 42, 0.18),
-    0 0 0 1.5px hsla(var(--primary) / 0.42),
-    0 0 22px -2px hsla(var(--primary) / 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+    0 12px 28px rgba(15, 23, 42, 0.14),
+    0 0 22px rgba(255, 255, 255, 0.72);
 }
 
 .zen-widget-card.dark:hover {
   box-shadow:
-    0 14px 36px rgba(0, 0, 0, 0.38),
-    0 0 0 1.5px hsla(var(--primary) / 0.55),
-    0 0 24px -2px hsla(var(--primary) / 0.34),
-    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    0 14px 32px rgba(0, 0, 0, 0.4),
+    0 0 24px rgba(255, 255, 255, 0.24);
 }
 
-/* 1x1 iOS 图标清晰边缘 + 悬停柔和外发光 */
+/* 1x1 iOS 图标清晰边缘 + 悬停柔和中性发光阴影 */
 .zen-widget-icon-tile {
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background-clip: padding-box;
+  transform: translateZ(0);
   box-shadow:
-    0 6px 18px rgba(0, 0, 0, 0.24),
-    0 0 0 1px rgba(255, 255, 255, 0.28),
-    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+    0 5px 14px rgba(0, 0, 0, 0.22);
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .group:hover .zen-widget-icon-tile {
   box-shadow:
-    0 10px 24px rgba(0, 0, 0, 0.28),
-    0 0 0 1.5px hsla(var(--primary) / 0.48),
-    0 0 18px -1px hsla(var(--primary) / 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    0 10px 22px rgba(0, 0, 0, 0.26),
+    0 0 18px rgba(255, 255, 255, 0.42);
 }
 
 /* 尊重系统减弱动效偏好（无障碍优化） */

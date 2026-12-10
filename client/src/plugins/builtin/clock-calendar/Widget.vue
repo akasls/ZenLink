@@ -192,40 +192,42 @@ function openReminderDetail(item?: any) {
 </script>
 
 <template>
-  <!-- 2x1 宽条：iOS 红标日历 + 今日待办摘要 -->
+  <!-- 2x1 宽条：紧凑左日历 + 右侧单行清晰日期/下一项待办（无挤压断行） -->
   <div
     v-if="size === '2x1'"
-    class="h-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white text-zinc-900 select-none cursor-pointer"
+    class="h-full flex items-center gap-2.5 px-3 py-2 bg-white text-zinc-900 select-none cursor-pointer overflow-hidden"
     @click="openReminderDetail()"
   >
-    <div class="flex items-center gap-2.5 shrink-0">
-      <div class="w-11 h-11 rounded-xl overflow-hidden shadow-xs border border-zinc-200/80 flex flex-col shrink-0">
-        <div class="bg-rose-500 text-white text-[9px] font-bold text-center py-0.5 leading-none">
-          {{ month }}月
-        </div>
-        <div class="flex-1 bg-white flex items-center justify-center text-lg font-bold tabular-nums text-zinc-900 leading-none">
-          {{ day }}
-        </div>
+    <div class="w-10 h-10 rounded-lg overflow-hidden shadow-xs border border-zinc-200/80 flex flex-col shrink-0">
+      <div class="bg-rose-500 text-white text-[9px] font-bold text-center py-0.5 leading-none">
+        {{ month }}月
       </div>
-      <div class="flex flex-col">
-        <span class="text-xs font-semibold text-zinc-800">
-          {{ weekdayFull }}<span v-if="todayLunar.fullText" class="ml-1 font-normal text-zinc-500">· {{ todayLunar.fullText }}</span>
-        </span>
-        <span class="text-[11px] text-zinc-500">
-          {{ isLoggedIn ? `${reminders.length} 项待办进行中` : '登录后同步待办' }}
-        </span>
+      <div class="flex-1 bg-white flex items-center justify-center text-base font-bold tabular-nums text-zinc-900 leading-none">
+        {{ day }}
       </div>
     </div>
-
-    <button
-      v-if="isLoggedIn && reminders[0]"
-      type="button"
-      class="min-w-0 max-w-[46%] px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-left transition-colors cursor-pointer"
-      @click="openReminderDetail(reminders[0])"
-    >
-      <div class="text-[10px] text-zinc-500">下一项待办</div>
-      <div class="text-xs font-medium text-zinc-900 truncate">{{ reminders[0].title }}</div>
-    </button>
+    <div class="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
+      <div class="flex items-center justify-between gap-1.5 min-w-0">
+        <span class="text-[11px] font-medium text-zinc-500 truncate">
+          {{ weekdayFull }}<span v-if="todayLunar.shortText"> · {{ todayLunar.shortText }}</span>
+        </span>
+        <span
+          v-if="isLoggedIn"
+          class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-rose-50 text-rose-600 shrink-0 leading-none"
+        >
+          {{ reminders.length }}
+        </span>
+      </div>
+      <div class="text-xs font-semibold text-zinc-900 truncate leading-snug">
+        {{
+          !isLoggedIn
+            ? '登录后同步待办'
+            : reminders[0]
+              ? reminders[0].title
+              : '今日暂无待办'
+        }}
+      </div>
+    </div>
   </div>
 
   <!-- 4x2 融合大卡：iOS 实体白底 + 顶部珊瑚红月历栏 + 右侧联动待办 -->

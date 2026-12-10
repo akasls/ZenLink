@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted, watch } from 'vue';
 import type Sortable from 'sortablejs';
-import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen } from 'lucide-vue-next';
+import { Copy, Pencil, Trash2, Plus, ExternalLink, FolderOpen, ChevronRight } from 'lucide-vue-next';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useLongPress } from '@/composables/useLongPress';
@@ -12,6 +12,7 @@ const props = defineProps<{
   bookmarks: Bookmark[];
   isLoggedIn: boolean;
   showAddTile?: boolean;
+  solidPage?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -172,7 +173,74 @@ onUnmounted(() => {
     <p class="text-xs m-0" :class="isLight ? 'text-zinc-600' : 'text-white/60'">当前分组暂无书签</p>
   </div>
 
-  <!-- 1. iTab 图标瓷砖模式 (Icons Mode) -->
+  <!-- 1. 纯净实体书签页卡片风格（参考图：纯白/深炭圆角卡片 + 左图标 + 中标题简介 + 右圆箭头） -->
+  <div
+    v-else-if="solidPage"
+    ref="gridRef"
+    class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-3.5"
+    @pointerenter="ensureSortable"
+    @touchstart.passive="ensureSortable"
+  >
+    <div
+      v-for="bm in bookmarks"
+      :key="bm.id"
+      class="bm-draggable-item group flex items-center gap-3 px-4 py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5"
+      :class="
+        useDarkGlass
+          ? 'bg-[#1a1d24] hover:bg-[#1f232c] border-white/[0.07] hover:border-white/[0.14] text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.2)] hover:shadow-[0_6px_18px_rgba(0,0,0,0.32)]'
+          : 'bg-white border-zinc-200/70 hover:border-zinc-300/90 text-zinc-900 shadow-[0_1px_2px_rgba(15,23,42,0.04)] hover:shadow-[0_6px_18px_rgba(15,23,42,0.08)]'
+      "
+      :title="bm.description ? `${bm.title} — ${bm.description}` : bm.title"
+      @click="openUrl(bm, true)"
+      @contextmenu="openMenu($event, bm)"
+      @touchstart.passive="onBmTouchStart($event, bm)"
+      @touchmove.passive="onBmTouchMove"
+      @touchend="clearBmLongPress"
+      @touchcancel="clearBmLongPress"
+    >
+      <div class="size-7 rounded-md flex items-center justify-center overflow-hidden shrink-0">
+        <img
+          v-if="!failedIcons[bm.id]"
+          :src="getFaviconSrc(bm)"
+          :alt="bm.title"
+          class="size-6 object-contain rounded"
+          loading="lazy"
+          decoding="async"
+          @error="failedIcons[bm.id] = true"
+        />
+        <div
+          v-else
+          class="size-6 rounded-md flex items-center justify-center text-white text-[11px] font-semibold uppercase"
+          :style="{ backgroundColor: getAvatarColor(bm.title || bm.url) }"
+        >
+          {{ getAvatarChar(bm.title, bm.url) }}
+        </div>
+      </div>
+
+      <div class="flex-1 min-w-0">
+        <div class="text-[13px] font-semibold truncate leading-snug">{{ bm.title }}</div>
+        <div
+          class="text-[11px] truncate mt-0.5 leading-snug"
+          :class="useDarkGlass ? 'text-zinc-400' : 'text-zinc-500'"
+        >
+          {{ bm.description || formatHost(bm.url) }}
+        </div>
+      </div>
+
+      <span
+        class="size-5 rounded-full border flex items-center justify-center shrink-0 transition-all duration-150 group-hover:translate-x-0.5"
+        :class="
+          useDarkGlass
+            ? 'border-white/[0.1] text-zinc-500 group-hover:text-zinc-200 group-hover:border-white/[0.22]'
+            : 'border-zinc-200/90 text-zinc-400 group-hover:text-zinc-700 group-hover:border-zinc-300'
+        "
+      >
+        <ChevronRight class="size-3" />
+      </span>
+    </div>
+  </div>
+
+  <!-- 2. iTab 图标瓷砖模式 (Icons Mode，用于首页搜索结果) -->
   <div
     v-else-if="style === 'icons'"
     ref="gridRef"

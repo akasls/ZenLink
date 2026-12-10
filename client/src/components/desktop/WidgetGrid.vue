@@ -657,10 +657,10 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 形态 B：全量 iOS 实体卡片（清晰物理描边 + 悬停淡淡发光光晕；时钟/搜索无边框时纯净悬浮） -->
+        <!-- 形态 B：全量 iOS 实体卡片（锐利清晰圆角 + 悬停柔和发光阴影；时钟/搜索无边框时纯净悬浮） -->
         <div
           v-else
-          class="widget-card-item group relative rounded-[20px] flex flex-col"
+          class="widget-card-item group relative rounded-[18px] flex flex-col"
           :class="[
             getSizeClasses(w.size),
             isBorderlessWidget(w)
