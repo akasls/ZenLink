@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComponent } from 'vue';
 import { clipboardApi, type ClipboardItem, type ClipboardAttachment } from '@/api';
-import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -50,10 +49,8 @@ import {
   ExternalLink,
   Plus,
   Pencil,
-  Search,
   Image as ImageIcon,
   ImageOff,
-  Recycle,
   QrCode,
 } from 'lucide-vue-next';
 
@@ -78,8 +75,6 @@ const emit = defineEmits<{
   ];
 }>();
 
-const siteStore = useSiteStore();
-
 const items = ref<ClipboardItem[]>([]);
 const loading = ref(false);
 const saving = ref(false);
@@ -88,10 +83,8 @@ const organizing = ref(false);
 const isDragging = ref(false);
 const copiedId = ref<string | null>(null);
 
-// 顶栏搜索
-const isSearchOpen = ref(false);
+// 左侧搜索过滤
 const searchQuery = ref('');
-const searchInputRef = ref<HTMLInputElement | null>(null);
 
 // 新建 / 编辑闪传弹窗状态（无标题、默认永不过期、支持 Markdown + 图文混排）
 const showEditorDialog = ref(false);
@@ -151,16 +144,6 @@ const filteredItems = computed(() => {
 });
 
 const sharedItems = computed(() => items.value.filter((it) => Boolean(it.shareCode)));
-
-function openSearch() {
-  isSearchOpen.value = true;
-  nextTick(() => searchInputRef.value?.focus());
-}
-
-function closeSearch() {
-  isSearchOpen.value = false;
-  searchQuery.value = '';
-}
 
 function toDatetimeLocalValue(iso?: string | null): string {
   if (!iso) return '';
@@ -920,9 +903,13 @@ watch(
 
 defineExpose({
   loadItems,
+  selectType: setTypeFilter,
   setTypeFilter,
   setSearchQuery,
   triggerUpload,
+  openCreateEditor,
+  openShareManagerDialog,
+  openTrashDialog,
 });
 </script>
 
@@ -947,115 +934,32 @@ defineExpose({
     <!-- 隐藏的文件选择器 -->
     <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
 
-    <!-- 紧凑应用内工具条（左侧状态计数，右侧搜索/分享/回收站，消除重复大标题） -->
-    <div
-      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b border-border/50"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs font-medium text-muted-foreground truncate">
-          共 {{ filteredItems.length }} 条记录
-        </span>
-        <span
-          v-if="sseConnected"
-          class="hidden sm:inline-flex items-center gap-1 text-[0.625rem] text-emerald-600 dark:text-emerald-400"
-          title="SSE 跨设备实时同步已连接"
-        >
-          <span class="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          <span>实时同步</span>
-        </span>
-      </div>
-
-      <div class="flex items-center gap-1 shrink-0">
-        <!-- 紧凑搜索（高度 h-8 与图标按钮严格对齐，移动端收窄防挤占标题） -->
-        <div v-if="isSearchOpen" class="flex items-center gap-1 mr-0.5 animate-in fade-in-0 duration-150">
-          <div class="relative flex items-center">
-            <Search class="absolute left-2.5 size-3.5 text-muted-foreground/60 pointer-events-none" />
-            <input
-              ref="searchInputRef"
-              v-model="searchQuery"
-              type="text"
-              placeholder="搜索闪传..."
-              class="w-32 sm:w-52 h-8 pl-8 pr-2 text-xs bg-card border border-border rounded-lg outline-none focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60"
-              @keydown.esc="closeSearch"
-            />
-          </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
-            title="关闭搜索"
-            @click="closeSearch"
-          >
-            <X class="size-4" />
-          </Button>
-        </div>
-
-        <Tooltip v-else>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-              @click="openSearch"
-            >
-              <Search class="size-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">搜索闪传</TooltipContent>
-        </Tooltip>
-
-        <!-- 公开分享管理（纯图标，无红点/徽章） -->
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-              @click="openShareManagerDialog"
-            >
-              <Share2 class="size-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">公开分享管理</TooltipContent>
-        </Tooltip>
-
-        <!-- 回收站（纯图标） -->
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-              @click="openTrashDialog"
-            >
-              <Recycle class="size-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天闪传回收站</TooltipContent>
-        </Tooltip>
-      </div>
-    </div>
-
-    <!-- 主内容区：宽屏充分利用空间，第一个方块固定为「添加闪传」 -->
-    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 box-border">
+    <!-- 主内容区：移除多余右侧顶栏，搜索/分享管理/回收站统一收归左侧栏 -->
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 box-border">
       <div v-if="loading && items.length === 0" class="py-20 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>加载中...</span>
       </div>
 
-      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3">
-        <!-- 第一个方块：添加闪传（点击自动展开编辑器） -->
-        <button
-          type="button"
-          class="group h-44 rounded-xl border-2 border-dashed border-border/80 hover:border-primary/60 bg-card/40 hover:bg-accent/30 transition-all duration-200 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer text-muted-foreground hover:text-foreground select-none"
+      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3.5">
+        <!-- 第一个方块：新建闪传 / 上传文件一体化入口 -->
+        <div
+          class="group h-44 rounded-2xl border-2 border-dashed border-border/80 hover:border-primary/60 bg-card/60 hover:bg-card transition-all duration-200 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer text-muted-foreground hover:text-foreground select-none"
           @click="openCreateEditor"
         >
-          <div class="size-10 rounded-full bg-muted/70 group-hover:bg-primary/10 group-hover:text-primary flex items-center justify-center transition-colors">
+          <div class="size-10 rounded-full bg-primary/10 text-primary flex items-center justify-center transition-transform group-hover:scale-105">
             <Plus class="size-5" />
           </div>
           <div class="text-xs font-semibold text-foreground/90">新建文本闪传</div>
-          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图</div>
-        </button>
+          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图 · 拖拽文件</div>
+          <button
+            type="button"
+            class="mt-0.5 h-6 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[11px] font-medium text-foreground/80 transition-colors cursor-pointer"
+            @click.stop="triggerUpload"
+          >
+            上传图片 / 文件
+          </button>
+        </div>
 
         <!-- 各闪传方块卡片 -->
         <article

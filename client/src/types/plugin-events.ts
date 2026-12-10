@@ -147,6 +147,9 @@ export interface RemindersPanelHandle {
 
 export interface ClipboardPanelHandle {
   selectType: (type: ClipboardFilterType) => void;
+  openCreateEditor: () => void;
+  openShareManagerDialog: () => void;
+  openTrashDialog: () => void;
   triggerUpload: () => void;
   setSearchQuery: (q: string) => void;
   loadItems: () => void;
@@ -155,6 +158,11 @@ export interface ClipboardPanelHandle {
 export interface MemoAppHandle {
   createNew: () => void;
   selectMemo: (id: string) => void;
+}
+
+export interface CountdownAppHandle {
+  openCreate: () => void;
+  selectCountdown: (id: string) => void;
 }
 
 export interface SidebarNavOption<T extends string = string> {

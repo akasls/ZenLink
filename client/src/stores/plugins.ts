@@ -11,7 +11,7 @@ import {
 } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
-const LAYOUT_STORAGE_KEY = 'zl_desktop_layout_v4';
+const LAYOUT_STORAGE_KEY = 'zl_desktop_layout_v5';
 const ENABLED_STORAGE_KEY = 'zl_enabled_plugins_v1';
 
 export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
@@ -58,6 +58,14 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
     size: '2x2',
     config: {
       title: '备忘录',
+    },
+  },
+  {
+    id: 'w-countdown',
+    pluginId: 'countdown',
+    size: '2x2',
+    config: {
+      title: '倒数日',
     },
   },
   {

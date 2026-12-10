@@ -203,16 +203,16 @@ export function applyAdaptiveCssVars(
   const accentSat = enabled && palette ? clamp(Math.round(rawS * 0.92), 36, 76) : 18;
 
   if (useDarkGlass) {
-    // Rich wallpaper-tinted dark surfaces (substantial opacity so cards feel tangible, not hollow)
-    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${surfaceSat}%, 13%, 0.74)`);
-    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${surfaceSat}%, 18%, 0.84)`);
-    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(surfaceSat + 12, 18, 48)}%, 72%, 0.18)`);
-    root.style.setProperty('--zen-glass-highlight', `hsla(${h}, ${clamp(surfaceSat + 14, 20, 52)}%, 90%, 0.14)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(surfaceSat, 14, 34)}%, 10%, 0.94)`);
-    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(surfaceSat + 4, 16, 38)}%, 14%, 0.90)`);
-    root.style.setProperty('--zen-window-card', `hsla(${h}, ${clamp(surfaceSat + 4, 16, 36)}%, 17%, 0.72)`);
-    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(surfaceSat, 14, 34)}%, 13%, 0.94)`);
-    root.style.setProperty('--zen-input-bg', `hsla(${h}, ${surfaceSat}%, 22%, 0.55)`);
+    // Crisp iOS-grade high-opacity dark surfaces (tangible, never muddy transparent)
+    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 13%, 0.92)`);
+    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 17%, 0.96)`);
+    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(surfaceSat + 10, 16, 40)}%, 76%, 0.14)`);
+    root.style.setProperty('--zen-glass-highlight', `hsla(${h}, ${clamp(surfaceSat + 12, 18, 44)}%, 94%, 0.12)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 11%, 0.97)`);
+    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(surfaceSat + 2, 12, 28)}%, 14%, 0.96)`);
+    root.style.setProperty('--zen-window-card', `hsla(${h}, ${clamp(surfaceSat + 2, 12, 28)}%, 17%, 0.92)`);
+    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 13%, 0.96)`);
+    root.style.setProperty('--zen-input-bg', `hsla(${h}, ${surfaceSat}%, 22%, 0.72)`);
     root.style.setProperty('--zen-accent', `hsl(${h}, ${accentSat}%, 66%)`);
 
     // Drive core Tailwind / Shadcn design tokens dynamically
@@ -234,18 +234,18 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--input', `${h} ${clamp(surfaceSat, 14, 32)}% 24%`);
     root.style.setProperty('--ring', `${h} ${accentSat}% 64%`);
   } else {
-    // Crisp, tangible wallpaper-tinted light surfaces (high legibility, clearly harmonized to wallpaper hue)
-    const lightTintSat = clamp(Math.round(surfaceSat * 0.95), 14, 36);
-    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${lightTintSat}%, 96%, 0.86)`);
-    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${lightTintSat}%, 99%, 0.94)`);
-    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(lightTintSat + 10, 18, 44)}%, 30%, 0.14)`);
-    root.style.setProperty('--zen-glass-highlight', `hsla(${h}, ${clamp(Math.round(lightTintSat * 0.6), 8, 22)}%, 100%, 0.88)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(lightTintSat, 12, 32)}%, 95%, 0.95)`);
-    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(lightTintSat + 4, 14, 36)}%, 92%, 0.92)`);
-    root.style.setProperty('--zen-window-card', `hsla(${h}, ${clamp(Math.round(lightTintSat * 0.8), 10, 28)}%, 99%, 0.86)`);
-    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(lightTintSat, 12, 30)}%, 97%, 0.95)`);
-    root.style.setProperty('--zen-input-bg', `hsla(${h}, ${lightTintSat}%, 100%, 0.82)`);
-    root.style.setProperty('--zen-accent', `hsl(${h}, ${accentSat}%, 40%)`);
+    // Crisp, tangible iOS-grade light surfaces (clean white cards, subtle wallpaper tint, zero muddy bleed)
+    const lightTintSat = clamp(Math.round(surfaceSat * 0.65), 8, 24);
+    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${lightTintSat}%, 99%, 0.95)`);
+    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${lightTintSat}%, 100%, 0.99)`);
+    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(lightTintSat + 6, 12, 32)}%, 26%, 0.10)`);
+    root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.95)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 96%, 0.98)`);
+    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 99%, 0.98)`);
+    root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, 0.98)`);
+    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 99%, 0.97)`);
+    root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.94)`);
+    root.style.setProperty('--zen-accent', `hsl(${h}, ${accentSat}%, 42%)`);
 
     // Drive core Tailwind / Shadcn design tokens dynamically
     root.style.setProperty('--background', `${h} ${lightTintSat}% 95%`);

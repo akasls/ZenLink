@@ -175,15 +175,20 @@ function openReminderDetail(item?: any) {
 </script>
 
 <template>
-  <!-- 2x1 宽条：今日日期 + 今日待办联动摘要 -->
-  <div v-if="size === '2x1'" class="h-full flex items-center justify-between gap-3 px-0.5 select-none">
-    <div class="flex items-baseline gap-2.5 shrink-0">
-      <span class="text-4xl font-semibold tracking-tight tabular-nums leading-none text-primary">
-        {{ day }}
-      </span>
+  <!-- 2x1 宽条：iOS 红标日历 + 今日待办摘要 -->
+  <div v-if="size === '2x1'" class="h-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white text-zinc-900 select-none">
+    <div class="flex items-center gap-2.5 shrink-0">
+      <div class="w-11 h-11 rounded-xl overflow-hidden shadow-xs border border-zinc-200/80 flex flex-col shrink-0">
+        <div class="bg-rose-500 text-white text-[9px] font-bold text-center py-0.5 leading-none">
+          {{ month }}月
+        </div>
+        <div class="flex-1 bg-white flex items-center justify-center text-lg font-bold tabular-nums text-zinc-900 leading-none">
+          {{ day }}
+        </div>
+      </div>
       <div class="flex flex-col">
-        <span class="text-xs font-semibold text-foreground/90">{{ month }}月 · {{ weekdayFull }}</span>
-        <span class="text-[11px] text-muted-foreground">
+        <span class="text-xs font-semibold text-zinc-800">{{ weekdayFull }}</span>
+        <span class="text-[11px] text-zinc-500">
           {{ isLoggedIn ? `${reminders.length} 项待办进行中` : '登录后同步待办' }}
         </span>
       </div>
@@ -192,190 +197,173 @@ function openReminderDetail(item?: any) {
     <button
       v-if="isLoggedIn && reminders[0]"
       type="button"
-      class="min-w-0 max-w-[48%] px-2.5 py-1.5 rounded-xl bg-foreground/[0.06] hover:bg-foreground/10 text-left transition-colors cursor-pointer"
+      class="min-w-0 max-w-[46%] px-2.5 py-1.5 rounded-xl bg-zinc-100 hover:bg-zinc-200/80 text-left transition-colors cursor-pointer"
       @click="openReminderDetail(reminders[0])"
     >
-      <div class="text-[10px] text-muted-foreground">下一项待办</div>
-      <div class="text-xs font-medium text-foreground truncate">{{ reminders[0].title }}</div>
+      <div class="text-[10px] text-zinc-500">下一项待办</div>
+      <div class="text-xs font-medium text-zinc-900 truncate">{{ reminders[0].title }}</div>
     </button>
   </div>
 
-  <!-- 4x2 融合大卡：左月历标记待办点 + 右选中日待办清单（可勾选/新建/直达） -->
-  <div v-else-if="size === '4x2'" class="h-full grid grid-cols-12 gap-3.5 select-none">
-    <!-- Left: Interactive Month Calendar -->
-    <div class="col-span-6 flex flex-col justify-between pr-2 border-r border-foreground/10 min-h-0">
-      <div class="flex items-baseline justify-between pb-1 shrink-0">
-        <div class="flex items-baseline gap-1.5">
-          <span class="text-base font-semibold tracking-tight tabular-nums text-foreground leading-none">
-            {{ month }}月{{ day }}日
-          </span>
-          <span class="text-[11px] text-muted-foreground">{{ weekdayFull }}</span>
-        </div>
-        <span class="text-[10px] tabular-nums text-muted-foreground">{{ year }}</span>
+  <!-- 4x2 融合大卡：iOS 实体白底 + 顶部珊瑚红月历栏 + 右侧联动待办 -->
+  <div v-else-if="size === '4x2'" class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+    <!-- Top Red iOS Calendar Bar -->
+    <div
+      class="px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
+      style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
+    >
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="text-xs font-bold tracking-wide tabular-nums">{{ year }}年{{ month }}月</span>
+        <span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full leading-none">{{ weekdayFull }}</span>
       </div>
-
-      <div class="grid grid-cols-7 gap-y-0.5 text-center flex-1 content-center">
-        <span v-for="w in WEEKDAYS" :key="w" class="text-[10px] font-medium text-muted-foreground/80">
-          {{ w }}
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="text-[11px] font-medium text-white/95 truncate">
+          {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
+          <span v-if="isLoggedIn" class="ml-0.5 font-mono opacity-90">({{ selectedDayReminders.length }})</span>
         </span>
         <button
-          v-for="(cell, idx) in calendarCells"
-          :key="idx"
           type="button"
-          :disabled="!cell.day"
-          class="relative mx-auto size-[1.2rem] sm:size-[1.3rem] flex items-center justify-center rounded-full text-[10px] sm:text-[11px] tabular-nums transition-colors"
-          :class="
-            cell.isToday
-              ? 'bg-primary text-primary-foreground font-semibold cursor-pointer shadow-sm'
-              : cell.isSelected && cell.day
-                ? 'bg-foreground text-background font-semibold cursor-pointer'
-                : cell.day
-                  ? 'text-foreground/85 hover:bg-foreground/10 cursor-pointer'
-                  : 'opacity-0 pointer-events-none'
-          "
-          @click="cell.day && (selectedDay = cell.day)"
-        >
-          {{ cell.day ?? '' }}
-          <span
-            v-if="cell.hasTodo && cell.day"
-            class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-            :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
-          />
-        </button>
-      </div>
-    </div>
-
-    <!-- Right: Linked Todo Panel for Selected Date -->
-    <div class="col-span-6 flex flex-col justify-between min-h-0">
-      <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-foreground/10 shrink-0">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <span class="text-xs font-semibold text-foreground/90 truncate">
-            {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
-          </span>
-          <span v-if="isLoggedIn" class="text-[10px] font-mono text-muted-foreground">
-            {{ selectedDayReminders.length }}
-          </span>
-        </div>
-        <button
-          type="button"
-          class="size-5 rounded-md hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           title="展开完整待办与订阅"
           @click="openReminderDetail()"
         >
           <ArrowUpRight class="size-3.5" />
         </button>
       </div>
+    </div>
 
-      <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1.5">
-        <Lock class="size-4 text-muted-foreground/60" />
-        <span class="text-[11px] text-muted-foreground">登录后与日历联动待办</span>
-        <button
-          type="button"
-          class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-foreground/10 hover:bg-foreground/15 text-foreground cursor-pointer"
-          @click="emit('openLogin', 'reminders')"
-        >
-          立即登录
-        </button>
+    <!-- Body: Left Mini Calendar + Right Linked Todo List -->
+    <div class="flex-1 min-h-0 grid grid-cols-12 gap-3 px-3.5 py-2.5">
+      <!-- Left: Interactive Month Calendar -->
+      <div class="col-span-6 flex flex-col justify-center pr-2.5 border-r border-zinc-100 min-h-0">
+        <div class="grid grid-cols-7 gap-y-0.5 text-center">
+          <span
+            v-for="(w, wi) in WEEKDAYS"
+            :key="w"
+            class="text-[10px] font-semibold pb-0.5"
+            :class="wi === 0 || wi === 6 ? 'text-rose-400' : 'text-zinc-400'"
+          >
+            {{ w }}
+          </span>
+          <button
+            v-for="(cell, idx) in calendarCells"
+            :key="idx"
+            type="button"
+            :disabled="!cell.day"
+            class="relative mx-auto size-[1.2rem] sm:size-[1.3rem] flex items-center justify-center rounded-full text-[10px] sm:text-[11px] tabular-nums transition-colors"
+            :class="
+              cell.isToday
+                ? 'bg-rose-500 text-white font-bold cursor-pointer shadow-xs'
+                : cell.isSelected && cell.day
+                  ? 'bg-zinc-900 text-white font-semibold cursor-pointer'
+                  : cell.day
+                    ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
+                    : 'opacity-0 pointer-events-none'
+            "
+            @click="cell.day && (selectedDay = cell.day)"
+          >
+            {{ cell.day ?? '' }}
+            <span
+              v-if="cell.hasTodo && cell.day"
+              class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
+              :class="cell.isToday || cell.isSelected ? 'bg-white' : 'bg-rose-500'"
+            />
+          </button>
+        </div>
       </div>
 
-      <template v-else>
-        <div class="flex-1 overflow-y-auto py-1 space-y-1 min-h-0">
-          <div
-            v-for="item in selectedDayReminders.slice(0, 5)"
-            :key="item.id"
-            class="group flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-foreground/[0.06] transition-colors"
+      <!-- Right: Linked Todo Panel for Selected Date -->
+      <div class="col-span-6 flex flex-col justify-between min-h-0">
+        <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1.5">
+          <Lock class="size-4 text-zinc-400" />
+          <span class="text-[11px] text-zinc-500">登录后与日历联动待办</span>
+          <button
+            type="button"
+            class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 cursor-pointer transition-colors"
+            @click="emit('openLogin', 'reminders')"
           >
-            <button
-              type="button"
-              class="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
-              title="标记完成"
-              @click.stop="toggleDone(item)"
-            >
-              <Circle class="size-3.5 group-hover:hidden" />
-              <CheckCircle2 class="size-3.5 hidden group-hover:block text-emerald-500" />
-            </button>
-            <button
-              type="button"
-              class="text-xs text-foreground/90 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
-              @click="openReminderDetail(item)"
-            >
-              {{ item.title }}
-            </button>
-          </div>
-
-          <div
-            v-if="selectedDayReminders.length === 0"
-            class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-2"
-          >
-            该日暂无待办
-          </div>
+            立即登录
+          </button>
         </div>
 
-        <form class="flex items-center gap-1.5 pt-1.5 border-t border-foreground/10 shrink-0" @submit.prevent="handleQuickAdd">
-          <input
-            v-model="quickText"
-            type="text"
-            class="flex-1 min-w-0 bg-foreground/[0.05] rounded-lg px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-foreground/[0.08]"
-            :placeholder="`添加${selectedDay === day ? '今日' : `${selectedDay}日`}待办...`"
-          />
-          <button
-            type="submit"
-            :disabled="adding || !quickText.trim()"
-            class="size-6 rounded-lg bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer transition-opacity"
-          >
-            <Plus class="size-3.5" />
-          </button>
-        </form>
-      </template>
+        <template v-else>
+          <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
+            <div
+              v-for="item in selectedDayReminders.slice(0, 5)"
+              :key="item.id"
+              class="group flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-zinc-100/90 transition-colors"
+            >
+              <button
+                type="button"
+                class="text-zinc-400 hover:text-emerald-500 shrink-0 cursor-pointer"
+                title="标记完成"
+                @click.stop="toggleDone(item)"
+              >
+                <Circle class="size-3.5 group-hover:hidden" />
+                <CheckCircle2 class="size-3.5 hidden group-hover:block text-emerald-500" />
+              </button>
+              <button
+                type="button"
+                class="text-xs text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
+                @click="openReminderDetail(item)"
+              >
+                {{ item.title }}
+              </button>
+            </div>
+
+            <div
+              v-if="selectedDayReminders.length === 0"
+              class="h-full flex items-center justify-center text-[11px] text-zinc-400 py-2"
+            >
+              该日暂无待办
+            </div>
+          </div>
+
+          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
+            <input
+              v-model="quickText"
+              type="text"
+              class="flex-1 min-w-0 bg-zinc-100 rounded-lg px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:bg-zinc-200/70"
+              :placeholder="`添加${selectedDay === day ? '今日' : `${selectedDay}日`}待办...`"
+            />
+            <button
+              type="submit"
+              :disabled="adding || !quickText.trim()"
+              class="size-6 rounded-lg bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            >
+              <Plus class="size-3.5" />
+            </button>
+          </form>
+        </template>
+      </div>
     </div>
   </div>
 
-  <!-- 2x2 月历 + 待办红点 + 底部快览 -->
-  <div v-else class="h-full flex flex-col justify-between select-none">
-    <div class="flex items-baseline justify-between pb-1 border-b border-foreground/10 shrink-0">
-      <div class="flex items-baseline gap-1.5">
-        <span class="text-base font-semibold tracking-tight tabular-nums text-foreground leading-none">
-          {{ month }}月{{ day }}日
-        </span>
-        <span class="text-[11px] text-muted-foreground">{{ weekdayFull }}</span>
-      </div>
-      <button
-        type="button"
-        class="text-[10px] font-medium text-primary hover:underline bg-transparent border-0 p-0 cursor-pointer"
-        @click="openReminderDetail()"
-      >
-        {{ isLoggedIn ? `${reminders.length} 待办` : year }}
-      </button>
+  <!-- 2x2 经典 iOS 撕页大日历卡片（红头白底 + 超大日期数字 + 待办计数） -->
+  <div
+    v-else
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="openReminderDetail()"
+  >
+    <div
+      class="py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
+      style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
+    >
+      {{ year }}年{{ month }}月
     </div>
-
-    <div class="grid grid-cols-7 gap-y-0.5 text-center mt-1 flex-1 content-center">
-      <span v-for="w in WEEKDAYS" :key="w" class="text-[10px] font-medium text-muted-foreground/80">
-        {{ w }}
-      </span>
-      <button
-        v-for="(cell, idx) in calendarCells"
-        :key="idx"
-        type="button"
-        :disabled="!cell.day"
-        class="relative mx-auto size-[1.1rem] sm:size-[1.2rem] flex items-center justify-center rounded-full text-[10px] tabular-nums transition-colors"
-        :class="
-          cell.isToday
-            ? 'bg-primary text-primary-foreground font-semibold cursor-pointer shadow-sm'
-            : cell.isSelected && cell.day
-              ? 'bg-foreground text-background font-semibold cursor-pointer'
-              : cell.day
-                ? 'text-foreground/80 hover:bg-foreground/10 cursor-pointer'
-                : 'opacity-0 pointer-events-none'
-        "
-        @click="cell.day && (selectedDay = cell.day)"
+    <div class="flex-1 flex flex-col items-center justify-center px-3 py-2 text-center">
+      <div class="text-[3.25rem] font-bold tracking-tight tabular-nums leading-none text-zinc-900">
+        {{ day }}
+      </div>
+      <div class="mt-2 text-xs font-medium text-zinc-500">
+        {{ weekdayFull }}
+      </div>
+      <div
+        v-if="isLoggedIn"
+        class="mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-rose-50 text-rose-600"
       >
-        {{ cell.day ?? '' }}
-        <span
-          v-if="cell.hasTodo && cell.day"
-          class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-          :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
-        />
-      </button>
+        {{ reminders.length }} 项待办
+      </div>
     </div>
   </div>
 </template>

@@ -19,6 +19,7 @@ import type {
   RemindersPanelHandle,
   ClipboardPanelHandle,
   MemoAppHandle,
+  CountdownAppHandle,
   NotesSidebarState,
   AiSidebarState,
   ImgbedSidebarState,
@@ -47,6 +48,7 @@ const OpenListPanel = defineAsyncComponent(() => import('@/components/OpenListPa
 const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
 const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
 const MemoApp = defineAsyncComponent(() => import('@/plugins/builtin/quick-memo/MemoApp.vue'));
+const CountdownApp = defineAsyncComponent(() => import('@/plugins/builtin/countdown/CountdownApp.vue'));
 const WeatherApp = defineAsyncComponent(() => import('@/plugins/builtin/weather/WeatherApp.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
 
@@ -60,7 +62,7 @@ const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
 const pendingTargetView = ref<string>('');
 
-type AppViewId = 'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'memo' | 'weather' | 'plugins' | 'wallpapers';
+type AppViewId = 'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'memo' | 'countdown' | 'weather' | 'plugins' | 'wallpapers';
 
 const currentView = ref<AppViewId>(((route.meta.view as AppViewId) || 'home'));
 
@@ -73,6 +75,7 @@ const visitedViews = reactive<Record<Exclude<AppViewId, 'home' | 'admin'>, boole
   reminders: currentView.value === 'reminders',
   clipboard: currentView.value === 'clipboard',
   memo: currentView.value === 'memo',
+  countdown: currentView.value === 'countdown',
   weather: currentView.value === 'weather',
   plugins: currentView.value === 'plugins',
   wallpapers: currentView.value === 'wallpapers',
@@ -85,7 +88,7 @@ function markViewVisited(v: string) {
 }
 
 function canGuestAccessView(v: string): boolean {
-  if (v === 'home' || v === 'memo' || v === 'weather' || v === 'plugins' || v === 'wallpapers') return true;
+  if (v === 'home' || v === 'memo' || v === 'countdown' || v === 'weather' || v === 'plugins' || v === 'wallpapers') return true;
   const plugin = getAppPluginByViewId(v);
   if (plugin?.capabilities.app?.canGuestAccess) {
     return plugin.capabilities.app.canGuestAccess(siteStore);
@@ -196,6 +199,16 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
     return;
   }
 
+  if (viewId === 'countdown') {
+    if (!countdownAppRef.value) return retry();
+    if (payload.createNew) {
+      countdownAppRef.value.openCreate?.();
+    } else if (typeof payload.countdownId === 'string') {
+      countdownAppRef.value.selectCountdown?.(payload.countdownId);
+    }
+    return;
+  }
+
   if (viewId === 'ai') {
     if (!aiChatPanelRef.value) return retry();
     if (payload.createNew) {
@@ -258,6 +271,7 @@ function onChangeAppView(v: string, payload?: PluginOpenPayload) {
   const routes: Record<string, string> = {
     home: '/',
     memo: '/memo',
+    countdown: '/countdown',
     weather: '/weather',
     plugins: '/plugins',
     wallpapers: '/wallpapers',
@@ -443,6 +457,7 @@ const openListPanelRef = ref<OpenListPanelHandle | null>(null);
 const remindersPanelRef = ref<RemindersPanelHandle | null>(null);
 const clipboardPanelRef = ref<ClipboardPanelHandle | null>(null);
 const memoAppRef = ref<MemoAppHandle | null>(null);
+const countdownAppRef = ref<CountdownAppHandle | null>(null);
 
 const notesData = ref<NotesSidebarState>({
   notes: [],
@@ -565,6 +580,9 @@ onUnmounted(() => {
     @create-reminder="remindersPanelRef?.openCreate()"
     @search-reminder="(q) => remindersPanelRef?.setSearchQuery(q)"
     @select-clipboard-type="(t) => clipboardPanelRef?.selectType(t)"
+    @create-clipboard="clipboardPanelRef?.openCreateEditor()"
+    @open-clipboard-shares="clipboardPanelRef?.openShareManagerDialog()"
+    @open-clipboard-trash="clipboardPanelRef?.openTrashDialog()"
     @upload-clipboard="clipboardPanelRef?.triggerUpload()"
     @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
     @select-drive-mount="(mp) => openListPanelRef?.navigateTo(mp)"
@@ -643,6 +661,11 @@ onUnmounted(() => {
       v-if="visitedViews.memo"
       ref="memoAppRef"
       v-show="currentView === 'memo'"
+    />
+    <CountdownApp
+      v-if="visitedViews.countdown"
+      ref="countdownAppRef"
+      v-show="currentView === 'countdown'"
     />
     <WeatherApp
       v-if="visitedViews.weather"

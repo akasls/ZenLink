@@ -1,0 +1,527 @@
+<script setup lang="ts">
+import { ref, computed } from 'vue';
+import {
+  LayoutGrid,
+  Heart,
+  Gift,
+  Home,
+  Briefcase,
+  Target,
+  Flag,
+  Plus,
+  Pencil,
+  Trash2,
+  ChevronRight,
+  Search,
+} from 'lucide-vue-next';
+import {
+  useCountdownStore,
+  computeCountdownMetrics,
+  COUNTDOWN_CATEGORIES,
+  COUNTDOWN_COVERS,
+  type CountdownCategory,
+  type CountdownRepeat,
+  type CountdownCoverId,
+  type CountdownEvent,
+} from '@/stores/countdown';
+import { Switch } from '@/components/ui/switch';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from '@/components/ui/dialog';
+import { toast } from '@/components/ui/sonner';
+
+const store = useCountdownStore();
+
+const activeCategory = ref<'all' | CountdownCategory>('all');
+const statusFilter = ref<'all' | 'upcoming' | 'past'>('all');
+const searchQuery = ref('');
+const unit = ref<'day' | 'week' | 'month' | 'year'>('day');
+
+const CATEGORY_ICON_MAP: Record<CountdownCategory, any> = {
+  anniversary: Heart,
+  holiday: Gift,
+  life: Home,
+  work: Briefcase,
+  goal: Target,
+  other: Flag,
+};
+
+function categoryCount(cat: 'all' | CountdownCategory): number {
+  if (cat === 'all') return store.events.length;
+  return store.events.filter((e) => e.category === cat).length;
+}
+
+function getCategoryMeta(cat: CountdownCategory) {
+  return COUNTDOWN_CATEGORIES.find((c) => c.id === cat) || COUNTDOWN_CATEGORIES[5];
+}
+
+const filteredEvents = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  return store.sortedEvents.filter((ev) => {
+    if (activeCategory.value !== 'all' && ev.category !== activeCategory.value) return false;
+    if (q && !ev.title.toLowerCase().includes(q) && !ev.targetDate.includes(q)) return false;
+    const m = computeCountdownMetrics(ev);
+    if (statusFilter.value === 'upcoming' && m.isPast) return false;
+    if (statusFilter.value === 'past' && !m.isPast) return false;
+    return true;
+  });
+});
+
+const heroEvent = computed(() => filteredEvents.value[0] || null);
+const listEvents = computed(() => filteredEvents.value.slice(1));
+
+const selectedEvent = computed(() => {
+  const found = store.events.find((e) => e.id === store.selectedId);
+  return found || filteredEvents.value[0] || store.sortedEvents[0] || null;
+});
+
+const selectedMetrics = computed(() =>
+  selectedEvent.value ? computeCountdownMetrics(selectedEvent.value) : null
+);
+
+const formattedUnitValue = computed(() => {
+  if (!selectedMetrics.value) return { num: '0', unitText: '天' };
+  const days = selectedMetrics.value.absDays;
+  if (unit.value === 'week') {
+    return { num: (days / 7).toFixed(1).replace(/\.0$/, ''), unitText: '周' };
+  }
+  if (unit.value === 'month') {
+    return { num: (days / 30.4375).toFixed(1).replace(/\.0$/, ''), unitText: '月' };
+  }
+  if (unit.value === 'year') {
+    return { num: (days / 365.25).toFixed(2).replace(/\.?0+$/, ''), unitText: '年' };
+  }
+  return { num: String(days), unitText: '天' };
+});
+
+const REPEAT_LABELS: Record<CountdownRepeat, string> = {
+  none: '不重复',
+  yearly: '每年重复',
+  monthly: '每月重复',
+};
+
+// Create / Edit Dialog
+const editorOpen = ref(false);
+const editingId = ref<string | null>(null);
+const formTitle = ref('');
+const formDate = ref('');
+const formCategory = ref<CountdownCategory>('anniversary');
+const formRepeat = ref<CountdownRepeat>('none');
+const formCover = ref<CountdownCoverId>('moonlight');
+const formPinned = ref(false);
+
+function openCreate() {
+  editingId.value = null;
+  formTitle.value = '';
+  const d = new Date();
+  d.setDate(d.getDate() + 30);
+  formDate.value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  formCategory.value = activeCategory.value === 'all' ? 'anniversary' : activeCategory.value;
+  formRepeat.value = 'none';
+  formCover.value = 'moonlight';
+  formPinned.value = false;
+  editorOpen.value = true;
+}
+
+function openEdit(ev: CountdownEvent) {
+  editingId.value = ev.id;
+  formTitle.value = ev.title;
+  formDate.value = ev.targetDate;
+  formCategory.value = ev.category;
+  formRepeat.value = ev.repeat;
+  formCover.value = ev.coverId;
+  formPinned.value = ev.pinned;
+  editorOpen.value = true;
+}
+
+function saveForm() {
+  const title = formTitle.value.trim();
+  if (!title) {
+    toast.warning('请输入倒数日名称');
+    return;
+  }
+  if (!formDate.value) {
+    toast.warning('请选择目标日期');
+    return;
+  }
+  if (editingId.value) {
+    store.updateEvent(editingId.value, {
+      title,
+      targetDate: formDate.value,
+      category: formCategory.value,
+      repeat: formRepeat.value,
+      coverId: formCover.value,
+      pinned: formPinned.value,
+    });
+    toast.success('倒数日已更新');
+  } else {
+    store.createEvent({
+      title,
+      targetDate: formDate.value,
+      category: formCategory.value,
+      repeat: formRepeat.value,
+      coverId: formCover.value,
+      pinned: formPinned.value,
+    });
+    toast.success('已新建倒数日');
+  }
+  editorOpen.value = false;
+}
+
+function handleDelete(ev: CountdownEvent) {
+  store.deleteEvent(ev.id);
+  toast.success(`已删除「${ev.title}」`);
+}
+
+function selectCountdown(id: string) {
+  store.selectEvent(id);
+}
+
+defineExpose({
+  selectCountdown,
+  openCreate,
+});
+</script>
+
+<template>
+  <div class="h-full flex min-h-0 overflow-hidden bg-transparent text-foreground select-none">
+    <!-- Left Column: Unified Search + Categories -->
+    <aside
+      class="hidden md:flex w-52 shrink-0 border-r flex-col overflow-hidden"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <div class="p-3 shrink-0">
+        <div class="relative">
+          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="搜索倒数日..."
+            class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+          />
+        </div>
+      </div>
+
+      <nav class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+        <button
+          type="button"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+          :class="
+            activeCategory === 'all'
+              ? 'bg-primary/[0.14] text-primary font-semibold'
+              : 'text-foreground/85 hover:bg-foreground/[0.06]'
+          "
+          @click="activeCategory = 'all'"
+        >
+          <span class="flex items-center gap-2">
+            <LayoutGrid class="size-3.5" />
+            <span>全部分类</span>
+          </span>
+          <span class="text-[11px] font-mono opacity-75">{{ categoryCount('all') }}</span>
+        </button>
+
+        <button
+          v-for="cat in COUNTDOWN_CATEGORIES"
+          :key="cat.id"
+          type="button"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+          :class="
+            activeCategory === cat.id
+              ? 'bg-primary/[0.14] text-primary font-semibold'
+              : 'text-foreground/85 hover:bg-foreground/[0.06]'
+          "
+          @click="activeCategory = cat.id"
+        >
+          <span class="flex items-center gap-2">
+            <component :is="CATEGORY_ICON_MAP[cat.id]" class="size-3.5" :style="{ color: cat.color }" />
+            <span>{{ cat.label }}</span>
+          </span>
+          <span class="text-[11px] font-mono opacity-75">{{ categoryCount(cat.id) }}</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Middle Column: Filter Bar + Hero Event + Event List -->
+    <section class="flex-1 min-w-0 flex flex-col overflow-hidden p-4 sm:p-5 gap-3.5">
+      <div class="flex items-center justify-between gap-2 shrink-0">
+        <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
+          <button
+            v-for="tab in [
+              { id: 'all', label: '全部' },
+              { id: 'upcoming', label: '即将到来' },
+              { id: 'past', label: '已过去' },
+            ]"
+            :key="tab.id"
+            type="button"
+            class="h-7 px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
+            :class="
+              statusFilter === tab.id
+                ? 'bg-card text-foreground shadow-xs font-semibold'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="statusFilter = tab.id as any"
+          >
+            {{ tab.label }}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="h-8 px-3.5 rounded-full bg-blue-500 hover:bg-blue-600 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+          @click="openCreate"
+        >
+          <Plus class="size-3.5 stroke-[2.5]" />
+          <span>新建倒数日</span>
+        </button>
+      </div>
+
+      <div class="flex-1 overflow-y-auto space-y-2.5 pr-0.5 min-h-0">
+        <!-- Hero Pinned / First Card -->
+        <button
+          v-if="heroEvent"
+          type="button"
+          class="w-full rounded-2xl p-5 text-left text-white relative overflow-hidden cursor-pointer transition-transform active:scale-[0.99] shadow-md"
+          :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-blue-500/80' : ''"
+          :style="{ background: COUNTDOWN_COVERS[heroEvent.coverId || 'moonlight'].background }"
+          @click="store.selectEvent(heroEvent.id)"
+        >
+          <div class="text-xs text-white/80 font-medium">
+            {{ heroEvent.title }} {{ computeCountdownMetrics(heroEvent).statusLabel }}
+          </div>
+          <div class="mt-2 flex items-baseline gap-1.5">
+            <span class="text-4xl sm:text-5xl font-bold tabular-nums tracking-tight leading-none">
+              {{ computeCountdownMetrics(heroEvent).absDays }}
+            </span>
+            <span class="text-sm text-white/80 font-medium">天</span>
+          </div>
+          <div class="mt-3 text-[11px] text-white/65 tabular-nums">
+            {{ computeCountdownMetrics(heroEvent).displayDate }}
+          </div>
+        </button>
+
+        <!-- Clean iOS Rounded Cards -->
+        <button
+          v-for="ev in listEvents"
+          :key="ev.id"
+          type="button"
+          class="w-full rounded-2xl px-4 py-3.5 bg-card border flex items-center justify-between gap-3 text-left transition-all cursor-pointer shadow-xs"
+          :class="
+            selectedEvent?.id === ev.id
+              ? 'border-blue-500/50 ring-2 ring-blue-500/15'
+              : 'border-border/60 hover:border-border'
+          "
+          @click="store.selectEvent(ev.id)"
+        >
+          <div class="flex items-center gap-3 min-w-0">
+            <span
+              class="size-9 rounded-xl flex items-center justify-center shrink-0"
+              :style="{ backgroundColor: getCategoryMeta(ev.category).bg, color: getCategoryMeta(ev.category).color }"
+            >
+              <component :is="CATEGORY_ICON_MAP[ev.category]" class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-sm font-semibold text-foreground truncate">{{ ev.title }}</div>
+              <div class="text-[11px] text-muted-foreground tabular-nums mt-0.5">
+                {{ computeCountdownMetrics(ev).displayDate }}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0">
+            <span class="text-xs text-muted-foreground">{{ computeCountdownMetrics(ev).statusLabel }}</span>
+            <span class="text-xl font-bold tabular-nums text-blue-500 leading-none">
+              {{ computeCountdownMetrics(ev).absDays }}
+            </span>
+            <span class="text-xs text-muted-foreground">天</span>
+            <ChevronRight class="size-3.5 text-muted-foreground/50 ml-0.5" />
+          </div>
+        </button>
+
+        <div
+          v-if="filteredEvents.length === 0"
+          class="py-16 text-center text-xs text-muted-foreground"
+        >
+          暂无匹配的倒数日，点击右上角「新建倒数日」添加
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: iOS Detail Card -->
+    <aside
+      v-if="selectedEvent && selectedMetrics"
+      class="hidden lg:flex w-72 shrink-0 border-l flex-col justify-between p-4 overflow-y-auto"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <div class="space-y-4">
+        <!-- Cover Banner -->
+        <div
+          class="h-32 rounded-2xl overflow-hidden shadow-sm relative"
+          :style="{ background: COUNTDOWN_COVERS[selectedEvent.coverId || 'moonlight'].background }"
+        />
+
+        <!-- Title & Big Number -->
+        <div>
+          <div class="text-sm font-semibold text-foreground">
+            {{ selectedEvent.title }}
+            <span class="text-xs font-normal text-muted-foreground ml-1">{{ selectedMetrics.statusLabel }}</span>
+          </div>
+          <div class="mt-1.5 flex items-baseline gap-1">
+            <span class="text-4xl font-bold tabular-nums tracking-tight text-amber-500 leading-none">
+              {{ formattedUnitValue.num }}
+            </span>
+            <span class="text-sm font-medium text-amber-500/80">{{ formattedUnitValue.unitText }}</span>
+          </div>
+          <div class="mt-1 text-xs text-muted-foreground tabular-nums">
+            {{ selectedMetrics.displayDate }}
+          </div>
+        </div>
+
+        <!-- Unit Switcher (日 / 周 / 月 / 年) -->
+        <div class="grid grid-cols-4 p-0.5 rounded-full bg-foreground/[0.06]">
+          <button
+            v-for="u in [
+              { id: 'day', label: '日' },
+              { id: 'week', label: '周' },
+              { id: 'month', label: '月' },
+              { id: 'year', label: '年' },
+            ]"
+            :key="u.id"
+            type="button"
+            class="h-7 rounded-full text-xs font-medium transition-all cursor-pointer"
+            :class="unit === u.id ? 'bg-card text-blue-500 font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+            @click="unit = u.id as any"
+          >
+            {{ u.label }}
+          </button>
+        </div>
+
+        <!-- Metadata Rows -->
+        <div class="divide-y divide-border/50 text-xs">
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="text-muted-foreground">目标日</span>
+            <span class="font-medium tabular-nums text-foreground">{{ selectedMetrics.displayDate }}</span>
+          </div>
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="text-muted-foreground">重复</span>
+            <span class="font-medium text-foreground">{{ REPEAT_LABELS[selectedEvent.repeat] }}</span>
+          </div>
+          <div class="py-2.5 flex items-center justify-between">
+            <span class="text-muted-foreground">置顶到桌面首位</span>
+            <Switch
+              :checked="selectedEvent.pinned"
+              @update:checked="() => selectedEvent && store.togglePin(selectedEvent.id)"
+            />
+          </div>
+        </div>
+      </div>
+
+      <!-- Bottom Edit / Delete Actions -->
+      <div class="flex items-center gap-2 pt-4">
+        <button
+          type="button"
+          class="flex-1 h-9 rounded-xl bg-blue-500/[0.14] hover:bg-blue-500/[0.22] text-blue-500 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          @click="openEdit(selectedEvent)"
+        >
+          <Pencil class="size-3.5" />
+          <span>编辑</span>
+        </button>
+        <button
+          type="button"
+          class="size-9 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          title="删除倒数日"
+          @click="handleDelete(selectedEvent)"
+        >
+          <Trash2 class="size-4" />
+        </button>
+      </div>
+    </aside>
+
+    <!-- Create / Edit Modal -->
+    <Dialog v-model:open="editorOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{{ editingId ? '编辑倒数日' : '新建倒数日' }}</DialogTitle>
+          <DialogDescription>设置事件名称、目标日期、分类与卡片封面。</DialogDescription>
+        </DialogHeader>
+
+        <div class="space-y-3.5 py-1">
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">事件名称</label>
+            <Input v-model="formTitle" placeholder="例如：新年、纪念日、项目上线..." />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground">目标日期</label>
+              <Input v-model="formDate" type="date" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground">重复周期</label>
+              <select
+                v-model="formRepeat"
+                class="w-full h-9 px-2.5 rounded-lg border border-border bg-background text-xs text-foreground outline-none"
+              >
+                <option value="none">不重复</option>
+                <option value="yearly">每年重复</option>
+                <option value="monthly">每月重复</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">分类</label>
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                v-for="cat in COUNTDOWN_CATEGORIES"
+                :key="cat.id"
+                type="button"
+                class="h-8 px-2 rounded-xl text-xs border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
+                :class="
+                  formCategory === cat.id
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'border-border hover:bg-accent text-foreground'
+                "
+                @click="formCategory = cat.id"
+              >
+                <span>{{ cat.label }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground">卡片氛围封面</label>
+            <div class="grid grid-cols-5 gap-2">
+              <button
+                v-for="(cov, cid) in COUNTDOWN_COVERS"
+                :key="cid"
+                type="button"
+                class="h-10 rounded-xl cursor-pointer transition-all"
+                :class="formCover === cid ? 'ring-2 ring-blue-500 ring-offset-2 ring-offset-background scale-105' : 'opacity-80 hover:opacity-100'"
+                :style="{ background: cov.background }"
+                :title="cov.label"
+                @click="formCover = cid as CountdownCoverId"
+              />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-1">
+            <span class="text-xs text-muted-foreground">置顶显示在桌面首位</span>
+            <Switch :checked="formPinned" @update:checked="(v: boolean) => (formPinned = v)" />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" size="sm" @click="editorOpen = false">取消</Button>
+          <Button size="sm" @click="saveForm">保存</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  </div>
+</template>

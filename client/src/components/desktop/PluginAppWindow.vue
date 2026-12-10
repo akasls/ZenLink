@@ -38,6 +38,9 @@ import {
   Sparkles,
   Database,
   SlidersHorizontal,
+  Share2,
+  Recycle,
+  CalendarClock,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -90,6 +93,9 @@ const emit = defineEmits<{
   createReminder: [];
   searchReminder: [q: string];
   selectClipboardType: [t: ClipboardFilterType];
+  createClipboard: [];
+  openClipboardShares: [];
+  openClipboardTrash: [];
   uploadClipboard: [];
   searchClipboard: [q: string];
   selectDriveMount: [mp: string];
@@ -111,7 +117,7 @@ const sidebarSearch = ref('');
 const isImmersiveApp = computed(() => props.activeView === 'weather');
 // 这些应用自带完整原生双栏，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['memo', 'weather', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['memo', 'countdown', 'weather', 'plugins', 'wallpapers'].includes(props.activeView)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
@@ -152,6 +158,7 @@ watch(
 
 watch(sidebarSearch, (q) => {
   if (props.activeView === 'notes') emit('searchNote', q);
+  else if (props.activeView === 'clipboard') emit('searchClipboard', q);
   else if (props.activeView === 'reminders') emit('searchReminder', q);
   else if (props.activeView === 'snippets') emit('searchSnippet', q);
   else if (props.activeView === 'openlist') emit('searchDrive', q);
@@ -169,6 +176,7 @@ const activePlugin = computed(() => getAppPluginByViewId(props.activeView));
 const windowTitle = computed(() => {
   if (props.activeView === 'admin') return '系统设置';
   if (props.activeView === 'memo') return '备忘录';
+  if (props.activeView === 'countdown') return '倒数日';
   if (props.activeView === 'weather') return '天气';
   if (props.activeView === 'plugins') return '插件中心';
   if (props.activeView === 'wallpapers') return '壁纸中心';
@@ -178,6 +186,7 @@ const windowTitle = computed(() => {
 const windowIcon = computed(() => {
   if (activePlugin.value?.icon) return activePlugin.value.icon;
   if (props.activeView === 'memo') return StickyNote;
+  if (props.activeView === 'countdown') return CalendarClock;
   if (props.activeView === 'weather') return CloudSun;
   if (props.activeView === 'plugins') return Blocks;
   if (props.activeView === 'wallpapers') return ImageIcon;
@@ -187,6 +196,7 @@ const windowIcon = computed(() => {
 const windowIconBg = computed(() => {
   if (activePlugin.value?.iconBg) return activePlugin.value.iconBg;
   if (props.activeView === 'memo') return 'linear-gradient(155deg, #fbbf24 0%, #f59e0b 100%)';
+  if (props.activeView === 'countdown') return 'linear-gradient(155deg, #3b82f6 0%, #1d4ed8 100%)';
   if (props.activeView === 'weather') return 'linear-gradient(155deg, #38bdf8 0%, #2563eb 100%)';
   if (props.activeView === 'plugins') return 'linear-gradient(155deg, #6366f1 0%, #4338ca 100%)';
   if (props.activeView === 'wallpapers') return 'linear-gradient(155deg, #ec4899 0%, #9333ea 100%)';
@@ -529,9 +539,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             </div>
           </template>
 
-          <!-- 3. 云剪贴板：左侧简洁类型过滤（顶栏彻底清零！） -->
+          <!-- 3. 云剪贴板：统一左侧顶部搜索 + 中部类型过滤 + 左下角分享管理与回收站 -->
           <template v-else-if="activeView === 'clipboard'">
-            <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
+                <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  v-model="sidebarSearch"
+                  type="text"
+                  placeholder="搜索闪传..."
+                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                />
+              </div>
+              <button
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                title="新建闪传"
+                @click="emit('createClipboard'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+            </div>
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
               <button
                 v-for="t in CLIPBOARD_TYPES"
                 :key="t.id"
@@ -551,14 +580,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <span class="text-[10px] font-mono opacity-80">{{ clipboardCount(t.id) }}</span>
               </button>
             </div>
-            <div class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
-                @click="emit('uploadClipboard'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openClipboardShares'); mobileListOpen = false"
               >
-                <Upload class="size-3.5" />
-                <span>上传图片 / 文件</span>
+                <Share2 class="size-3.5 opacity-80" />
+                <span>分享管理</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openClipboardTrash'); mobileListOpen = false"
+              >
+                <Recycle class="size-3.5 opacity-80" />
+                <span>回收站</span>
               </button>
             </div>
           </template>

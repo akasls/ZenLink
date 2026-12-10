@@ -63,6 +63,12 @@ const router = createRouter({
       meta: { view: 'memo' },
     },
     {
+      path: '/countdown',
+      name: 'countdown',
+      component: () => import('@/views/MainLayout.vue'),
+      meta: { view: 'countdown' },
+    },
+    {
       path: '/weather',
       name: 'weather',
       component: () => import('@/views/MainLayout.vue'),
