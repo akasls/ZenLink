@@ -71,7 +71,10 @@ export function getLunarInfo(date: Date): LunarDateInfo {
     weekday,
     weekdayShort,
   };
-  if (cache.size > 400) cache.clear();
+  if (cache.size >= 400) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   cache.set(key, info);
   return info;
 }

@@ -54,10 +54,24 @@ const SIZE_BADGE: Record<WidgetSize, string> = {
   full: '通栏居中',
 };
 
+const navCounts = computed<Record<string, number>>(() => {
+  const counts: Record<string, number> = {
+    all: pluginStore.allPlugins.length,
+    enabled: 0,
+    workspace: 0,
+    productivity: 0,
+    utility: 0,
+    media: 0,
+  };
+  for (const p of pluginStore.allPlugins) {
+    if (pluginStore.isPluginEnabled(p.id)) counts.enabled++;
+    if (p.category in counts) counts[p.category]++;
+  }
+  return counts;
+});
+
 function countForNav(id: string): number {
-  if (id === 'all') return pluginStore.allPlugins.length;
-  if (id === 'enabled') return pluginStore.allPlugins.filter((p) => pluginStore.isPluginEnabled(p.id)).length;
-  return pluginStore.allPlugins.filter((p) => p.category === id).length;
+  return navCounts.value[id] ?? 0;
 }
 
 const filteredPlugins = computed(() => {
@@ -80,8 +94,10 @@ const filteredPlugins = computed(() => {
   });
 });
 
+const desktopPluginIds = computed(() => new Set(pluginStore.widgets.map((w) => w.pluginId)));
+
 function isOnDesktop(pluginId: string): boolean {
-  return pluginStore.widgets.some((w) => w.pluginId === pluginId);
+  return desktopPluginIds.value.has(pluginId);
 }
 
 function handleToggle(plugin: ZenPluginManifest, enabled: boolean) {

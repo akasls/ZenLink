@@ -85,9 +85,11 @@ fastify.addHook('onRequest', async (request, reply) => {
   if (pathname.includes('/../') || pathname.endsWith('/..') || pathname.includes('\\') || pathname.includes('\0') || pathname.toLowerCase().includes('%00')) {
     return reply.status(400).send({ error: '非法路径请求' });
   }
-  // 阻断重复斜杠与点段路径（如 ....//....//package.json），必须在路由匹配前拦截
-  const segments = pathname.split('/');
-  if (pathname.includes('//') || segments.some((s) => s === '.' || s === '..')) {
+  // 阻断重复斜杠与点段路径（如 ....//....//package.json），仅在含点段迹象时拆分数组以降低热路径分配
+  if (
+    pathname.includes('//') ||
+    (pathname.includes('/.') && pathname.split('/').some((s) => s === '.' || s === '..'))
+  ) {
     return reply.status(400).send({ error: '非法路径请求' });
   }
 
@@ -174,7 +176,11 @@ fastify.addHook('onSend', async (request, reply) => {
   }
 
   const reqPath = (request.raw.url || '').split('?')[0];
-  if (!reply.hasHeader('cache-control') && NO_STORE_API_PREFIXES.some((p) => reqPath.startsWith(p))) {
+  if (
+    reqPath.startsWith('/api/') &&
+    !reply.hasHeader('cache-control') &&
+    NO_STORE_API_PREFIXES.some((p) => reqPath.startsWith(p))
+  ) {
     reply.header('Cache-Control', 'no-store');
     reply.header('Pragma', 'no-cache');
   }

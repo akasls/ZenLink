@@ -115,7 +115,10 @@ export function handleCodeCopyClick(e: MouseEvent): boolean {
         code = encoded;
       }
       navigator.clipboard.writeText(code).then(() => {
-        const originalTitle = target.getAttribute('title') || '复制代码';
+        if (!target.dataset.origTitle) {
+          target.dataset.origTitle = target.getAttribute('title') || '复制代码';
+        }
+        const originalTitle = target.dataset.origTitle;
         target.setAttribute('title', '已复制！');
         target.classList.add('copied');
         setTimeout(() => {

@@ -7,6 +7,7 @@ export type ThemeMode = 'light' | 'dark' | 'system';
 export const useThemeStore = defineStore('theme', () => {
   const mode = ref<ThemeMode>('system');
   const isDark = ref(false);
+  let lastAppliedDark: boolean | null = null;
 
   function applyTheme() {
     // 始终根据当前壁纸明暗自动适配，确保桌面组件、弹窗与独立插件窗口浑然一体
@@ -18,6 +19,8 @@ export const useThemeStore = defineStore('theme', () => {
       dark = false;
     }
     isDark.value = dark;
+    if (lastAppliedDark === dark) return;
+    lastAppliedDark = dark;
 
     const html = document.documentElement;
     if (dark) {

@@ -171,7 +171,7 @@ function applyCustomUrl() {
     toast.warning('请输入图片 URL');
     return;
   }
-  if (!/^https?:\/\//i.test(val) && !val.startsWith('/')) {
+  if (!/^https?:\/\//i.test(val) && !(val.startsWith('/') && !val.startsWith('//'))) {
     toast.error('仅支持 http(s):// 图片链接或站内图片路径');
     return;
   }

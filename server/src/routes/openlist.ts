@@ -5,7 +5,7 @@ import { posix } from 'path';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { bumpCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import {
   DRIVE_DRIVER_LABELS,
@@ -671,7 +671,8 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   fastify.delete('/api/openlist/mounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的挂载 ID' });
-    dbHelper.run('DELETE FROM drive_mounts WHERE id = ?', [id]);
+    const res = dbHelper.run('DELETE FROM drive_mounts WHERE id = ?', [id]);
+    if (res.changes === 0) return reply.status(404).send({ error: '挂载点不存在' });
     clearDriveCaches(id);
     bumpCacheVersion('settings');
     saveDatabase();
@@ -795,7 +796,8 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   fastify.delete('/api/openlist/webdav-accounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的账号 ID' });
-    dbHelper.run('DELETE FROM drive_webdav_accounts WHERE id = ?', [id]);
+    const res = dbHelper.run('DELETE FROM drive_webdav_accounts WHERE id = ?', [id]);
+    if (res.changes === 0) return reply.status(404).send({ error: 'WebDAV 账号不存在' });
     webdavAuthCache.clear();
     saveDatabase();
     return { success: true };
@@ -803,10 +805,18 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   // ==================== 2. 统一虚拟网盘列表 / 浏览 / 预览 / 下载流接口 ====================
 
-  // 供网盘侧边栏直接渲染可见网盘列表（不含任何密钥）
+  // 供网盘侧边栏直接渲染可见网盘列表（不含任何密钥，支持版本化 ETag 304）
   fastify.get('/api/openlist/drives', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
     const isAdmin = Boolean(request.user);
+    const etag = buildWeakEtag('settings', `openlist-drives:${isAdmin ? 'admin' : 'public'}`);
+    reply
+      .header('ETag', etag)
+      .header('Vary', 'Cookie, Authorization')
+      .header('Cache-Control', isAdmin ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const mounts = listEnabledMounts(isAdmin);
     return {
       configured: mounts.length > 0,

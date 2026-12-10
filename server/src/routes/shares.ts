@@ -46,6 +46,12 @@ const shareGetRateLimits = new Map<string, { count: number; resetAt: number }>()
 
 function checkShareGetRateLimit(ip: string, limit = 60, windowMs = 60_000): boolean {
   const now = Date.now();
+  if (shareGetRateLimits.size > 2000) {
+    for (const [k, v] of shareGetRateLimits.entries()) {
+      if (v.resetAt <= now) shareGetRateLimits.delete(k);
+    }
+    if (shareGetRateLimits.size > 2000) shareGetRateLimits.clear();
+  }
   const rec = shareGetRateLimits.get(ip);
   if (rec && rec.resetAt > now) {
     if (rec.count >= limit) return false;
@@ -89,8 +95,6 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '分享代码无效' });
     }
 
-    const now = new Date().toISOString();
-
     // 检查笔记分享 (note_shares)
     const noteShare = dbHelper.get('SELECT * FROM note_shares WHERE id = ?', [code]);
     if (!noteShare) {
@@ -117,10 +121,13 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       });
     }
 
-    // 无密码直接访问：增加访问次数并处理阅后即焚
+    // 无密码直接访问：增加访问次数并处理阅后即焚（校验 changes 防止并发双读）
     const isBurned = !!noteShare.burn_after_reading;
     if (isBurned) {
-      dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
+      const delRes = dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
+      if (delRes.changes === 0) {
+        return reply.status(404).send({ error: '分享链接不存在或已被销毁' });
+      }
     } else {
       dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
     }
@@ -189,8 +196,6 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     if (!code) {
       return reply.status(400).send({ error: '分享代码无效' });
     }
-
-    const now = new Date().toISOString();
 
     // 检查笔记分享
     const noteShare = dbHelper.get('SELECT * FROM note_shares WHERE id = ?', [code]);

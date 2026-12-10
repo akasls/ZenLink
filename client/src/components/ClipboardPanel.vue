@@ -153,13 +153,15 @@ function toDatetimeLocalValue(iso?: string | null): string {
 }
 
 function emitState() {
-  const textCount = items.value.filter((i) => i.type === 'text').length;
-  const imageCount = items.value.filter(
-    (i) => i.type === 'image' || (i.attachments || []).some((a) => a.isImage)
-  ).length;
-  const fileCount = items.value.filter(
-    (i) => i.type === 'file' || (i.attachments || []).some((a) => !a.isImage)
-  ).length;
+  let textCount = 0;
+  let imageCount = 0;
+  let fileCount = 0;
+  for (const i of items.value) {
+    if (i.type === 'text') textCount++;
+    const atts = i.attachments || [];
+    if (i.type === 'image' || atts.some((a) => a.isImage)) imageCount++;
+    if (i.type === 'file' || atts.some((a) => !a.isImage)) fileCount++;
+  }
   emit('stateChange', {
     total: items.value.length,
     textCount,

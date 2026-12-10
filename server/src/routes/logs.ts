@@ -30,12 +30,13 @@ export default async function logsRoutes(fastify: FastifyInstance): Promise<void
       };
       const category = parseCategory(q.category);
       const level = parseLevel(q.level);
-      const limit = Number(q.limit || 100);
+      const rawLimit = Number(q.limit || 100);
+      const safeLimit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 100;
       return listSystemLogs({
         category,
         level,
         q: q.q || '',
-        limit: Number.isFinite(limit) ? limit : 100,
+        limit: safeLimit,
       });
     }
   );

@@ -82,7 +82,7 @@ const hourlyPoints = computed(() => {
 
 async function handleCitySearch() {
   const c = cityInput.value.trim();
-  if (!c) return;
+  if (!c || weatherStore.loading) return;
   const res = await weatherStore.fetchWeather(c, true);
   if (res) {
     cityInput.value = '';
@@ -94,6 +94,7 @@ async function handleCitySearch() {
 }
 
 async function pickCity(c: string) {
+  if (weatherStore.loading) return;
   const res = await weatherStore.fetchWeather(c, true);
   if (res) {
     selectedDayIdx.value = 0;

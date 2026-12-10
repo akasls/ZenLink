@@ -93,7 +93,7 @@ async function loadAvailableRefNotes() {
   if (loadingRefNotes.value) return;
   loadingRefNotes.value = true;
   try {
-    const { data } = await noteApi.getAll();
+    const { data } = await noteApi.getAll({ summary: 1 });
     availableRefNotes.value = (data?.notes || []).map((n: any) => ({
       id: Number(n.id),
       title: String(n.title || '未命名笔记'),
@@ -174,9 +174,13 @@ interface RolePreset {
 
 // 私密模式、知识库自动检索与项目管理状态
 const isPrivateMode = ref(false);
-const autoKnowledgeSearch = ref(
-  typeof window !== 'undefined' && localStorage.getItem('zenlink_ai_auto_kb') === 'true'
-);
+const autoKnowledgeSearch = ref((() => {
+  try {
+    return typeof window !== 'undefined' && localStorage.getItem('zenlink_ai_auto_kb') === 'true';
+  } catch {
+    return false;
+  }
+})());
 const savingNoteIndex = ref<number | null>(null);
 const projects = ref<any[]>([]);
 const selectedProjectId = ref<string | null>(null);
