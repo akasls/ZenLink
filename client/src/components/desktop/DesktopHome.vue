@@ -424,9 +424,9 @@ onUnmounted(() => {
     <!-- Full-Bleed Immersive Wallpaper -->
     <WallpaperLayer />
 
-    <!-- Top Header: Bare on Page 1; Solid Clean Menu Topbar on Page 2 -->
+    <!-- Desktop Top Header (Fixed on sm+ ONLY; Mobile uses non-fixed in-flow headers inside each page) -->
     <nav
-      class="fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-2 transition-all duration-300"
+      class="hidden sm:flex fixed top-0 inset-x-0 z-20 items-center justify-between gap-2 transition-all duration-300"
       :class="[
         wallpaperStore.cleanMode ? 'opacity-0 -translate-y-4 pointer-events-none' : 'opacity-100',
         activePage === 1
@@ -625,9 +625,51 @@ onUnmounted(() => {
           class="relative w-full h-full overflow-y-auto overscroll-contain flex flex-col"
         >
           <div
-            class="w-full max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col"
-            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-11 sm:pt-12 pb-5'"
+            class="w-full max-w-[92rem] mx-auto px-3.5 sm:px-6 lg:px-8 flex-1 flex flex-col"
+            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-3.5 sm:pt-12 pb-8 sm:pb-5'"
           >
+            <!-- Mobile Non-Fixed In-Flow Header (Scrolls away naturally with Page 1) -->
+            <div
+              v-if="!wallpaperStore.cleanMode"
+              class="flex sm:hidden items-center justify-between gap-2 pb-3 select-none"
+            >
+              <button
+                type="button"
+                class="inline-flex items-center gap-1.5 bg-transparent border-0 p-0.5 text-sm font-semibold tracking-tight cursor-pointer shrink-0"
+                :class="isLight ? 'text-zinc-900' : 'text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.45)]'"
+                @click="scrollToPage(0)"
+              >
+                <img
+                  v-if="siteStore.siteLogo"
+                  :src="siteStore.siteLogo"
+                  :alt="siteStore.siteName"
+                  class="size-5 object-contain rounded"
+                />
+                <span class="truncate max-w-[8rem]">{{ siteStore.siteName }}</span>
+              </button>
+
+              <button
+                v-if="pluginStore.editMode"
+                type="button"
+                class="h-7 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-sm inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                @click="pluginStore.setEditMode(false)"
+              >
+                <Check class="size-3.5" />
+                <span>完成编辑</span>
+              </button>
+
+              <button
+                v-else
+                type="button"
+                class="inline-flex items-center gap-1 bg-transparent border-0 px-1 py-0.5 text-[11px] font-normal cursor-pointer min-w-0 max-w-[62%]"
+                :class="isLight ? 'text-zinc-800/80' : 'text-white/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.45)]'"
+                title="每日一言 · 点击切换"
+                @click="nextQuote"
+              >
+                <Sparkles class="size-3 shrink-0 opacity-75" />
+                <span class="truncate">{{ currentQuote }}</span>
+              </button>
+            </div>
             <!-- Clean Wallpaper Mode: Only Clock -->
             <div v-if="wallpaperStore.cleanMode" class="w-full flex flex-col items-center">
               <DesktopClockWidget v-if="wallpaperStore.config.clockEnabled" size="full" />
@@ -699,16 +741,91 @@ onUnmounted(() => {
           </div>
         </section>
 
-        <!-- ==================== PAGE 2: 纯净现代网址导航页（实体画布，无透明壁纸干扰） ==================== -->
+        <!-- ==================== PAGE 2: 纯净现代网址导航页（实体画布，移动端顶栏随页滚动不固定） ==================== -->
         <section
           v-if="!wallpaperStore.cleanMode"
           id="page-bookmarks"
-          class="relative w-full h-full overflow-hidden flex flex-col pt-14"
+          class="relative w-full h-full overflow-hidden flex flex-col pt-0 sm:pt-14"
           :class="isLight ? 'bg-[#f6f7f9] text-zinc-900' : 'bg-[#101217] text-zinc-100'"
         >
           <!-- Scrollable Bookmarks Viewport -->
           <div ref="page2Ref" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            <div class="w-full max-w-[92rem] mx-auto px-4 sm:px-7 lg:px-10 pt-6 pb-12 min-h-full flex flex-col space-y-5">
+            <!-- Mobile Non-Fixed In-Flow Topbar + Top-Level Menu (Scrolls away naturally) -->
+            <header
+              class="sm:hidden border-b px-3.5 pt-3 pb-2.5 space-y-2.5"
+              :class="isLight ? 'bg-white border-zinc-200/80' : 'bg-[#161920] border-white/[0.08]'"
+            >
+              <div class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1.5 bg-transparent border-0 p-0 text-sm font-semibold tracking-tight cursor-pointer shrink-0"
+                  :class="isLight ? 'text-zinc-900' : 'text-zinc-100'"
+                  @click="scrollToPage(0)"
+                >
+                  <img
+                    v-if="siteStore.siteLogo"
+                    :src="siteStore.siteLogo"
+                    :alt="siteStore.siteName"
+                    class="size-5 object-contain rounded"
+                  />
+                  <span class="truncate max-w-[9rem]">{{ siteStore.siteName }}</span>
+                </button>
+
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button
+                    v-if="isLoggedIn"
+                    type="button"
+                    class="h-7 px-2.5 rounded-lg text-xs font-medium border inline-flex items-center gap-1 cursor-pointer"
+                    :class="
+                      isLight
+                        ? 'bg-zinc-50 text-zinc-700 border-zinc-200'
+                        : 'bg-white/[0.06] text-zinc-200 border-white/[0.1]'
+                    "
+                    @click="emit('addBookmark')"
+                  >
+                    <Plus class="size-3.5" />
+                    <span>新增</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="size-7 rounded-lg border flex items-center justify-center cursor-pointer"
+                    :class="
+                      isLight
+                        ? 'bg-zinc-50 text-zinc-700 border-zinc-200'
+                        : 'bg-white/[0.06] text-zinc-200 border-white/[0.1]'
+                    "
+                    title="返回插件桌面"
+                    @click="scrollToPage(0)"
+                  >
+                    <ChevronUp class="size-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-1 overflow-x-auto touch-pan-x scrollbar-none -mx-1 px-1">
+                <button
+                  v-for="cat in topCategories"
+                  :key="cat.id"
+                  type="button"
+                  class="h-7 px-2.5 rounded-lg text-xs transition-colors cursor-pointer shrink-0 inline-flex items-center gap-1 border-0"
+                  :class="
+                    activeGroupId === cat.id
+                      ? isLight
+                        ? 'bg-primary/12 text-primary font-semibold'
+                        : 'bg-primary/20 text-primary font-semibold'
+                      : isLight
+                        ? 'bg-transparent text-zinc-600 font-medium'
+                        : 'bg-transparent text-zinc-400 font-medium'
+                  "
+                  @click="selectGroup(cat.id, $event)"
+                >
+                  <CategorySolidIcon :icon="cat.icon" class="size-3" />
+                  <span>{{ cat.name }}</span>
+                </button>
+              </div>
+            </header>
+
+            <div class="w-full max-w-[92rem] mx-auto px-3.5 sm:px-7 lg:px-10 pt-4 sm:pt-6 pb-12 min-h-full flex flex-col space-y-4 sm:space-y-5">
               <!-- Category Heading + Segmented Subcategory Pill Track (Matching Reference Design) -->
               <div class="space-y-3.5">
                 <div v-if="activeTopCategory" class="flex items-center gap-2">

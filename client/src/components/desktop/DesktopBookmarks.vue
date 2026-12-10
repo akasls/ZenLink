@@ -177,14 +177,14 @@ onUnmounted(() => {
   <div
     v-else-if="solidPage"
     ref="gridRef"
-    class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-3.5"
+    class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5"
     @pointerenter="ensureSortable"
     @touchstart.passive="ensureSortable"
   >
     <div
       v-for="bm in bookmarks"
       :key="bm.id"
-      class="bm-draggable-item group flex items-center gap-3 px-4 py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5"
+      class="bm-draggable-item group flex items-center gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5"
       :class="
         useDarkGlass
           ? 'bg-[#1a1d24] hover:bg-[#1f232c] border-white/[0.07] hover:border-white/[0.14] text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.2)] hover:shadow-[0_6px_18px_rgba(0,0,0,0.32)]'

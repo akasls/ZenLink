@@ -344,13 +344,13 @@ function openReminderDetail(item?: any) {
               v-model="quickText"
               type="text"
               class="flex-1 min-w-0 bg-zinc-100 rounded-lg px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:bg-zinc-200/70"
-              :placeholder="`添加待办...`"
+              placeholder="新待办..."
             />
             <input
               v-model="quickDate"
               type="date"
               title="选择截止日期"
-              class="w-[6.3rem] bg-zinc-100 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-zinc-700 outline-none focus:bg-zinc-200/70 shrink-0 cursor-pointer"
+              class="w-[5.75rem] sm:w-[6.1rem] bg-zinc-100 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-zinc-700 outline-none focus:bg-zinc-200/70 shrink-0 cursor-pointer"
             />
             <button
               type="submit"
