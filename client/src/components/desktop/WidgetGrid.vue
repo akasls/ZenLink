@@ -23,6 +23,7 @@ import { useSiteStore } from '@/stores/site';
 import { useWeatherStore } from '@/stores/weather';
 import { useClockTick } from '@/composables/useClockTick';
 import { useLongPress } from '@/composables/useLongPress';
+import IosAppIcon from './IosAppIcon.vue';
 import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
@@ -582,16 +583,12 @@ onUnmounted(() => {
               </span>
             </div>
 
-            <!-- 通用多彩 iOS Squircle 图标 -->
+            <!-- 专属精绘 iOS Squircle 图标 -->
             <div
               v-else
-              class="zen-os-squircle size-[3.375rem] sm:size-[3.625rem] rounded-[16px] flex items-center justify-center text-white transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
-              :style="{ background: getPlugin(w.pluginId)?.iconBg || getPlugin(w.pluginId)?.accentColor || '#3f3f46' }"
+              class="zen-os-squircle size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
             >
-              <component
-                :is="getPlugin(w.pluginId)?.icon"
-                class="size-[1.625rem] stroke-[1.85] drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)] transition-transform duration-200 group-hover:scale-105"
-              />
+              <IosAppIcon :plugin-id="w.pluginId" size="lg" />
             </div>
 
             <span
@@ -622,7 +619,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 形态 B：iOS 质感实体卡片（特定组件全出血自定义皮肤；时钟/搜索无边框时纯净悬浮） -->
+        <!-- 形态 B：全量 iOS 实体卡片（每个组件自带不透明质感皮肤；时钟/搜索无边框时纯净悬浮） -->
         <div
           v-else
           class="widget-card-item group relative rounded-[22px] transition-[transform,box-shadow,border-color,background-color,opacity] duration-200 flex flex-col overflow-hidden"
@@ -630,9 +627,9 @@ onUnmounted(() => {
             getSizeClasses(w.size),
             isBorderlessWidget(w)
               ? 'bg-transparent border-0 p-1'
-              : ['quick-memo', 'clock-calendar', 'countdown'].includes(w.pluginId)
-                ? 'p-0 border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.18)]'
-                : 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border shadow-[0_10px_28px_rgba(0,0,0,0.16)]',
+              : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
+                ? 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border shadow-[0_10px_28px_rgba(0,0,0,0.16)]'
+                : 'p-0 border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.20)]',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
           ]"
@@ -803,12 +800,7 @@ onUnmounted(() => {
       <DialogContent class="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
-            <span
-              class="zen-os-squircle size-6 rounded-[7px] flex items-center justify-center text-white shrink-0"
-              :style="{ background: activeUtilityPlugin?.iconBg || activeUtilityPlugin?.accentColor }"
-            >
-              <component :is="activeUtilityPlugin?.icon" class="size-3.5" />
-            </span>
+            <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs" />
             <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
           </DialogTitle>
           <DialogDescription class="text-xs">

@@ -50,45 +50,47 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between select-none">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0">
-        <div class="size-7 rounded-lg bg-foreground/10 flex items-center justify-center shrink-0">
-          <ImageIcon class="size-4 text-foreground/85" />
-        </div>
-        <div class="min-w-0">
-          <div class="text-xs font-semibold text-foreground/95 truncate">{{ config?.title || '图床管理' }}</div>
-          <div class="text-[11px] text-muted-foreground truncate">
-            {{ isLoggedIn ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
-          </div>
-        </div>
+  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+    <!-- Rose-Magenta iOS Photos/Imgbed Header -->
+    <div
+      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      style="background: linear-gradient(135deg, #f472b6 0%, #db2777 100%)"
+    >
+      <div class="flex items-center gap-1.5 min-w-0">
+        <ImageIcon class="size-3.5 stroke-[2.2] shrink-0" />
+        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '图床管理' }}</span>
       </div>
       <button
         type="button"
-        class="px-2.5 py-1 rounded-md bg-foreground/10 hover:bg-foreground/15 text-foreground text-[11px] font-medium transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        title="打开图床"
         @click="openImgbed"
       >
-        <span>打开</span>
-        <ArrowUpRight class="size-3" />
+        <ArrowUpRight class="size-3.5" />
       </button>
     </div>
 
-    <div v-if="size === '2x2' && recent.length > 0" class="grid grid-cols-4 gap-1.5 mt-3 flex-1 items-center">
-      <div
-        v-for="img in recent"
-        :key="img.id"
-        class="aspect-square rounded-md overflow-hidden bg-foreground/[0.06] cursor-pointer flex items-center justify-center"
-        @click="openImgbed"
-      >
-        <img
-          v-if="!failedThumbIds[img.id]"
-          :src="img.url"
-          :alt="img.filename"
-          class="w-full h-full object-cover"
-          loading="lazy"
-          @error="failedThumbIds[img.id] = true"
-        />
-        <ImageIcon v-else class="size-4 text-muted-foreground/50" />
+    <div class="flex-1 min-h-0 px-3 py-2.5 flex flex-col justify-center">
+      <div v-if="size === '2x2' && recent.length > 0" class="grid grid-cols-2 gap-1.5 flex-1">
+        <div
+          v-for="img in recent.slice(0, 4)"
+          :key="img.id"
+          class="rounded-xl overflow-hidden bg-zinc-100 cursor-pointer flex items-center justify-center"
+          @click="openImgbed"
+        >
+          <img
+            v-if="!failedThumbIds[img.id]"
+            :src="img.url"
+            :alt="img.filename"
+            class="w-full h-full object-cover"
+            loading="lazy"
+            @error="failedThumbIds[img.id] = true"
+          />
+          <ImageIcon v-else class="size-4 text-zinc-400" />
+        </div>
+      </div>
+      <div v-else class="text-center text-[11px] text-zinc-500 cursor-pointer" @click="openImgbed">
+        {{ isLoggedIn ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
       </div>
     </div>
   </div>

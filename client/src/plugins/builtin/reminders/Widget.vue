@@ -137,18 +137,22 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between select-none">
-    <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-foreground/10 shrink-0">
+  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+    <!-- Indigo iOS Reminders Header -->
+    <div
+      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)"
+    >
       <div class="flex items-center gap-1.5 min-w-0">
-        <CheckSquare class="size-3.5 text-foreground/75 shrink-0" />
-        <span class="text-xs font-semibold text-foreground/90 truncate">{{ config?.title || '待办提醒' }}</span>
-        <span v-if="isLoggedIn" class="text-[10px] font-mono text-muted-foreground">{{ items.length }}</span>
+        <CheckSquare class="size-3.5 stroke-[2.2] shrink-0" />
+        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '待办提醒' }}</span>
+        <span v-if="isLoggedIn" class="text-[10px] font-mono bg-white/25 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
       </div>
       <div class="flex items-center gap-0.5 shrink-0">
         <button
           v-if="size === '2x2'"
           type="button"
-          class="size-6 rounded-md hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           :title="showCalendar ? '切换待办列表' : '切换日历视图'"
           @click="showCalendar = !showCalendar"
         >
@@ -157,7 +161,7 @@ watch(() => props.isLoggedIn, () => load(true));
         </button>
         <button
           type="button"
-          class="size-6 rounded-md hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           title="打开待办与订阅"
           @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
         >
@@ -166,16 +170,17 @@ watch(() => props.isLoggedIn, () => load(true));
       </div>
     </div>
 
+    <div class="flex-1 min-h-0 flex flex-col px-3 py-2">
     <!-- 2x2 日历切换视图 -->
-    <div v-if="size === '2x2' && showCalendar" class="flex-1 flex flex-col justify-between pt-1.5 min-h-0">
-      <div class="flex items-center justify-between text-[11px] font-semibold text-foreground/85 px-0.5">
+    <div v-if="size === '2x2' && showCalendar" class="flex-1 flex flex-col justify-between min-h-0">
+      <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-800 px-0.5">
         <span>{{ year }}年{{ month }}月</span>
-        <span class="text-[10px] font-normal text-muted-foreground">
+        <span class="text-[10px] font-normal text-zinc-500">
           {{ selectedDay === today ? '今日' : `${month}月${selectedDay}日` }} · {{ displayedItems.length }} 项
         </span>
       </div>
       <div class="grid grid-cols-7 gap-y-0.5 text-center my-auto">
-        <span v-for="w in WEEKDAYS" :key="w" class="text-[9px] font-medium text-muted-foreground/80">
+        <span v-for="w in WEEKDAYS" :key="w" class="text-[9px] font-medium text-zinc-400">
           {{ w }}
         </span>
         <button
@@ -186,11 +191,11 @@ watch(() => props.isLoggedIn, () => load(true));
           class="relative mx-auto size-[1.05rem] flex items-center justify-center rounded-full text-[10px] tabular-nums transition-colors"
           :class="
             cell.isToday
-              ? 'bg-primary text-primary-foreground font-semibold cursor-pointer'
+              ? 'bg-indigo-500 text-white font-semibold cursor-pointer'
               : cell.isSelected && cell.day
-                ? 'bg-foreground text-background font-semibold cursor-pointer'
+                ? 'bg-zinc-900 text-white font-semibold cursor-pointer'
                 : cell.day
-                  ? 'text-foreground/85 hover:bg-foreground/10 cursor-pointer'
+                  ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
                   : 'opacity-0 pointer-events-none'
           "
           @click="cell.day && (selectedDay = cell.day)"
@@ -199,21 +204,21 @@ watch(() => props.isLoggedIn, () => load(true));
           <span
             v-if="cell.hasTodo && cell.day"
             class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-            :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
+            :class="cell.isToday || cell.isSelected ? 'bg-white' : 'bg-indigo-500'"
           />
         </button>
       </div>
     </div>
 
     <!-- 4x2 左日历 + 右待办分栏视图 -->
-    <div v-else-if="size === '4x2'" class="flex-1 grid grid-cols-12 gap-3 pt-2 min-h-0">
-      <div class="col-span-6 pr-2 border-r border-foreground/10 flex flex-col justify-center min-h-0">
-        <div class="flex items-center justify-between text-[11px] font-semibold text-foreground/85 mb-1">
+    <div v-else-if="size === '4x2'" class="flex-1 grid grid-cols-12 gap-3 min-h-0">
+      <div class="col-span-6 pr-2 border-r border-zinc-100 flex flex-col justify-center min-h-0">
+        <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-800 mb-1">
           <span>{{ year }}年{{ month }}月</span>
-          <span class="text-[10px] font-normal text-muted-foreground">{{ selectedDay }}日</span>
+          <span class="text-[10px] font-normal text-zinc-400">{{ selectedDay }}日</span>
         </div>
         <div class="grid grid-cols-7 gap-y-0.5 text-center">
-          <span v-for="w in WEEKDAYS" :key="w" class="text-[9px] font-medium text-muted-foreground/80">{{ w }}</span>
+          <span v-for="w in WEEKDAYS" :key="w" class="text-[9px] font-medium text-zinc-400">{{ w }}</span>
           <button
             v-for="(cell, idx) in calendarCells"
             :key="idx"
@@ -222,11 +227,11 @@ watch(() => props.isLoggedIn, () => load(true));
             class="relative mx-auto size-[1.15rem] flex items-center justify-center rounded-full text-[10px] tabular-nums transition-colors"
             :class="
               cell.isToday
-                ? 'bg-primary text-primary-foreground font-semibold cursor-pointer'
+                ? 'bg-indigo-500 text-white font-semibold cursor-pointer'
                 : cell.isSelected && cell.day
-                  ? 'bg-foreground text-background font-semibold cursor-pointer'
+                  ? 'bg-zinc-900 text-white font-semibold cursor-pointer'
                   : cell.day
-                    ? 'text-foreground/85 hover:bg-foreground/10 cursor-pointer'
+                    ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
                     : 'opacity-0 pointer-events-none'
             "
             @click="cell.day && (selectedDay = cell.day)"
@@ -235,7 +240,7 @@ watch(() => props.isLoggedIn, () => load(true));
             <span
               v-if="cell.hasTodo && cell.day"
               class="absolute -bottom-0.5 left-1/2 -translate-x-1/2 size-1 rounded-full"
-              :class="cell.isToday || cell.isSelected ? 'bg-primary-foreground' : 'bg-primary'"
+              :class="cell.isToday || cell.isSelected ? 'bg-white' : 'bg-indigo-500'"
             />
           </button>
         </div>
@@ -243,10 +248,10 @@ watch(() => props.isLoggedIn, () => load(true));
 
       <div class="col-span-6 flex flex-col justify-between min-h-0">
         <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1.5">
-          <Lock class="size-4 text-muted-foreground/60" />
+          <Lock class="size-4 text-zinc-400" />
           <button
             type="button"
-            class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-foreground/10 hover:bg-foreground/15 text-foreground cursor-pointer"
+            class="px-3 py-1 rounded-full text-[11px] font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 cursor-pointer"
             @click="emit('openLogin', 'reminders')"
           >
             立即登录
@@ -257,35 +262,35 @@ watch(() => props.isLoggedIn, () => load(true));
             <div
               v-for="item in displayedItems.slice(0, 5)"
               :key="item.id"
-              class="group flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-foreground/[0.05] transition-colors"
+              class="group flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-zinc-100 transition-colors"
             >
-              <button type="button" class="text-muted-foreground hover:text-foreground shrink-0 cursor-pointer" @click="toggleDone(item)">
+              <button type="button" class="text-zinc-400 hover:text-emerald-500 shrink-0 cursor-pointer" @click="toggleDone(item)">
                 <Circle class="size-3.5 group-hover:hidden" />
                 <CheckCircle2 class="size-3.5 hidden group-hover:block text-emerald-500" />
               </button>
               <button
                 type="button"
-                class="text-xs text-foreground/85 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
+                class="text-xs text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
                 @click="emit('openApp', 'reminders', { reminderId: item.id, query: item.title })"
               >
                 {{ item.title }}
               </button>
             </div>
-            <div v-if="!loading && displayedItems.length === 0" class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-2">
+            <div v-if="!loading && displayedItems.length === 0" class="h-full flex items-center justify-center text-[11px] text-zinc-400 py-2">
               该日暂无待办
             </div>
           </div>
-          <form class="flex items-center gap-1.5 pt-1.5 border-t border-foreground/10 shrink-0" @submit.prevent="handleQuickAdd">
+          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
             <input
               v-model="quickText"
               type="text"
-              class="flex-1 min-w-0 bg-foreground/[0.04] rounded-md px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-foreground/[0.07]"
+              class="flex-1 min-w-0 bg-zinc-100 rounded-lg px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:bg-zinc-200/70"
               placeholder="快速添加待办..."
             />
             <button
               type="submit"
               :disabled="adding || !quickText.trim()"
-              class="size-6 rounded-md bg-foreground text-background disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer"
+              class="size-6 rounded-lg bg-indigo-500 text-white disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Plus class="size-3.5" />
             </button>
@@ -297,11 +302,11 @@ watch(() => props.isLoggedIn, () => load(true));
     <!-- 常规待办列表视图 -->
     <template v-else>
       <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-2 py-2">
-        <Lock class="size-4 text-muted-foreground/60" />
-        <p class="text-[11px] text-muted-foreground m-0">登录后查看并勾选待办</p>
+        <Lock class="size-4 text-zinc-400" />
+        <p class="text-[11px] text-zinc-500 m-0">登录后查看并勾选待办</p>
         <button
           type="button"
-          class="px-2.5 py-1 rounded-md text-[11px] font-medium bg-foreground/10 hover:bg-foreground/15 text-foreground transition-colors cursor-pointer"
+          class="px-3 py-1 rounded-full text-[11px] font-medium bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition-colors cursor-pointer"
           @click="emit('openLogin', 'reminders')"
         >
           立即登录
@@ -309,50 +314,51 @@ watch(() => props.isLoggedIn, () => load(true));
       </div>
 
       <template v-else>
-        <div class="flex-1 overflow-y-auto py-1.5 space-y-1 min-h-0">
+        <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
           <div
             v-for="item in items.slice(0, size === '2x1' ? 2 : 5)"
             :key="item.id"
-            class="group flex items-center gap-2 px-1.5 py-1 rounded-md hover:bg-foreground/[0.05] transition-colors"
+            class="group flex items-center gap-2 px-1.5 py-1 rounded-lg hover:bg-zinc-100 transition-colors"
           >
             <button
               type="button"
-              class="text-muted-foreground hover:text-foreground transition-colors shrink-0 cursor-pointer"
+              class="text-zinc-400 hover:text-emerald-500 transition-colors shrink-0 cursor-pointer"
               title="标记完成"
               @click="toggleDone(item)"
             >
               <Circle class="size-3.5 group-hover:hidden" />
-              <CheckCircle2 class="size-3.5 hidden group-hover:block text-emerald-600 dark:text-emerald-400" />
+              <CheckCircle2 class="size-3.5 hidden group-hover:block text-emerald-500" />
             </button>
             <button
               type="button"
-              class="text-xs text-foreground/85 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer hover:text-foreground"
+              class="text-xs text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
               @click="emit('openApp', 'reminders', { reminderId: item.id, query: item.title })"
             >
               {{ item.title }}
             </button>
           </div>
-          <div v-if="!loading && items.length === 0" class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-3">
+          <div v-if="!loading && items.length === 0" class="h-full flex items-center justify-center text-[11px] text-zinc-400 py-3">
             暂无待办，轻装上阵
           </div>
         </div>
 
-        <form v-if="size !== '2x1'" class="flex items-center gap-1.5 pt-1.5 border-t border-foreground/10 shrink-0" @submit.prevent="handleQuickAdd">
+        <form v-if="size !== '2x1'" class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
           <input
             v-model="quickText"
             type="text"
-            class="flex-1 min-w-0 bg-foreground/[0.04] rounded-md px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-foreground/[0.07] transition-colors"
+            class="flex-1 min-w-0 bg-zinc-100 rounded-lg px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:bg-zinc-200/70 transition-colors"
             placeholder="快速添加待办..."
           />
           <button
             type="submit"
             :disabled="adding || !quickText.trim()"
-            class="size-6 rounded-md bg-foreground text-background disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer"
+            class="size-6 rounded-lg bg-indigo-500 text-white disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer"
           >
             <Plus class="size-3.5" />
           </button>
         </form>
       </template>
     </template>
+    </div>
   </div>
 </template>

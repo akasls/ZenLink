@@ -176,31 +176,31 @@ const KEYS: Array<{
 <template>
   <div
     ref="rootRef"
-    class="h-full min-h-0 flex flex-col justify-between select-none outline-none"
-    :class="inModal ? 'gap-2.5' : 'gap-1.5'"
+    class="h-full min-h-0 flex flex-col justify-between bg-[#1c1c1e] text-white select-none outline-none"
+    :class="inModal ? 'gap-2.5 p-1 rounded-xl bg-transparent' : 'gap-1.5 p-2.5'"
     tabindex="0"
     @keydown="handleKeydown"
   >
     <!-- Two-line Calculator Display (Live Expression + Current Value) -->
     <div
-      class="text-right rounded-xl bg-foreground/[0.06] border border-foreground/10 shrink-0"
-      :class="inModal ? 'px-3.5 py-2.5' : 'px-2 py-1 rounded-lg'"
+      class="text-right rounded-xl bg-white/[0.07] border border-white/10 shrink-0"
+      :class="inModal ? 'px-3.5 py-2.5' : 'px-2.5 py-1.5 rounded-lg'"
     >
       <div
-        class="font-mono tabular-nums text-muted-foreground truncate"
+        class="font-mono tabular-nums text-zinc-400 truncate"
         :class="inModal ? 'h-4 text-xs leading-4' : 'h-3 text-[10px] leading-3'"
       >
         {{ expressionLine || '\u00A0' }}
       </div>
       <div
-        class="font-semibold tabular-nums tracking-tight text-foreground truncate leading-tight"
+        class="font-semibold tabular-nums tracking-tight text-white truncate leading-tight"
         :class="inModal ? 'text-2xl sm:text-3xl mt-0.5' : 'text-base sm:text-lg'"
       >
         {{ display }}
       </div>
     </div>
 
-    <!-- Tactile Keypad -->
+    <!-- Tactile iOS Calculator Keypad -->
     <div
       class="grid grid-cols-4 grid-rows-5 flex-1 min-h-0"
       :class="inModal ? 'gap-2' : 'gap-1'"
@@ -211,17 +211,17 @@ const KEYS: Array<{
         type="button"
         class="font-medium transition-all cursor-pointer flex items-center justify-center active:scale-95 min-h-0 leading-none"
         :class="[
-          inModal ? 'rounded-xl text-sm sm:text-base' : 'rounded-md text-[11px]',
+          inModal ? 'rounded-xl text-sm sm:text-base' : 'rounded-lg text-[11px]',
           k.span === 2 ? 'col-span-2' : '',
           k.kind === 'eq'
-            ? 'bg-orange-500 text-white hover:bg-orange-400 shadow-sm font-semibold'
+            ? 'bg-[#ff9f0a] text-white hover:bg-[#ffb340] shadow-sm font-semibold'
             : k.kind === 'op' && operator === k.op && resetNext
-              ? 'bg-orange-500 text-white font-semibold ring-2 ring-orange-400/50'
+              ? 'bg-white text-[#ff9f0a] font-bold'
               : k.kind === 'op'
-                ? 'bg-amber-500/20 text-amber-600 dark:bg-orange-500/25 dark:text-orange-300 hover:bg-amber-500/30 dark:hover:bg-orange-500/35 font-semibold'
+                ? 'bg-[#ff9f0a] text-white hover:bg-[#ffb340] font-semibold'
                 : k.kind === 'fn'
-                  ? 'bg-foreground/[0.12] text-foreground/85 hover:text-foreground hover:bg-foreground/[0.18]'
-                  : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]',
+                  ? 'bg-[#505054] text-white hover:bg-[#636368]'
+                  : 'bg-[#333336] text-white hover:bg-[#444448]',
         ]"
         @click="k.action()"
       >

@@ -44,28 +44,29 @@ function openAi(payload?: Record<string, any>) {
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between select-none">
+  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+    <!-- Indigo-Blue iOS AI Header -->
     <div
-      class="flex items-center justify-between gap-2 border-b border-foreground/10 shrink-0"
-      :class="size === '2x1' ? 'pb-1' : 'pb-1.5'"
+      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      style="background: linear-gradient(135deg, #6366f1 0%, #2563eb 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
-        <Bot class="size-3.5 text-foreground/80 shrink-0" />
-        <span class="text-xs font-semibold text-foreground/95 truncate">{{ config?.title || 'AI 助手' }}</span>
+        <Bot class="size-3.5 stroke-[2.2] shrink-0" />
+        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || 'AI 助手' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <button
           v-if="isLoggedIn"
           type="button"
-          class="size-5 rounded-full bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center transition-opacity cursor-pointer"
+          class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center transition-colors cursor-pointer"
           title="开启新对话"
           @click="openAi({ createNew: true })"
         >
-          <Plus class="size-3 stroke-[2.4]" />
+          <Plus class="size-3 stroke-[2.5]" />
         </button>
         <button
           type="button"
-          class="size-5 rounded-md hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           title="打开 AI 助手"
           @click="openAi()"
         >
@@ -76,29 +77,29 @@ function openAi(payload?: Record<string, any>) {
 
     <div
       v-if="isLoggedIn && conversations.length > 0"
-      class="flex-1 overflow-y-auto min-h-0"
-      :class="size === '2x1' ? 'pt-1 flex items-center' : 'py-1.5 space-y-1'"
+      class="flex-1 overflow-y-auto px-2.5 min-h-0"
+      :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
       <button
         v-for="c in conversations.slice(0, size === '2x1' ? 1 : 4)"
         :key="c.id"
         type="button"
-        class="w-full flex items-center gap-2 px-1.5 rounded-md hover:bg-foreground/[0.06] text-left transition-colors cursor-pointer"
-        :class="size === '2x1' ? 'py-0.5' : 'py-1.5'"
+        class="w-full flex items-center gap-2 px-2 rounded-xl hover:bg-indigo-50/80 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
+        :class="size === '2x1' ? 'py-1' : 'py-1.5'"
         @click="openAi({ conversationId: c.id })"
       >
-        <MessageSquare class="size-3.5 text-muted-foreground shrink-0" />
-        <span class="text-xs text-foreground/85 truncate flex-1">{{ c.title || '新对话' }}</span>
+        <MessageSquare class="size-3.5 text-indigo-500 shrink-0" />
+        <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ c.title || '新对话' }}</span>
       </button>
     </div>
 
-    <div v-else class="flex-1 flex flex-col items-center justify-center text-center gap-2 py-2">
-      <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
+    <div v-else class="flex-1 flex flex-col items-center justify-center text-center gap-2 p-3">
+      <p class="text-[11px] text-zinc-500 leading-relaxed m-0">
         {{ isLoggedIn ? '暂无历史对话，点击 + 开始对话' : '多模型对话与站内笔记上下文引用' }}
       </p>
       <button
         type="button"
-        class="px-2.5 py-1 rounded-md bg-foreground/10 hover:bg-foreground/15 text-foreground text-[11px] font-medium transition-colors cursor-pointer"
+        class="px-3 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium transition-colors cursor-pointer"
         @click="openAi()"
       >
         {{ isLoggedIn ? '进入对话' : '登录后使用' }}

@@ -105,7 +105,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between select-none">
+  <div class="h-full flex flex-col justify-between bg-white text-zinc-900 px-3.5 py-2.5 select-none">
     <div class="flex items-center justify-between gap-1">
       <div class="flex items-center gap-0.5 min-w-0">
         <button
@@ -116,25 +116,25 @@ onUnmounted(() => {
           ]"
           :key="item.id"
           type="button"
-          class="px-1.5 py-0.5 rounded-full text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          class="px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           :class="
             mode === item.id
-              ? 'bg-primary text-primary-foreground'
-              : 'text-muted-foreground hover:text-foreground hover:bg-foreground/10'
+              ? 'bg-rose-500 text-white shadow-xs'
+              : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
           "
           @click="switchMode(item.id as Mode)"
         >
           {{ item.label }}
         </button>
       </div>
-      <div class="flex items-center gap-0.5 shrink-0">
+      <div class="flex items-center gap-1 shrink-0">
         <button
           type="button"
           class="size-6 rounded-full flex items-center justify-center transition-colors cursor-pointer"
           :class="
             running
-              ? 'bg-primary text-primary-foreground shadow-sm hover:opacity-90'
-              : 'bg-foreground/10 hover:bg-foreground/15 text-foreground'
+              ? 'bg-rose-500 text-white shadow-xs hover:bg-rose-600'
+              : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800'
           "
           :title="running ? '暂停' : '开始'"
           @click="toggleTimer"
@@ -144,7 +144,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-6 rounded-full hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
           title="重置"
           @click="resetTimer"
         >
@@ -155,23 +155,23 @@ onUnmounted(() => {
 
     <div class="flex items-baseline justify-between gap-2 my-auto">
       <span
-        class="font-semibold tracking-tight tabular-nums text-foreground leading-none"
-        :class="props.size === '2x2' ? 'text-4xl' : 'text-[1.45rem]'"
+        class="font-bold tracking-tight tabular-nums text-zinc-900 leading-none"
+        :class="props.size === '2x2' ? 'text-4xl' : 'text-[1.5rem]'"
       >
         {{ formatted }}
       </span>
-      <span class="inline-flex items-center gap-1 text-[10px] font-medium" :class="running ? 'text-primary' : 'text-muted-foreground'">
+      <span class="inline-flex items-center gap-1 text-[10px] font-semibold" :class="running ? 'text-rose-500' : 'text-zinc-400'">
         <span
           class="size-1.5 rounded-full"
-          :class="running ? 'bg-primary animate-pulse' : 'bg-muted-foreground/45'"
+          :class="running ? 'bg-rose-500 animate-pulse' : 'bg-zinc-300'"
         />
         <span>{{ running ? (mode === 'focus' ? '专注中' : '休息中') : '就绪' }}</span>
       </span>
     </div>
 
-    <div class="w-full h-1 rounded-full bg-foreground/10 overflow-hidden shrink-0">
+    <div class="w-full h-1.5 rounded-full bg-zinc-100 overflow-hidden shrink-0">
       <div
-        class="h-full rounded-full bg-primary transition-all duration-500"
+        class="h-full rounded-full bg-rose-500 transition-all duration-500"
         :style="{ width: `${progress}%` }"
       />
     </div>

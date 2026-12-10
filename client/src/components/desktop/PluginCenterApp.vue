@@ -15,6 +15,7 @@ import {
 } from 'lucide-vue-next';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
+import IosAppIcon from './IosAppIcon.vue';
 import { usePluginStore } from '@/stores/plugins';
 import type { WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
@@ -187,11 +188,8 @@ function handleResetLayout() {
         >
           <div class="flex items-start justify-between gap-3">
             <div class="flex items-start gap-3 min-w-0">
-              <div
-                class="zen-os-squircle size-11 rounded-[13px] flex items-center justify-center shrink-0 text-white"
-                :style="{ background: plugin.iconBg || plugin.accentColor }"
-              >
-                <component :is="plugin.icon" class="size-5 stroke-[1.9]" />
+              <div class="zen-os-squircle size-11 rounded-[13px] overflow-hidden shrink-0">
+                <IosAppIcon :plugin-id="plugin.id" size="lg" />
               </div>
               <div class="min-w-0">
                 <div class="flex items-center gap-1.5 flex-wrap">

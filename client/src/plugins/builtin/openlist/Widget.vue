@@ -49,41 +49,43 @@ watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => loa
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between select-none">
-    <div class="flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2 min-w-0">
-        <div class="size-7 rounded-lg bg-foreground/10 flex items-center justify-center shrink-0">
-          <HardDrive class="size-4 text-foreground/85" />
-        </div>
-        <div class="min-w-0">
-          <div class="text-xs font-semibold text-foreground/95 truncate">{{ config?.title || '云盘文件' }}</div>
-          <div class="text-[11px] text-muted-foreground truncate">
-            {{ drives.length > 0 ? `${drives.length} 个已挂载目录` : '文件浏览与分享' }}
-          </div>
-        </div>
+  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+    <!-- Sky-Blue iOS Drive Header -->
+    <div
+      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      style="background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)"
+    >
+      <div class="flex items-center gap-1.5 min-w-0">
+        <HardDrive class="size-3.5 stroke-[2.2] shrink-0" />
+        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '云盘文件' }}</span>
       </div>
       <button
         type="button"
-        class="px-2.5 py-1 rounded-md bg-foreground/10 hover:bg-foreground/15 text-foreground text-[11px] font-medium transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        title="进入云盘"
         @click="openDrive()"
       >
-        <span>进入</span>
-        <ArrowUpRight class="size-3" />
+        <ArrowUpRight class="size-3.5" />
       </button>
     </div>
 
-    <div v-if="size === '2x2' && drives.length > 0" class="space-y-1 mt-2.5 flex-1 overflow-y-auto">
-      <button
-        v-for="d in drives"
-        :key="d.id"
-        type="button"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-foreground/[0.06] text-left transition-colors cursor-pointer"
-        @click="openDrive(d.mount_path)"
-      >
-        <Folder class="size-3.5 text-muted-foreground shrink-0" />
-        <span class="text-xs text-foreground/85 truncate flex-1">{{ d.name }}</span>
-        <span class="text-[10px] text-muted-foreground shrink-0">{{ d.driver_label || d.driver }}</span>
-      </button>
+    <div class="flex-1 min-h-0 px-2.5 py-2 overflow-y-auto">
+      <div v-if="drives.length > 0" class="space-y-0.5">
+        <button
+          v-for="d in drives.slice(0, size === '2x1' ? 1 : 4)"
+          :key="d.id"
+          type="button"
+          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sky-50/90 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
+          @click="openDrive(d.mount_path)"
+        >
+          <Folder class="size-3.5 text-sky-500 shrink-0" />
+          <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ d.name }}</span>
+          <span class="text-[10px] text-zinc-400 shrink-0">{{ d.driver_label || d.driver }}</span>
+        </button>
+      </div>
+      <div v-else class="h-full flex items-center justify-center text-[11px] text-zinc-400 cursor-pointer" @click="openDrive()">
+        点击进入云盘文件与分享
+      </div>
     </div>
   </div>
 </template>

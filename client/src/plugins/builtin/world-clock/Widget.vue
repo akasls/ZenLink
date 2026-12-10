@@ -81,23 +81,23 @@ const items = computed(() => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-center select-none">
+  <div class="h-full flex flex-col justify-center bg-white text-zinc-900 p-3 select-none">
     <div
       class="grid gap-2"
-      :class="props.size === '4x2' ? 'grid-cols-4 gap-3' : 'grid-cols-2'"
+      :class="props.size === '4x2' ? 'grid-cols-4 gap-2.5' : 'grid-cols-2'"
     >
       <div
         v-for="item in items"
         :key="item.tz"
-        class="flex flex-col rounded-xl px-2 py-1.5 bg-foreground/[0.05] min-w-0"
+        class="flex flex-col rounded-xl px-2.5 py-2 bg-zinc-100/90 min-w-0"
         :class="props.size === '2x1' ? 'items-center text-center' : 'items-start'"
       >
-        <div class="flex items-center gap-1 text-[10px] text-muted-foreground max-w-full">
+        <div class="flex items-center gap-1 text-[10px] font-medium text-zinc-500 max-w-full">
           <span class="truncate">{{ item.city }}</span>
-          <span v-if="item.dayNote" class="text-[9px] font-mono opacity-75 shrink-0">{{ item.dayNote }}</span>
+          <span v-if="item.dayNote" class="text-[9px] font-mono text-rose-500 shrink-0">{{ item.dayNote }}</span>
         </div>
         <span
-          class="font-semibold tabular-nums tracking-tight text-foreground mt-0.5 leading-tight"
+          class="font-bold tabular-nums tracking-tight text-zinc-900 mt-0.5 leading-tight"
           :class="props.size === '2x1' ? 'text-sm' : 'text-lg'"
         >
           {{ item.time }}

@@ -1,0 +1,394 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { useClockTick } from '@/composables/useClockTick';
+
+const props = withDefaults(
+  defineProps<{
+    pluginId: string;
+    size?: 'sm' | 'md' | 'lg';
+  }>(),
+  {
+    size: 'lg',
+  }
+);
+
+const { now } = useClockTick(false);
+const todayNum = computed(() => now.value.getDate());
+const todayWeekday = computed(() => ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.value.getDay()]);
+
+const normalizedId = computed(() => {
+  const map: Record<string, string> = {
+    memo: 'quick-memo',
+    admin: 'settings',
+    drive: 'openlist',
+    'clock-calendar': 'clock-calendar',
+  };
+  return map[props.pluginId] || props.pluginId;
+});
+</script>
+
+<template>
+  <span
+    class="ios-app-icon relative inline-flex items-center justify-center overflow-hidden select-none shrink-0"
+    :class="[
+      size === 'sm'
+        ? 'size-6 rounded-[7px]'
+        : size === 'md'
+          ? 'size-9 rounded-[10px]'
+          : 'size-full rounded-[inherit]',
+    ]"
+  >
+    <!-- 1. AI 助手: Deep Royal Indigo Orb + Glowing 4-Point AI Sparkle -->
+    <svg v-if="normalizedId === 'ai'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-ai-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#6366f1" />
+          <stop offset="52%" stop-color="#3b82f6" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+        <radialGradient id="ios-ai-glow" cx="50%" cy="42%" r="48%">
+          <stop offset="0%" stop-color="#a5f3fc" stop-opacity="0.7" />
+          <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-ai-bg)" />
+      <circle cx="32" cy="30" r="24" fill="url(#ios-ai-glow)" />
+      <!-- Frosted glass ring -->
+      <circle cx="32" cy="32" r="19" fill="white" fill-opacity="0.14" stroke="white" stroke-opacity="0.32" stroke-width="1.2" />
+      <!-- Primary 4-point star -->
+      <path
+        d="M32 15C33.4 24.4 37.6 28.6 47 30C37.6 31.4 33.4 35.6 32 45C30.6 35.6 26.4 31.4 17 30C26.4 28.6 30.6 24.4 32 15Z"
+        fill="white"
+      />
+      <!-- Secondary micro sparkle -->
+      <path
+        d="M46.5 16C47 19.2 48.3 20.5 51.5 21C48.3 21.5 47 22.8 46.5 26C46 22.8 44.7 21.5 41.5 21C44.7 20.5 46 19.2 46.5 16Z"
+        fill="#bae6fd"
+      />
+      <circle cx="20" cy="44" r="2.2" fill="#e0f2fe" fill-opacity="0.9" />
+    </svg>
+
+    <!-- 2. 云盘文件 (OpenList): iCloud-Style Sky Gradient + Layered 3D Cloud & Drive -->
+    <svg v-else-if="normalizedId === 'openlist'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-drive-bg" x1="8" y1="2" x2="54" y2="62" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="55%" stop-color="#0ea5e9" />
+          <stop offset="100%" stop-color="#0369a1" />
+        </linearGradient>
+        <linearGradient id="ios-drive-cloud" x1="32" y1="16" x2="32" y2="47" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#ffffff" />
+          <stop offset="100%" stop-color="#e0f2fe" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-drive-bg)" />
+      <!-- Soft back folder hint -->
+      <rect x="14" y="18" width="36" height="24" rx="7" fill="white" fill-opacity="0.22" />
+      <!-- Layered 3D Cloud -->
+      <path
+        d="M21 46H44.5C49.75 46 54 41.75 54 36.5C54 31.65 50.35 27.65 45.65 27.07C44.2 21.3 38.98 17 32.75 17C25.55 17 19.7 22.7 19.45 29.85C15.25 30.65 12 34.35 12 38.8C12 42.8 15.2 46 19.2 46H21Z"
+        fill="url(#ios-drive-cloud)"
+      />
+      <!-- Subtle drive indicator bar -->
+      <rect x="25" y="38.5" width="14" height="3" rx="1.5" fill="#0ea5e9" fill-opacity="0.45" />
+    </svg>
+
+    <!-- 3. 图床管理: Authentic Apple Photos Multi-Petal Color Pinwheel on Crisp White -->
+    <svg v-else-if="normalizedId === 'imgbed'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#ffffff" />
+      <g style="mix-blend-mode: multiply">
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#f97316" fill-opacity="0.88" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#facc15" fill-opacity="0.88" transform="rotate(45 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#22c55e" fill-opacity="0.86" transform="rotate(90 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#06b6d4" fill-opacity="0.86" transform="rotate(135 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#3b82f6" fill-opacity="0.88" transform="rotate(180 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#8b5cf6" fill-opacity="0.88" transform="rotate(225 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#ec4899" fill-opacity="0.88" transform="rotate(270 32 32)" />
+        <rect x="26.5" y="9" width="11" height="21" rx="5.5" fill="#ef4444" fill-opacity="0.88" transform="rotate(315 32 32)" />
+      </g>
+    </svg>
+
+    <!-- 4. 云剪贴板: Fresh Mint-Teal Gradient + Layered Clipboard Sheet & Metallic Clip -->
+    <svg v-else-if="normalizedId === 'clipboard'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-clip-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2dd4bf" />
+          <stop offset="55%" stop-color="#14b8a6" />
+          <stop offset="100%" stop-color="#0f766e" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-clip-bg)" />
+      <!-- Back sheet -->
+      <rect x="16" y="16" width="32" height="38" rx="7" fill="white" fill-opacity="0.96" />
+      <!-- Top metallic clip -->
+      <rect x="23" y="11" width="18" height="8" rx="4" fill="#0f766e" />
+      <rect x="25.5" y="13" width="13" height="4" rx="2" fill="#99f6e4" />
+      <!-- Crisp content lines -->
+      <rect x="22" y="27" width="20" height="3.2" rx="1.6" fill="#14b8a6" fill-opacity="0.7" />
+      <rect x="22" y="34" width="15" height="3.2" rx="1.6" fill="#94a3b8" fill-opacity="0.55" />
+      <rect x="22" y="41" width="18" height="3.2" rx="1.6" fill="#94a3b8" fill-opacity="0.45" />
+    </svg>
+
+    <!-- 5. 代码片段: Authentic macOS Terminal Obsidian Card + Traffic Lights + Emerald Prompt -->
+    <svg v-else-if="normalizedId === 'snippets'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-term-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-term-bg)" />
+      <!-- Inner window frame -->
+      <rect x="9" y="11" width="46" height="42" rx="8" fill="#0b1120" stroke="white" stroke-opacity="0.14" stroke-width="1.2" />
+      <!-- macOS traffic lights -->
+      <circle cx="16.5" cy="18" r="2.2" fill="#fb7185" />
+      <circle cx="23.5" cy="18" r="2.2" fill="#fbbf24" />
+      <circle cx="30.5" cy="18" r="2.2" fill="#34d399" />
+      <!-- Prompt >_ -->
+      <path d="M17 31L24.5 36.5L17 42" stroke="#34d399" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="29" y="39.5" width="13" height="3.4" rx="1.7" fill="#e2e8f0" />
+    </svg>
+
+    <!-- 6. 轻量计算器: Authentic iOS Calculator (Dark Charcoal + 4 Keys with Apple Orange '=') -->
+    <svg v-else-if="normalizedId === 'calculator'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#1c1c1e" />
+      <!-- Top display strip -->
+      <rect x="11" y="10" width="42" height="11" rx="4" fill="#2c2c2e" />
+      <circle cx="46" cy="15.5" r="2" fill="#ff9f0a" />
+      <!-- 4 tactile iOS keys -->
+      <circle cx="21" cy="33" r="8.5" fill="#3a3a3c" />
+      <path d="M17.5 33H24.5M21 29.5V36.5" stroke="white" stroke-width="2.4" stroke-linecap="round" />
+      <circle cx="43" cy="33" r="8.5" fill="#3a3a3c" />
+      <path d="M39.5 33H46.5" stroke="white" stroke-width="2.4" stroke-linecap="round" />
+      <circle cx="21" cy="51" r="8.5" fill="#3a3a3c" />
+      <path d="M18.2 48.2L23.8 53.8M23.8 48.2L18.2 53.8" stroke="white" stroke-width="2.2" stroke-linecap="round" />
+      <circle cx="43" cy="51" r="8.5" fill="#ff9f0a" />
+      <path d="M39.2 49.2H46.8M39.2 53.2H46.8" stroke="white" stroke-width="2.4" stroke-linecap="round" />
+    </svg>
+
+    <!-- 7. 系统设置: Authentic iOS Brushed Metallic Silver Gear -->
+    <svg v-else-if="normalizedId === 'settings'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-set-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#e5e7eb" />
+          <stop offset="50%" stop-color="#cbd5e1" />
+          <stop offset="100%" stop-color="#94a3b8" />
+        </linearGradient>
+        <linearGradient id="ios-set-ring" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="100%" stop-color="#1e293b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-set-bg)" />
+      <!-- Precision gear teeth -->
+      <g fill="url(#ios-set-ring)">
+        <rect x="29" y="8" width="6" height="48" rx="2.5" />
+        <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(30 32 32)" />
+        <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(60 32 32)" />
+        <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(90 32 32)" />
+        <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(120 32 32)" />
+        <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(150 32 32)" />
+      </g>
+      <circle cx="32" cy="32" r="17" fill="#334155" />
+      <circle cx="32" cy="32" r="12" fill="#e2e8f0" />
+      <circle cx="32" cy="32" r="6.5" fill="#475569" />
+      <circle cx="32" cy="32" r="3.2" fill="#cbd5e1" />
+    </svg>
+
+    <!-- 8. 天气: Authentic iOS Weather Sky Blue + Glowing Golden Sun + Frosted Cloud -->
+    <svg v-else-if="normalizedId === 'weather'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-wea-bg" x1="12" y1="0" x2="52" y2="64" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="55%" stop-color="#2563eb" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+        <linearGradient id="ios-wea-sun" x1="22" y1="12" x2="40" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fde047" />
+          <stop offset="100%" stop-color="#f59e0b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-wea-bg)" />
+      <circle cx="39" cy="24" r="11" fill="url(#ios-wea-sun)" />
+      <path
+        d="M19.5 47H45C49.4 47 53 43.4 53 39C53 34.9 49.9 31.5 45.9 31.05C44.5 26.2 40 22.6 34.7 22.6C28.4 22.6 23.3 27.6 23.1 33.8C19.6 34.5 17 37.6 17 41.3C17 44.5 18.2 47 19.5 47Z"
+        fill="white"
+        fill-opacity="0.96"
+      />
+    </svg>
+
+    <!-- 9. 备忘录: Authentic Apple Notes (Warm Amber Top + White Ruled Notepad) -->
+    <svg v-else-if="normalizedId === 'quick-memo'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#ffffff" />
+      <defs>
+        <linearGradient id="ios-memo-top" x1="0" y1="0" x2="64" y2="18" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="100%" stop-color="#f59e0b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="19" fill="url(#ios-memo-top)" />
+      <line x1="0" y1="19.5" x2="64" y2="19.5" stroke="#d97706" stroke-opacity="0.25" stroke-width="1" />
+      <line x1="10" y1="31" x2="54" y2="31" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round" />
+      <line x1="10" y1="42" x2="54" y2="42" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round" />
+      <line x1="10" y1="53" x2="40" y2="53" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round" />
+    </svg>
+
+    <!-- 10. 日历待办: Authentic Live iOS Calendar (Coral-Red Header + Live Date Number) -->
+    <span
+      v-else-if="normalizedId === 'clock-calendar'"
+      class="size-full bg-white flex flex-col overflow-hidden"
+    >
+      <span
+        class="w-full flex items-center justify-center text-white font-bold leading-none shrink-0"
+        :class="size === 'sm' ? 'h-2 text-[6px]' : size === 'md' ? 'h-3 text-[7px]' : 'h-[30%] text-[10px] tracking-wide'"
+        style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
+      >
+        {{ size === 'sm' ? '' : todayWeekday }}
+      </span>
+      <span
+        class="flex-1 flex items-center justify-center font-bold tabular-nums text-zinc-900 leading-none"
+        :class="size === 'sm' ? 'text-[10px]' : size === 'md' ? 'text-sm' : 'text-[1.65rem]'"
+      >
+        {{ todayNum }}
+      </span>
+    </span>
+
+    <!-- 11. 倒数日: Royal Starry Blue + Sleek Countdown Calendar Badge -->
+    <svg v-else-if="normalizedId === 'countdown'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-cd-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#3b82f6" />
+          <stop offset="55%" stop-color="#2563eb" />
+          <stop offset="100%" stop-color="#1e3a8a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-cd-bg)" />
+      <rect x="13" y="15" width="38" height="36" rx="9" fill="white" fill-opacity="0.96" />
+      <path d="M13 24C13 19.03 17.03 15 22 15H42C46.97 15 51 19.03 51 24V26H13V24Z" fill="#60a5fa" />
+      <rect x="21" y="10" width="4.5" height="9" rx="2.25" fill="#e0f2fe" />
+      <rect x="38.5" y="10" width="4.5" height="9" rx="2.25" fill="#e0f2fe" />
+      <circle cx="32" cy="38.5" r="8.5" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5" />
+      <path d="M32 34.5V38.5L35 40.5" stroke="#2563eb" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 12. 在线笔记: Lush Emerald Gradient + Layered Book & Bookmark Ribbon -->
+    <svg v-else-if="normalizedId === 'notes'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-notes-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="55%" stop-color="#10b981" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-notes-bg)" />
+      <rect x="15" y="12" width="34" height="40" rx="7" fill="white" fill-opacity="0.96" />
+      <path d="M37 12H43V24L40 21.5L37 24V12Z" fill="#f59e0b" />
+      <rect x="21" y="24" width="13" height="3.2" rx="1.6" fill="#059669" />
+      <rect x="21" y="32" width="22" height="3" rx="1.5" fill="#94a3b8" fill-opacity="0.6" />
+      <rect x="21" y="39" width="17" height="3" rx="1.5" fill="#94a3b8" fill-opacity="0.5" />
+    </svg>
+
+    <!-- 13. 待办提醒: Authentic Apple Reminders (Crisp White + 3 Colorful Bullet Dots & Lines) -->
+    <svg v-else-if="normalizedId === 'reminders'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#ffffff" />
+      <circle cx="17" cy="20" r="4.5" fill="#3b82f6" />
+      <rect x="27" y="18" width="25" height="4" rx="2" fill="#cbd5e1" />
+      <circle cx="17" cy="32" r="4.5" fill="#ef4444" />
+      <rect x="27" y="30" width="25" height="4" rx="2" fill="#cbd5e1" />
+      <circle cx="17" cy="44" r="4.5" fill="#f59e0b" />
+      <rect x="27" y="42" width="20" height="4" rx="2" fill="#cbd5e1" />
+    </svg>
+
+    <!-- 14. 番茄专注: Vibrant Coral-Red Gradient + Sculpted Tomato Timer -->
+    <svg v-else-if="normalizedId === 'pomodoro'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-pomo-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb7185" />
+          <stop offset="55%" stop-color="#f43f5e" />
+          <stop offset="100%" stop-color="#be123c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-pomo-bg)" />
+      <circle cx="32" cy="35" r="16" fill="white" fill-opacity="0.96" />
+      <path d="M32 16C35 12 40 12 41 15C38 17 34 17.5 32 19C30 17.5 26 17 23 15C24 12 29 12 32 16Z" fill="#4ade80" />
+      <path d="M32 25V35L39 39" stroke="#e11d48" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 15. 世界时钟: Authentic iOS Clock (Obsidian Frame + White Dial + Orange Second Hand) -->
+    <svg v-else-if="normalizedId === 'world-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#18181b" />
+      <circle cx="32" cy="32" r="23" fill="#ffffff" />
+      <circle cx="32" cy="14" r="1.5" fill="#71717a" />
+      <circle cx="32" cy="50" r="1.5" fill="#71717a" />
+      <circle cx="14" cy="32" r="1.5" fill="#71717a" />
+      <circle cx="50" cy="32" r="1.5" fill="#71717a" />
+      <path d="M32 32V20" stroke="#18181b" stroke-width="3" stroke-linecap="round" />
+      <path d="M32 32L42 36" stroke="#18181b" stroke-width="2.4" stroke-linecap="round" />
+      <path d="M32 35L23 23" stroke="#f97316" stroke-width="1.6" stroke-linecap="round" />
+      <circle cx="32" cy="32" r="2.6" fill="#f97316" />
+    </svg>
+
+    <!-- 16. 插件中心: App Store Indigo-Violet Gradient + Layered Blocks -->
+    <svg v-else-if="normalizedId === 'plugins'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-plug-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#818cf8" />
+          <stop offset="55%" stop-color="#6366f1" />
+          <stop offset="100%" stop-color="#4338ca" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-plug-bg)" />
+      <rect x="13" y="13" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.96" />
+      <rect x="35" y="13" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.55" />
+      <rect x="13" y="35" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.72" />
+      <rect x="35" y="35" width="16" height="16" rx="8" fill="#fde047" />
+    </svg>
+
+    <!-- 17. 壁纸中心: Lush Sunset Violet Gradient + Crisp Landscape -->
+    <svg v-else-if="normalizedId === 'wallpapers'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-wall-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f472b6" />
+          <stop offset="52%" stop-color="#c084fc" />
+          <stop offset="100%" stop-color="#4f46e5" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-wall-bg)" />
+      <circle cx="43" cy="21" r="7" fill="#fef08a" />
+      <path d="M0 49L21 28L37 44L47 34L64 51V64H0V49Z" fill="white" fill-opacity="0.92" />
+    </svg>
+
+    <!-- 18. 桌面时钟: Sleek Dark Indigo Digital Time Badge -->
+    <svg v-else-if="normalizedId === 'desktop-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-dclock-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-dclock-bg)" />
+      <rect x="9" y="17" width="46" height="30" rx="8" fill="white" fill-opacity="0.1" stroke="white" stroke-opacity="0.22" stroke-width="1.2" />
+      <text x="32" y="37" text-anchor="middle" fill="white" font-size="16" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">09:41</text>
+    </svg>
+
+    <!-- 19. 聚合搜索: Apple Spotlight Sky-Blue Magnifying Glass -->
+    <svg v-else-if="normalizedId === 'desktop-search'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-dsearch-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#60a5fa" />
+          <stop offset="55%" stop-color="#3b82f6" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-dsearch-bg)" />
+      <circle cx="29" cy="29" r="13" fill="white" fill-opacity="0.18" stroke="white" stroke-width="4.2" />
+      <path d="M39 39L49 49" stroke="white" stroke-width="4.6" stroke-linecap="round" />
+    </svg>
+
+    <!-- Generic Fallback -->
+    <svg v-else viewBox="0 0 64 64" class="size-full block" fill="none">
+      <rect width="64" height="64" fill="#6366f1" />
+      <circle cx="32" cy="32" r="14" fill="white" fill-opacity="0.9" />
+    </svg>
+  </span>
+</template>

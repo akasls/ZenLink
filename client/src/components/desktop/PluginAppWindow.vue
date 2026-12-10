@@ -11,12 +11,8 @@ import {
   Trash2,
   MessageSquare,
   FileText,
-  Settings,
   FolderPlus,
   LogOut,
-  StickyNote,
-  CloudSun,
-  Blocks,
   Image as ImageIcon,
   Folder,
   Hash,
@@ -40,7 +36,6 @@ import {
   SlidersHorizontal,
   Share2,
   Recycle,
-  CalendarClock,
   CalendarPlus,
   Network,
   CheckSquare,
@@ -50,6 +45,7 @@ import { useWallpaperStore } from '@/stores/wallpaper';
 import { useAuthStore } from '@/stores/auth';
 import { confirmBox } from '@/utils/confirm';
 import { toast } from '@/components/ui/sonner';
+import IosAppIcon from './IosAppIcon.vue';
 import type {
   NoteSummary,
   NotesSidebarState,
@@ -193,26 +189,6 @@ const windowTitle = computed(() => {
   return activePlugin.value?.name || '应用';
 });
 
-const windowIcon = computed(() => {
-  if (activePlugin.value?.icon) return activePlugin.value.icon;
-  if (props.activeView === 'memo') return StickyNote;
-  if (props.activeView === 'countdown') return CalendarClock;
-  if (props.activeView === 'weather') return CloudSun;
-  if (props.activeView === 'plugins') return Blocks;
-  if (props.activeView === 'wallpapers') return ImageIcon;
-  return Settings;
-});
-
-const windowIconBg = computed(() => {
-  if (activePlugin.value?.iconBg) return activePlugin.value.iconBg;
-  if (props.activeView === 'memo') return 'linear-gradient(155deg, #fbbf24 0%, #f59e0b 100%)';
-  if (props.activeView === 'countdown') return 'linear-gradient(155deg, #3b82f6 0%, #1d4ed8 100%)';
-  if (props.activeView === 'weather') return 'linear-gradient(155deg, #38bdf8 0%, #2563eb 100%)';
-  if (props.activeView === 'plugins') return 'linear-gradient(155deg, #6366f1 0%, #4338ca 100%)';
-  if (props.activeView === 'wallpapers') return 'linear-gradient(155deg, #ec4899 0%, #9333ea 100%)';
-  return 'linear-gradient(155deg, #94a3b8 0%, #475569 100%)';
-});
-
 const ADMIN_TABS = [
   { id: 'bookmarks', label: '书签导航', icon: Bookmark },
   { id: 'notes', label: '笔记设置', icon: FileText },
@@ -340,11 +316,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             <PanelLeft class="size-4" />
           </button>
 
-          <span
-            class="zen-os-squircle size-7 rounded-[9px] flex items-center justify-center text-white shrink-0"
-            :style="{ background: windowIconBg }"
-          >
-            <component :is="windowIcon" class="size-4 stroke-[2]" />
+          <span class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0">
+            <IosAppIcon :plugin-id="activePlugin?.id || activeView" size="lg" />
           </span>
           <span class="text-sm sm:text-[15px] font-semibold text-foreground truncate">
             {{ windowTitle }}
