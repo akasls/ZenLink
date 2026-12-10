@@ -1508,16 +1508,19 @@ defineExpose({
 
     <!-- 闪传详情预览弹窗 -->
     <Dialog :open="Boolean(previewItem)" @update:open="!$event && (previewItem = null)">
-      <DialogContent class="sm:max-w-[42.5rem] max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent class="zen-os-surface sm:max-w-[42.5rem] max-h-[85vh] rounded-2xl border shadow-2xl flex flex-col p-0 gap-0 overflow-hidden">
         <template v-if="previewItem">
           <DialogHeader class="px-5 pt-4 pb-3 border-b border-border/60 shrink-0">
             <div class="flex items-center justify-between gap-2 pr-6">
-              <div class="flex items-center gap-2 min-w-0 text-xs text-muted-foreground">
+              <div class="flex items-center gap-2 min-w-0 text-xs text-muted-foreground flex-wrap tabular-nums">
                 <span class="font-mono">{{ formatTime(previewItem.createdAt) }}</span>
+                <span v-if="previewItem.content" class="text-[0.6875rem] opacity-80">
+                  · {{ previewItem.content.split(/\r?\n/).length }} 行 · {{ previewItem.content.length }} 字
+                </span>
                 <Badge v-if="previewItem.isPinned" variant="secondary" class="text-[0.625rem] px-1.5 py-0 h-4">置顶</Badge>
                 <button
                   type="button"
-                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.6875rem] hover:bg-muted cursor-pointer"
+                  class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[0.6875rem] hover:bg-muted active:scale-95 transition-all cursor-pointer"
                   :class="previewItem.expiresAt ? 'text-amber-600 dark:text-amber-400 bg-amber-500/10' : 'text-muted-foreground'"
                   title="点击修改到期时间"
                   @click="openExpiryDialog(previewItem)"
@@ -1531,7 +1534,8 @@ defineExpose({
                   v-if="previewItem.content"
                   variant="ghost"
                   size="icon"
-                  class="size-7 rounded-md cursor-pointer"
+                  aria-label="复制内容"
+                  class="size-7 rounded-md active:scale-95 transition-all cursor-pointer"
                   title="复制内容"
                   @click="copyText(previewItem)"
                 >
@@ -1542,7 +1546,8 @@ defineExpose({
                   v-if="previewItem.type === 'text'"
                   variant="ghost"
                   size="icon"
-                  class="size-7 rounded-md cursor-pointer"
+                  aria-label="编辑闪传"
+                  class="size-7 rounded-md active:scale-95 transition-all cursor-pointer"
                   title="编辑"
                   @click="openEditEditor(previewItem)"
                 >
@@ -1551,7 +1556,8 @@ defineExpose({
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-7 rounded-md cursor-pointer"
+                  aria-label="公开分享"
+                  class="size-7 rounded-md active:scale-95 transition-all cursor-pointer"
                   :class="{ 'text-primary': previewItem.shareCode }"
                   title="公开分享"
                   @click="openShareDialog(previewItem)"
@@ -1561,7 +1567,8 @@ defineExpose({
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-7 rounded-md text-muted-foreground hover:text-destructive cursor-pointer"
+                  aria-label="移入回收站"
+                  class="size-7 rounded-md text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
                   title="移入回收站"
                   @click="deleteItem(previewItem)"
                 >
@@ -1587,7 +1594,7 @@ defineExpose({
                 <img
                   :src="previewItem.fileUrl"
                   :alt="previewItem.filename || '图片'"
-                  class="max-h-96 max-w-full rounded-lg border border-border object-contain cursor-zoom-in"
+                  class="max-h-96 max-w-full rounded-lg border border-border object-contain cursor-zoom-in hover:shadow-md transition-shadow"
                   @click="lightboxUrl = previewItem.fileUrl"
                 />
               </div>
@@ -1600,7 +1607,7 @@ defineExpose({
                 <div class="flex items-center gap-2 min-w-0">
                   <FileIcon class="size-4 text-muted-foreground shrink-0" />
                   <span class="truncate font-medium">{{ previewItem.filename }}</span>
-                  <span class="text-[0.6875rem] text-muted-foreground font-mono shrink-0">{{ formatSize(previewItem.size) }}</span>
+                  <span class="text-[0.6875rem] text-muted-foreground font-mono tabular-nums shrink-0">{{ formatSize(previewItem.size) }}</span>
                 </div>
                 <a
                   :href="`${previewItem.fileUrl}?download=1`"

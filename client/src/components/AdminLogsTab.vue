@@ -21,6 +21,7 @@ import {
   Copy,
   Loader2,
   ScrollText,
+  X,
 } from 'lucide-vue-next';
 
 const category = ref<SystemLogCategory>('push');
@@ -142,10 +143,10 @@ onMounted(() => loadLogs());
         v-for="tab in CATEGORY_TABS"
         :key="tab.key"
         type="button"
-        class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
+        class="rounded-xl border p-3 text-left transition-all active:scale-[0.99] cursor-pointer flex items-start justify-between gap-2"
         :class="
           category === tab.key
-            ? 'border-foreground bg-accent/50 shadow-sm'
+            ? 'border-primary ring-1 ring-primary/20 bg-primary/[0.06] shadow-sm'
             : 'border-border bg-card hover:border-foreground/30'
         "
         @click="category = tab.key"
@@ -157,7 +158,7 @@ onMounted(() => loadLogs());
           </div>
           <p class="text-[0.6875rem] text-muted-foreground leading-snug m-0 line-clamp-2">{{ tab.desc }}</p>
         </div>
-        <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+        <span class="text-[0.6875rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
           {{ counts[tab.key] }}
         </span>
       </button>
@@ -170,10 +171,10 @@ onMounted(() => loadLogs());
           v-for="opt in LEVEL_OPTIONS"
           :key="opt.key"
           type="button"
-          class="h-7 px-2.5 rounded-md text-xs font-medium border transition-colors cursor-pointer"
+          class="h-7 px-3 rounded-full text-xs font-medium border transition-all active:scale-95 cursor-pointer"
           :class="
             level === opt.key
-              ? 'bg-foreground text-background border-foreground'
+              ? 'bg-primary text-primary-foreground border-primary shadow-xs'
               : 'bg-background text-muted-foreground border-border hover:text-foreground'
           "
           @click="level = opt.key"
@@ -187,14 +188,26 @@ onMounted(() => loadLogs());
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <Input
             v-model="searchQuery"
+            aria-label="搜索日志"
             placeholder="搜索日志关键词 / IP / 错误..."
-            class="h-8 pl-8 text-xs"
+            class="h-8 pl-8 pr-7 text-xs"
+            @keydown.esc.stop="searchQuery ? (searchQuery = '') : ($event.target as HTMLInputElement).blur()"
           />
+          <button
+            v-if="searchQuery"
+            type="button"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="size-2.5" />
+          </button>
         </div>
         <Button
           variant="outline"
           size="icon"
-          class="size-8 shrink-0 cursor-pointer"
+          aria-label="刷新日志"
+          class="size-8 shrink-0 active:scale-95 transition-all cursor-pointer"
           title="刷新日志"
           :disabled="loading"
           @click="loadLogs()"
@@ -205,7 +218,8 @@ onMounted(() => loadLogs());
         <Button
           variant="outline"
           size="icon"
-          class="size-8 shrink-0 text-muted-foreground hover:text-destructive cursor-pointer"
+          aria-label="清空当前分类日志"
+          class="size-8 shrink-0 text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
           title="清空当前分类日志"
           :disabled="clearing || logs.length === 0"
           @click="handleClearCurrent"
@@ -222,12 +236,23 @@ onMounted(() => loadLogs());
         <span class="text-xs">正在加载日志...</span>
       </div>
 
-      <div v-else-if="logs.length === 0" class="py-16 flex flex-col items-center justify-center text-center text-muted-foreground px-4">
-        <ScrollText class="size-8 mb-2.5 stroke-[1.5] text-muted-foreground/50" />
-        <p class="text-xs font-medium text-foreground/80 m-0 mb-1">暂无匹配的日志记录</p>
-        <p class="text-[0.6875rem] text-muted-foreground m-0">
-          系统会自动保留每类最近 300 条推送/运行日志及最近 200 条安全审计日志
-        </p>
+      <div v-else-if="logs.length === 0" class="py-16 flex flex-col items-center justify-center text-center text-muted-foreground px-4 gap-2.5">
+        <ScrollText class="size-8 stroke-[1.5] text-muted-foreground/50" />
+        <div>
+          <p class="text-xs font-medium text-foreground/80 m-0 mb-1">暂无匹配的日志记录</p>
+          <p class="text-[0.6875rem] text-muted-foreground m-0">
+            系统会自动保留每类最近 300 条推送/运行日志及最近 200 条安全审计日志
+          </p>
+        </div>
+        <Button
+          v-if="searchQuery.trim() || level !== 'all'"
+          size="sm"
+          variant="outline"
+          class="h-7 px-3 text-xs cursor-pointer"
+          @click="searchQuery = ''; level = 'all'"
+        >
+          清空筛选
+        </Button>
       </div>
 
       <div v-else class="divide-y divide-border/70">
@@ -254,7 +279,7 @@ onMounted(() => loadLogs());
               </span>
             </div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <span class="text-[0.6875rem] font-mono text-muted-foreground whitespace-nowrap">
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground whitespace-nowrap">
                 {{ formatTime(item.created_at) }}
               </span>
               <Button

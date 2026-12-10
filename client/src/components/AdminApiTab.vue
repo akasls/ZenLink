@@ -282,28 +282,37 @@ onMounted(loadKeys);
           <div class="flex items-center gap-1.5">
             <KeyRound class="size-4 text-primary shrink-0" />
             <h3 class="text-xs font-semibold text-foreground m-0">API Keys</h3>
+            <span class="text-[10px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
+              {{ keys.length }}
+            </span>
           </div>
           <p class="text-[0.6875rem] text-muted-foreground m-0">
             按模块细粒度分配读/写权限，密钥仅存 SHA-256 哈希，不开放账号安全与备份配置。
           </p>
         </div>
-        <Button size="sm" class="h-8 px-3 text-xs gap-1.5 shrink-0 cursor-pointer" @click="openCreateDialog">
+        <Button size="sm" aria-label="生成 API Key" class="h-8 px-3 text-xs gap-1.5 shrink-0 active:scale-95 transition-all cursor-pointer" @click="openCreateDialog">
           <Plus class="size-3.5" />
           <span>生成 API Key</span>
         </Button>
       </div>
 
       <!-- API Key 列表 -->
-      <div class="rounded-lg border border-border/70 bg-background overflow-hidden">
+      <div class="rounded-xl border border-border/70 bg-background overflow-hidden">
       <div v-if="loading && keys.length === 0" class="py-12 flex flex-col items-center justify-center text-muted-foreground">
         <Loader2 class="size-5 animate-spin mb-2" />
         <span class="text-xs">正在加载 API Key 列表...</span>
       </div>
 
-      <div v-else-if="keys.length === 0" class="py-12 text-center px-4">
-        <KeyRound class="size-8 mx-auto mb-2.5 text-muted-foreground/50 stroke-[1.5]" />
-        <p class="text-xs font-medium text-foreground/80 m-0 mb-1">尚未创建任何 API Key</p>
-        <p class="text-[0.6875rem] text-muted-foreground m-0">点击右上角「生成 API Key」为自动化工具或脚本授权接入</p>
+      <div v-else-if="keys.length === 0" class="py-12 text-center px-4 space-y-3">
+        <div>
+          <KeyRound class="size-8 mx-auto mb-2.5 text-muted-foreground/50 stroke-[1.5]" />
+          <p class="text-xs font-medium text-foreground/80 m-0 mb-1">尚未创建任何 API Key</p>
+          <p class="text-[0.6875rem] text-muted-foreground m-0">点击按钮为自动化工具、MCP 或脚本授权接入</p>
+        </div>
+        <Button size="sm" class="h-7 px-3 text-xs gap-1 cursor-pointer" @click="openCreateDialog">
+          <Plus class="size-3.5" />
+          <span>立即生成 API Key</span>
+        </Button>
       </div>
 
       <div v-else class="divide-y divide-border/70">
@@ -315,7 +324,14 @@ onMounted(loadKeys);
           <div class="min-w-0 space-y-1.5 flex-1">
             <div class="flex items-center gap-2 flex-wrap">
               <span class="text-xs font-semibold text-foreground">{{ item.name }}</span>
-              <code class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-muted text-muted-foreground">{{ item.keyPrefix }}</code>
+              <button
+                type="button"
+                class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                title="点击复制密钥前缀"
+                @click="copyText(item.keyPrefix)"
+              >
+                {{ item.keyPrefix }}
+              </button>
               <Badge v-if="isExpired(item.expiresAt)" variant="destructive" class="text-[0.625rem] px-1.5 py-0">已过期</Badge>
               <Badge v-else-if="!item.isActive" variant="secondary" class="text-[0.625rem] px-1.5 py-0">已禁用</Badge>
               <Badge v-else variant="outline" class="text-[0.625rem] px-1.5 py-0 text-emerald-600 dark:text-emerald-400 border-emerald-500/35">生效中</Badge>

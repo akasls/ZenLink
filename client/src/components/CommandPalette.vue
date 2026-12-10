@@ -27,6 +27,7 @@ import {
   Shuffle,
   EyeOff,
   SlidersHorizontal,
+  X,
 } from 'lucide-vue-next';
 
 interface CommandItem {
@@ -609,6 +610,10 @@ function handleKeydown(e: KeyboardEvent) {
     if (results.value.length > 0) {
       activeIndex.value = (activeIndex.value - 1 + results.value.length) % results.value.length;
     }
+  } else if (e.key === 'Escape' && query.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    query.value = '';
   } else if (e.key === 'Enter') {
     e.preventDefault();
     const item = results.value[activeIndex.value];
@@ -619,14 +624,14 @@ function handleKeydown(e: KeyboardEvent) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent hide-close class="w-[calc(100%-2rem)] max-w-[33.75rem] p-0 gap-0 overflow-hidden">
+    <DialogContent hide-close class="zen-os-surface w-[calc(100%-2rem)] max-w-[33.75rem] p-0 gap-0 rounded-2xl border shadow-2xl overflow-hidden">
       <DialogHeader class="sr-only">
         <DialogTitle>全局快速搜索与命令面板</DialogTitle>
         <DialogDescription>跨模块搜索书签、笔记、待办、闪传与快捷操作</DialogDescription>
       </DialogHeader>
 
       <div
-        class="flex items-center border-b px-4 h-[3.25rem] gap-3"
+        class="flex items-center border-b px-4 h-[3.25rem] gap-2.5"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
       >
         <Loader2 v-if="executing || searching" class="h-4 w-4 text-primary animate-spin shrink-0" />
@@ -635,11 +640,21 @@ function handleKeydown(e: KeyboardEvent) {
           ref="inputRef"
           v-model="query"
           type="text"
+          aria-label="全局快速搜索"
           placeholder="Spotlight：启动应用、搜索全站，或 todo / clip / note / bm 快捷新建..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
-        <kbd class="hidden sm:inline-flex h-5 items-center rounded-md border border-border/70 bg-foreground/[0.05] px-1.5 font-mono text-[0.625rem] text-muted-foreground">
+        <button
+          v-if="query"
+          type="button"
+          aria-label="清空搜索"
+          class="size-5 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer shrink-0"
+          @click="query = ''; inputRef?.focus()"
+        >
+          <X class="size-3" />
+        </button>
+        <kbd class="hidden sm:inline-flex h-5 items-center rounded-md border border-border/70 bg-foreground/[0.05] px-1.5 font-mono text-[0.625rem] text-muted-foreground shrink-0">
           ESC
         </kbd>
       </div>
@@ -658,7 +673,7 @@ function handleKeydown(e: KeyboardEvent) {
           v-for="hint in quickPrefixHints"
           :key="hint.prefix"
           type="button"
-          class="shrink-0 rounded-md border border-border/70 bg-foreground/[0.04] hover:bg-foreground/10 px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-colors cursor-pointer"
+          class="shrink-0 rounded-md border border-border/70 bg-foreground/[0.04] hover:bg-foreground/10 active:scale-95 px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-all cursor-pointer"
           :title="`示例：${hint.example}`"
           @click="applyPrefix(hint.prefix)"
         >
@@ -667,8 +682,16 @@ function handleKeydown(e: KeyboardEvent) {
       </div>
 
       <div ref="listRef" class="max-h-[58vh] overflow-y-auto p-1.5 scrollbar-none">
-        <div v-if="results.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-          未找到匹配结果
+        <div v-if="results.length === 0" class="py-10 text-center text-xs text-muted-foreground space-y-2.5">
+          <div>未找到匹配结果</div>
+          <button
+            v-if="query.trim()"
+            type="button"
+            class="px-3 py-1 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.15] text-xs text-foreground transition-colors cursor-pointer"
+            @click="query = ''; inputRef?.focus()"
+          >
+            清空搜索
+          </button>
         </div>
 
         <button
@@ -676,9 +699,9 @@ function handleKeydown(e: KeyboardEvent) {
           :key="item.id"
           :data-cmd-idx="idx"
           type="button"
-          class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-colors cursor-pointer"
+          class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-all active:scale-[0.99] cursor-pointer"
           :class="[
-            idx === activeIndex ? 'bg-foreground/10 text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
+            idx === activeIndex ? 'bg-foreground/10 ring-1 ring-primary/25 text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
             item.group === 'quick_create' ? 'border border-primary/30 bg-primary/5 mb-1' : '',
           ]"
           @mouseenter="activeIndex = idx"
@@ -729,11 +752,11 @@ function handleKeydown(e: KeyboardEvent) {
       </div>
 
       <div
-        class="border-t px-3.5 py-2 flex items-center justify-between text-[0.6875rem] text-muted-foreground"
+        class="border-t px-3.5 py-2 flex items-center justify-between text-[0.6875rem] text-muted-foreground tabular-nums"
         :style="{ borderColor: 'var(--zen-glass-border)', backgroundColor: 'var(--zen-window-card)' }"
       >
         <span>↑↓ 选择 · Enter 执行 · ESC 关闭</span>
-        <span>{{ searching ? '正在检索全站...' : 'ZenOS Spotlight 就绪' }}</span>
+        <span>{{ searching ? '正在检索全站...' : `共 ${results.length} 项` }}</span>
       </div>
     </DialogContent>
   </Dialog>

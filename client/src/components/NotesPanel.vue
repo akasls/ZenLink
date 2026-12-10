@@ -2414,7 +2414,8 @@ watch(
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer shrink-0"
+                  aria-label="查看历史版本"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer shrink-0"
                   @click="openRevisionsDialog"
                 >
                   <History class="size-4" />
@@ -2429,7 +2430,8 @@ watch(
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 cursor-pointer shrink-0"
+                  aria-label="管理文章标签"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 active:scale-95 transition-all cursor-pointer shrink-0"
                   :class="{ 'bg-accent text-accent-foreground font-semibold': isTagPopoverVisible }"
                   :title="`文章标签 (${editTags.length})`"
                 >
@@ -2439,7 +2441,7 @@ watch(
 
               <PopoverContent align="end" class="w-64 p-3 shadow-lg">
                 <div class="space-y-2.5">
-                  <div class="text-xs font-semibold text-foreground flex items-center justify-between">
+                  <div class="text-xs font-semibold text-foreground flex items-center justify-between tabular-nums">
                     <span>文章标签 ({{ editTags.length }})</span>
                   </div>
                   <ScrollArea class="h-36">
@@ -2460,10 +2462,12 @@ watch(
                     <Input
                       v-model="newTagInput"
                       placeholder="新标签名..."
+                      aria-label="输入新标签名"
                       class="h-7 text-xs flex-1"
                       @keydown.enter="addTag"
+                      @keydown.esc.stop="newTagInput ? (newTagInput = '') : (isTagPopoverVisible = false)"
                     />
-                    <Button size="sm" class="h-7 px-2.5 text-xs cursor-pointer" @click="addTag">添加</Button>
+                    <Button size="sm" class="h-7 px-2.5 text-xs active:scale-95 transition-all cursor-pointer" @click="addTag">添加</Button>
                   </div>
                 </div>
               </PopoverContent>

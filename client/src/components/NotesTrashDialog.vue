@@ -14,7 +14,7 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { ArrowLeft, Loader2, RotateCcw } from 'lucide-vue-next';
+import { ArrowLeft, Loader2, RotateCcw, Trash2 } from 'lucide-vue-next';
 
 const props = defineProps<{
   open: boolean;
@@ -105,19 +105,22 @@ async function emptyTrash() {
   <div v-if="inline" class="absolute inset-0 z-20 bg-background overflow-y-auto px-4 sm:px-6 py-4 space-y-3">
     <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
       <div class="flex items-center gap-2 min-w-0">
-        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="emit('update:open', false)">
+        <Button variant="ghost" size="sm" aria-label="返回笔记" class="h-7 px-2 text-xs gap-1 active:scale-95 transition-all cursor-pointer" @click="emit('update:open', false)">
           <ArrowLeft class="size-3.5" />
           <span>返回笔记</span>
         </Button>
         <span class="text-sm font-semibold text-foreground truncate">
           笔记回收站（保留 {{ siteStore.trashRetentionDays }} 天）
         </span>
+        <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+          {{ trashedNotes.length }}
+        </span>
       </div>
       <Button
         v-if="trashedNotes.length > 0"
         variant="ghost"
         size="sm"
-        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive active:scale-95 transition-all cursor-pointer shrink-0"
         @click="emptyTrash"
       >
         清空回收站
@@ -128,27 +131,28 @@ async function emptyTrash() {
       <Loader2 class="size-5 animate-spin mx-auto mb-2" />
       加载中...
     </div>
-    <div v-else-if="trashedNotes.length === 0" class="py-16 text-center text-xs text-muted-foreground">
-      回收站为空
+    <div v-else-if="trashedNotes.length === 0" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+      <Trash2 class="size-8 opacity-30" />
+      <span>回收站为空</span>
     </div>
     <div v-else class="divide-y divide-border border border-border rounded-xl bg-card overflow-hidden">
       <div
         v-for="item in trashedNotes"
         :key="item.id"
-        class="flex items-center justify-between gap-3 px-3.5 py-2.5"
+        class="flex items-center justify-between gap-3 px-3.5 py-2.5 hover:bg-muted/35 transition-colors"
       >
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium truncate">{{ item.title || '未命名笔记' }}</div>
-          <div class="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
+          <div class="text-[0.6875rem] text-muted-foreground tabular-nums mt-0.5 truncate">
             删除于 {{ formatDate(item.deleted_at) }}
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer gap-1" @click="restoreNote(item.id)">
+          <Button size="sm" variant="outline" aria-label="恢复笔记" class="h-7 px-2.5 text-xs active:scale-95 transition-all cursor-pointer gap-1" @click="restoreNote(item.id)">
             <RotateCcw class="size-3" />
             恢复
           </Button>
-          <Button size="sm" variant="ghost" class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer" @click="permanentDelete(item.id)">
+          <Button size="sm" variant="ghost" aria-label="彻底删除笔记" class="h-7 px-2 text-xs text-destructive hover:text-destructive active:scale-95 transition-all cursor-pointer" @click="permanentDelete(item.id)">
             彻底删除
           </Button>
         </div>
@@ -157,7 +161,7 @@ async function emptyTrash() {
   </div>
 
   <Dialog v-else :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="sm:max-w-[35rem]">
+    <DialogContent class="zen-os-surface sm:max-w-[35rem] rounded-2xl border shadow-2xl">
       <DialogHeader>
         <DialogTitle>笔记回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
         <DialogDescription class="sr-only">

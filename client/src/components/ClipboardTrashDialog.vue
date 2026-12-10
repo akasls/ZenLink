@@ -81,6 +81,14 @@ async function restoreTrashItem(id: string) {
 
 async function permanentDeleteTrashItem(id: string) {
   try {
+    await confirmBox('确定彻底删除这条闪传记录吗？删除后将无法恢复。', '彻底删除', {
+      confirmText: '彻底删除',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
+  try {
     await clipboardApi.permanentDelete(id);
     trashItems.value = trashItems.value.filter((x) => x.id !== id);
     toast.success('已彻底删除');
@@ -117,12 +125,15 @@ async function emptyTrash() {
         <span class="text-sm font-semibold text-foreground truncate">
           闪传回收站（保留 {{ trashRetentionDays }} 天）
         </span>
+        <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+          {{ trashItems.length }}
+        </span>
       </div>
       <Button
         v-if="trashItems.length > 0"
         variant="ghost"
         size="sm"
-        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive active:scale-95 transition-all cursor-pointer shrink-0"
         @click="emptyTrash"
       >
         清空回收站
@@ -133,20 +144,21 @@ async function emptyTrash() {
       <Loader2 class="size-5 animate-spin mx-auto mb-2" />
       加载中...
     </div>
-    <div v-else-if="trashItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
-      回收站为空
+    <div v-else-if="trashItems.length === 0" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+      <Trash2 class="size-8 opacity-30" />
+      <span>回收站为空</span>
     </div>
     <div v-else class="divide-y divide-border border border-border rounded-xl bg-card overflow-hidden">
       <div
         v-for="item in trashItems"
         :key="item.id"
-        class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+        class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs hover:bg-muted/35 transition-colors"
       >
         <div class="min-w-0 flex-1">
           <div class="font-medium text-foreground truncate">
             {{ getPreviewSnippet(item).slice(0, 80) }}
           </div>
-          <div class="text-[0.6875rem] text-muted-foreground mt-0.5 flex items-center gap-2">
+          <div class="text-[0.6875rem] text-muted-foreground tabular-nums mt-0.5 flex items-center gap-2">
             <span>删除于 {{ formatTime(item.deletedAt || item.createdAt) }}</span>
             <span v-if="item.attachments?.length">· {{ item.attachments.length }} 个附件</span>
           </div>
@@ -155,7 +167,8 @@ async function emptyTrash() {
           <Button
             variant="ghost"
             size="icon"
-            class="size-7 text-muted-foreground hover:text-primary cursor-pointer"
+            aria-label="恢复闪传"
+            class="size-7 text-muted-foreground hover:text-primary active:scale-95 transition-all cursor-pointer"
             title="恢复"
             @click="restoreTrashItem(item.id)"
           >
@@ -164,7 +177,8 @@ async function emptyTrash() {
           <Button
             variant="ghost"
             size="icon"
-            class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+            aria-label="彻底删除闪传"
+            class="size-7 text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
             title="彻底删除"
             @click="permanentDeleteTrashItem(item.id)"
           >

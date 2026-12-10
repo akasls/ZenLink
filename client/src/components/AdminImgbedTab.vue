@@ -581,7 +581,8 @@ onMounted(() => {
               <Button
                 size="sm"
                 variant="ghost"
-                class="h-7 w-7 p-0 cursor-pointer"
+                aria-label="下移优先级"
+                class="h-7 w-7 p-0 active:scale-95 transition-all cursor-pointer"
                 title="下移优先级"
                 :disabled="idx === profiles.length - 1"
                 @click="moveProfile(idx, 1)"
@@ -599,7 +600,8 @@ onMounted(() => {
             <Button
               size="sm"
               variant="ghost"
-              class="h-7 w-7 p-0 cursor-pointer"
+              aria-label="编辑渠道"
+              class="h-7 w-7 p-0 active:scale-95 transition-all cursor-pointer"
               title="编辑"
               @click="openEdit(p)"
             >
@@ -609,7 +611,8 @@ onMounted(() => {
               v-if="p.id !== 'local'"
               size="sm"
               variant="ghost"
-              class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+              aria-label="删除渠道"
+              class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
               title="删除"
               @click="handleDelete(p)"
             >

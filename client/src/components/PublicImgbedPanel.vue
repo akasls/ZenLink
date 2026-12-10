@@ -9,6 +9,7 @@ import {
 import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -253,10 +254,25 @@ function removeLocalRecord(id: string) {
   persistHistory();
 }
 
-function clearLocalHistory() {
+async function clearLocalHistory() {
+  if (history.value.length === 0) return;
+  try {
+    await confirmBox(`确定清空本地保存的 ${history.value.length} 条上传记录吗？`, '清空上传记录', {
+      confirmText: '清空',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
   history.value = [];
   persistHistory();
   toast.success('已清空本地上传记录');
+}
+
+function copyAllHistoryUrls() {
+  if (history.value.length === 0) return;
+  const joined = history.value.map((x) => x.url).join('\n');
+  copySnippet(joined, `全部 ${history.value.length} 条链接`, 'all-urls');
 }
 
 defineExpose({
@@ -288,7 +304,7 @@ onUnmounted(() => {
     >
       <div class="flex items-center gap-2 min-w-0">
         <Badge variant="secondary" class="text-[0.6875rem] h-5 px-2 inline-flex">渠道直链 · 无需登录</Badge>
-        <span v-if="channels.length > 0" class="text-[0.6875rem] text-muted-foreground hidden sm:inline">
+        <span v-if="channels.length > 0" class="text-[0.6875rem] text-muted-foreground tabular-nums hidden sm:inline">
           {{ channels.length }} 个可用渠道 · 单张 ≤ {{ maxSizeMb }}MB
         </span>
       </div>
@@ -296,7 +312,8 @@ onUnmounted(() => {
       <div class="flex items-center gap-2 shrink-0">
         <Button
           size="sm"
-          class="h-8 text-xs gap-1.5 cursor-pointer"
+          aria-label="选择图片上传"
+          class="h-8 text-xs gap-1.5 active:scale-95 transition-all cursor-pointer"
           :disabled="uploading || !enabled || channels.length === 0"
           @click="triggerFilePick"
         >
@@ -346,7 +363,7 @@ onUnmounted(() => {
               v-for="ch in channels"
               :key="ch.id"
               type="button"
-              class="px-3 py-2 rounded-lg border text-xs flex items-center gap-2 transition-all cursor-pointer"
+              class="px-3 py-2 rounded-lg border text-xs flex items-center gap-2 transition-all active:scale-95 cursor-pointer"
               :class="
                 activeChannel?.id === ch.id
                   ? 'border-primary bg-primary/10 text-foreground font-medium shadow-sm'
@@ -390,20 +407,33 @@ onUnmounted(() => {
 
         <!-- 本机浏览器上传结果与历史记录 -->
         <section v-if="history.length > 0" class="space-y-3">
-          <div class="flex items-center justify-between">
+          <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
               <Sparkles class="size-3.5 text-primary" />
               <h2 class="text-xs font-semibold text-foreground m-0">上传结果（仅保存在当前浏览器）</h2>
-              <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ history.length }}</Badge>
+              <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ history.length }}</Badge>
             </div>
-            <Button
-              size="sm"
-              variant="ghost"
-              class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive cursor-pointer"
-              @click="clearLocalHistory"
-            >
-              清空记录
-            </Button>
+            <div class="flex items-center gap-1">
+              <Button
+                v-if="history.length > 1"
+                size="sm"
+                variant="ghost"
+                class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer gap-1"
+                @click="copyAllHistoryUrls"
+              >
+                <Check v-if="copiedKey === 'all-urls'" class="size-3 text-emerald-500" />
+                <Copy v-else class="size-3" />
+                <span>复制全部</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-7 px-2 text-xs text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
+                @click="clearLocalHistory"
+              >
+                清空记录
+              </Button>
+            </div>
           </div>
 
           <ScrollArea class="max-h-[540px] pr-1">
@@ -411,7 +441,7 @@ onUnmounted(() => {
               <div
                 v-for="item in history"
                 :key="item.id"
-                class="rounded-xl border border-border/80 bg-card p-3 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
+                class="rounded-xl border border-border/80 hover:border-primary/40 transition-colors bg-card p-3 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
               >
                 <a
                   :href="item.url"

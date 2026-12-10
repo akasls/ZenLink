@@ -50,7 +50,9 @@ function openItem(id?: string) {
   >
     <template v-if="items[0]">
       <div class="min-w-0">
-        <div class="text-[10px] text-white/65 truncate">{{ items[0].meta.displayDate }}</div>
+        <div class="text-[10px] text-white/65 tabular-nums truncate">
+          {{ items[0].meta.displayDate }} · {{ items[0].meta.statusLabel }}
+        </div>
         <div class="text-sm font-semibold text-white truncate mt-0.5">{{ items[0].ev.title }}</div>
       </div>
       <div class="flex items-baseline gap-0.5 shrink-0">
@@ -77,12 +79,13 @@ function openItem(id?: string) {
         v-for="row in items"
         :key="row.ev.id"
         type="button"
-        class="w-full flex items-baseline justify-between gap-2 px-1.5 py-1 rounded-xl hover:bg-white/10 transition-colors cursor-pointer text-left"
+        :aria-label="`打开倒数日：${row.ev.title}`"
+        class="w-full flex items-baseline justify-between gap-2 px-1.5 py-1 rounded-xl hover:bg-white/10 active:scale-[0.985] transition-all cursor-pointer text-left"
         @click.stop="openItem(row.ev.id)"
       >
         <div class="min-w-0 flex-1">
           <div class="text-xs font-medium text-white/90 truncate">{{ row.ev.title }}</div>
-          <div v-if="size === '4x2'" class="text-[10px] text-white/55 truncate mt-0.5">
+          <div v-if="size === '4x2'" class="text-[10px] text-white/55 tabular-nums truncate mt-0.5">
             {{ row.meta.displayDate }} · {{ row.meta.statusLabel }}
           </div>
         </div>

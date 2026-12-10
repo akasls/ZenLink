@@ -2,6 +2,7 @@
 import { ref, computed, watch } from 'vue';
 import { noteApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -154,7 +155,15 @@ function addCustomTemplate() {
   toast.success('自定义模板已保存');
 }
 
-function removeCustomTemplate(id: string) {
+async function removeCustomTemplate(id: string) {
+  try {
+    await confirmBox('确定删除该自定义笔记模板吗？', '删除模板', {
+      confirmText: '删除',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
   customTemplates.value = customTemplates.value.filter((t) => t.id !== id);
   saveCustomTemplates();
   toast.success('已删除自定义模板');
@@ -194,11 +203,12 @@ async function applyTemplate(tpl: NoteTemplateItem) {
 
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
-    <DialogContent class="w-[calc(100%-2rem)] sm:max-w-[35rem] p-0 gap-0 overflow-hidden max-h-[82vh] flex flex-col">
+    <DialogContent class="zen-os-surface w-[calc(100%-2rem)] sm:max-w-[35rem] p-0 gap-0 rounded-2xl border shadow-2xl overflow-hidden max-h-[82vh] flex flex-col">
       <!-- 右上角纯图标按钮，与关闭图标 (right-4 top-4) 严格等高对齐 -->
       <button
         type="button"
-        class="absolute right-10 top-4 inline-flex items-center justify-center rounded-md opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer text-muted-foreground hover:text-foreground"
+        :aria-label="showCreateCustom ? '返回模板列表' : '新建自定义模板'"
+        class="absolute right-10 top-4 inline-flex items-center justify-center rounded-md opacity-70 transition-all hover:opacity-100 active:scale-95 focus:outline-none focus:ring-1 focus:ring-ring cursor-pointer text-muted-foreground hover:text-foreground"
         :title="showCreateCustom ? '返回模板列表' : '新建自定义模板'"
         @click="showCreateCustom = !showCreateCustom"
       >
@@ -208,13 +218,23 @@ async function applyTemplate(tpl: NoteTemplateItem) {
       </button>
 
       <DialogHeader class="px-5 py-3.5 border-b border-border shrink-0 pr-16">
-        <DialogTitle class="text-sm font-semibold">{{ mode === 'apply' ? '套用笔记模板' : '从模板新建笔记' }}</DialogTitle>
+        <DialogTitle class="text-sm font-semibold flex items-center gap-2">
+          <span>{{ mode === 'apply' ? '套用笔记模板' : '从模板新建笔记' }}</span>
+          <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
+            {{ allTemplates.length }}
+          </span>
+        </DialogTitle>
         <DialogDescription class="sr-only">选择模板填入或新建笔记</DialogDescription>
       </DialogHeader>
 
       <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-3">
         <!-- 新建自定义模板表单 -->
-        <div v-if="showCreateCustom" class="space-y-3">
+        <div
+          v-if="showCreateCustom"
+          class="space-y-3"
+          @keydown.ctrl.enter.prevent="addCustomTemplate"
+          @keydown.meta.enter.prevent="addCustomTemplate"
+        >
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div class="space-y-1">
               <label class="text-[0.6875rem] font-medium text-muted-foreground">模板名称</label>
@@ -235,8 +255,8 @@ async function applyTemplate(tpl: NoteTemplateItem) {
             />
           </div>
           <div class="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" class="h-8 text-xs cursor-pointer" @click="showCreateCustom = false">取消</Button>
-            <Button size="sm" class="h-8 text-xs cursor-pointer" @click="addCustomTemplate">保存模板</Button>
+            <Button size="sm" variant="ghost" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="showCreateCustom = false">取消</Button>
+            <Button size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="addCustomTemplate">保存模板</Button>
           </div>
         </div>
 
@@ -245,7 +265,7 @@ async function applyTemplate(tpl: NoteTemplateItem) {
           <div
             v-for="tpl in allTemplates"
             :key="tpl.id"
-            class="group relative rounded-lg border border-border/80 bg-card hover:border-primary/40 hover:bg-accent/30 p-3 transition-all cursor-pointer flex flex-col justify-between gap-2"
+            class="group relative rounded-xl border border-border/80 bg-card hover:border-primary/40 hover:bg-accent/30 hover:shadow-md active:scale-[0.985] p-3 transition-all cursor-pointer flex flex-col justify-between gap-2"
             @click="applyTemplate(tpl)"
           >
             <div class="space-y-1 min-w-0">

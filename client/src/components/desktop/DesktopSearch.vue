@@ -114,6 +114,14 @@ function selectEngine(eng: SearchEngineItem) {
   inputRef.value?.focus();
 }
 
+function cycleSearchEngine(delta = 1) {
+  const list = searchEngines.value;
+  if (list.length <= 1) return;
+  const idx = list.findIndex((e) => e.id === selectedEngineId.value);
+  const next = list[(idx + delta + list.length) % list.length];
+  if (next) selectEngine(next);
+}
+
 function buildEngineUrl(template: string, query: string): string {
   const encoded = encodeURIComponent(query);
   if (template.includes('{q}')) return template.replace(/\{q\}/g, encoded);
@@ -250,9 +258,10 @@ const containerClass = computed(() => {
           type="button"
           :aria-expanded="engineMenuOpen"
           aria-haspopup="listbox"
-          class="h-8 sm:h-9 px-1.5 flex items-center gap-0.5 text-xs font-medium bg-transparent transition-opacity hover:opacity-80 cursor-pointer"
+          aria-label="切换搜索引擎"
+          class="h-8 sm:h-9 px-1.5 flex items-center gap-0.5 text-xs font-medium bg-transparent transition-all active:scale-95 hover:opacity-80 cursor-pointer"
           :class="darkTextOnSurface ? 'text-zinc-800' : 'text-white/90'"
-          :title="`切换搜索引擎 (${selectedEngine.name})`"
+          :title="`切换搜索引擎 (${selectedEngine.name}) · 输入时按 Tab 快捷切换`"
           @click.stop="toggleEngineMenu"
         >
           <SearchEngineIcon :engine-id="selectedEngine.id" :engine-url="selectedEngine.url" />
@@ -276,7 +285,7 @@ const containerClass = computed(() => {
                 type="button"
                 role="option"
                 :aria-selected="selectedEngine.id === eng.id"
-                class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer text-left"
+                class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-xs transition-all active:scale-[0.98] cursor-pointer text-left"
                 :class="
                   selectedEngine.id === eng.id
                     ? 'bg-primary text-primary-foreground font-semibold'
@@ -298,11 +307,12 @@ const containerClass = computed(() => {
         </Teleport>
       </div>
 
-      <!-- Search Input -->
+      <!-- Search Input (Tab / Shift+Tab cycles search engine) -->
       <input
         ref="inputRef"
         v-model="modelValue"
         type="text"
+        aria-label="搜索或筛选书签"
         class="flex-1 min-w-0 bg-transparent px-2 text-[0.875rem] outline-none"
         :class="
           darkTextOnSurface
@@ -312,17 +322,19 @@ const containerClass = computed(() => {
         :placeholder="searchPlaceholder"
         autocomplete="off"
         @keyup.enter="handleSearch"
-        @keydown.esc="modelValue = ''"
+        @keydown.tab.prevent="(e: KeyboardEvent) => cycleSearchEngine(e.shiftKey ? -1 : 1)"
+        @keydown.esc="modelValue ? (modelValue = '') : inputRef?.blur()"
       />
 
       <!-- Clear -->
       <button
         v-if="modelValue"
         type="button"
-        class="size-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        aria-label="清空搜索"
+        class="size-7 rounded-lg flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         :class="darkTextOnSurface ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/5' : 'text-white/60 hover:text-white hover:bg-white/10'"
         title="清空"
-        @click="modelValue = ''"
+        @click="modelValue = ''; inputRef?.focus()"
       >
         <X class="size-3.5" />
       </button>
@@ -331,11 +343,12 @@ const containerClass = computed(() => {
       <button
         v-else
         type="button"
-        class="hidden sm:inline-flex items-center gap-0.5 h-6 px-1.5 rounded-md text-[10px] font-mono transition-colors cursor-pointer shrink-0 mr-0.5"
+        aria-label="打开全局命令面板"
+        class="hidden sm:inline-flex items-center gap-0.5 h-6 px-1.5 rounded-md text-[10px] font-mono transition-all active:scale-95 cursor-pointer shrink-0 mr-0.5"
         :class="
           darkTextOnSurface
-            ? 'bg-black/[0.07] text-zinc-700 hover:text-zinc-950'
-            : 'bg-white/[0.1] text-white/60 hover:text-white'
+            ? 'bg-black/[0.07] text-zinc-700 hover:text-zinc-950 hover:bg-black/[0.11]'
+            : 'bg-white/[0.1] text-white/60 hover:text-white hover:bg-white/[0.16]'
         "
         title="全局命令面板 (Ctrl/⌘ + K)"
         @click="emit('openCommandPalette')"
@@ -347,7 +360,8 @@ const containerClass = computed(() => {
       <!-- Submit -->
       <button
         type="button"
-        class="size-8 sm:size-9 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        aria-label="执行搜索"
+        class="size-8 sm:size-9 flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         :class="[
           searchStyle === 'pill' ? 'rounded-full' : 'rounded-xl',
           darkTextOnSurface

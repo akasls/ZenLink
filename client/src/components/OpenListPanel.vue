@@ -58,6 +58,7 @@ import {
   Lock,
   Settings,
   Eye,
+  EyeOff,
   ArrowUpDown,
   FileSpreadsheet,
   ZoomIn,
@@ -135,6 +136,7 @@ const searching = ref(false);
 // 目录密码缓存（仅内存）
 const folderPasswords = ref<Record<string, string>>({});
 const showPasswordDialog = ref(false);
+const showFolderPwd = ref(false);
 const passwordTargetPath = ref('/');
 const passwordInput = ref('');
 
@@ -1400,7 +1402,7 @@ onUnmounted(() => {
 
     <!-- 目录密码弹窗 -->
     <Dialog :open="showPasswordDialog" @update:open="showPasswordDialog = $event">
-      <DialogContent class="sm:max-w-[22.5rem]">
+      <DialogContent class="zen-os-surface sm:max-w-[22.5rem] rounded-2xl border shadow-2xl">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
             <Lock class="size-4 text-primary" />
@@ -1410,30 +1412,39 @@ onUnmounted(() => {
             请输入 <code class="px-1 rounded bg-muted">{{ passwordTargetPath }}</code> 的访问密码：
           </DialogDescription>
         </DialogHeader>
-        <div class="py-2">
+        <div class="py-2 relative">
           <Input
             v-model="passwordInput"
-            type="password"
+            :type="showFolderPwd ? 'text' : 'password'"
             placeholder="输入目录访问密码"
-            class="h-8 text-xs"
+            class="h-8 pr-8 text-xs"
             autofocus
             @keyup.enter="submitFolderPassword"
           />
+          <button
+            type="button"
+            :aria-label="showFolderPwd ? '隐藏密码' : '显示密码'"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="showFolderPwd = !showFolderPwd"
+          >
+            <EyeOff v-if="showFolderPwd" class="size-3.5" />
+            <Eye v-else class="size-3.5" />
+          </button>
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showPasswordDialog = false">取消</Button>
-          <Button size="sm" class="h-8 text-xs cursor-pointer" @click="submitFolderPassword">确认解锁</Button>
+          <Button variant="outline" size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="showPasswordDialog = false">取消</Button>
+          <Button size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="submitFolderPassword">确认解锁</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
 
     <!-- 新建文件夹弹窗 -->
     <Dialog :open="showMkdirDialog" @update:open="showMkdirDialog = $event">
-      <DialogContent class="sm:max-w-[23.75rem]">
+      <DialogContent class="zen-os-surface sm:max-w-[23.75rem] rounded-2xl border shadow-2xl">
         <DialogHeader>
           <DialogTitle class="text-sm">新建文件夹</DialogTitle>
-          <DialogDescription class="sr-only">
-            在 {{ currentPath }} 下创建新目录
+          <DialogDescription class="text-xs text-muted-foreground truncate">
+            将创建于 {{ currentPath }}
           </DialogDescription>
         </DialogHeader>
         <div class="py-2">
@@ -1446,8 +1457,8 @@ onUnmounted(() => {
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showMkdirDialog = false">取消</Button>
-          <Button size="sm" class="h-8 text-xs cursor-pointer" :disabled="creatingDir" @click="handleCreateDir">
+          <Button variant="outline" size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="showMkdirDialog = false">取消</Button>
+          <Button size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" :disabled="creatingDir" @click="handleCreateDir">
             <Loader2 v-if="creatingDir" class="size-3.5 animate-spin mr-1" />
             <span>创建</span>
           </Button>
@@ -1457,7 +1468,7 @@ onUnmounted(() => {
 
     <!-- 重命名弹窗 -->
     <Dialog :open="showRenameDialog" @update:open="showRenameDialog = $event">
-      <DialogContent class="sm:max-w-[23.75rem]">
+      <DialogContent class="zen-os-surface sm:max-w-[23.75rem] rounded-2xl border shadow-2xl">
         <DialogHeader>
           <DialogTitle class="text-sm">重命名</DialogTitle>
           <DialogDescription class="sr-only">
@@ -1474,8 +1485,8 @@ onUnmounted(() => {
           />
         </div>
         <DialogFooter>
-          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showRenameDialog = false">取消</Button>
-          <Button size="sm" class="h-8 text-xs cursor-pointer" :disabled="renaming" @click="handleRename">
+          <Button variant="outline" size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" @click="showRenameDialog = false">取消</Button>
+          <Button size="sm" class="h-8 text-xs active:scale-95 transition-all cursor-pointer" :disabled="renaming" @click="handleRename">
             <Loader2 v-if="renaming" class="size-3.5 animate-spin mr-1" />
             <span>保存</span>
           </Button>
@@ -1485,7 +1496,7 @@ onUnmounted(() => {
 
     <!-- 文件极简现代预览弹窗（hide-close + 同一 Flex 行关闭按钮，保证所有图标 0px 严格等高对齐） -->
     <Dialog :open="showPreviewDialog" @update:open="showPreviewDialog = $event">
-      <DialogContent hide-close class="w-[calc(100%-1.25rem)] sm:w-[calc(100%-2rem)] max-w-4xl max-h-[90dvh] p-0 gap-0 overflow-hidden flex flex-col">
+      <DialogContent hide-close class="zen-os-surface w-[calc(100%-1.25rem)] sm:w-[calc(100%-2rem)] max-w-4xl max-h-[90dvh] rounded-2xl border shadow-2xl p-0 gap-0 overflow-hidden flex flex-col">
         <DialogHeader class="shrink-0 px-4 py-2.5 border-b border-border/60 flex-row items-center justify-between gap-2 space-y-0">
           <div class="flex items-center gap-2 min-w-0 flex-1">
             <component
@@ -1497,7 +1508,7 @@ onUnmounted(() => {
             <DialogTitle class="text-xs sm:text-sm font-medium truncate">
               {{ previewFile?.name || '预览' }}
             </DialogTitle>
-            <span v-if="previewFile && previewFile.size > 0" class="text-[0.6875rem] font-mono text-muted-foreground shrink-0 hidden sm:inline">
+            <span v-if="previewFile && previewFile.size > 0" class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground shrink-0 hidden sm:inline">
               {{ formatSize(previewFile.size) }}
             </span>
           </div>

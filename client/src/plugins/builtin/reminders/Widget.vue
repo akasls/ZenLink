@@ -151,13 +151,14 @@ useWindowCloseRefresh('reminders', () => load(true));
       <div class="flex items-center gap-1.5 min-w-0">
         <CheckSquare class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '待办提醒' }}</span>
-        <span v-if="isLoggedIn" class="text-[10px] font-mono bg-white/25 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
+        <span v-if="isLoggedIn" class="text-[10px] font-mono tabular-nums bg-white/25 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
       </div>
       <div class="flex items-center gap-0.5 shrink-0" @click.stop>
         <button
           v-if="size === '2x2'"
           type="button"
-          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          :aria-label="showCalendar ? '切换待办列表' : '切换日历视图'"
+          class="size-5 rounded-md hover:bg-white/20 active:scale-95 text-white/90 hover:text-white flex items-center justify-center transition-all cursor-pointer"
           :title="showCalendar ? '切换待办列表' : '切换日历视图'"
           @click="showCalendar = !showCalendar"
         >
@@ -196,6 +197,7 @@ useWindowCloseRefresh('reminders', () => load(true));
                   : 'opacity-0 pointer-events-none'
           "
           @click.stop="cell.day && (selectedDay = cell.day)"
+          @dblclick.stop="cell.day && (isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders'))"
         >
           {{ cell.day ?? '' }}
           <span
