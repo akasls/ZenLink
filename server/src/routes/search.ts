@@ -1,8 +1,17 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
+import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 
 const searchRateByIp = new Map<string, { count: number; resetAt: number }>();
+
+const searchRateCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of searchRateByIp.entries()) {
+    if (v.resetAt <= now) searchRateByIp.delete(k);
+  }
+}, 60_000);
+searchRateCleanupTimer.unref();
 
 function checkSearchRateLimit(key: string, limit: number): boolean {
   const now = Date.now();
@@ -65,6 +74,15 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
         clipboard: [],
         imgbed: [],
       };
+    }
+
+    const searchVer = isLoggedIn
+      ? `auth:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}:r${getCacheVersion('reminders')}:cl${getCacheVersion('clipboard')}:im${getCacheVersion('imgbed')}`
+      : `pub:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}`;
+    const etag = buildWeakEtag('bookmarks', `search:${searchVer}:${limit}:${rawQ}`);
+    reply.header('ETag', etag).header('Vary', 'Cookie, Authorization').header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
     }
 
     const likePattern = `%${escapeLike(rawQ)}%`;

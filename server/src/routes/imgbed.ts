@@ -1300,7 +1300,15 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
   // ==================== 2. 图片分类管理 ====================
 
-  async function purgeExpiredImgbedTrash(): Promise<number> {
+  let lastImgbedTrashPurgeMs = 0;
+  const IMGBED_TRASH_PURGE_THROTTLE_MS = 5 * 60 * 1000;
+
+  async function purgeExpiredImgbedTrash(force = false): Promise<number> {
+    const now = Date.now();
+    if (!force && process.env.NODE_ENV !== 'test' && now - lastImgbedTrashPurgeMs < IMGBED_TRASH_PURGE_THROTTLE_MS) {
+      return 0;
+    }
+    lastImgbedTrashPurgeMs = now;
     const days = getTrashRetentionDays();
     const expired = dbHelper.all(
       `SELECT * FROM image_host_items WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
@@ -1333,12 +1341,13 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
        GROUP BY c.id
        ORDER BY c.sort_order ASC, c.id ASC`
     );
-    const totalRow = dbHelper.get('SELECT COUNT(*) as total FROM image_host_items WHERE deleted_at IS NULL');
-    const uncatRow = dbHelper.get('SELECT COUNT(*) as count FROM image_host_items WHERE deleted_at IS NULL AND category_id IS NULL');
+    const countsRow = dbHelper.get(
+      'SELECT COUNT(*) as total, SUM(CASE WHEN category_id IS NULL THEN 1 ELSE 0 END) as uncategorized FROM image_host_items WHERE deleted_at IS NULL'
+    );
     return {
       categories,
-      total: totalRow?.total || 0,
-      uncategorized: uncatRow?.count || 0,
+      total: Number(countsRow?.total || 0),
+      uncategorized: Number(countsRow?.uncategorized || 0),
     };
   });
 
@@ -1406,7 +1415,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
             rawMime = part.mimetype || '';
             fileBuffer = await part.toBuffer();
           } else {
-            await part.toBuffer();
+            part.file.resume();
           }
         } else if (part.fieldname === 'profileId' && typeof part.value === 'string' && part.value.trim()) {
           requestedProfileId = part.value.trim();
@@ -2251,7 +2260,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
             rawMime = part.mimetype || '';
             fileBuffer = await part.toBuffer();
           } else {
-            await part.toBuffer();
+            part.file.resume();
           }
         } else if (part.fieldname === 'profileId' && typeof part.value === 'string' && part.value.trim()) {
           requestedProfileId = part.value.trim();

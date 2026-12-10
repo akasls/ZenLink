@@ -39,9 +39,9 @@ function createDefaultMemos(): MemoItem[] {
 function loadMemos(): MemoItem[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed.filter(
           (m) => m && typeof m.id === 'string' && typeof m.title === 'string' && typeof m.content === 'string'
         );
@@ -144,17 +144,11 @@ export const useMemoStore = defineStore('memos', () => {
   }
 
   function updateMemo(id: string, patch: { title?: string; content?: string }) {
-    const now = formatNow();
-    memos.value = memos.value.map((m) =>
-      m.id === id
-        ? {
-            ...m,
-            title: patch.title !== undefined ? patch.title : m.title,
-            content: patch.content !== undefined ? patch.content : m.content,
-            updatedAt: now,
-          }
-        : m
-    );
+    const target = memos.value.find((m) => m.id === id);
+    if (!target) return;
+    if (patch.title !== undefined) target.title = patch.title;
+    if (patch.content !== undefined) target.content = patch.content;
+    target.updatedAt = formatNow();
     persist(false);
   }
 

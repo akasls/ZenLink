@@ -663,19 +663,24 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     if (search) {
-      whereClauses.push('(b.title LIKE ? OR b.description LIKE ? OR b.url LIKE ?)');
-      const keyword = `%${search}%`;
+      const escaped = search.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+      whereClauses.push("(b.title LIKE ? ESCAPE '\\' OR b.description LIKE ? ESCAPE '\\' OR b.url LIKE ? ESCAPE '\\')");
+      const keyword = `%${escaped}%`;
       params.push(keyword, keyword, keyword);
     }
 
     const whereSql = whereClauses.length ? ` WHERE ${whereClauses.join(' AND ')}` : '';
-    const countRow = dbHelper.get(`SELECT COUNT(*) as total ${fromClause}${whereSql}`, params);
-    const total = Number(countRow?.total || 0);
-
     const bookmarks = dbHelper.all(
       `SELECT b.* ${fromClause}${whereSql} ORDER BY b.sort_order ASC, b.created_at DESC LIMIT ? OFFSET ?`,
       [...params, effectiveLimit, effectiveOffset]
     );
+    let total: number;
+    if (effectiveOffset === 0 && bookmarks.length < effectiveLimit) {
+      total = bookmarks.length;
+    } else {
+      const countRow = dbHelper.get(`SELECT COUNT(*) as total ${fromClause}${whereSql}`, params);
+      total = Number(countRow?.total || 0);
+    }
     const responsePayload = {
       bookmarks,
       total,
@@ -834,7 +839,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // ==================== 书签 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
 
-  function purgeExpiredBookmarkTrash(): number {
+  let lastBookmarkTrashPurgeMs = 0;
+  const BOOKMARK_TRASH_PURGE_THROTTLE_MS = 5 * 60 * 1000;
+
+  function purgeExpiredBookmarkTrash(force = false): number {
+    const now = Date.now();
+    if (!force && process.env.NODE_ENV !== 'test' && now - lastBookmarkTrashPurgeMs < BOOKMARK_TRASH_PURGE_THROTTLE_MS) {
+      return 0;
+    }
+    lastBookmarkTrashPurgeMs = now;
     const days = getTrashRetentionDays();
     const res = dbHelper.run(
       `DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
@@ -844,8 +857,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return res.changes;
   }
 
-  fastify.get('/api/bookmarks/trash', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/bookmarks/trash', { preHandler: [requireAuth] }, async (request, reply) => {
     purgeExpiredBookmarkTrash();
+    const etag = buildWeakEtag('bookmarks', 'trash');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const items = dbHelper.all(
       `SELECT * FROM bookmarks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
     );

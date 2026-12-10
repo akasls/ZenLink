@@ -78,19 +78,30 @@ function getTodayStart(): Date {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
+function daysInMonth(year: number, monthZero: number): number {
+  return new Date(year, monthZero + 1, 0).getDate();
+}
+
+function makeClampedDate(year: number, monthZero: number, day: number): Date {
+  const maxDay = daysInMonth(year, monthZero);
+  return new Date(year, monthZero, Math.min(day, maxDay));
+}
+
 export function computeCountdownMetrics(ev: CountdownEvent) {
   const today = getTodayStart();
   let target = parseYmd(ev.targetDate);
+  const origMonth = target.getMonth();
+  const origDay = target.getDate();
 
   if (ev.repeat === 'yearly') {
-    const candidate = new Date(today.getFullYear(), target.getMonth(), target.getDate());
+    const candidate = makeClampedDate(today.getFullYear(), origMonth, origDay);
     target = candidate.getTime() < today.getTime()
-      ? new Date(today.getFullYear() + 1, target.getMonth(), target.getDate())
+      ? makeClampedDate(today.getFullYear() + 1, origMonth, origDay)
       : candidate;
   } else if (ev.repeat === 'monthly') {
-    const candidate = new Date(today.getFullYear(), today.getMonth(), target.getDate());
+    const candidate = makeClampedDate(today.getFullYear(), today.getMonth(), origDay);
     target = candidate.getTime() < today.getTime()
-      ? new Date(today.getFullYear(), today.getMonth() + 1, target.getDate())
+      ? makeClampedDate(today.getFullYear(), today.getMonth() + 1, origDay)
       : candidate;
   }
 
@@ -151,9 +162,17 @@ function buildDefaultEvents(): CountdownEvent[] {
 function loadFromStorage(): CountdownEvent[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) {
+        const validCovers = new Set(Object.keys(COUNTDOWN_COVERS));
+        return parsed
+          .filter((e) => e && typeof e.id === 'string' && typeof e.title === 'string' && typeof e.targetDate === 'string')
+          .map((e) => ({
+            ...e,
+            coverId: validCovers.has(e.coverId) ? e.coverId : 'moonlight',
+          }));
+      }
     }
   } catch {}
   return buildDefaultEvents();
@@ -170,10 +189,14 @@ export const useCountdownStore = defineStore('countdown', () => {
   }
 
   const sortedEvents = computed(() => {
+    const metricsMap = new Map<string, ReturnType<typeof computeCountdownMetrics>>();
+    for (const ev of events.value) {
+      metricsMap.set(ev.id, computeCountdownMetrics(ev));
+    }
     return [...events.value].sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-      const ma = computeCountdownMetrics(a);
-      const mb = computeCountdownMetrics(b);
+      const ma = metricsMap.get(a.id)!;
+      const mb = metricsMap.get(b.id)!;
       if (ma.isPast !== mb.isPast) return ma.isPast ? 1 : -1;
       return ma.absDays - mb.absDays;
     });

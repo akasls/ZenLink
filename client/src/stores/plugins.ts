@@ -198,6 +198,7 @@ function loadLocalEnabledMap(): Record<string, boolean> {
 }
 
 export const usePluginStore = defineStore('plugins', () => {
+  const siteStore = useSiteStore();
   const widgets = ref<DesktopWidgetInstance[]>(loadLocalLayout());
   const enabledOverrides = ref<Record<string, boolean>>(loadLocalEnabledMap());
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
@@ -209,7 +210,6 @@ export const usePluginStore = defineStore('plugins', () => {
   function isPluginEnabled(pluginId: string): boolean {
     const plugin = getPluginById(pluginId);
     if (!plugin) return false;
-    const siteStore = useSiteStore();
     const settingKey = plugin.capabilities.app?.enableSettingKey;
     if (settingKey && siteStore[settingKey] === false) {
       return false;
@@ -221,7 +221,6 @@ export const usePluginStore = defineStore('plugins', () => {
   }
 
   const enabledAppPlugins = computed<ZenPluginManifest[]>(() => {
-    const siteStore = useSiteStore();
     const order = siteStore.sidebarModuleOrder || [];
     return appPlugins.value
       .filter((p) => isPluginEnabled(p.id))

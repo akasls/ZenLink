@@ -1301,8 +1301,8 @@ export interface GlobalSearchResult {
 }
 
 export const searchApi = {
-  query(q: string, limit = 6) {
-    return api.get<GlobalSearchResult>('/search', { params: { q, limit } });
+  query(q: string, limit = 6, signal?: AbortSignal) {
+    return api.get<GlobalSearchResult>('/search', { params: { q, limit }, signal });
   },
 };
 

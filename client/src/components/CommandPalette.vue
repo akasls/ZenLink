@@ -82,7 +82,20 @@ const remoteResults = ref<GlobalSearchResult>({
 });
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let searchAbortController: AbortController | null = null;
 let searchSeq = 0;
+
+function cancelPendingSearch() {
+  searchSeq++;
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  if (searchAbortController) {
+    searchAbortController.abort();
+    searchAbortController = null;
+  }
+}
 
 function resetRemoteResults() {
   remoteResults.value = {
@@ -96,16 +109,27 @@ function resetRemoteResults() {
 }
 
 async function runRemoteSearch(keyword: string) {
+  if (searchAbortController) {
+    searchAbortController.abort();
+  }
+  const controller = new AbortController();
+  searchAbortController = controller;
   const seq = ++searchSeq;
   searching.value = true;
   try {
-    const { data } = await searchApi.query(keyword, 6);
+    const { data } = await searchApi.query(keyword, 6, controller.signal);
     if (seq !== searchSeq) return;
     remoteResults.value = data;
-  } catch {
+  } catch (err: any) {
+    if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError' || err?.name === 'AbortError') return;
     if (seq === searchSeq) resetRemoteResults();
   } finally {
-    if (seq === searchSeq) searching.value = false;
+    if (seq === searchSeq) {
+      searching.value = false;
+      if (searchAbortController === controller) {
+        searchAbortController = null;
+      }
+    }
   }
 }
 
@@ -116,7 +140,7 @@ watch(query, (val) => {
   }
   const trimmed = val.trim();
   if (!trimmed || (authStore.isLoggedIn && parseQuickCommand(val))) {
-    searchSeq++;
+    cancelPendingSearch();
     searching.value = false;
     resetRemoteResults();
     return;
@@ -127,7 +151,7 @@ watch(query, (val) => {
 });
 
 onUnmounted(() => {
-  if (searchTimer) clearTimeout(searchTimer);
+  cancelPendingSearch();
 });
 
 const quickPrefixHints = computed(() => {
@@ -169,17 +193,18 @@ function buildMatchSnippet(rawText: string, keyword: string, maxLen = 78): strin
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
 }
 
+const QUICK_CMD_RULES: ReadonlyArray<{ kind: ParsedQuickCmd['kind']; re: RegExp }> = [
+  { kind: 'todo', re: /^(?:todo|t|待办)\s+([\s\S]+)$/i },
+  { kind: 'sub', re: /^(?:sub|订阅)\s+([\s\S]+)$/i },
+  { kind: 'clip', re: /^(?:clip|c|闪传)\s+([\s\S]+)$/i },
+  { kind: 'note', re: /^(?:note|n|笔记)\s+([\s\S]+)$/i },
+  { kind: 'bm', re: /^(?:bm|bookmark|书签)\s+([\s\S]+)$/i },
+];
+
 function parseQuickCommand(raw: string): ParsedQuickCmd | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
-  const rules: Array<{ kind: ParsedQuickCmd['kind']; re: RegExp }> = [
-    { kind: 'todo', re: /^(?:todo|t|待办)\s+([\s\S]+)$/i },
-    { kind: 'sub', re: /^(?:sub|订阅)\s+([\s\S]+)$/i },
-    { kind: 'clip', re: /^(?:clip|c|闪传)\s+([\s\S]+)$/i },
-    { kind: 'note', re: /^(?:note|n|笔记)\s+([\s\S]+)$/i },
-    { kind: 'bm', re: /^(?:bm|bookmark|书签)\s+([\s\S]+)$/i },
-  ];
-  for (const r of rules) {
+  for (const r of QUICK_CMD_RULES) {
     const m = trimmed.match(r.re);
     if (m && m[1].trim()) {
       return { kind: r.kind, payload: m[1].trim() };
@@ -202,11 +227,11 @@ function normalizeQuickUrl(rawUrl: string): string | null {
 watch(
   () => props.open,
   (val) => {
+    cancelPendingSearch();
+    searching.value = false;
     if (val) {
       query.value = '';
       activeIndex.value = 0;
-      searchSeq++;
-      searching.value = false;
       resetRemoteResults();
       nextTick(() => inputRef.value?.focus());
     }

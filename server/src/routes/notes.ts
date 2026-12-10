@@ -260,7 +260,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   // ==================== 笔记 30 天回收站（软删除 / 恢复 / 彻底删除） ====================
 
-  function purgeExpiredNoteTrash(): number {
+  let lastNoteTrashPurgeMs = 0;
+  const NOTE_TRASH_PURGE_THROTTLE_MS = 5 * 60 * 1000;
+
+  function purgeExpiredNoteTrash(force = false): number {
+    const now = Date.now();
+    if (!force && process.env.NODE_ENV !== 'test' && now - lastNoteTrashPurgeMs < NOTE_TRASH_PURGE_THROTTLE_MS) {
+      return 0;
+    }
+    lastNoteTrashPurgeMs = now;
     const days = getTrashRetentionDays();
     const res = dbHelper.run(
       `DELETE FROM notes WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
@@ -270,8 +278,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return res.changes;
   }
 
-  fastify.get('/api/notes/trash', { preHandler: [authenticate] }, async () => {
+  fastify.get('/api/notes/trash', { preHandler: [authenticate] }, async (request, reply) => {
     purgeExpiredNoteTrash();
+    const etag = buildWeakEtag('notes', 'trash');
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const raw = dbHelper.all(
       `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
        FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`

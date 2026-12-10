@@ -153,10 +153,16 @@ export const useSiteStore = defineStore('site', () => {
     localStorage.setItem('zl_preferred_login_method', clean);
   }
 
+  let lastAppliedTitleKey = '';
+  let lastAppliedFaviconKey = '';
+
   function updateDocumentTitle() {
     if (typeof document === 'undefined') return;
     const name = siteName.value || 'ZenLink';
     const desc = siteDesc.value || '简洁高效的个人网址导航与知识工作台';
+    const key = `${name}\0${desc}`;
+    if (key === lastAppliedTitleKey) return;
+    lastAppliedTitleKey = key;
     document.title = `${name} · ${desc}`;
 
     // 同步更新 meta 标签
@@ -183,6 +189,8 @@ export const useSiteStore = defineStore('site', () => {
     if (typeof document === 'undefined') return;
     const rawLogo = (siteLogo.value || '').trim();
     const effectiveLogo = rawLogo && isSafeLogoUrl(rawLogo) ? rawLogo : '/favicon.svg';
+    if (effectiveLogo === lastAppliedFaviconKey) return;
+    lastAppliedFaviconKey = effectiveLogo;
     const isSvg = effectiveLogo.endsWith('.svg') || effectiveLogo.includes('image/svg');
 
     // 针对所有可能的 icon 与 apple-touch-icon 统一更新（清空自定义 Logo 时自动恢复默认 /favicon.svg）

@@ -554,20 +554,22 @@ function getWebAuthnContext(request: any) {
       if (verification.verified && verification.registrationInfo) {
         const { credential, credentialDeviceType, credentialBackedUp } = verification.registrationInfo;
 
-        dbHelper.run(
-          'INSERT INTO webauthn_credentials (id, user_id, public_key, counter, device_type, backed_up, transports) VALUES (?, ?, ?, ?, ?, ?, ?)',
-          [
-            credential.id,
-            userId,
-            Buffer.from(credential.publicKey).toString('base64url'),
-            credential.counter,
-            credentialDeviceType || null,
-            credentialBackedUp ? 1 : 0,
-            JSON.stringify((body.response as any).transports || credential.transports || []),
-          ]
-        );
+        dbHelper.transaction(() => {
+          dbHelper.run(
+            'INSERT INTO webauthn_credentials (id, user_id, public_key, counter, device_type, backed_up, transports) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [
+              credential.id,
+              userId,
+              Buffer.from(credential.publicKey).toString('base64url'),
+              credential.counter,
+              credentialDeviceType || null,
+              credentialBackedUp ? 1 : 0,
+              JSON.stringify((body.response as any).transports || credential.transports || []),
+            ]
+          );
 
-        dbHelper.run('UPDATE users SET webauthn_enabled = 1 WHERE id = ?', [userId]);
+          dbHelper.run('UPDATE users SET webauthn_enabled = 1 WHERE id = ?', [userId]);
+        });
         saveDatabase();
 
         return { success: true, message: 'Passkey 注册成功' };
