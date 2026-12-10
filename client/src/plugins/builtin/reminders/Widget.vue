@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { CheckSquare, Circle, CheckCircle2, Plus, ArrowUpRight, Lock, CalendarDays, ListTodo } from 'lucide-vue-next';
+import { CheckSquare, Circle, CheckCircle2, Plus, Lock, CalendarDays, ListTodo } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
@@ -137,7 +137,10 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+  <div
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
+  >
     <!-- Indigo iOS Reminders Header -->
     <div
       class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
@@ -148,7 +151,7 @@ watch(() => props.isLoggedIn, () => load(true));
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '待办提醒' }}</span>
         <span v-if="isLoggedIn" class="text-[10px] font-mono bg-white/25 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
       </div>
-      <div class="flex items-center gap-0.5 shrink-0">
+      <div class="flex items-center gap-0.5 shrink-0" @click.stop>
         <button
           v-if="size === '2x2'"
           type="button"
@@ -158,14 +161,6 @@ watch(() => props.isLoggedIn, () => load(true));
         >
           <ListTodo v-if="showCalendar" class="size-3.5" />
           <CalendarDays v-else class="size-3.5" />
-        </button>
-        <button
-          type="button"
-          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-          title="打开待办与订阅"
-          @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
-        >
-          <ArrowUpRight class="size-3.5" />
         </button>
       </div>
     </div>
@@ -198,7 +193,7 @@ watch(() => props.isLoggedIn, () => load(true));
                   ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
                   : 'opacity-0 pointer-events-none'
           "
-          @click="cell.day && (selectedDay = cell.day)"
+          @click.stop="cell.day && (selectedDay = cell.day)"
         >
           {{ cell.day ?? '' }}
           <span
@@ -234,7 +229,7 @@ watch(() => props.isLoggedIn, () => load(true));
                     ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
                     : 'opacity-0 pointer-events-none'
             "
-            @click="cell.day && (selectedDay = cell.day)"
+            @click.stop="cell.day && (selectedDay = cell.day)"
           >
             {{ cell.day ?? '' }}
             <span
@@ -280,7 +275,7 @@ watch(() => props.isLoggedIn, () => load(true));
               该日暂无待办
             </div>
           </div>
-          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
+          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @click.stop @submit.prevent="handleQuickAdd">
             <input
               v-model="quickText"
               type="text"
@@ -342,7 +337,7 @@ watch(() => props.isLoggedIn, () => load(true));
           </div>
         </div>
 
-        <form v-if="size !== '2x1'" class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
+        <form v-if="size !== '2x1'" class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @click.stop @submit.prevent="handleQuickAdd">
           <input
             v-model="quickText"
             type="text"

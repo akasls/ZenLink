@@ -11,7 +11,6 @@ import {
   Trash2,
   MessageSquare,
   FileText,
-  FolderPlus,
   LogOut,
   Image as ImageIcon,
   Folder,
@@ -37,6 +36,7 @@ import {
   Share2,
   Recycle,
   CalendarPlus,
+  CalendarDays,
   Network,
   CheckSquare,
 } from 'lucide-vue-next';
@@ -105,6 +105,8 @@ const emit = defineEmits<{
   searchClipboard: [q: string];
   selectDriveMount: [mp: string];
   driveUpload: [];
+  driveShares: [];
+  driveTrash: [];
   searchDrive: [q: string];
   selectSnippetCategory: [c: SnippetCategoryFilter];
   createSnippet: [];
@@ -112,10 +114,24 @@ const emit = defineEmits<{
   searchSnippet: [q: string];
 }>();
 
+const WINDOW_MAX_KEY = 'zl_window_maximized_v1';
+function loadWindowMaximized(): boolean {
+  try {
+    return localStorage.getItem(WINDOW_MAX_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
 const wallpaperStore = useWallpaperStore();
 const authStore = useAuthStore();
 const useDarkSurface = computed(() => !wallpaperStore.isLightWallpaper);
-const maximized = ref(false);
+const maximized = ref(loadWindowMaximized());
+watch(maximized, (val) => {
+  try {
+    localStorage.setItem(WINDOW_MAX_KEY, val ? '1' : '0');
+  } catch {}
+});
 const mobileListOpen = ref(false);
 const sidebarSearch = ref('');
 
@@ -203,6 +219,7 @@ const ADMIN_TABS = [
 ];
 
 const REMINDER_FILTERS = [
+  { id: 'calendar', label: '日历视图', icon: CalendarDays },
   { id: 'todo', label: '全部待办', icon: ListTodo },
   { id: 'upcoming', label: '即将到期', icon: Clock3 },
   { id: 'subscription', label: '订阅续费', icon: Repeat },
@@ -715,10 +732,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             </div>
           </template>
 
-          <!-- 6. 云盘文件：左侧挂载点列表 + 上传 -->
+          <!-- 6. 云盘文件：左侧搜索+上传 + 挂载点列表 + 左下角分享与回收站 -->
           <template v-else-if="activeView === 'openlist'">
-            <div class="p-3 shrink-0">
-              <div class="relative">
+            <div class="p-3 flex items-center gap-2 shrink-0">
+              <div class="relative flex-1 min-w-0">
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
@@ -727,21 +744,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                   class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
                 />
               </div>
+              <button
+                v-if="driveData.canUpload"
+                type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                title="上传文件"
+                @click="emit('driveUpload'); mobileListOpen = false"
+              >
+                <Upload class="size-3.5 stroke-[2.2]" />
+              </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-              <button
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  !driveData.activeMountPath || driveData.activeMountPath === '/'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/85 hover:bg-foreground/[0.06]'
-                "
-                @click="emit('selectDriveMount', '/'); mobileListOpen = false"
-              >
-                <HardDrive class="size-3.5 opacity-85" />
-                <span>全部挂载根目录</span>
-              </button>
               <button
                 v-for="d in driveData.drives"
                 :key="d.id"
@@ -754,25 +767,36 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 "
                 @click="emit('selectDriveMount', d.mount_path); mobileListOpen = false"
               >
-                <Folder class="size-3.5 opacity-85" />
+                <Folder class="size-3.5 opacity-85 shrink-0" />
                 <span class="truncate">{{ d.name }}</span>
               </button>
+              <div v-if="driveData.drives.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+                暂无已挂载云盘
+              </div>
             </div>
-            <div v-if="driveData.canUpload" class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
-                @click="emit('driveUpload'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('driveShares'); mobileListOpen = false"
               >
-                <Upload class="size-3.5" />
-                <span>上传文件</span>
+                <Share2 class="size-3.5 opacity-80" />
+                <span>分享管理</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('driveTrash'); mobileListOpen = false"
+              >
+                <Recycle class="size-3.5 opacity-80" />
+                <span>回收站</span>
               </button>
             </div>
           </template>
 
-          <!-- 7. 图床管理：左侧相册分类 + 上传 -->
+          <!-- 7. 图床管理：左侧搜索+上传 + 相册分类 + 底部多选/回收站 -->
           <template v-else-if="activeView === 'imgbed'">
-            <div class="p-3 flex items-center gap-1.5 shrink-0">
+            <div class="p-3 flex items-center gap-2 shrink-0">
               <div class="relative flex-1 min-w-0">
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
@@ -789,14 +813,6 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 @click="emit('uploadImgbed'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
-              </button>
-              <button
-                type="button"
-                class="size-8 rounded-full bg-foreground/[0.07] hover:bg-foreground/15 text-foreground flex items-center justify-center shrink-0 cursor-pointer"
-                title="新建相册分类"
-                @click="emit('createImgbedCategory'); mobileListOpen = false"
-              >
-                <FolderPlus class="size-3.5" />
               </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">

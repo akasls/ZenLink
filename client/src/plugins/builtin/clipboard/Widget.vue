@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Clipboard, Copy, ArrowUpRight, Lock } from 'lucide-vue-next';
+import { Clipboard, Copy, Lock } from 'lucide-vue-next';
 import { clipboardApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -49,7 +49,10 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden min-h-0">
+  <div
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden min-h-0 cursor-pointer"
+    @click="isLoggedIn ? emit('openApp', 'clipboard') : emit('openLogin', 'clipboard')"
+  >
     <!-- Mint-Teal iOS Clipboard Header -->
     <div
       class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
@@ -59,14 +62,6 @@ watch(() => props.isLoggedIn, () => load(true));
         <Clipboard class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '云剪贴板' }}</span>
       </div>
-      <button
-        type="button"
-        class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-        title="打开云剪贴板"
-        @click="isLoggedIn ? emit('openApp', 'clipboard') : emit('openLogin', 'clipboard')"
-      >
-        <ArrowUpRight class="size-3.5" />
-      </button>
     </div>
 
     <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1 p-3">

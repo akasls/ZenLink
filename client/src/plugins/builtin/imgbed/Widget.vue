@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Image as ImageIcon, ArrowUpRight } from 'lucide-vue-next';
+import { Image as ImageIcon } from 'lucide-vue-next';
 import { imgbedApi } from '@/api';
 import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '../../types';
@@ -50,7 +50,10 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+  <div
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="openImgbed"
+  >
     <!-- Rose-Magenta iOS Photos/Imgbed Header -->
     <div
       class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
@@ -60,14 +63,6 @@ watch(() => props.isLoggedIn, () => load(true));
         <ImageIcon class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '图床管理' }}</span>
       </div>
-      <button
-        type="button"
-        class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        title="打开图床"
-        @click="openImgbed"
-      >
-        <ArrowUpRight class="size-3.5" />
-      </button>
     </div>
 
     <div class="flex-1 min-h-0 px-3 py-2.5 flex flex-col justify-center">

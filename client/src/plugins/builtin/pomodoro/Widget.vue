@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Play, Pause, RotateCcw } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -9,17 +9,46 @@ const props = defineProps<{
   config: Record<string, any>;
 }>();
 
+const emit = defineEmits<{
+  updateConfig: [patch: Record<string, any>];
+}>();
+
 type Mode = 'focus' | 'short' | 'long';
 const mode = ref<Mode>('focus');
 const running = ref(false);
+const editingTime = ref(false);
+const draftMinutes = ref('');
+const timeInputRef = ref<HTMLInputElement | null>(null);
 
 const durationSeconds = computed(() => {
-  const focus = Math.max(5, Math.min(90, Number(props.config?.focusMinutes) || 25));
-  const brk = Math.max(1, Math.min(30, Number(props.config?.breakMinutes) || 5));
+  const focus = Math.max(1, Math.min(180, Number(props.config?.focusMinutes) || 25));
+  const brk = Math.max(1, Math.min(60, Number(props.config?.breakMinutes) || 5));
+  const longBrk = Math.max(1, Math.min(90, Number(props.config?.longBreakMinutes) || 15));
   if (mode.value === 'focus') return focus * 60;
   if (mode.value === 'short') return brk * 60;
-  return 15 * 60;
+  return longBrk * 60;
 });
+
+function startEditTime() {
+  stopTimer();
+  draftMinutes.value = String(Math.max(1, Math.round(remaining.value / 60)));
+  editingTime.value = true;
+  nextTick(() => {
+    timeInputRef.value?.focus();
+    timeInputRef.value?.select();
+  });
+}
+
+function commitEditTime() {
+  if (!editingTime.value) return;
+  editingTime.value = false;
+  const mins = Math.round(Number(draftMinutes.value));
+  if (!Number.isFinite(mins) || mins < 1 || mins > 180) return;
+  remaining.value = mins * 60;
+  if (mode.value === 'focus') emit('updateConfig', { focusMinutes: mins });
+  else if (mode.value === 'short') emit('updateConfig', { breakMinutes: mins });
+  else emit('updateConfig', { longBreakMinutes: mins });
+}
 
 const remaining = ref(durationSeconds.value);
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -154,12 +183,30 @@ onUnmounted(() => {
     </div>
 
     <div class="flex items-baseline justify-between gap-2 my-auto">
-      <span
-        class="font-bold tracking-tight tabular-nums text-zinc-900 leading-none"
+      <form v-if="editingTime" class="inline-flex items-baseline gap-1" @submit.prevent="commitEditTime">
+        <input
+          ref="timeInputRef"
+          v-model="draftMinutes"
+          type="number"
+          min="1"
+          max="180"
+          class="w-16 px-1.5 py-0.5 rounded-lg bg-zinc-100 border border-rose-400 text-zinc-900 font-bold tabular-nums outline-none"
+          :class="props.size === '2x2' ? 'text-2xl' : 'text-lg'"
+          @blur="commitEditTime"
+          @keydown.esc.stop="editingTime = false"
+        />
+        <span class="text-xs font-medium text-zinc-500">分钟</span>
+      </form>
+      <button
+        v-else
+        type="button"
+        class="font-bold tracking-tight tabular-nums text-zinc-900 hover:text-rose-600 leading-none bg-transparent border-0 p-0 cursor-pointer transition-colors"
         :class="props.size === '2x2' ? 'text-4xl' : 'text-[1.5rem]'"
+        title="点击修改计时分钟数"
+        @click="startEditTime"
       >
         {{ formatted }}
-      </span>
+      </button>
       <span class="inline-flex items-center gap-1 text-[10px] font-semibold" :class="running ? 'text-rose-500' : 'text-zinc-400'">
         <span
           class="size-1.5 rounded-full"

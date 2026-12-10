@@ -485,7 +485,7 @@ const imgbedData = ref<ImgbedSidebarState>({
 
 const reminderData = ref<ReminderSidebarState>({
   stats: {},
-  activeFilter: 'todo',
+  activeFilter: 'calendar',
 });
 
 const clipboardData = ref<ClipboardSidebarState>({
@@ -593,6 +593,8 @@ onUnmounted(() => {
     @search-clipboard="(q) => clipboardPanelRef?.setSearchQuery(q)"
     @select-drive-mount="(mp) => openListPanelRef?.navigateTo(mp)"
     @drive-upload="openListPanelRef?.triggerUpload()"
+    @drive-shares="openListPanelRef?.openShareManager()"
+    @drive-trash="openListPanelRef?.openTrash()"
     @search-drive="(q) => openListPanelRef?.setSearchQuery(q)"
     @select-snippet-category="(c) => snippetsPanelRef?.setCategoryFilter(c)"
     @create-snippet="snippetsPanelRef?.openCreate()"

@@ -234,18 +234,17 @@ const containerClass = computed(() => {
           type="button"
           :aria-expanded="engineMenuOpen"
           aria-haspopup="listbox"
-          class="h-8 sm:h-9 px-2.5 sm:px-3 flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer"
+          class="h-8 sm:h-9 px-2 flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
           :class="[
             searchStyle === 'pill' ? 'rounded-full' : 'rounded-xl',
             darkTextOnSurface
               ? 'bg-black/[0.06] hover:bg-black/[0.12] text-zinc-800'
               : 'bg-white/[0.1] hover:bg-white/[0.18] text-white/90',
           ]"
-          title="切换搜索引擎"
+          :title="`切换搜索引擎 (${selectedEngine.name})`"
           @click.stop="toggleEngineMenu"
         >
           <SearchEngineIcon :engine-id="selectedEngine.id" :engine-url="selectedEngine.url" />
-          <span class="max-w-[4.5rem] truncate">{{ selectedEngine.name }}</span>
           <ChevronDown class="size-3 opacity-70 transition-transform duration-150" :class="{ 'rotate-180': engineMenuOpen }" />
         </button>
 

@@ -140,6 +140,8 @@ export interface ImageHostPanelHandle {
 export interface OpenListPanelHandle {
   navigateTo: (path: string) => void;
   triggerUpload: () => void;
+  openShareManager: () => void;
+  openTrash: () => void;
   setSearchQuery: (q: string) => void;
   reload: () => void;
 }

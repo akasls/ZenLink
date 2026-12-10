@@ -856,6 +856,8 @@ defineExpose({
   setSearchQuery,
   triggerUpload,
   openMkdir,
+  openShareManager: () => openShareDialogFor(null),
+  openTrash: () => toast.info('当前挂载网盘为直连模式，文件删除将直接同步至远端存储'),
 });
 
 onMounted(async () => {

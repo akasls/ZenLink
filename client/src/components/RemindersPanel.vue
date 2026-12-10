@@ -51,6 +51,8 @@ import {
   CreditCard,
   ChevronDown,
   ChevronUp,
+  ChevronLeft,
+  ChevronRight,
   Coins,
 } from 'lucide-vue-next';
 
@@ -208,7 +210,77 @@ function openTopSubscription(id: string) {
   const target = reminders.value.find((r) => r.id === id);
   if (target) openEdit(target);
 }
-const activeFilter = ref<string>('todo');
+const activeFilter = ref<string>('calendar');
+const calCursor = ref(new Date());
+const selectedCalDateKey = ref<string | null>(null);
+const CAL_WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+function toYmdKey(y: number, mZero: number, d: number): string {
+  return `${y}-${String(mZero + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+const todayYmdKey = computed(() => {
+  const n = new Date();
+  return toYmdKey(n.getFullYear(), n.getMonth(), n.getDate());
+});
+
+const remindersByDay = computed(() => {
+  const map = new Map<string, ReminderItem[]>();
+  for (const r of reminders.value) {
+    const raw = r.due_at || '';
+    const m = raw.match(/^(\d{4}-\d{2}-\d{2})/);
+    const key = m ? m[1] : todayYmdKey.value;
+    const arr = map.get(key) || [];
+    arr.push(r);
+    map.set(key, arr);
+  }
+  return map;
+});
+
+const calYear = computed(() => calCursor.value.getFullYear());
+const calMonth = computed(() => calCursor.value.getMonth() + 1);
+
+const calCells = computed(() => {
+  const y = calCursor.value.getFullYear();
+  const m = calCursor.value.getMonth();
+  const firstDow = new Date(y, m, 1).getDay();
+  const daysCount = new Date(y, m + 1, 0).getDate();
+  const cells: Array<{ key: string; day: number | null; isToday: boolean; isSelected: boolean; count: number }> = [];
+  for (let i = 0; i < firstDow; i++) {
+    cells.push({ key: `pad-${i}`, day: null, isToday: false, isSelected: false, count: 0 });
+  }
+  for (let d = 1; d <= daysCount; d++) {
+    const k = toYmdKey(y, m, d);
+    cells.push({
+      key: k,
+      day: d,
+      isToday: k === todayYmdKey.value,
+      isSelected: selectedCalDateKey.value === k,
+      count: remindersByDay.value.get(k)?.length || 0,
+    });
+  }
+  return cells;
+});
+
+function shiftCalMonth(delta: number) {
+  calCursor.value = new Date(calCursor.value.getFullYear(), calCursor.value.getMonth() + delta, 1);
+}
+
+function jumpCalToday() {
+  calCursor.value = new Date();
+  selectedCalDateKey.value = null;
+}
+
+function toggleCalDate(key: string) {
+  selectedCalDateKey.value = selectedCalDateKey.value === key ? null : key;
+}
+
+const visibleReminders = computed(() => {
+  if (activeFilter.value !== 'calendar' || !selectedCalDateKey.value) {
+    return reminders.value;
+  }
+  return remindersByDay.value.get(selectedCalDateKey.value) || [];
+});
 const searchQuery = ref('');
 const loading = ref(false);
 const pushingId = ref<string | null>(null);
@@ -416,7 +488,7 @@ async function loadReminders() {
   loading.value = true;
   try {
     const params: { filter?: string; search?: string } = {};
-    if (activeFilter.value && activeFilter.value !== 'all') {
+    if (activeFilter.value && activeFilter.value !== 'all' && activeFilter.value !== 'calendar') {
       params.filter = activeFilter.value;
     }
     if (searchQuery.value.trim()) {
@@ -608,6 +680,83 @@ onMounted(loadReminders);
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
     <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <!-- 交互式 iOS 月历视图（日历视图模式下常驻顶部，点选日期可筛选当日待办） -->
+      <section
+        v-if="activeFilter === 'calendar'"
+        class="rounded-2xl border border-border/70 bg-card p-4 shadow-xs space-y-3 select-none"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-sm font-bold tracking-tight tabular-nums text-foreground">
+              {{ calYear }}年{{ calMonth }}月
+            </span>
+            <span v-if="selectedCalDateKey" class="text-xs text-primary font-medium">
+              · 已选 {{ selectedCalDateKey }}
+            </span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button
+              type="button"
+              class="h-7 px-2.5 rounded-full text-xs font-medium bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground transition-colors cursor-pointer"
+              @click="jumpCalToday"
+            >
+              今天
+            </button>
+            <button
+              type="button"
+              class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+              title="上个月"
+              @click="shiftCalMonth(-1)"
+            >
+              <ChevronLeft class="size-4" />
+            </button>
+            <button
+              type="button"
+              class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+              title="下个月"
+              @click="shiftCalMonth(1)"
+            >
+              <ChevronRight class="size-4" />
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-7 gap-1 text-center">
+          <span
+            v-for="(w, wi) in CAL_WEEKDAYS"
+            :key="w"
+            class="text-[11px] font-semibold py-1"
+            :class="wi === 0 || wi === 6 ? 'text-rose-400' : 'text-muted-foreground'"
+          >
+            {{ w }}
+          </span>
+          <button
+            v-for="cell in calCells"
+            :key="cell.key"
+            type="button"
+            :disabled="!cell.day"
+            class="relative mx-auto size-8 sm:size-9 rounded-full flex flex-col items-center justify-center text-xs tabular-nums transition-all"
+            :class="
+              cell.isSelected && cell.day
+                ? 'bg-primary text-primary-foreground font-bold shadow-sm cursor-pointer'
+                : cell.isToday
+                  ? 'bg-rose-500 text-white font-bold shadow-xs cursor-pointer'
+                  : cell.day
+                    ? 'text-foreground/85 hover:bg-foreground/[0.07] cursor-pointer'
+                    : 'opacity-0 pointer-events-none'
+            "
+            @click="cell.day && toggleCalDate(cell.key)"
+          >
+            <span>{{ cell.day ?? '' }}</span>
+            <span
+              v-if="cell.count > 0 && cell.day"
+              class="absolute bottom-1 size-1 rounded-full"
+              :class="cell.isSelected || cell.isToday ? 'bg-white' : 'bg-blue-500'"
+            />
+          </button>
+        </div>
+      </section>
+
       <!-- 订阅账单支出统计仪表盘（订阅视图展示） -->
       <section
         v-if="showBillingDashboard"
@@ -825,16 +974,16 @@ onMounted(loadReminders);
         <span class="text-xs">加载中...</span>
       </div>
 
-      <div v-else-if="!reminders.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground text-center px-4">
+      <div v-else-if="!visibleReminders.length" class="py-16 flex flex-col items-center justify-center text-muted-foreground text-center px-4">
         <CalendarClock class="h-9 w-9 mb-2.5 stroke-[1.5] opacity-35" />
         <span class="text-xs">
-          {{ searchQuery.trim() ? '未找到匹配事项' : '暂无待办或订阅，点击左侧栏「+」新建或在 AI 对话中输入「提醒我明天上午10点交房租」快速创建' }}
+          {{ selectedCalDateKey ? `${selectedCalDateKey} 暂无待办事项` : (searchQuery.trim() ? '未找到匹配事项' : '暂无待办或订阅，点击左侧栏「+」新建') }}
         </span>
       </div>
 
       <div v-else class="grid grid-cols-1 xl:grid-cols-[repeat(auto-fill,minmax(28.75rem,1fr))] gap-2.5">
         <div
-          v-for="item in reminders"
+          v-for="item in visibleReminders"
           :key="item.id"
           class="rounded-xl border border-border/80 bg-card px-3.5 py-3 flex items-start sm:items-center justify-between gap-3 transition-colors hover:border-foreground/25"
           :class="{ 'opacity-60': item.status === 'completed' }"

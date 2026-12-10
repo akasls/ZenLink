@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { HardDrive, ArrowUpRight, Folder } from 'lucide-vue-next';
+import { HardDrive, Folder } from 'lucide-vue-next';
 import { openlistApi } from '@/api';
 import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '../../types';
@@ -49,7 +49,10 @@ watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => loa
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+  <div
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="openDrive()"
+  >
     <!-- Sky-Blue iOS Drive Header -->
     <div
       class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
@@ -59,14 +62,6 @@ watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => loa
         <HardDrive class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '云盘文件' }}</span>
       </div>
-      <button
-        type="button"
-        class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        title="进入云盘"
-        @click="openDrive()"
-      >
-        <ArrowUpRight class="size-3.5" />
-      </button>
     </div>
 
     <div class="flex-1 min-h-0 px-2.5 py-2 overflow-y-auto">

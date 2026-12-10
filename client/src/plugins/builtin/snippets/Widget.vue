@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Terminal, Copy, ArrowUpRight, Lock } from 'lucide-vue-next';
+import { Terminal, Copy, Lock } from 'lucide-vue-next';
 import { snippetsApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -49,7 +49,10 @@ watch(() => props.isLoggedIn, () => load(true));
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-[#111827] text-slate-100 select-none overflow-hidden">
+  <div
+    class="h-full flex flex-col bg-[#111827] text-slate-100 select-none overflow-hidden cursor-pointer"
+    @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
+  >
     <!-- macOS Terminal Header -->
     <div class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 bg-[#1e293b] border-b border-white/10">
       <div class="flex items-center gap-2 min-w-0">
@@ -61,14 +64,6 @@ watch(() => props.isLoggedIn, () => load(true));
         <Terminal class="size-3 text-emerald-400 shrink-0" />
         <span class="text-xs font-semibold text-slate-100 truncate">{{ config?.title || '代码片段' }}</span>
       </div>
-      <button
-        type="button"
-        class="size-5 rounded-md hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-        title="打开代码片段"
-        @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
-      >
-        <ArrowUpRight class="size-3.5" />
-      </button>
     </div>
 
     <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-2 p-3">

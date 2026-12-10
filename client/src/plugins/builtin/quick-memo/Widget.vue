@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue';
-import { StickyNote, Plus, ArrowUpRight } from 'lucide-vue-next';
+import { StickyNote, Plus } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import type { WidgetSize } from '../../types';
 
@@ -36,17 +36,16 @@ function createAndOpen() {
 </script>
 
 <template>
-  <div class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+  <div
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="emit('openApp', 'memo')"
+  >
     <!-- Iconic iOS Notes Warm Amber Header -->
     <div
       class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)"
     >
-      <button
-        type="button"
-        class="flex items-center gap-1.5 min-w-0 bg-transparent border-0 p-0 cursor-pointer text-left text-white"
-        @click="emit('openApp', 'memo')"
-      >
+      <div class="flex items-center gap-1.5 min-w-0">
         <StickyNote class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">
           {{ config?.title || '备忘录' }}
@@ -54,24 +53,16 @@ function createAndOpen() {
         <span class="text-[10px] font-mono bg-white/25 px-1.5 py-0.5 rounded-full leading-none">
           {{ memoStore.memos.length }}
         </span>
-      </button>
+      </div>
 
-      <div class="flex items-center gap-1 shrink-0">
+      <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           type="button"
           class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center transition-colors cursor-pointer"
           title="新建备忘录"
-          @click.stop="createAndOpen"
+          @click="createAndOpen"
         >
           <Plus class="size-3 stroke-[2.6]" />
-        </button>
-        <button
-          type="button"
-          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-          title="展开备忘录"
-          @click.stop="emit('openApp', 'memo')"
-        >
-          <ArrowUpRight class="size-3.5" />
         </button>
       </div>
     </div>
@@ -83,7 +74,7 @@ function createAndOpen() {
         :key="m.id"
         type="button"
         class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-amber-50/90 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
-        @click="openMemoItem(m.id)"
+        @click.stop="openMemoItem(m.id)"
       >
         <div class="min-w-0 flex-1">
           <div class="text-xs font-semibold text-zinc-800 truncate">

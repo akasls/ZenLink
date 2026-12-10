@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Circle, CheckCircle2, Plus, ArrowUpRight, Lock } from 'lucide-vue-next';
+import { Circle, CheckCircle2, Plus, Lock } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
@@ -176,7 +176,11 @@ function openReminderDetail(item?: any) {
 
 <template>
   <!-- 2x1 宽条：iOS 红标日历 + 今日待办摘要 -->
-  <div v-if="size === '2x1'" class="h-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white text-zinc-900 select-none">
+  <div
+    v-if="size === '2x1'"
+    class="h-full flex items-center justify-between gap-3 px-3.5 py-2.5 bg-white text-zinc-900 select-none cursor-pointer"
+    @click="openReminderDetail()"
+  >
     <div class="flex items-center gap-2.5 shrink-0">
       <div class="w-11 h-11 rounded-xl overflow-hidden shadow-xs border border-zinc-200/80 flex flex-col shrink-0">
         <div class="bg-rose-500 text-white text-[9px] font-bold text-center py-0.5 leading-none">
@@ -206,7 +210,11 @@ function openReminderDetail(item?: any) {
   </div>
 
   <!-- 4x2 融合大卡：iOS 实体白底 + 顶部珊瑚红月历栏 + 右侧联动待办 -->
-  <div v-else-if="size === '4x2'" class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden">
+  <div
+    v-else-if="size === '4x2'"
+    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    @click="openReminderDetail()"
+  >
     <!-- Top Red iOS Calendar Bar -->
     <div
       class="px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
@@ -216,20 +224,10 @@ function openReminderDetail(item?: any) {
         <span class="text-xs font-bold tracking-wide tabular-nums">{{ year }}年{{ month }}月</span>
         <span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full leading-none">{{ weekdayFull }}</span>
       </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <span class="text-[11px] font-medium text-white/95 truncate">
-          {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
-          <span v-if="isLoggedIn" class="ml-0.5 font-mono opacity-90">({{ selectedDayReminders.length }})</span>
-        </span>
-        <button
-          type="button"
-          class="size-5 rounded-md hover:bg-white/20 text-white/90 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
-          title="展开完整待办与订阅"
-          @click="openReminderDetail()"
-        >
-          <ArrowUpRight class="size-3.5" />
-        </button>
-      </div>
+      <span class="text-[11px] font-medium text-white/95 truncate shrink-0">
+        {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
+        <span v-if="isLoggedIn" class="ml-0.5 font-mono opacity-90">({{ selectedDayReminders.length }})</span>
+      </span>
     </div>
 
     <!-- Body: Left Mini Calendar + Right Linked Todo List -->
@@ -260,7 +258,7 @@ function openReminderDetail(item?: any) {
                     ? 'text-zinc-700 hover:bg-zinc-100 cursor-pointer'
                     : 'opacity-0 pointer-events-none'
             "
-            @click="cell.day && (selectedDay = cell.day)"
+            @click.stop="cell.day && (selectedDay = cell.day)"
           >
             {{ cell.day ?? '' }}
             <span
@@ -319,7 +317,7 @@ function openReminderDetail(item?: any) {
             </div>
           </div>
 
-          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @submit.prevent="handleQuickAdd">
+          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @click.stop @submit.prevent="handleQuickAdd">
             <input
               v-model="quickText"
               type="text"
