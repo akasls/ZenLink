@@ -657,17 +657,17 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 形态 B：全量 iOS 实体卡片（单层 12px 锐利圆角，零双层裁切抗锯齿衰减） -->
+        <!-- 形态 B：全量 iOS 实体卡片（对齐 iTab 单层外框 rounded-[17px] overflow-hidden，内部零重复圆角） -->
         <div
           v-else
-          class="widget-card-item group relative rounded-xl flex flex-col"
+          class="widget-card-item group relative rounded-[17px] flex flex-col"
           :class="[
             getSizeClasses(w.size),
             isBorderlessWidget(w)
               ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
               : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
-                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl'
-                : 'zen-widget-card p-0',
+                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-hidden'
+                : 'zen-widget-card p-0 overflow-hidden',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode ? 'ring-2 ring-primary/65 cursor-grab active:cursor-grabbing' : '',

@@ -195,7 +195,7 @@ function openReminderDetail(item?: any) {
   <!-- 2x1 宽条：紧凑左日历 + 右侧单行清晰日期/下一项待办（无挤压断行） -->
   <div
     v-if="size === '2x1'"
-    class="h-full flex items-center gap-2.5 px-3 py-2 rounded-xl bg-white text-zinc-900 select-none cursor-pointer"
+    class="h-full flex items-center gap-2.5 px-3 py-2 bg-white text-zinc-900 select-none cursor-pointer"
     @click="openReminderDetail()"
   >
     <div class="w-10 h-10 rounded-lg overflow-hidden shadow-xs border border-zinc-200/80 flex flex-col shrink-0">
@@ -238,7 +238,7 @@ function openReminderDetail(item?: any) {
   >
     <!-- Top Red iOS Calendar Bar -->
     <div
-      class="px-3.5 py-1.5 rounded-t-xl flex items-center justify-between gap-2 shrink-0 text-white"
+      class="px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -253,7 +253,7 @@ function openReminderDetail(item?: any) {
     </div>
 
     <!-- Body: Left Mini Calendar + Right Linked Todo List -->
-    <div class="flex-1 bg-white rounded-b-xl min-h-0 grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5">
+    <div class="flex-1 bg-white min-h-0 grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5">
       <!-- Left: Interactive Month Calendar -->
       <div class="col-span-6 flex flex-col justify-center pr-2 sm:pr-2.5 border-r border-zinc-100 min-h-0">
         <div class="grid grid-cols-7 gap-y-0.5 text-center">
@@ -372,12 +372,12 @@ function openReminderDetail(item?: any) {
     @click="openReminderDetail()"
   >
     <div
-      class="py-2 px-3 rounded-t-xl text-center text-white text-xs font-bold tracking-wide shrink-0"
+      class="py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
       {{ year }}年{{ month }}月
     </div>
-    <div class="flex-1 bg-white rounded-b-xl flex flex-col items-center justify-center px-3 py-2 text-center">
+    <div class="flex-1 bg-white flex flex-col items-center justify-center px-3 py-2 text-center">
       <div class="text-[3.25rem] font-bold tracking-tight tabular-nums leading-none text-zinc-900">
         {{ day }}
       </div>

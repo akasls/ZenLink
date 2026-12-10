@@ -452,44 +452,39 @@ body::-webkit-scrollbar,
   border-color: var(--zen-glass-border) !important;
 }
 
-/* 桌面插件卡片质感：单层 12px 锐利圆角 + 极简干脆阴影（零双层裁切发虚） */
+/* 桌面插件卡片质感：1:1 对齐 iTab .app-item-icon 渲染机制（单层外框 overflow:hidden + 零 hover transform 合成层 + 纯对称柔光阴影） */
 .zen-widget-card {
   position: relative;
   border: 0;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms ease;
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.1);
+  transition: box-shadow 200ms ease, opacity 180ms ease;
 }
 
 .zen-widget-card.dark {
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.32);
+  box-shadow: 0 0 6px rgba(0, 0, 0, 0.28);
 }
 
 .zen-widget-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
 .zen-widget-card.dark:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.44);
+  box-shadow: 0 0 12px rgba(0, 0, 0, 0.5);
 }
 
-/* 1x1 iOS 图标：零外框白边，纯紧致立体阴影 */
+.zen-widget-card:active {
+  transform: scale(0.99);
+}
+
+/* 1x1 iOS 图标：对齐 iTab 对称柔光阴影 */
 .zen-widget-icon-tile {
   border: 0;
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.14),
-    0 3px 8px rgba(0, 0, 0, 0.1);
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 0 5px rgba(0, 0, 0, 0.12);
+  transition: box-shadow 200ms ease, transform 180ms ease;
 }
 
 .group:hover .zen-widget-icon-tile {
-  box-shadow:
-    0 8px 18px rgba(0, 0, 0, 0.22),
-    0 2px 5px rgba(0, 0, 0, 0.12);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
 /* 尊重系统减弱动效偏好（无障碍优化） */

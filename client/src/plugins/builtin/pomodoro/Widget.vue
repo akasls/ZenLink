@@ -140,7 +140,7 @@ onUnmounted(() => {
     :class="
       inModal
         ? 'bg-transparent text-foreground px-1 py-1'
-        : 'bg-white rounded-xl text-zinc-900 px-3.5 py-2.5'
+        : 'bg-white text-zinc-900 px-3.5 py-2.5'
     "
   >
     <div class="flex items-center justify-between gap-1">
