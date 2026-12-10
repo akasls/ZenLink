@@ -22,7 +22,7 @@ export default definePlugin({
     },
     widget: {
       component: () => import('./Widget.vue'),
-      sizes: ['1x1', '2x1', '2x2'],
+      sizes: ['1x1', '2x1', '2x2', '4x2'],
       defaultSize: '1x1',
       allowMultiple: false,
       defaultConfig: { title: '云盘文件' },

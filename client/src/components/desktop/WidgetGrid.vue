@@ -2,13 +2,10 @@
 import { ref, computed, defineAsyncComponent, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue';
 import type Sortable from 'sortablejs';
 import {
-  Plus,
   Loader2,
   Trash2,
   Pencil,
-  ExternalLink,
   CopyPlus,
-  SlidersHorizontal,
   Minus,
 } from 'lucide-vue-next';
 import {
@@ -377,13 +374,6 @@ const onWidgetTouchStart = widgetLongPress.onTouchStart;
 const onWidgetTouchMove = widgetLongPress.onTouchMove;
 const onWidgetTouchEnd = widgetLongPress.onTouchEnd;
 
-function handleCtxOpen() {
-  const w = ctxWidget.value;
-  closeCtxMenu();
-  if (!w) return;
-  handlePureIconClick(w);
-}
-
 function handleCtxResize(size: WidgetSize) {
   if (!ctxWidget.value) return;
   pluginStore.resizeWidget(ctxWidget.value.id, size);
@@ -412,11 +402,6 @@ function handleCtxDelete() {
   if (!target) return;
   pluginStore.removeWidget(target.id);
   toast.success(`已移除「${plugin?.name || '插件'}」`);
-}
-
-function handleCtxAddMore() {
-  closeCtxMenu();
-  emit('openPluginStore');
 }
 
 // ===== Plugin Edit / Config Dialog =====
@@ -615,7 +600,7 @@ onUnmounted(() => {
             <!-- 特殊 iOS 实时日历图标 -->
             <div
               v-if="w.pluginId === 'clock-calendar'"
-              class="size-[3.375rem] sm:size-[3.625rem] rounded-[16px] overflow-hidden bg-white text-zinc-900 shadow-[0_8px_22px_rgba(0,0,0,0.28)] flex flex-col transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95 border border-white/40"
+              class="zen-widget-icon-tile size-[3.375rem] sm:size-[3.625rem] rounded-[16px] overflow-hidden bg-white text-zinc-900 flex flex-col group-hover:-translate-y-1 group-active:scale-95"
             >
               <div class="h-4 bg-gradient-to-b from-red-500 to-red-600 text-white text-[9px] font-semibold flex items-center justify-center tracking-wider">
                 {{ todayMonth }}
@@ -628,7 +613,7 @@ onUnmounted(() => {
             <!-- 特殊 iOS 实时天气温度图标 -->
             <div
               v-else-if="w.pluginId === 'weather'"
-              class="zen-os-squircle size-[3.375rem] sm:size-[3.625rem] rounded-[16px] flex flex-col items-center justify-center text-white transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-os-squircle zen-widget-icon-tile size-[3.375rem] sm:size-[3.625rem] rounded-[16px] flex flex-col items-center justify-center text-white group-hover:-translate-y-1 group-active:scale-95"
               style="background: linear-gradient(155deg, #38bdf8 0%, #2563eb 100%)"
             >
               <span class="text-lg font-semibold tabular-nums leading-none">
@@ -642,7 +627,7 @@ onUnmounted(() => {
             <!-- 专属精绘 iOS Squircle 图标 -->
             <div
               v-else
-              class="zen-os-squircle size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-os-squircle zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden group-hover:-translate-y-1 group-active:scale-95"
             >
               <IosAppIcon :plugin-id="w.pluginId" size="lg" />
             </div>
@@ -672,17 +657,17 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 形态 B：全量 iOS 实体卡片（每个组件自带不透明质感皮肤；时钟/搜索无边框时纯净悬浮） -->
+        <!-- 形态 B：全量 iOS 实体卡片（清晰物理描边 + 悬停淡淡发光光晕；时钟/搜索无边框时纯净悬浮） -->
         <div
           v-else
-          class="widget-card-item group relative rounded-[22px] transition-[transform,box-shadow,border-color,background-color,opacity] duration-200 flex flex-col"
+          class="widget-card-item group relative rounded-[20px] flex flex-col"
           :class="[
             getSizeClasses(w.size),
             isBorderlessWidget(w)
-              ? 'bg-transparent border-0 p-1 flex items-center justify-center'
+              ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
               : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
-                ? 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border shadow-[0_10px_28px_rgba(0,0,0,0.16)] overflow-hidden'
-                : 'p-0 border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.20)] overflow-hidden',
+                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-hidden'
+                : 'zen-widget-card p-0 overflow-hidden',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode ? 'ring-2 ring-primary/65 cursor-grab active:cursor-grabbing' : '',
@@ -785,16 +770,6 @@ onUnmounted(() => {
           <span class="font-mono text-[10px] opacity-75 shrink-0">{{ ctxWidget.size }}</span>
         </div>
 
-        <button
-          v-if="ctxPlugin.capabilities.app || (ctxPlugin.id !== 'desktop-clock' && ctxPlugin.id !== 'desktop-search')"
-          type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-          @click="handleCtxOpen"
-        >
-          <ExternalLink class="size-3.5 text-muted-foreground" />
-          <span>打开「{{ ctxPlugin.name }}」</span>
-        </button>
-
         <!-- Direct Size Switcher -->
         <div
           v-if="(ctxPlugin.capabilities.widget?.sizes?.length || 0) > 1"
@@ -824,19 +799,10 @@ onUnmounted(() => {
         <button
           type="button"
           class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-          @click="pluginStore.toggleEditMode(); closeCtxMenu()"
-        >
-          <SlidersHorizontal class="size-3.5 text-muted-foreground" />
-          <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑桌面布局' }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
           @click="handleCtxEdit"
         >
           <Pencil class="size-3.5 text-muted-foreground" />
-          <span>编辑名称与配置</span>
+          <span>编辑插件</span>
         </button>
 
         <button
@@ -847,15 +813,6 @@ onUnmounted(() => {
         >
           <CopyPlus class="size-3.5 text-muted-foreground" />
           <span>再添加一个实例</span>
-        </button>
-
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-          @click="handleCtxAddMore"
-        >
-          <Plus class="size-3.5 text-muted-foreground" />
-          <span>添加更多插件...</span>
         </button>
 
         <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />

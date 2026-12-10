@@ -467,6 +467,61 @@ body::-webkit-scrollbar,
   border-color: var(--zen-glass-border) !important;
 }
 
+/* 桌面插件卡片质感：清晰物理边缘描边 + 悬停淡淡发光光晕 */
+.zen-widget-card {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.08),
+    0 10px 28px rgba(0, 0, 0, 0.16),
+    0 0 0 1px rgba(15, 23, 42, 0.1),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.zen-widget-card.dark {
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.25),
+    0 12px 32px rgba(0, 0, 0, 0.32),
+    0 0 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.zen-widget-card:hover {
+  transform: translateY(-1.5px);
+  box-shadow:
+    0 14px 34px rgba(15, 23, 42, 0.18),
+    0 0 0 1.5px hsla(var(--primary) / 0.42),
+    0 0 22px -2px hsla(var(--primary) / 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.zen-widget-card.dark:hover {
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.38),
+    0 0 0 1.5px hsla(var(--primary) / 0.55),
+    0 0 24px -2px hsla(var(--primary) / 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+/* 1x1 iOS 图标清晰边缘 + 悬停柔和外发光 */
+.zen-widget-icon-tile {
+  box-shadow:
+    0 6px 18px rgba(0, 0, 0, 0.24),
+    0 0 0 1px rgba(255, 255, 255, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.group:hover .zen-widget-icon-tile {
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.28),
+    0 0 0 1.5px hsla(var(--primary) / 0.48),
+    0 0 18px -1px hsla(var(--primary) / 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
 /* 尊重系统减弱动效偏好（无障碍优化） */
 @media (prefers-reduced-motion: reduce) {
   .zen-window-enter-active,

@@ -194,11 +194,11 @@ onUnmounted(() => {
       @touchcancel="clearBmLongPress"
     >
       <div
-        class="size-[3.25rem] sm:size-[3.75rem] rounded-[16px] flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95 shadow-md border"
+        class="size-[3.25rem] sm:size-[3.75rem] rounded-xl flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95 shadow-sm border"
         :class="
           useDarkGlass
-            ? 'bg-zinc-900/90 border-white/[0.12]'
-            : 'bg-white/95 border-black/[0.06]'
+            ? 'bg-zinc-900/92 border-white/[0.14]'
+            : 'bg-white/96 border-black/[0.08]'
         "
       >
         <img
@@ -275,12 +275,12 @@ onUnmounted(() => {
     <div
       v-for="bm in bookmarks"
       :key="bm.id"
-      class="bm-draggable-item group flex items-center gap-3 rounded-2xl border hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 cursor-pointer select-none overflow-hidden shadow-xs hover:shadow-md"
+      class="bm-draggable-item group flex items-center gap-3 rounded-lg border hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 cursor-pointer select-none overflow-hidden shadow-xs hover:shadow-md hover:border-primary/45"
       :class="[
         style === 'list' ? 'px-3.5 py-2.5' : style === 'compact' ? 'px-3 py-2' : 'px-3.5 py-3',
         useDarkGlass
-          ? 'bg-zinc-900/88 hover:bg-zinc-900/95 border-white/[0.1] text-zinc-100'
-          : 'bg-white/92 hover:bg-white border-black/[0.06] text-zinc-900',
+          ? 'bg-zinc-900/92 hover:bg-zinc-900 border-white/[0.12] text-zinc-100'
+          : 'bg-white/96 hover:bg-white border-black/[0.08] text-zinc-900',
       ]"
       :title="bm.description ? `${bm.title} — ${bm.description}` : bm.title"
       @click="openUrl(bm, true)"
@@ -291,7 +291,7 @@ onUnmounted(() => {
       @touchcancel="clearBmLongPress"
     >
       <div
-        class="rounded-xl flex items-center justify-center overflow-hidden shrink-0"
+        class="rounded-md flex items-center justify-center overflow-hidden shrink-0"
         :class="[
           style === 'cards' ? 'size-9' : 'size-7',
           useDarkGlass ? 'bg-white/[0.08]' : 'bg-zinc-100',
