@@ -975,7 +975,7 @@ defineExpose({
           <div
             v-for="item in sharedItems"
             :key="item.id"
-            class="rounded-xl border border-border bg-card p-3.5 space-y-3"
+            class="rounded-xl border border-border bg-card p-3.5 space-y-3 hover:border-primary/35 transition-colors"
           >
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 flex-1 space-y-1">
@@ -1107,9 +1107,29 @@ defineExpose({
         <span>加载中...</span>
       </div>
 
-      <div v-else-if="filteredItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-        <p class="m-0">暂无闪传记录</p>
-        <p class="text-[11px] opacity-75 m-0">点击左侧「+」新建文本，或直接粘贴截图 / 拖拽文件上传</p>
+      <div v-else-if="filteredItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-3">
+        <div class="space-y-1.5">
+          <p class="m-0 font-medium text-foreground/80">{{ searchQuery.trim() ? '未找到匹配的闪传记录' : '暂无闪传记录' }}</p>
+          <p class="text-[11px] opacity-75 m-0">点击左侧「+」新建文本，或直接粘贴截图 / 拖拽文件上传</p>
+        </div>
+        <div class="flex items-center justify-center gap-2">
+          <Button
+            v-if="searchQuery.trim()"
+            variant="outline"
+            size="sm"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            清空搜索
+          </Button>
+          <Button
+            size="sm"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="openCreateEditor()"
+          >
+            新建闪传
+          </Button>
+        </div>
       </div>
 
       <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3.5">
@@ -1117,21 +1137,21 @@ defineExpose({
         <article
           v-for="item in filteredItems"
           :key="item.id"
-          class="group relative flex flex-col justify-between p-3.5 h-44 rounded-xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 cursor-pointer overflow-hidden"
+          class="group relative flex flex-col justify-between p-3.5 h-44 rounded-xl border border-border bg-card shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer overflow-hidden"
           @click="previewItem = item"
         >
           <!-- 卡片顶部：状态标识 + 悬浮纯图标操作栏 -->
           <div class="flex items-center justify-between gap-1.5 shrink-0">
             <div class="flex items-center gap-1 min-w-0">
               <Pin v-if="item.isPinned" class="size-3 text-primary shrink-0" />
-              <span class="text-[0.6875rem] font-mono text-muted-foreground truncate">
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground truncate">
                 {{ formatTime(item.createdAt) }}
               </span>
             </div>
 
             <!-- 右上角纯图标操作栏 -->
             <div
-              class="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity shrink-0"
+              class="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0"
               @click.stop
             >
               <Tooltip v-if="item.content">
@@ -1139,7 +1159,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
-                    class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                    aria-label="复制内容"
+                    class="size-6 rounded-md text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                     @click="copyText(item)"
                   >
                     <Check v-if="copiedId === item.id" class="size-3 text-emerald-500" />
@@ -1309,7 +1330,7 @@ defineExpose({
               </span>
             </div>
 
-            <span class="font-mono shrink-0 text-muted-foreground/80">{{ formatSize(item.size) }}</span>
+            <span class="font-mono tabular-nums shrink-0 text-muted-foreground/80">{{ formatSize(item.size) }}</span>
           </div>
         </article>
       </div>

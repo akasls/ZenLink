@@ -17,6 +17,7 @@ import {
   Link2,
   Shuffle,
   RefreshCw,
+  X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -290,7 +291,7 @@ onUnmounted(() => {
             <div class="text-[11px] font-semibold text-foreground truncate">
               {{ wallpaperStore.isLightWallpaper ? '浅色壁纸自适应' : '深色壁纸自适应' }}
             </div>
-            <div class="text-[10px] text-muted-foreground font-mono truncate">
+            <div class="text-[10px] text-muted-foreground font-mono tabular-nums truncate">
               色相 {{ wallpaperStore.activePalette.hue }}° · {{ wallpaperStore.activePalette.accentHex }}
             </div>
           </div>
@@ -388,28 +389,29 @@ onUnmounted(() => {
         </div>
 
         <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          <button
-            v-for="item in wallpaperStore.bingItems"
-            :key="item.index"
-            type="button"
-            class="group relative h-32 rounded-2xl overflow-hidden border text-left transition-all cursor-pointer"
-            :class="
-              wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index
-                ? 'border-primary ring-2 ring-primary/35'
-                : 'border-border/70 hover:border-foreground/40'
-            "
-            @click="selectBing(item.index)"
-          >
-            <img
-              :src="item.thumbUrl"
-              :alt="item.title"
-              class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-              loading="lazy"
-            />
-            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-2.5 pt-6">
-              <div class="text-xs font-medium text-white truncate">{{ item.title || `Bing #${item.index + 1}` }}</div>
-              <div v-if="item.date" class="text-[10px] text-white/70 font-mono">{{ formatBingDate(item.date) }}</div>
-            </div>
+            <button
+              v-for="item in wallpaperStore.bingItems"
+              :key="item.index"
+              type="button"
+              class="group relative h-32 rounded-2xl overflow-hidden border text-left transition-all active:scale-[0.985] cursor-pointer"
+              :aria-label="`选择 Bing 壁纸 ${item.title || item.index + 1}`"
+              :class="
+                wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index
+                  ? 'border-primary ring-2 ring-primary/35'
+                  : 'border-border/70 hover:border-foreground/40'
+              "
+              @click="selectBing(item.index)"
+            >
+              <img
+                :src="item.thumbUrl"
+                :alt="item.title"
+                class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                loading="lazy"
+              />
+              <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-2.5 pt-6">
+                <div class="text-xs font-medium text-white truncate">{{ item.title || `Bing #${item.index + 1}` }}</div>
+                <div v-if="item.date" class="text-[10px] text-white/70 font-mono tabular-nums">{{ formatBingDate(item.date) }}</div>
+              </div>
             <span
               v-if="wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index"
               class="absolute top-2 right-2 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow"
@@ -475,12 +477,23 @@ onUnmounted(() => {
         >
           <div class="text-xs font-semibold text-foreground">上传本地图片或输入直链</div>
           <div class="flex items-center gap-2">
-            <Input
-              v-model="urlInput"
-              placeholder="输入壁纸图片链接 (https://...)"
-              class="h-8 text-xs flex-1"
-              @keyup.enter="applyCustomUrl"
-            />
+            <div class="relative flex-1">
+              <Input
+                v-model="urlInput"
+                placeholder="输入壁纸图片链接 (https://...)"
+                class="h-8 text-xs pr-7"
+                @keyup.enter="applyCustomUrl"
+              />
+              <button
+                v-if="urlInput"
+                type="button"
+                aria-label="清空链接"
+                class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                @click="urlInput = ''"
+              >
+                <X class="size-2.5" />
+              </button>
+            </div>
             <Button size="sm" variant="outline" class="h-8 px-3 text-xs shrink-0" @click="applyCustomUrl">
               <Link2 class="size-3.5 mr-1" />
               应用

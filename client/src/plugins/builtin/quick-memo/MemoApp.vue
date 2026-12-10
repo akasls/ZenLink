@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, ArrowLeft } from 'lucide-vue-next';
+import { Search, Plus, Trash2, Recycle, RotateCcw, ArrowLeft, X, Copy, Check } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -11,6 +11,34 @@ const searchQuery = ref('');
 const mobileListOpen = ref(false);
 const trashOpen = ref(false);
 const titleInputRef = ref<HTMLInputElement | null>(null);
+const contentTextareaRef = ref<HTMLTextAreaElement | null>(null);
+const copiedMemo = ref(false);
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function handleCopyMemo() {
+  if (!currentMemo.value) return;
+  const text = [currentMemo.value.title.trim(), currentMemo.value.content.trim()].filter(Boolean).join('\n\n');
+  if (!text) {
+    toast.warning('当前备忘录为空');
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    copiedMemo.value = true;
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => { copiedMemo.value = false; }, 1600);
+    toast.success('已复制备忘录内容');
+  } catch {
+    toast.error('复制失败，请手动选中复制');
+  }
+}
+
+function handleMemoKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
+    e.preventDefault();
+    handleCreate();
+  }
+}
 
 const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>(
   'zenWindowMobileSidebar',
@@ -20,9 +48,12 @@ onMounted(() => {
   windowMobileSidebar?.register(() => {
     mobileListOpen.value = !mobileListOpen.value;
   });
+  window.addEventListener('keydown', handleMemoKeydown);
 });
 onUnmounted(() => {
   windowMobileSidebar?.register(null);
+  window.removeEventListener('keydown', handleMemoKeydown);
+  if (copiedTimer) clearTimeout(copiedTimer);
 });
 
 const filteredMemos = computed(() => {
@@ -133,13 +164,25 @@ defineExpose({
             v-model="searchQuery"
             type="text"
             placeholder="搜索备忘录..."
-            class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+            aria-label="搜索备忘录"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+            @keydown.esc.stop="searchQuery ? (searchQuery = '') : ($event.target as HTMLInputElement).blur()"
           />
+          <button
+            v-if="searchQuery"
+            type="button"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="size-2.5" />
+          </button>
         </div>
         <button
           type="button"
-          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-opacity"
-          title="新建备忘录"
+          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
+          title="新建备忘录 (Ctrl+N)"
+          aria-label="新建备忘录"
           @click="handleCreate"
         >
           <Plus class="size-4 stroke-[2.4]" />
@@ -184,8 +227,16 @@ defineExpose({
           </div>
         </div>
 
-        <div v-if="filteredMemos.length === 0" class="py-12 text-center text-xs text-muted-foreground">
-          暂无匹配的备忘录
+        <div v-if="filteredMemos.length === 0" class="py-12 px-3 text-center text-xs text-muted-foreground space-y-2">
+          <div>{{ searchQuery.trim() ? '暂无匹配的备忘录' : '还没有备忘录' }}</div>
+          <button
+            v-if="searchQuery.trim()"
+            type="button"
+            class="px-2.5 py-1 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-[11px] text-foreground transition-colors cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            清空搜索
+          </button>
         </div>
       </div>
 
@@ -200,7 +251,7 @@ defineExpose({
             <Recycle class="size-3.5 opacity-80" />
             <span>回收站</span>
           </span>
-          <span v-if="memoStore.trashedMemos.length > 0" class="text-[10px] font-mono opacity-75">
+          <span v-if="memoStore.trashedMemos.length > 0" class="text-[10px] font-mono tabular-nums opacity-75">
             {{ memoStore.trashedMemos.length }}
           </span>
         </button>
@@ -243,7 +294,7 @@ defineExpose({
           <div
             v-for="item in memoStore.trashedMemos"
             :key="item.id"
-            class="flex items-center justify-between gap-2 p-3 rounded-xl bg-card border border-border/60"
+            class="flex items-center justify-between gap-2 p-3 rounded-xl bg-card border border-border/60 hover:border-border transition-colors"
           >
             <div class="min-w-0 flex-1">
               <div class="text-xs font-semibold text-foreground truncate">
@@ -280,24 +331,44 @@ defineExpose({
             placeholder="输入备忘录标题..."
             class="flex-1 min-w-0 bg-transparent text-xl sm:text-2xl font-bold text-foreground placeholder:text-muted-foreground/45 outline-none"
             @input="onTitleInput"
+            @keydown.enter.prevent="contentTextareaRef?.focus()"
           />
         </div>
 
         <textarea
+          ref="contentTextareaRef"
           :value="currentMemo.content"
           placeholder="开始记录想法、待办清单、灵感或工作笔记..."
           class="flex-1 w-full resize-none bg-transparent text-sm leading-7 text-foreground/90 placeholder:text-muted-foreground/55 outline-none"
           @input="onContentInput"
         />
 
-        <!-- Bottom Timestamps Footer -->
+        <!-- Bottom Timestamps & Quick Copy Footer -->
         <div
           class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <span class="truncate sm:hidden">编辑于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
-          <span class="hidden sm:inline truncate">最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
-          <span class="shrink-0">共 {{ currentMemo.content.length }} 字</span>
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+              <span class="size-1.5 rounded-full bg-emerald-500" />
+              已自动保存
+            </span>
+            <span class="truncate sm:hidden">编辑于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
+            <span class="hidden sm:inline truncate">最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
+          </div>
+          <div class="flex items-center gap-2.5 shrink-0">
+            <span>共 {{ currentMemo.content.length }} 字</span>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
+              title="复制当前备忘录"
+              @click="handleCopyMemo"
+            >
+              <Check v-if="copiedMemo" class="size-3 text-emerald-500" />
+              <Copy v-else class="size-3" />
+              <span>{{ copiedMemo ? '已复制' : '复制' }}</span>
+            </button>
+          </div>
         </div>
       </div>
 

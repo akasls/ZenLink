@@ -150,6 +150,22 @@ function handleMobileSidebarClick() {
   }
 }
 const sidebarSearch = ref('');
+const asideRef = ref<HTMLElement | null>(null);
+
+function focusSidebarSearch() {
+  const input = asideRef.value?.querySelector<HTMLInputElement>('input[data-sidebar-search]');
+  if (input) {
+    input.focus();
+    input.select();
+  }
+}
+
+function handleSearchKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && sidebarSearch.value) {
+    e.stopPropagation();
+    sidebarSearch.value = '';
+  }
+}
 
 // 天气采用全沉浸天空渐变窗口
 const isImmersiveApp = computed(() => props.activeView === 'weather');
@@ -266,6 +282,19 @@ function clipboardCount(id: 'all' | 'text' | 'image' | 'file'): number {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && hasWindowSidebar.value) {
+    const input = asideRef.value?.querySelector<HTMLInputElement>('input[data-sidebar-search]');
+    if (input) {
+      e.preventDefault();
+      if (window.innerWidth < 768) {
+        mobileListOpen.value = true;
+        requestAnimationFrame(() => focusSidebarSearch());
+      } else {
+        focusSidebarSearch();
+      }
+      return;
+    }
+  }
   if (e.key === 'Escape') {
     if (mobileListOpen.value) {
       mobileListOpen.value = false;
@@ -319,8 +348,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       >
         <button
           type="button"
-          class="hidden sm:flex size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer"
+          class="hidden sm:flex size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white backdrop-blur-md items-center justify-center transition-all cursor-pointer"
           :title="maximized ? '还原窗口' : '全屏展开'"
+          :aria-label="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
         >
           <Minimize2 v-if="maximized" class="size-3.5" />
@@ -328,8 +358,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         </button>
         <button
           type="button"
-          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer"
+          class="size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
           title="关闭窗口 (ESC)"
+          aria-label="关闭窗口"
           @click="emit('close')"
         >
           <X class="size-3.5" />
@@ -351,8 +382,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           <button
             v-if="showMobileSidebarBtn"
             type="button"
-            class="md:hidden size-7 rounded-lg hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            class="md:hidden size-7 rounded-lg hover:bg-foreground/10 active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
             title="展开导航栏"
+            aria-label="展开导航栏"
+            :aria-expanded="mobileListOpen"
             @click="handleMobileSidebarClick"
           >
             <PanelLeft class="size-4" />
@@ -374,8 +407,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           <button
             v-if="activeView === 'admin' && isLoggedIn"
             type="button"
-            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-colors cursor-pointer"
+            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 active:scale-95 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer"
             title="退出登录"
+            aria-label="退出登录"
             @click="handleWindowLogout"
           >
             <LogOut class="size-3.5" />
@@ -383,8 +417,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
           <button
             type="button"
-            class="hidden sm:flex size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground items-center justify-center transition-colors cursor-pointer"
-            :title="maximized ? '还原窗口' : '全屏展开'"
+            class="hidden sm:flex size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 active:scale-95 text-muted-foreground hover:text-foreground items-center justify-center transition-all cursor-pointer"
+            :title="maximized ? '还原窗口 (双击顶栏)' : '全屏展开 (双击顶栏)'"
+            :aria-label="maximized ? '还原窗口' : '全屏展开'"
             @click="maximized = !maximized"
           >
             <Minimize2 v-if="maximized" class="size-3.5" />
@@ -392,8 +427,9 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           </button>
           <button
             type="button"
-            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-colors cursor-pointer"
+            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-destructive/15 active:scale-95 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer"
             title="关闭并返回主页 (ESC)"
+            aria-label="关闭窗口"
             @click="emit('close')"
           >
             <X class="size-3.5" />
@@ -413,6 +449,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
         <aside
           v-if="hasWindowSidebar"
+          ref="asideRef"
           class="zen-window-aside w-52 sm:w-56 border-r flex-col shrink-0 overflow-hidden z-20 transition-all"
           :class="mobileListOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
           :style="{
@@ -427,15 +464,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索笔记..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+                  aria-label="搜索笔记"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="新建笔记"
+                aria-label="新建笔记"
                 @click="emit('createNote'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -547,15 +597,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索对话..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+                  aria-label="搜索对话"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-opacity"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="开启新对话"
+                aria-label="开启新对话"
                 @click="emit('newAiChat'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -580,15 +643,24 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 </div>
                 <button
                   type="button"
-                  class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer"
+                  class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 size-6 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 transition-opacity cursor-pointer"
                   title="删除对话"
+                  aria-label="删除对话"
                   @click.stop="emit('deleteAiChat', c.id)"
                 >
                   <Trash2 class="size-3" />
                 </button>
               </div>
-              <div v-if="filteredAiConversations.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-                暂无历史对话
+              <div v-if="filteredAiConversations.length === 0" class="py-10 px-3 text-center text-xs text-muted-foreground space-y-2">
+                <div>{{ sidebarSearch.trim() ? '未找到匹配对话' : '暂无历史对话' }}</div>
+                <button
+                  v-if="sidebarSearch.trim()"
+                  type="button"
+                  class="px-2.5 py-1 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-[11px] text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  清空搜索
+                </button>
               </div>
             </div>
           </template>
@@ -600,15 +672,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索闪传..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                  aria-label="搜索闪传"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="新建闪传"
+                aria-label="新建闪传"
                 @click="emit('createClipboard'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -661,15 +746,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索待办..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                  aria-label="搜索待办"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="新建待办"
+                aria-label="新建待办"
                 @click="emit('createReminder'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -712,15 +810,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索片段..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                  aria-label="搜索片段"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="新建片段"
+                aria-label="新建片段"
                 @click="emit('createSnippet'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -767,16 +878,29 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索当前目录..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                  aria-label="搜索当前目录"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 v-if="driveData.canUpload"
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="上传文件"
+                aria-label="上传文件"
                 @click="emit('driveUpload'); mobileListOpen = false"
               >
                 <Upload class="size-3.5 stroke-[2.2]" />
@@ -829,15 +953,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   v-model="sidebarSearch"
+                  data-sidebar-search
                   type="text"
                   placeholder="搜索图片..."
-                  class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+                  aria-label="搜索图片"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  @keydown="handleSearchKeydown"
                 />
+                <button
+                  v-if="sidebarSearch"
+                  type="button"
+                  aria-label="清空搜索"
+                  class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                  @click="sidebarSearch = ''"
+                >
+                  <X class="size-2.5" />
+                </button>
               </div>
               <button
                 type="button"
-                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="上传图片"
+                aria-label="上传图片"
                 @click="emit('uploadImgbed'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
@@ -935,5 +1072,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 .zen-window-aside [role='button']:focus-visible {
   outline: 2px solid hsl(var(--primary) / 0.65);
   outline-offset: -2px;
+}
+.zen-window-aside button:active {
+  transform: scale(0.985);
+}
+.zen-window-aside .font-mono {
+  font-variant-numeric: tabular-nums;
 }
 </style>

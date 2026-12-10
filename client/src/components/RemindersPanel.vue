@@ -707,30 +707,39 @@ onMounted(loadReminders);
             <span class="text-[11px] text-muted-foreground">
               {{ todayLunarInfo.weekday }}<template v-if="todayLunarInfo.fullText"> · 农历{{ todayLunarInfo.fullText }}</template>
             </span>
-            <span v-if="selectedCalDateKey" class="text-xs text-primary font-medium">
-              · 已选 {{ selectedCalDateKey }}
+            <span v-if="selectedCalDateKey" class="inline-flex items-center gap-1 text-xs text-primary font-medium tabular-nums">
+              <span>· 已选 {{ selectedCalDateKey }}</span>
+              <button
+                type="button"
+                class="px-1.5 py-0.5 rounded-full bg-primary/10 hover:bg-primary/20 text-[10px] text-primary transition-colors cursor-pointer"
+                @click="selectedCalDateKey = ''"
+              >
+                清除
+              </button>
             </span>
           </div>
           <div class="flex items-center gap-1">
             <button
               type="button"
-              class="h-7 px-2.5 rounded-full text-xs font-medium bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground transition-colors cursor-pointer"
+              class="h-7 px-2.5 rounded-full text-xs font-medium bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-foreground transition-all cursor-pointer"
               @click="jumpCalToday"
             >
               今天
             </button>
             <button
               type="button"
-              class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+              class="size-7 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
               title="上个月"
+              aria-label="上个月"
               @click="shiftCalMonth(-1)"
             >
               <ChevronLeft class="size-4" />
             </button>
             <button
               type="button"
-              class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+              class="size-7 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
               title="下个月"
+              aria-label="下个月"
               @click="shiftCalMonth(1)"
             >
               <ChevronRight class="size-4" />
@@ -775,7 +784,7 @@ onMounted(loadReminders);
             <span
               v-if="cell.count > 0 && cell.day"
               class="absolute top-1 right-1 size-1.5 rounded-full"
-              :class="cell.isSelected || cell.isToday ? 'bg-white' : 'bg-blue-500'"
+              :class="cell.isSelected || cell.isToday ? 'bg-white' : 'bg-primary'"
             />
           </button>
         </div>
@@ -998,11 +1007,29 @@ onMounted(loadReminders);
         <span class="text-xs">加载中...</span>
       </div>
 
-      <div v-else-if="!visibleReminders.length" class="py-16 flex flex-col items-center justify-center text-muted-foreground text-center px-4">
-        <CalendarClock class="h-9 w-9 mb-2.5 stroke-[1.5] opacity-35" />
+      <div v-else-if="!visibleReminders.length" class="py-16 flex flex-col items-center justify-center text-muted-foreground text-center px-4 gap-2.5">
+        <CalendarClock class="h-9 w-9 stroke-[1.5] opacity-35" />
         <span class="text-xs">
           {{ selectedCalDateKey ? `${selectedCalDateKey} 暂无待办事项` : (searchQuery.trim() ? '未找到匹配事项' : '暂无待办或订阅，点击左侧栏「+」新建') }}
         </span>
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="selectedCalDateKey"
+            size="xs"
+            variant="outline"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="selectedCalDateKey = ''"
+          >
+            显示全部日期
+          </Button>
+          <Button
+            size="xs"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="openCreate()"
+          >
+            新建待办
+          </Button>
+        </div>
       </div>
 
       <div v-else class="grid grid-cols-1 xl:grid-cols-[repeat(auto-fill,minmax(28.75rem,1fr))] gap-2.5">
@@ -1062,7 +1089,7 @@ onMounted(loadReminders);
                 </template>
               </div>
 
-              <div class="flex items-center gap-3 text-[0.6875rem] text-muted-foreground flex-wrap">
+              <div class="flex items-center gap-3 text-[0.6875rem] text-muted-foreground flex-wrap tabular-nums">
                 <span class="inline-flex items-center gap-1">
                   <Clock class="h-3 w-3" />
                   <span>{{ formatDueDisplay(item.due_at) }}</span>
@@ -1166,6 +1193,7 @@ onMounted(loadReminders);
               v-model="form.title"
               :placeholder="form.type === 'subscription' ? '如：Cloudflare 域名 / VPS / Apple Music' : '如：下午 3 点产品评审会议'"
               class="h-9 text-xs"
+              @keyup.enter="handleSave"
             />
           </div>
 

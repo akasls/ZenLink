@@ -1705,10 +1705,10 @@ onMounted(() => {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <button
               type="button"
-              class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
+              class="rounded-xl border p-3 text-left transition-all active:scale-[0.99] cursor-pointer flex items-start justify-between gap-2"
               :class="
                 bookmarkSubTab === 'list'
-                  ? 'border-foreground bg-accent/50 shadow-sm'
+                  ? 'border-primary ring-1 ring-primary/20 bg-primary/[0.06] shadow-sm'
                   : 'border-border bg-card hover:border-foreground/30'
               "
               @click="bookmarkSubTab = 'list'"
@@ -1722,17 +1722,17 @@ onMounted(() => {
                   管理网址书签、死链巡检、批量编辑与回收站
                 </p>
               </div>
-              <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+              <span class="text-[0.6875rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
                 {{ bookmarks.length }}
               </span>
             </button>
 
             <button
               type="button"
-              class="rounded-xl border p-3 text-left transition-all cursor-pointer flex items-start justify-between gap-2"
+              class="rounded-xl border p-3 text-left transition-all active:scale-[0.99] cursor-pointer flex items-start justify-between gap-2"
               :class="
                 bookmarkSubTab === 'categories'
-                  ? 'border-foreground bg-accent/50 shadow-sm'
+                  ? 'border-primary ring-1 ring-primary/20 bg-primary/[0.06] shadow-sm'
                   : 'border-border bg-card hover:border-foreground/30'
               "
               @click="bookmarkSubTab = 'categories'"
@@ -1746,7 +1746,7 @@ onMounted(() => {
                   管理一二级导航分类、私密权限与拖拽排序
                 </p>
               </div>
-              <span class="text-[0.6875rem] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+              <span class="text-[0.6875rem] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
                 {{ categoryTree.length }}
               </span>
             </button>
@@ -1761,9 +1761,20 @@ onMounted(() => {
               <Input
                 v-model="bookmarkFilter"
                 type="text"
-                class="pl-8 pr-2 h-8 text-xs bg-background w-full min-w-0 truncate"
+                aria-label="搜索书签"
+                class="pl-8 pr-7 h-8 text-xs bg-background w-full min-w-0 truncate"
                 placeholder="搜索书签..."
+                @keydown.esc.stop="bookmarkFilter ? (bookmarkFilter = '') : ($event.target as HTMLInputElement).blur()"
               />
+              <button
+                v-if="bookmarkFilter"
+                type="button"
+                aria-label="清空搜索"
+                class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                @click="bookmarkFilter = ''"
+              >
+                <X class="size-2.5" />
+              </button>
             </div>
 
             <!-- 2. 分类筛选下拉框 -->
@@ -1786,7 +1797,7 @@ onMounted(() => {
             <!-- 3. 添加书签按钮 -->
             <Button
               size="sm"
-              class="h-8 px-2.5 sm:px-3 text-xs gap-1 shrink-0 cursor-pointer"
+              class="h-8 px-2.5 sm:px-3 text-xs gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
               @click="openBookmarkDialog()"
             >
               <Plus class="h-3.5 w-3.5 shrink-0" />

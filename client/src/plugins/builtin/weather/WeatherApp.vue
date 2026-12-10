@@ -10,6 +10,7 @@ import {
   Leaf,
   Loader2,
   RefreshCw,
+  X,
 } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
 import { toast } from '@/components/ui/sonner';
@@ -142,8 +143,9 @@ async function handleAutoLocate() {
         </span>
         <button
           type="button"
-          class="size-6 rounded-full hover:bg-white/15 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           title="刷新天气"
+          aria-label="刷新天气"
           :disabled="weatherStore.loading"
           @click="weatherStore.fetchWeather(weatherStore.city, true)"
         >
@@ -156,8 +158,9 @@ async function handleAutoLocate() {
         <button
           type="button"
           :disabled="locating || weatherStore.loading"
-          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
+          class="size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
           title="自动定位当前城市"
+          aria-label="自动定位当前城市"
           @click="handleAutoLocate"
         >
           <Loader2 v-if="locating" class="size-3.5 animate-spin" />
@@ -170,14 +173,26 @@ async function handleAutoLocate() {
               v-model="cityInput"
               type="text"
               placeholder="输入城市名切换..."
+              aria-label="输入城市名切换"
               :disabled="weatherStore.loading"
-              class="h-7 w-36 sm:w-44 pl-3 pr-7 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
+              class="h-7 w-36 sm:w-44 pl-3 pr-11 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
+              @keydown.esc.stop="cityInput ? (cityInput = '') : ($event.target as HTMLInputElement).blur()"
             />
+            <button
+              v-if="cityInput"
+              type="button"
+              aria-label="清空输入"
+              class="absolute right-6 top-1/2 -translate-y-1/2 size-4 rounded-full bg-white/15 hover:bg-white/30 flex items-center justify-center text-white/85 hover:text-white transition-colors cursor-pointer"
+              @click="cityInput = ''"
+            >
+              <X class="size-2.5" />
+            </button>
             <button
               type="submit"
               :disabled="weatherStore.loading || !cityInput.trim()"
-              class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              class="absolute right-1.5 top-1/2 -translate-y-1/2 size-5 rounded-full flex items-center justify-center text-white/85 hover:text-white active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               title="查询城市天气"
+              aria-label="查询城市天气"
             >
               <Loader2 v-if="weatherStore.loading" class="size-3 animate-spin" />
               <Search v-else class="size-3" />
@@ -250,8 +265,8 @@ async function handleAutoLocate() {
             :key="c"
             type="button"
             :disabled="weatherStore.loading"
-            class="px-2.5 py-0.5 rounded-full text-[11px] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            :class="w.city.includes(c) ? 'bg-white text-[#2560a8] font-semibold' : 'bg-white/15 hover:bg-white/25 text-white/90'"
+            class="px-2.5 py-0.5 rounded-full text-[11px] transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            :class="w.city.includes(c) ? 'bg-white text-[#2560a8] font-semibold shadow-xs' : 'bg-white/15 hover:bg-white/25 text-white/90'"
             @click="pickCity(c)"
           >
             {{ c }}
@@ -339,14 +354,19 @@ async function handleAutoLocate() {
 
       <!-- 7-Day Forecast Card -->
       <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 p-4 space-y-3">
-        <div class="text-xs font-semibold text-white/95">7 日天气预报</div>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-xs font-semibold text-white/95">7 日天气预报</span>
+          <span v-if="w.daily[selectedDayIdx]" class="text-[11px] text-white/80 tabular-nums">
+            {{ dayTitle(w.daily[selectedDayIdx].date, selectedDayIdx) }} ({{ w.daily[selectedDayIdx].label }}) · {{ w.daily[selectedDayIdx].text }} · {{ w.daily[selectedDayIdx].tempMin }}° ~ {{ w.daily[selectedDayIdx].tempMax }}°
+          </span>
+        </div>
         <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">
           <button
             v-for="(d, idx) in w.daily"
             :key="d.date"
             type="button"
-            class="rounded-xl p-2.5 flex flex-col items-center gap-1.5 text-center transition-colors cursor-pointer"
-            :class="selectedDayIdx === idx ? 'bg-white/20 ring-1 ring-white/30' : 'bg-white/[0.06] hover:bg-white/15'"
+            class="rounded-xl p-2.5 flex flex-col items-center gap-1.5 text-center transition-all active:scale-[0.98] cursor-pointer"
+            :class="selectedDayIdx === idx ? 'bg-white/25 ring-1 ring-white/40 shadow-sm' : 'bg-white/[0.06] hover:bg-white/15'"
             @click="selectedDayIdx = idx"
           >
             <span class="text-xs font-semibold">{{ dayTitle(d.date, idx) }}</span>

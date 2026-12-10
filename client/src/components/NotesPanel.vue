@@ -1616,7 +1616,8 @@ const noteStats = computed(() => {
   const c = editContent.value || '';
   const chars = c.length;
   const words = c.trim() ? (c.match(/[\w\d]+|[\u4e00-\u9fa5]/g) || []).length : 0;
-  return { chars, words };
+  const readMinutes = Math.max(1, Math.ceil(words / 320));
+  return { chars, words, readMinutes };
 });
 
 function formatDate(iso?: string) {
@@ -2084,6 +2085,17 @@ watch(
   }
 );
 
+function handleNoteShortcuts(e: KeyboardEvent) {
+  if (!props.active || !selectedNote.value) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && viewMode.value === 'edit') {
+    e.preventDefault();
+    saveNote().then(() => toast.success('笔记已保存'));
+  } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'e' && viewMode.value === 'preview' && !noteLockedWaitingVault.value) {
+    e.preventDefault();
+    startEditing('preview');
+  }
+}
+
 onMounted(() => {
   if (authStore.isLoggedIn) {
     loadCategories();
@@ -2093,6 +2105,7 @@ onMounted(() => {
   }
   if (typeof window !== 'undefined') {
     window.addEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
+    window.addEventListener('keydown', handleNoteShortcuts);
   }
 });
 
@@ -2103,6 +2116,7 @@ onUnmounted(() => {
   }
   if (typeof window !== 'undefined') {
     window.removeEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
+    window.removeEventListener('keydown', handleNoteShortcuts);
   }
 });
 
@@ -2152,7 +2166,8 @@ watch(
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                  aria-label="返回笔记列表"
+                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer shrink-0"
                   @click="selectedNote = null; loadTags(); loadNotes()"
                 >
                   <ChevronLeft class="size-5" />
@@ -2553,14 +2568,15 @@ watch(
                     {{ n.title || '未命名笔记' }}
                   </span>
 
-                  <!-- 悬浮操作按钮 -->
-                  <div class="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" @click.stop>
+                  <!-- 悬浮操作按钮（触控/移动端可见，桌面端 hover/focus 显示） -->
+                  <div class="flex items-center gap-0.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0" @click.stop>
                     <Tooltip>
                       <TooltipTrigger as-child>
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          class="text-muted-foreground hover:text-foreground"
+                          aria-label="编辑笔记"
+                          class="text-muted-foreground hover:text-foreground active:scale-95 transition-all"
                           @click="selectNote(n); startEditing('list')"
                         >
                           <Pencil class="h-3.5 w-3.5" />
@@ -2574,7 +2590,8 @@ watch(
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          class="text-muted-foreground hover:text-foreground"
+                          aria-label="分享笔记"
+                          class="text-muted-foreground hover:text-foreground active:scale-95 transition-all"
                           @click="openShareModal(n, $event)"
                         >
                           <Share2 class="h-3.5 w-3.5" />
@@ -2588,7 +2605,8 @@ watch(
                         <Button
                           variant="ghost"
                           size="icon-xs"
-                          class="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
+                          aria-label="删除笔记"
+                          class="text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-95 transition-all"
                           @click="deleteNote(n, $event)"
                         >
                           <Trash2 class="h-3.5 w-3.5" />
@@ -2626,7 +2644,7 @@ watch(
                       >#{{ t }}</Badge>
                     </template>
                   </div>
-                  <span class="font-mono shrink-0">{{ formatDate(n.updated_at) }}</span>
+                  <span class="font-mono tabular-nums shrink-0">{{ formatDate(n.updated_at) }}</span>
                 </div>
               </Card>
             </ContextMenuTrigger>
@@ -2670,35 +2688,39 @@ watch(
           <div class="flex items-center justify-between gap-3 pb-3 border-b border-border/60 mb-5 text-xs text-muted-foreground">
             <!-- 分类与标签列表 (横向自适应，不换行挤压右侧) -->
             <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5">
-              <!-- 分类 -->
+              <!-- 分类（可点击直达该分类列表） -->
               <Badge
-                v-if="currentNoteCategoryName"
+                v-if="currentNoteCategoryName && selectedNote?.category_id"
                 variant="outline"
-                class="gap-1 text-xs py-0.5 px-2 font-normal border-border/80 text-foreground/80 bg-muted/30 shrink-0"
+                class="gap-1 text-xs py-0.5 px-2 font-normal border-border/80 text-foreground/80 bg-muted/30 hover:bg-muted/70 cursor-pointer shrink-0 transition-colors"
+                title="查看该分类下的全部笔记"
+                @click="selectedNote = null; filterByCategory(selectedNoteCategoryId!)"
               >
                 <Folder class="size-3 text-muted-foreground" />
                 <span>{{ currentNoteCategoryName }}</span>
               </Badge>
 
-              <!-- 标签列表 -->
+              <!-- 标签列表（可点击直达该标签筛选） -->
               <template v-if="editTags.length">
                 <Badge
                   v-for="t in editTags"
                   :key="t"
                   variant="secondary"
-                  class="text-xs py-0.5 px-2 font-normal shrink-0"
+                  class="text-xs py-0.5 px-2 font-normal hover:bg-primary/15 hover:text-primary cursor-pointer shrink-0 transition-colors"
+                  title="筛选同标签笔记"
+                  @click="selectedNote = null; filterByTag(t)"
                 >
                   #{{ t }}
                 </Badge>
               </template>
             </div>
 
-            <!-- 右侧更新时间 (固定不换行) -->
+            <!-- 右侧阅读时长与更新时间 (固定不换行) -->
             <span
               v-if="selectedNote?.updated_at"
-              class="font-mono text-[0.6875rem] text-muted-foreground/70 shrink-0 whitespace-nowrap"
+              class="font-mono tabular-nums text-[0.6875rem] text-muted-foreground/70 shrink-0 whitespace-nowrap"
             >
-              更新于 {{ formatDate(selectedNote.updated_at) }}
+              <template v-if="editContent.trim()">约 {{ noteStats.readMinutes }} 分钟 · </template>更新于 {{ formatDate(selectedNote.updated_at) }}
             </span>
           </div>
 

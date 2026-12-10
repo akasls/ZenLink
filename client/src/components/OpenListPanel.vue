@@ -913,7 +913,7 @@ onUnmounted(() => {
             <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/50 shrink-0" />
             <button
               type="button"
-              class="px-1.5 py-1 rounded-md transition-colors whitespace-nowrap cursor-pointer"
+              class="px-1.5 py-1 rounded-md transition-all active:scale-95 whitespace-nowrap cursor-pointer"
               :class="
                 idx === breadcrumbs.length - 1
                   ? 'text-sm text-foreground font-semibold tracking-tight'
@@ -933,7 +933,8 @@ onUnmounted(() => {
               <Button
                 size="icon"
                 variant="ghost"
-                class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+                aria-label="排序方式"
+                class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
                 title="排序方式"
               >
                 <ArrowUpDown class="size-4" />
@@ -967,7 +968,8 @@ onUnmounted(() => {
           <Button
             size="icon"
             variant="ghost"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+            :aria-label="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
+            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
             :title="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
             @click="viewMode = viewMode === 'list' ? 'grid' : 'list'"
           >
@@ -1086,7 +1088,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between text-xs">
           <div class="flex items-center gap-2">
             <span class="font-medium text-foreground">搜索「{{ activeSearchKeyword }}」</span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ searchHits.length }} 项</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ searchHits.length }} 项</Badge>
           </div>
           <Button size="sm" variant="ghost" class="h-7 text-xs cursor-pointer" @click="clearSearch">
             返回当前目录
@@ -1120,9 +1122,30 @@ onUnmounted(() => {
 
       <!-- 目录内容视图 -->
       <template v-else>
-        <div v-if="displayEntries.length === 0" class="py-20 text-center space-y-2 text-muted-foreground">
+        <div v-if="displayEntries.length === 0" class="py-20 text-center space-y-3 text-muted-foreground">
           <Folder class="size-10 mx-auto stroke-[1.4] opacity-40" />
           <p class="text-xs m-0">{{ typeFilter === 'all' ? '当前目录为空' : '当前筛选分类下暂无文件' }}</p>
+          <div v-if="currentPath !== '/' && (canUpload || authStore.isLoggedIn)" class="flex items-center justify-center gap-2">
+            <Button
+              v-if="canUpload"
+              size="sm"
+              class="h-7 px-3 text-xs gap-1 cursor-pointer"
+              @click="triggerUpload"
+            >
+              <Upload class="size-3.5" />
+              <span>上传文件</span>
+            </Button>
+            <Button
+              v-if="authStore.isLoggedIn"
+              size="sm"
+              variant="outline"
+              class="h-7 px-3 text-xs gap-1 cursor-pointer"
+              @click="openMkdir"
+            >
+              <FolderPlus class="size-3.5" />
+              <span>新建文件夹</span>
+            </Button>
+          </div>
         </div>
 
         <!-- 列表视图（移动端紧凑三列防溢出，桌面端完整展示） -->
@@ -1151,11 +1174,11 @@ onUnmounted(() => {
                 <span class="text-xs text-foreground truncate group-hover:text-primary transition-colors">{{ item.display_name || item.name }}</span>
               </button>
 
-              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right">
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground text-right">
                 {{ item.is_dir ? '-' : formatSize(item.size) }}
               </span>
 
-              <span class="text-[0.6875rem] font-mono text-muted-foreground text-right hidden sm:block">
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground text-right hidden sm:block">
                 {{ formatDate(item.modified) }}
               </span>
 
@@ -1164,7 +1187,8 @@ onUnmounted(() => {
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="hidden sm:inline-flex h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                    aria-label="预览文件"
+                    class="hidden sm:inline-flex h-7 w-7 p-0 text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                     title="预览"
                     @click.stop="openFilePreview(joinPath(currentPath, item.name))"
                   >
@@ -1173,7 +1197,8 @@ onUnmounted(() => {
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="hidden sm:inline-flex h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                    aria-label="复制直链"
+                    class="hidden sm:inline-flex h-7 w-7 p-0 text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                     title="复制直链"
                     @click.stop="copyDirectLinkForEntry(joinPath(currentPath, item.name))"
                   >
@@ -1182,7 +1207,8 @@ onUnmounted(() => {
                   <Button
                     size="sm"
                     variant="ghost"
-                    class="h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
+                    aria-label="下载文件"
+                    class="h-7 w-7 p-0 text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                     title="下载"
                     @click.stop="downloadEntry(joinPath(currentPath, item.name))"
                   >

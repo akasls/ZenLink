@@ -12,6 +12,7 @@ import {
   Wrench,
   Image as ImageIcon,
   CheckCircle2,
+  X,
 } from 'lucide-vue-next';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
@@ -135,8 +136,19 @@ function handleResetLayout() {
             v-model="query"
             type="text"
             placeholder="搜索插件..."
-            class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
+            aria-label="搜索插件"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+            @keydown.esc.stop="query ? (query = '') : ($event.target as HTMLInputElement).blur()"
           />
+          <button
+            v-if="query"
+            type="button"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="query = ''"
+          >
+            <X class="size-2.5" />
+          </button>
         </div>
         <button
           type="button"
@@ -198,7 +210,7 @@ function handleResetLayout() {
         <div
           v-for="plugin in filteredPlugins"
           :key="plugin.id"
-          class="rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all"
+          class="rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all hover:shadow-md hover:border-primary/30"
           :style="{
             backgroundColor: 'var(--zen-window-card)',
             borderColor: 'var(--zen-glass-border)',
@@ -250,7 +262,7 @@ function handleResetLayout() {
                     v-for="sz in plugin.capabilities.widget.sizes"
                     :key="sz"
                     type="button"
-                    class="h-6 px-2 rounded-lg text-[11px] font-medium border border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary text-foreground transition-colors inline-flex items-center gap-1 cursor-pointer"
+                    class="h-6 px-2 rounded-lg text-[11px] font-medium border border-border/80 hover:bg-primary hover:text-primary-foreground hover:border-primary active:scale-95 text-foreground transition-all inline-flex items-center gap-1 cursor-pointer"
                     @click="handleAddWidget(plugin, sz)"
                   >
                     <Plus class="size-2.5" />
@@ -264,7 +276,7 @@ function handleResetLayout() {
             <button
               v-if="plugin.capabilities.app && pluginStore.isPluginEnabled(plugin.id)"
               type="button"
-              class="h-6 px-2.5 rounded-lg text-[11px] font-medium text-primary hover:bg-primary/10 inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+              class="h-6 px-2.5 rounded-lg text-[11px] font-medium text-primary hover:bg-primary/10 active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer shrink-0"
               @click="emit('openApp', plugin.capabilities.app!.viewId)"
             >
               <span>打开</span>
@@ -274,8 +286,16 @@ function handleResetLayout() {
         </div>
       </div>
 
-      <div v-if="filteredPlugins.length === 0" class="py-16 text-center text-xs text-muted-foreground">
-        未找到匹配的插件模块
+      <div v-if="filteredPlugins.length === 0" class="py-16 text-center text-xs text-muted-foreground space-y-2.5">
+        <div>未找到匹配的插件模块</div>
+        <button
+          v-if="query.trim() || activeCategory !== 'all'"
+          type="button"
+          class="px-3 py-1 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-xs text-foreground transition-colors cursor-pointer"
+          @click="query = ''; activeCategory = 'all'"
+        >
+          清空筛选
+        </button>
       </div>
     </section>
   </div>

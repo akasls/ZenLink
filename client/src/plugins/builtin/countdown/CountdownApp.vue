@@ -13,6 +13,7 @@ import {
   Trash2,
   ChevronRight,
   Search,
+  X,
 } from 'lucide-vue-next';
 import {
   useCountdownStore,
@@ -36,7 +37,21 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 import { useClockTick } from '@/composables/useClockTick';
+
+const STATUS_TABS = [
+  { id: 'all', label: '全部' },
+  { id: 'upcoming', label: '即将到来' },
+  { id: 'past', label: '已过去' },
+] as const;
+
+const UNIT_OPTIONS = [
+  { id: 'day', label: '日' },
+  { id: 'week', label: '周' },
+  { id: 'month', label: '月' },
+  { id: 'year', label: '年' },
+] as const;
 
 const store = useCountdownStore();
 
@@ -88,6 +103,10 @@ const filteredEvents = computed(() => {
 });
 
 const heroEvent = computed(() => filteredEvents.value[0] || null);
+const heroMetrics = computed(() => {
+  void todayKey.value;
+  return heroEvent.value ? computeCountdownMetrics(heroEvent.value) : null;
+});
 const listEvents = computed(() => filteredEvents.value.slice(1));
 
 const selectedEvent = computed(() => {
@@ -189,9 +208,23 @@ function saveForm() {
   editorOpen.value = false;
 }
 
-function handleDelete(ev: CountdownEvent) {
+async function handleDelete(ev: CountdownEvent) {
+  try {
+    await confirmBox(`确定要删除倒数日「${ev.title}」吗？`, '删除倒数日', {
+      confirmText: '删除',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
   store.deleteEvent(ev.id);
   toast.success(`已删除「${ev.title}」`);
+}
+
+function clearFilters() {
+  searchQuery.value = '';
+  activeCategory.value = 'all';
+  statusFilter.value = 'all';
 }
 
 function selectCountdown(id: string) {
@@ -218,8 +251,19 @@ defineExpose({
             v-model="searchQuery"
             type="text"
             placeholder="搜索倒数日..."
-            class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+            aria-label="搜索倒数日"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+            @keydown.esc.stop="searchQuery ? (searchQuery = '') : ($event.target as HTMLInputElement).blur()"
           />
+          <button
+            v-if="searchQuery"
+            type="button"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="size-2.5" />
+          </button>
         </div>
       </div>
 
@@ -264,36 +308,53 @@ defineExpose({
 
     <!-- Middle Column: Mobile Categories + Filter Bar + Hero Event + Event List -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden p-3.5 sm:p-5 gap-3">
-      <!-- Mobile Horizontally Scrollable Category Strip -->
-      <div class="flex md:hidden items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 shrink-0">
-        <button
-          type="button"
-          class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
-          :class="activeCategory === 'all' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
-          @click="activeCategory = 'all'"
-        >
-          全部 ({{ categoryCount('all') }})
-        </button>
-        <button
-          v-for="cat in COUNTDOWN_CATEGORIES"
-          :key="cat.id"
-          type="button"
-          class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
-          :class="activeCategory === cat.id ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
-          @click="activeCategory = cat.id"
-        >
-          {{ cat.label }}
-        </button>
+      <!-- Mobile Search + Horizontally Scrollable Category Strip -->
+      <div class="md:hidden space-y-2 shrink-0">
+        <div class="relative">
+          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="搜索倒数日..."
+            aria-label="搜索倒数日"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="size-2.5" />
+          </button>
+        </div>
+        <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
+          <button
+            type="button"
+            class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
+            :class="activeCategory === 'all' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
+            @click="activeCategory = 'all'"
+          >
+            全部 ({{ categoryCount('all') }})
+          </button>
+          <button
+            v-for="cat in COUNTDOWN_CATEGORIES"
+            :key="cat.id"
+            type="button"
+            class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
+            :class="activeCategory === cat.id ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
+            @click="activeCategory = cat.id"
+          >
+            {{ cat.label }}
+          </button>
+        </div>
       </div>
 
       <div class="flex items-center justify-between gap-2 shrink-0">
         <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
           <button
-            v-for="tab in [
-              { id: 'all', label: '全部' },
-              { id: 'upcoming', label: '即将到来' },
-              { id: 'past', label: '已过去' },
-            ]"
+            v-for="tab in STATUS_TABS"
             :key="tab.id"
             type="button"
             class="h-7 px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
@@ -302,7 +363,7 @@ defineExpose({
                 ? 'bg-card text-foreground shadow-xs font-semibold'
                 : 'text-muted-foreground hover:text-foreground'
             "
-            @click="statusFilter = tab.id as any"
+            @click="statusFilter = tab.id"
           >
             {{ tab.label }}
           </button>
@@ -310,7 +371,7 @@ defineExpose({
 
         <button
           type="button"
-          class="h-8 px-3.5 rounded-full bg-blue-500 hover:bg-blue-600 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-colors"
+          class="h-8 px-3.5 rounded-full bg-primary hover:opacity-90 active:scale-95 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
           @click="openCreate"
         >
           <Plus class="size-3.5 stroke-[2.5]" />
@@ -321,25 +382,25 @@ defineExpose({
       <div class="flex-1 overflow-y-auto space-y-2.5 pr-0.5 min-h-0">
         <!-- Hero Pinned / First Card -->
         <button
-          v-if="heroEvent"
+          v-if="heroEvent && heroMetrics"
           type="button"
-          class="w-full rounded-2xl p-5 text-left text-white relative overflow-hidden cursor-pointer transition-transform active:scale-[0.99] shadow-md"
-          :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-blue-500/80' : ''"
+          class="w-full rounded-2xl p-5 text-left text-white relative overflow-hidden cursor-pointer transition-all active:scale-[0.99] shadow-md"
+          :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-primary/80' : ''"
           :style="{ background: COUNTDOWN_COVERS[heroEvent.coverId || 'moonlight'].background }"
           @click="store.selectEvent(heroEvent.id)"
         >
           <div class="text-xs text-white/80 font-medium">
-            {{ heroEvent.title }} {{ computeCountdownMetrics(heroEvent).statusLabel }}
+            {{ heroEvent.title }} {{ heroMetrics.statusLabel }}
           </div>
           <div class="mt-2 flex items-baseline gap-1.5">
             <span class="text-4xl sm:text-5xl font-bold tabular-nums tracking-tight leading-none">
-              {{ computeCountdownMetrics(heroEvent).absDays }}
+              {{ heroMetrics.absDays }}
             </span>
             <span class="text-sm text-white/80 font-medium">天</span>
           </div>
           <div class="mt-3 flex items-center justify-between gap-2">
             <span class="text-[11px] text-white/65 tabular-nums">
-              {{ computeCountdownMetrics(heroEvent).displayDate }}
+              {{ heroMetrics.displayDate }}
             </span>
             <span class="lg:hidden inline-flex items-center gap-1">
               <span
@@ -359,10 +420,10 @@ defineExpose({
           v-for="ev in listEvents"
           :key="ev.id"
           type="button"
-          class="w-full rounded-2xl px-4 py-3.5 bg-card border flex items-center justify-between gap-3 text-left transition-all cursor-pointer shadow-xs"
+          class="w-full rounded-2xl px-4 py-3.5 bg-card border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.995] cursor-pointer shadow-xs"
           :class="
             selectedEvent?.id === ev.id
-              ? 'border-blue-500/50 ring-2 ring-blue-500/15'
+              ? 'border-primary/50 ring-2 ring-primary/15'
               : 'border-border/60 hover:border-border'
           "
           @click="store.selectEvent(ev.id)"
@@ -384,7 +445,7 @@ defineExpose({
 
           <div class="flex items-center gap-1 shrink-0">
             <span class="text-xs text-muted-foreground">{{ computeCountdownMetrics(ev).statusLabel }}</span>
-            <span class="text-xl font-bold tabular-nums text-blue-500 leading-none">
+            <span class="text-xl font-bold tabular-nums text-primary leading-none">
               {{ computeCountdownMetrics(ev).absDays }}
             </span>
             <span class="text-xs text-muted-foreground">天</span>
@@ -392,6 +453,7 @@ defineExpose({
               type="button"
               class="lg:hidden ml-1 size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
               title="编辑倒数日"
+              aria-label="编辑倒数日"
               @click.stop="openEdit(ev)"
             >
               <Pencil class="size-3" />
@@ -402,9 +464,17 @@ defineExpose({
 
         <div
           v-if="filteredEvents.length === 0"
-          class="py-16 text-center text-xs text-muted-foreground"
+          class="py-16 text-center text-xs text-muted-foreground space-y-2.5"
         >
-          暂无匹配的倒数日，点击右上角「新建倒数日」添加
+          <div>暂无匹配的倒数日，点击右上角「新建倒数日」添加</div>
+          <button
+            v-if="searchQuery.trim() || activeCategory !== 'all' || statusFilter !== 'all'"
+            type="button"
+            class="px-3 py-1 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-xs text-foreground transition-colors cursor-pointer"
+            @click="clearFilters"
+          >
+            清空筛选条件
+          </button>
         </div>
       </div>
     </section>
@@ -442,17 +512,12 @@ defineExpose({
         <!-- Unit Switcher (日 / 周 / 月 / 年) -->
         <div class="grid grid-cols-4 p-0.5 rounded-full bg-foreground/[0.06]">
           <button
-            v-for="u in [
-              { id: 'day', label: '日' },
-              { id: 'week', label: '周' },
-              { id: 'month', label: '月' },
-              { id: 'year', label: '年' },
-            ]"
+            v-for="u in UNIT_OPTIONS"
             :key="u.id"
             type="button"
             class="h-7 rounded-full text-xs font-medium transition-all cursor-pointer"
-            :class="unit === u.id ? 'bg-card text-blue-500 font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="unit = u.id as any"
+            :class="unit === u.id ? 'bg-card text-primary font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+            @click="unit = u.id"
           >
             {{ u.label }}
           </button>
@@ -482,7 +547,7 @@ defineExpose({
       <div class="flex items-center gap-2 pt-4">
         <button
           type="button"
-          class="flex-1 h-9 rounded-xl bg-blue-500/[0.14] hover:bg-blue-500/[0.22] text-blue-500 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          class="flex-1 h-9 rounded-xl bg-primary/[0.14] hover:bg-primary/[0.22] active:scale-[0.98] text-primary text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
           @click="openEdit(selectedEvent)"
         >
           <Pencil class="size-3.5" />
@@ -490,8 +555,9 @@ defineExpose({
         </button>
         <button
           type="button"
-          class="size-9 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          class="size-9 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 active:scale-95 text-rose-500 flex items-center justify-center transition-all cursor-pointer shrink-0"
           title="删除倒数日"
+          aria-label="删除倒数日"
           @click="handleDelete(selectedEvent)"
         >
           <Trash2 class="size-4" />
@@ -510,7 +576,7 @@ defineExpose({
         <div class="space-y-3.5 py-1">
           <div class="space-y-1.5">
             <label class="text-xs font-medium text-foreground">事件名称</label>
-            <Input v-model="formTitle" placeholder="例如：新年、纪念日、项目上线..." />
+            <Input v-model="formTitle" placeholder="例如：新年、纪念日、项目上线..." @keyup.enter="saveForm" />
           </div>
 
           <div class="grid grid-cols-2 gap-3">

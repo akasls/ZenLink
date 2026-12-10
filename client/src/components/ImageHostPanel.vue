@@ -39,6 +39,8 @@ import {
   Check,
   X,
   RotateCcw,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -508,8 +510,36 @@ function onPaste(e: ClipboardEvent) {
   }
 }
 
+const previewIndex = computed(() => {
+  if (!previewItem.value) return -1;
+  return items.value.findIndex((x) => x.id === previewItem.value?.id);
+});
+
+function stepPreview(delta: number) {
+  if (!previewItem.value || items.value.length <= 1) return;
+  const idx = previewIndex.value;
+  if (idx < 0) return;
+  const nextIdx = (idx + delta + items.value.length) % items.value.length;
+  previewItem.value = items.value[nextIdx];
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (!props.active) return;
+  if (previewItem.value && !showCatDialog.value) {
+    const tag = (document.activeElement?.tagName || '').toLowerCase();
+    if (tag !== 'input' && tag !== 'textarea') {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        stepPreview(-1);
+        return;
+      }
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        stepPreview(1);
+        return;
+      }
+    }
+  }
   if (e.key === 'Escape' && isSelecting.value && !previewItem.value && !showCatDialog.value) {
     exitSelectionMode();
   }
@@ -931,8 +961,8 @@ onUnmounted(() => {
         <span class="text-xs">加载中...</span>
       </div>
 
-      <div v-else-if="!items.length" class="py-28 flex flex-col items-center justify-center text-muted-foreground text-center px-4">
-        <ImageIcon class="h-9 w-9 mb-2.5 stroke-[1.5] opacity-35" />
+      <div v-else-if="!items.length" class="py-28 flex flex-col items-center justify-center text-muted-foreground text-center px-4 gap-3">
+        <ImageIcon class="h-9 w-9 stroke-[1.5] opacity-35" />
         <span class="text-xs">
           {{
             searchQuery.trim()
@@ -942,13 +972,33 @@ onUnmounted(() => {
                 : '暂无图片，点击左侧上传按钮、直接拖入页面或 Ctrl+V 粘贴上传'
           }}
         </span>
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="searchQuery.trim()"
+            size="sm"
+            variant="outline"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            清空搜索
+          </Button>
+          <Button
+            v-else-if="!profilesLoaded || enabledProfilesCount > 0"
+            size="sm"
+            class="h-7 px-3 text-xs gap-1 cursor-pointer"
+            @click="triggerUpload"
+          >
+            <Upload class="size-3.5" />
+            <span>上传图片</span>
+          </Button>
+        </div>
       </div>
 
       <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3">
         <div
           v-for="(item, idx) in items"
           :key="item.id"
-          class="group rounded-xl border bg-card overflow-hidden flex flex-col transition-all min-w-0"
+          class="group rounded-xl border bg-card overflow-hidden flex flex-col transition-all hover:shadow-md min-w-0"
           :class="
             selectedIds.has(item.id)
               ? 'border-primary ring-2 ring-primary/30'
@@ -1001,9 +1051,10 @@ onUnmounted(() => {
                   ? 'bg-primary border-primary text-primary-foreground opacity-100 shadow-sm'
                   : isSelecting
                     ? 'bg-background/85 border-border text-transparent opacity-100 hover:border-primary'
-                    : 'bg-background/80 border-border/80 text-transparent opacity-0 group-hover:opacity-100 hover:border-primary'
+                    : 'bg-background/80 border-border/80 text-transparent opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 hover:border-primary'
               "
               :title="selectedIds.has(item.id) ? '取消选中' : '选中（支持 Shift 连选）'"
+              :aria-label="selectedIds.has(item.id) ? '取消选中' : '选中图片'"
               @click.stop="toggleSelectItem(item, idx, $event.shiftKey)"
             >
               <Check class="h-3 w-3 stroke-[2.5]" />
@@ -1011,7 +1062,7 @@ onUnmounted(() => {
 
             <span
               v-if="(item.replicas?.length || 0) > 1"
-              class="absolute top-1.5 left-1.5 text-[0.625rem] font-mono px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60"
+              class="absolute top-1.5 left-1.5 text-[0.625rem] font-mono tabular-nums px-1.5 py-0.5 rounded bg-background/85 backdrop-blur text-foreground border border-border/60"
               :title="`已同步 ${item.replicas?.length} 个渠道，访问本站链接自动按优先级容灾跳转`"
             >
               {{ item.replicas?.length }} 渠道
@@ -1032,7 +1083,8 @@ onUnmounted(() => {
               <Button
                 size="sm"
                 variant="secondary"
-                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 cursor-pointer gap-1"
+                aria-label="复制直链"
+                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 active:scale-95 transition-all cursor-pointer gap-1"
                 @click="copyFormat(item, 'url')"
               >
                 <Copy class="h-3 w-3 shrink-0" />
@@ -1041,7 +1093,8 @@ onUnmounted(() => {
               <Button
                 size="sm"
                 variant="outline"
-                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 cursor-pointer"
+                aria-label="复制 Markdown"
+                class="h-6 px-1.5 text-[0.6875rem] flex-1 min-w-0 active:scale-95 transition-all cursor-pointer"
                 @click="copyFormat(item, 'markdown')"
               >
                 MD
@@ -1049,7 +1102,8 @@ onUnmounted(() => {
               <Button
                 size="sm"
                 variant="ghost"
-                class="h-6 w-6 p-0 text-muted-foreground hover:text-destructive cursor-pointer shrink-0"
+                aria-label="删除图片"
+                class="h-6 w-6 p-0 text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer shrink-0"
                 title="删除"
                 @click="handleDeleteItem(item)"
               >
@@ -1066,7 +1120,34 @@ onUnmounted(() => {
     <Dialog :open="!!previewItem" @update:open="(v) => { if (!v) previewItem = null; }">
       <DialogContent class="sm:max-w-[43.75rem] overflow-hidden">
         <DialogHeader>
-          <DialogTitle class="truncate pr-6 text-sm">{{ previewItem?.filename }}</DialogTitle>
+          <DialogTitle class="flex items-center justify-between gap-2 pr-7 text-sm">
+            <span class="truncate">{{ previewItem?.filename }}</span>
+            <div v-if="items.length > 1 && previewIndex >= 0" class="flex items-center gap-1 shrink-0">
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="上一张"
+                title="上一张 (←)"
+                class="size-6 rounded-md cursor-pointer"
+                @click="stepPreview(-1)"
+              >
+                <ChevronLeft class="size-3.5" />
+              </Button>
+              <span class="text-[11px] font-mono tabular-nums text-muted-foreground px-1">
+                {{ previewIndex + 1 }} / {{ items.length }}
+              </span>
+              <Button
+                size="icon"
+                variant="ghost"
+                aria-label="下一张"
+                title="下一张 (→)"
+                class="size-6 rounded-md cursor-pointer"
+                @click="stepPreview(1)"
+              >
+                <ChevronRight class="size-3.5" />
+              </Button>
+            </div>
+          </DialogTitle>
           <DialogDescription class="sr-only">预览图片、修改分类或复制本站容灾链接</DialogDescription>
         </DialogHeader>
         <div v-if="previewItem" class="space-y-3 min-w-0">

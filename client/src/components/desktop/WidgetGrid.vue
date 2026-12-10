@@ -800,7 +800,8 @@ onUnmounted(() => {
               v-for="sz in ctxPlugin.capabilities.widget!.sizes"
               :key="sz"
               type="button"
-              class="h-6 px-2 rounded-lg text-[11px] border transition-colors cursor-pointer text-center"
+              class="h-6 px-2 rounded-lg text-[11px] border transition-all active:scale-95 cursor-pointer text-center"
+              :aria-label="`切换尺寸为 ${SIZE_LABELS[sz] || sz}`"
               :class="
                 ctxWidget.size === sz
                   ? 'bg-foreground text-background border-foreground font-semibold'
@@ -817,7 +818,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] active:scale-[0.98] transition-all cursor-pointer text-left"
           @click="handleCtxEdit"
         >
           <Pencil class="size-3.5 text-muted-foreground" />
@@ -827,7 +828,7 @@ onUnmounted(() => {
         <button
           v-if="ctxPlugin.capabilities.widget?.allowMultiple"
           type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] active:scale-[0.98] transition-all cursor-pointer text-left"
           @click="handleCtxDuplicate"
         >
           <CopyPlus class="size-3.5 text-muted-foreground" />
@@ -838,7 +839,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-destructive hover:bg-destructive/15 transition-colors cursor-pointer text-left"
+          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-destructive hover:bg-destructive/15 active:scale-[0.98] transition-all cursor-pointer text-left"
           @click="handleCtxDelete"
         >
           <Trash2 class="size-3.5 text-destructive" />
@@ -850,17 +851,29 @@ onUnmounted(() => {
 
     <!-- Utility Mini-Window Dialog when clicking a 1x1 utility icon -->
     <Dialog v-model:open="utilityModalOpen">
-      <DialogContent class="sm:max-w-sm">
+      <DialogContent class="zen-os-surface sm:max-w-sm rounded-2xl border shadow-2xl">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
             <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs" />
             <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
           </DialogTitle>
-          <DialogDescription class="text-xs">
-            右键图标或拖动右下角可将其展开为桌面常驻卡片
+          <DialogDescription class="text-xs flex items-center justify-between gap-2">
+            <span>右键图标可随时切换尺寸</span>
+            <button
+              v-if="activeUtilityWidget && activeUtilityPlugin?.capabilities.widget?.sizes.includes('2x2')"
+              type="button"
+              class="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
+              @click="
+                pluginStore.resizeWidget(activeUtilityWidget.id, '2x2');
+                utilityModalOpen = false;
+                toast.success('已展开为桌面 2×2 常驻卡片');
+              "
+            >
+              展开到桌面
+            </button>
           </DialogDescription>
         </DialogHeader>
-        <div v-if="activeUtilityWidget" class="h-72 pt-1">
+        <div v-if="activeUtilityWidget" class="h-72 pt-1 tabular-nums">
           <Suspense>
             <component
               :is="resolveWidgetComponent(activeUtilityWidget.pluginId)"

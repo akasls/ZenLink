@@ -642,7 +642,7 @@ onMounted(() => {
             <span class="text-sm font-semibold text-foreground truncate">
               片段回收站（保留 {{ trashRetentionDays }} 天）
             </span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ trashItems.length }}</Badge>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ trashItems.length }}</Badge>
           </div>
           <Button
             v-if="trashItems.length > 0"
@@ -666,7 +666,7 @@ onMounted(() => {
           <div
             v-for="item in trashItems"
             :key="item.id"
-            class="rounded-xl border border-border/80 bg-card p-3 flex items-start justify-between gap-3"
+            class="rounded-xl border border-border/80 bg-card hover:border-border transition-colors p-3 flex items-start justify-between gap-3"
           >
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex items-center gap-1.5 flex-wrap">
@@ -705,18 +705,40 @@ onMounted(() => {
 
       <div
         v-else-if="filteredSnippets.length === 0"
-        class="py-24 flex flex-col items-center justify-center text-center space-y-2 text-muted-foreground"
+        class="py-24 flex flex-col items-center justify-center text-center space-y-2.5 text-muted-foreground"
       >
         <Terminal class="size-9 stroke-[1.5] text-muted-foreground/40" />
-        <p class="text-xs font-medium text-foreground/80 m-0">暂无片段</p>
-        <p class="text-[0.6875rem] text-muted-foreground m-0">点击侧边栏「+」新建脚本或代码片段</p>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-foreground/80 m-0">
+            {{ searchQuery.trim() ? '未找到匹配片段' : '暂无片段' }}
+          </p>
+          <p class="text-[0.6875rem] text-muted-foreground m-0">点击侧边栏「+」新建脚本或代码片段</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="searchQuery.trim()"
+            size="sm"
+            variant="outline"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            清空搜索
+          </Button>
+          <Button
+            size="sm"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="openCreate"
+          >
+            新建片段
+          </Button>
+        </div>
       </div>
 
       <div v-else class="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(21rem,1fr))] gap-3 sm:gap-3.5">
         <article
           v-for="item in filteredSnippets"
           :key="item.id"
-          class="group rounded-xl border border-border/60 bg-card hover:border-border hover:shadow-sm transition-[border-color,box-shadow] duration-150 p-3.5 flex flex-col gap-2.5 cursor-pointer min-w-0"
+          class="group rounded-xl border border-border/60 bg-card hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 p-3.5 flex flex-col gap-2.5 cursor-pointer min-w-0"
           @click="openDetail(item)"
         >
           <!-- 标题与快捷图标操作 -->
@@ -726,13 +748,14 @@ onMounted(() => {
               <h3 class="text-[0.8125rem] font-semibold text-foreground truncate m-0">{{ item.title }}</h3>
             </div>
             <div
-              class="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+              class="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
               @click.stop
             >
               <Button
                 size="icon"
                 variant="ghost"
-                class="size-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                aria-label="复制片段"
+                class="size-7 rounded-md text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                 title="复制"
                 @click="quickCopySnippet(item)"
               >
@@ -742,7 +765,8 @@ onMounted(() => {
               <Button
                 size="icon"
                 variant="ghost"
-                class="size-7 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                aria-label="编辑片段"
+                class="size-7 rounded-md text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
                 title="编辑"
                 @click="openEdit(item)"
               >
@@ -751,7 +775,8 @@ onMounted(() => {
               <Button
                 size="icon"
                 variant="ghost"
-                class="size-7 rounded-md text-muted-foreground hover:text-destructive cursor-pointer"
+                aria-label="移入回收站"
+                class="size-7 rounded-md text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
                 title="移入回收站"
                 @click="handleDelete(item)"
               >
@@ -793,10 +818,12 @@ onMounted(() => {
             <span class="truncate">{{ activeSnippet.title }}</span>
           </DialogTitle>
           <DialogDescription class="sr-only">查看片段内容与参数填充</DialogDescription>
-          <div class="flex items-center gap-2 flex-wrap text-[0.6875rem] text-muted-foreground pt-0.5">
+          <div class="flex items-center gap-2 flex-wrap text-[0.6875rem] text-muted-foreground pt-0.5 tabular-nums">
             <span>{{ getCategoryLabel(activeSnippet.category) }}</span>
             <span>·</span>
             <span class="font-mono">{{ activeSnippet.language }}</span>
+            <span>·</span>
+            <span>{{ (activeSnippet.content || '').split(/\r?\n/).length }} 行</span>
             <template v-if="activeSnippet.os_filter">
               <span>·</span>
               <span>{{ activeSnippet.os_filter }}</span>
