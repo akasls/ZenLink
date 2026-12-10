@@ -8,6 +8,8 @@ import {
   Pencil,
   ExternalLink,
   CopyPlus,
+  SlidersHorizontal,
+  Minus,
 } from 'lucide-vue-next';
 import {
   Dialog,
@@ -56,6 +58,8 @@ const SIZE_LABELS: Record<WidgetSize, string> = {
   '1x1': '纯图标 1×1',
   '2x1': '小条 2×1',
   '4x1': '横条 4×1',
+  '6x1': '宽条 6×1',
+  '8x1': '长条 8×1',
   '2x2': '卡片 2×2',
   '4x2': '宽屏 4×2',
   full: '通栏居中',
@@ -65,6 +69,8 @@ const SIZE_SHORT: Record<WidgetSize, string> = {
   '1x1': '1×1',
   '2x1': '2×1',
   '4x1': '4×1',
+  '6x1': '6×1',
+  '8x1': '8×1',
   '2x2': '2×2',
   '4x2': '4×2',
   full: '通栏',
@@ -74,9 +80,11 @@ const SIZE_DIMS: Record<WidgetSize, { cols: number; rows: number }> = {
   '1x1': { cols: 1, rows: 1 },
   '2x1': { cols: 2, rows: 1 },
   '4x1': { cols: 4, rows: 1 },
+  '6x1': { cols: 6, rows: 1 },
+  '8x1': { cols: 8, rows: 1 },
   '2x2': { cols: 2, rows: 2 },
   '4x2': { cols: 4, rows: 2 },
-  full: { cols: 10, rows: 1 },
+  full: { cols: 12, rows: 1 },
 };
 
 // Live calendar day for authentic iOS 1x1 Calendar icon (auto-refreshes across midnight)
@@ -135,6 +143,10 @@ function getSizeClasses(size: WidgetSize): string {
       return 'col-span-2 row-span-1';
     case '4x1':
       return 'col-span-4 row-span-1';
+    case '6x1':
+      return 'col-span-4 sm:col-span-6 row-span-1';
+    case '8x1':
+      return 'col-span-4 sm:col-span-6 md:col-span-4 lg:col-span-8 row-span-1';
     case '4x2':
       return 'col-span-4 row-span-2';
     case 'full':
@@ -167,7 +179,7 @@ let isDragging = false;
 let suppressNextClick = false;
 
 function handlePureIconClick(w: DesktopWidgetInstance) {
-  if (isDragging || suppressNextClick) {
+  if (pluginStore.editMode || isDragging || suppressNextClick) {
     suppressNextClick = false;
     return;
   }
@@ -228,6 +240,7 @@ function pickClosestSize(targetCols: number, targetRows: number, allowed: Widget
 }
 
 function startCornerResize(e: PointerEvent, w: DesktopWidgetInstance) {
+  if (!pluginStore.editMode) return;
   const plugin = getPlugin(w.pluginId);
   const allowed = plugin?.capabilities.widget?.sizes || [];
   if (allowed.length <= 1) return;
@@ -447,6 +460,7 @@ async function initSortable() {
   if (!gridRef.value) return;
   sortable = SortableLib.create(gridRef.value, {
     animation: 180,
+    disabled: !pluginStore.editMode,
     draggable: '.widget-card-item',
     filter: 'input, textarea, select, [data-no-drag]',
     preventOnFilter: false,
@@ -478,6 +492,13 @@ onMounted(() => {
 });
 
 watch(
+  () => pluginStore.editMode,
+  (editing) => {
+    sortable?.option('disabled', !editing);
+  }
+);
+
+watch(
   () => pluginStore.activeWidgets.length,
   () => {
     nextTick(() => {
@@ -499,16 +520,17 @@ onUnmounted(() => {
   <section v-if="pluginStore.activeWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-2 sm:gap-3 auto-rows-[4.75rem] sm:auto-rows-[5.25rem] grid-flow-dense"
+      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-2.5 sm:gap-3.5 auto-rows-[4.75rem] sm:auto-rows-[5.25rem] grid-flow-dense"
     >
       <template v-for="w in pluginStore.activeWidgets" :key="w.id">
-        <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框默认态，同样支持右键改样式与可视化拖拽缩放） -->
+        <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框通栏态） -->
         <div
           v-if="w.size === 'full'"
-          class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-opacity"
+          class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-all rounded-2xl"
           :class="[
             w.pluginId === 'desktop-clock' ? 'min-h-[5.75rem]' : 'min-h-[3.5rem]',
             resizingId === w.id ? 'opacity-45' : '',
+            pluginStore.editMode ? 'ring-2 ring-primary/60 cursor-grab active:cursor-grabbing bg-black/5 dark:bg-white/5 px-2' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"
@@ -516,7 +538,17 @@ onUnmounted(() => {
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
-          <div class="w-full">
+          <button
+            v-if="pluginStore.editMode"
+            type="button"
+            data-no-drag
+            class="absolute -top-1.5 -left-1.5 z-30 size-5 rounded-full bg-zinc-900/85 text-white border border-white/25 flex items-center justify-center shadow-md hover:bg-destructive transition-colors cursor-pointer"
+            title="从桌面移除"
+            @click.stop="pluginStore.removeWidget(w.id)"
+          >
+            <Minus class="size-3 stroke-[2.6]" />
+          </button>
+          <div class="w-full" :class="pluginStore.editMode ? 'pointer-events-none' : ''">
             <Suspense>
               <component
                 :is="resolveWidgetComponent(w.pluginId)"
@@ -537,19 +569,43 @@ onUnmounted(() => {
               </template>
             </Suspense>
           </div>
+          <!-- 编辑模式下通栏右下角拖拽缩放手柄 -->
+          <div
+            v-if="pluginStore.editMode && (getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
+            data-no-drag
+            class="absolute bottom-0.5 right-0.5 z-30 size-6 cursor-nwse-resize flex items-end justify-end p-1"
+            title="拖拽右下角调整组件大小"
+            @mousedown.stop
+            @pointerdown.stop="startCornerResize($event, w)"
+          >
+            <span class="block size-2.5 rounded-br-[4px] border-r-2 border-b-2 border-primary" />
+          </div>
         </div>
 
-        <!-- 形态 A：多彩 iOS 风格纯图标模式 (1x1，同样支持可视化右下角拖拽放大！) -->
+        <!-- 形态 A：多彩 iOS 风格纯图标模式 (1x1) -->
         <div
           v-else-if="w.size === '1x1'"
-          class="widget-card-item group relative col-span-1 row-span-1 flex flex-col items-center justify-center select-none transition-opacity"
-          :class="{ 'opacity-45': resizingId === w.id }"
+          class="widget-card-item group relative col-span-1 row-span-1 flex flex-col items-center justify-center select-none transition-all rounded-2xl"
+          :class="[
+            resizingId === w.id ? 'opacity-45' : '',
+            pluginStore.editMode ? 'ring-2 ring-primary/50 cursor-grab active:cursor-grabbing bg-white/10' : '',
+          ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"
           @touchmove.passive="onWidgetTouchMove"
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
+          <button
+            v-if="pluginStore.editMode"
+            type="button"
+            data-no-drag
+            class="absolute -top-1 -left-1 z-30 size-5 rounded-full bg-zinc-900/85 text-white border border-white/25 flex items-center justify-center shadow-md hover:bg-destructive transition-colors cursor-pointer"
+            title="从桌面移除"
+            @click.stop="pluginStore.removeWidget(w.id)"
+          >
+            <Minus class="size-3 stroke-[2.6]" />
+          </button>
           <button
             type="button"
             class="flex flex-col items-center justify-center gap-1.5 w-full cursor-pointer bg-transparent border-0 p-0 outline-none"
@@ -603,35 +659,33 @@ onUnmounted(() => {
             </span>
           </button>
 
-          <!-- 1x1 右下角可视化拖拽缩放手柄（彻底与 SortableJS 隔离，悬停显现精巧圆弧） -->
+          <!-- 仅在编辑模式下显示 1x1 右下角可视化拖拽缩放手柄 -->
           <div
-            v-if="(getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
+            v-if="pluginStore.editMode && (getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
             data-no-drag
-            class="absolute bottom-0 right-0 z-20 size-5 cursor-nwse-resize flex items-end justify-end p-1 opacity-0 group-hover:opacity-75 hover:!opacity-100 transition-opacity"
+            class="absolute bottom-0 right-0 z-30 size-6 cursor-nwse-resize flex items-end justify-end p-1"
             title="拖动右下角可视化放大为组件卡片"
             @mousedown.stop
             @pointerdown.stop="startCornerResize($event, w)"
           >
-            <span
-              class="block size-2 rounded-br-[4px] border-r-2 border-b-2"
-              :class="isLight ? 'border-zinc-700/70' : 'border-white/75'"
-            />
+            <span class="block size-2.5 rounded-br-[4px] border-r-2 border-b-2 border-primary" />
           </div>
         </div>
 
         <!-- 形态 B：全量 iOS 实体卡片（每个组件自带不透明质感皮肤；时钟/搜索无边框时纯净悬浮） -->
         <div
           v-else
-          class="widget-card-item group relative rounded-[22px] transition-[transform,box-shadow,border-color,background-color,opacity] duration-200 flex flex-col overflow-hidden"
+          class="widget-card-item group relative rounded-[22px] transition-[transform,box-shadow,border-color,background-color,opacity] duration-200 flex flex-col"
           :class="[
             getSizeClasses(w.size),
             isBorderlessWidget(w)
-              ? 'bg-transparent border-0 p-1'
+              ? 'bg-transparent border-0 p-1 flex items-center justify-center'
               : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
-                ? 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border shadow-[0_10px_28px_rgba(0,0,0,0.16)]'
-                : 'p-0 border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.20)]',
+                ? 'zen-os-glass p-3 sm:p-3.5 backdrop-blur-xl border shadow-[0_10px_28px_rgba(0,0,0,0.16)] overflow-hidden'
+                : 'p-0 border border-black/[0.06] dark:border-white/[0.1] shadow-[0_12px_32px_rgba(0,0,0,0.20)] overflow-hidden',
             useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
+            pluginStore.editMode ? 'ring-2 ring-primary/65 cursor-grab active:cursor-grabbing' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"
@@ -639,7 +693,21 @@ onUnmounted(() => {
           @touchend="onWidgetTouchEnd"
           @touchcancel="onWidgetTouchEnd"
         >
-          <div class="flex-1 min-h-0 h-full">
+          <button
+            v-if="pluginStore.editMode"
+            type="button"
+            data-no-drag
+            class="absolute top-1.5 left-1.5 z-30 size-5 rounded-full bg-zinc-900/85 text-white border border-white/25 flex items-center justify-center shadow-md hover:bg-destructive transition-colors cursor-pointer"
+            title="从桌面移除"
+            @click.stop="pluginStore.removeWidget(w.id)"
+          >
+            <Minus class="size-3 stroke-[2.6]" />
+          </button>
+
+          <div
+            class="flex-1 min-h-0 h-full w-full"
+            :class="pluginStore.editMode ? 'pointer-events-none select-none' : ''"
+          >
             <Suspense>
               <component
                 :is="resolveWidgetComponent(w.pluginId)"
@@ -661,16 +729,16 @@ onUnmounted(() => {
             </Suspense>
           </div>
 
-          <!-- 自由拖拽右下角边缘可视化缩放手柄 -->
+          <!-- 仅在编辑模式下显示右下角可视化缩放手柄 -->
           <div
-            v-if="(getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
+            v-if="pluginStore.editMode && (getPlugin(w.pluginId)?.capabilities.widget?.sizes?.length || 0) > 1"
             data-no-drag
-            class="absolute bottom-0 right-0 z-20 size-5 cursor-nwse-resize flex items-end justify-end p-1 opacity-0 group-hover:opacity-70 hover:!opacity-100 transition-opacity"
+            class="absolute bottom-0.5 right-0.5 z-30 size-6 cursor-nwse-resize flex items-end justify-end p-1"
             title="拖拽右下角可视化调整组件大小"
             @mousedown.stop
             @pointerdown.stop="startCornerResize($event, w)"
           >
-            <span class="block size-2 rounded-br-[4px] border-r-2 border-b-2 border-foreground/50" />
+            <span class="block size-2.5 rounded-br-[4px] border-r-2 border-b-2 border-primary" />
           </div>
         </div>
       </template>
@@ -752,6 +820,15 @@ onUnmounted(() => {
         </div>
 
         <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
+
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          @click="pluginStore.toggleEditMode(); closeCtxMenu()"
+        >
+          <SlidersHorizontal class="size-3.5 text-muted-foreground" />
+          <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑桌面布局' }}</span>
+        </button>
 
         <button
           type="button"

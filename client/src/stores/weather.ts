@@ -2,7 +2,7 @@ import { defineStore } from 'pinia';
 import { ref } from 'vue';
 import { settingsApi, type WeatherData } from '@/api';
 
-const CITY_STORAGE_KEY = 'zl_weather_city_v1';
+const CITY_STORAGE_KEY = 'zl_weather_manual_city_v2';
 const CACHE_STORAGE_KEY = 'zl_weather_cache_v1';
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 
@@ -168,7 +168,8 @@ export const useWeatherStore = defineStore('weather', () => {
         cachedQueryKey = '__ip__';
         cachedExpiresAt = expiresAt;
         try {
-          localStorage.setItem(CITY_STORAGE_KEY, resolvedCity);
+          // IP 自动定位不锁死为手动城市，保证下次打开仍自动跟随当前 IP 城市
+          localStorage.removeItem(CITY_STORAGE_KEY);
           localStorage.setItem(
             CACHE_STORAGE_KEY,
             JSON.stringify({ queriedCity: '__ip__', data: res.data, expiresAt })

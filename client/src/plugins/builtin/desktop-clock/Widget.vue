@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { useWallpaperStore, type ClockStyle, type ClockSize } from '@/stores/wallpaper';
 import { useClockTick } from '@/composables/useClockTick';
+import { getLunarInfo } from '@/utils/lunar';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -36,7 +37,8 @@ const showDate = computed(() =>
 const { now } = useClockTick(showSeconds);
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
-const isFullBanner = computed(() => props.size === 'full' || props.config?.borderless !== false);
+const isBorderless = computed(() => props.size === 'full' || props.config?.borderless !== false);
+const isFullBanner = computed(() => props.size === 'full');
 
 const timeText = computed(() => {
   const d = now.value;
@@ -59,7 +61,8 @@ const periodText = computed(() => {
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 const dateText = computed(() => {
   const d = now.value;
-  return `${d.getMonth() + 1}月${d.getDate()}日 · ${WEEKDAYS[d.getDay()]}`;
+  const lunar = getLunarInfo(d);
+  return `${d.getMonth() + 1}月${d.getDate()}日 · ${WEEKDAYS[d.getDay()]}${lunar.fullText ? ` · ${lunar.fullText}` : ''}`;
 });
 
 const digitClasses = computed(() => {
@@ -81,7 +84,9 @@ const digitClasses = computed(() => {
     else sizeClass = 'text-6xl sm:text-[4.5rem]';
   } else if (props.size === '4x2') {
     sizeClass = sizeMode.value === 'lg' ? 'text-6xl sm:text-7xl' : 'text-5xl sm:text-6xl';
-  } else if (props.size === '4x1' || props.size === '2x2') {
+  } else if (props.size === '4x1') {
+    sizeClass = sizeMode.value === 'sm' ? 'text-3xl' : sizeMode.value === 'lg' ? 'text-4xl sm:text-[3.1rem]' : 'text-4xl sm:text-[2.75rem]';
+  } else if (props.size === '2x2') {
     sizeClass = sizeMode.value === 'sm' ? 'text-3xl' : 'text-4xl sm:text-5xl';
   } else {
     sizeClass = 'text-3xl';
@@ -107,7 +112,7 @@ const digitClasses = computed(() => {
         class="tabular-nums leading-none transition-all duration-200"
         :class="[
           digitClasses,
-          isFullBanner
+          isBorderless
             ? isLight
               ? 'text-zinc-900'
               : 'text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.42)]'
@@ -119,7 +124,7 @@ const digitClasses = computed(() => {
       <span
         v-if="periodText"
         class="text-xs sm:text-sm font-medium tracking-wider"
-        :class="isFullBanner ? (isLight ? 'text-zinc-700' : 'text-white/80') : 'text-muted-foreground'"
+        :class="isBorderless ? (isLight ? 'text-zinc-700' : 'text-white/80') : 'text-muted-foreground'"
       >
         {{ periodText }}
       </span>
@@ -128,17 +133,17 @@ const digitClasses = computed(() => {
     <div
       v-if="showDate && styleMode === 'split'"
       class="flex flex-col text-left pl-3.5 border-l"
-      :class="isFullBanner ? (isLight ? 'border-zinc-900/20' : 'border-white/25') : 'border-foreground/15'"
+      :class="isBorderless ? (isLight ? 'border-zinc-900/20' : 'border-white/25') : 'border-foreground/15'"
     >
       <span
         class="text-xs sm:text-sm font-medium"
-        :class="isFullBanner ? (isLight ? 'text-zinc-800' : 'text-white/90') : 'text-foreground/90'"
+        :class="isBorderless ? (isLight ? 'text-zinc-800' : 'text-white/90') : 'text-foreground/90'"
       >
         {{ now.getMonth() + 1 }}月{{ now.getDate() }}日
       </span>
       <span
         class="text-[11px]"
-        :class="isFullBanner ? (isLight ? 'text-zinc-600' : 'text-white/70') : 'text-muted-foreground'"
+        :class="isBorderless ? (isLight ? 'text-zinc-600' : 'text-white/70') : 'text-muted-foreground'"
       >
         {{ WEEKDAYS[now.getDay()] }}<template v-if="wallpaperStore.cleanMode"> · 点击恢复</template>
       </span>
@@ -146,9 +151,9 @@ const digitClasses = computed(() => {
 
     <div
       v-else-if="showDate"
-      class="mt-1.5 text-xs sm:text-[0.84rem] tracking-[0.04em] font-normal"
+      class="mt-1 text-xs sm:text-[0.82rem] tracking-[0.03em] font-normal truncate max-w-full"
       :class="
-        isFullBanner
+        isBorderless
           ? isLight
             ? 'text-zinc-700/85'
             : 'text-white/80 drop-shadow-[0_2px_10px_rgba(0,0,0,0.4)]'

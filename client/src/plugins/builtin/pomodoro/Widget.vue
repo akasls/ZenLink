@@ -7,6 +7,7 @@ import type { WidgetSize } from '../../types';
 const props = defineProps<{
   size: WidgetSize;
   config: Record<string, any>;
+  inModal?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -134,7 +135,14 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col justify-between bg-white text-zinc-900 px-3.5 py-2.5 select-none">
+  <div
+    class="h-full flex flex-col justify-between select-none"
+    :class="
+      inModal
+        ? 'bg-transparent text-foreground px-1 py-1'
+        : 'bg-white text-zinc-900 px-3.5 py-2.5'
+    "
+  >
     <div class="flex items-center justify-between gap-1">
       <div class="flex items-center gap-0.5 min-w-0">
         <button
@@ -149,7 +157,9 @@ onUnmounted(() => {
           :class="
             mode === item.id
               ? 'bg-rose-500 text-white shadow-xs'
-              : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
+              : inModal
+                ? 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08]'
+                : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'
           "
           @click="switchMode(item.id as Mode)"
         >
@@ -163,7 +173,9 @@ onUnmounted(() => {
           :class="
             running
               ? 'bg-rose-500 text-white shadow-xs hover:bg-rose-600'
-              : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800'
+              : inModal
+                ? 'bg-foreground/[0.08] hover:bg-foreground/[0.15] text-foreground'
+                : 'bg-zinc-100 hover:bg-zinc-200 text-zinc-800'
           "
           :title="running ? '暂停' : '开始'"
           @click="toggleTimer"
@@ -173,7 +185,12 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-6 rounded-full hover:bg-zinc-100 text-zinc-400 hover:text-zinc-800 flex items-center justify-center transition-colors cursor-pointer"
+          class="size-6 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+          :class="
+            inModal
+              ? 'hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground'
+              : 'hover:bg-zinc-100 text-zinc-400 hover:text-zinc-800'
+          "
           title="重置"
           @click="resetTimer"
         >
@@ -190,33 +207,42 @@ onUnmounted(() => {
           type="number"
           min="1"
           max="180"
-          class="w-16 px-1.5 py-0.5 rounded-lg bg-zinc-100 border border-rose-400 text-zinc-900 font-bold tabular-nums outline-none"
-          :class="props.size === '2x2' ? 'text-2xl' : 'text-lg'"
+          class="w-16 px-1.5 py-0.5 rounded-lg border border-rose-400 font-bold tabular-nums outline-none"
+          :class="[
+            props.size === '2x2' ? 'text-2xl' : 'text-lg',
+            inModal ? 'bg-foreground/[0.08] text-foreground' : 'bg-zinc-100 text-zinc-900',
+          ]"
           @blur="commitEditTime"
           @keydown.esc.stop="editingTime = false"
         />
-        <span class="text-xs font-medium text-zinc-500">分钟</span>
+        <span class="text-xs font-medium" :class="inModal ? 'text-muted-foreground' : 'text-zinc-500'">分钟</span>
       </form>
       <button
         v-else
         type="button"
-        class="font-bold tracking-tight tabular-nums text-zinc-900 hover:text-rose-600 leading-none bg-transparent border-0 p-0 cursor-pointer transition-colors"
-        :class="props.size === '2x2' ? 'text-4xl' : 'text-[1.5rem]'"
+        class="font-bold tracking-tight tabular-nums hover:text-rose-500 leading-none bg-transparent border-0 p-0 cursor-pointer transition-colors"
+        :class="[
+          props.size === '2x2' ? 'text-4xl' : 'text-[1.5rem]',
+          inModal ? 'text-foreground' : 'text-zinc-900',
+        ]"
         title="点击修改计时分钟数"
         @click="startEditTime"
       >
         {{ formatted }}
       </button>
-      <span class="inline-flex items-center gap-1 text-[10px] font-semibold" :class="running ? 'text-rose-500' : 'text-zinc-400'">
+      <span class="inline-flex items-center gap-1 text-[10px] font-semibold" :class="running ? 'text-rose-500' : (inModal ? 'text-muted-foreground' : 'text-zinc-400')">
         <span
           class="size-1.5 rounded-full"
-          :class="running ? 'bg-rose-500 animate-pulse' : 'bg-zinc-300'"
+          :class="running ? 'bg-rose-500 animate-pulse' : (inModal ? 'bg-foreground/25' : 'bg-zinc-300')"
         />
         <span>{{ running ? (mode === 'focus' ? '专注中' : '休息中') : '就绪' }}</span>
       </span>
     </div>
 
-    <div class="w-full h-1.5 rounded-full bg-zinc-100 overflow-hidden shrink-0">
+    <div
+      class="w-full h-1.5 rounded-full overflow-hidden shrink-0"
+      :class="inModal ? 'bg-foreground/[0.1]' : 'bg-zinc-100'"
+    >
       <div
         class="h-full rounded-full bg-rose-500 transition-all duration-500"
         :style="{ width: `${progress}%` }"

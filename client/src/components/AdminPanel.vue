@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import { useThemeStore } from '@/stores/theme';
 import {
   useSiteStore,
   DEFAULT_SEARCH_ENGINES,
@@ -66,14 +65,6 @@ import {
   Sparkles,
   Unlock,
   AlertTriangle,
-  Compass,
-  Bot,
-  SquarePen,
-  Terminal,
-  Image as ImageIcon,
-  HardDrive,
-  CheckSquare,
-  Clipboard,
   Recycle,
   ArrowUp,
   ArrowDown,
@@ -107,7 +98,6 @@ function loadSortable(): Promise<typeof Sortable> {
 }
 
 const authStore = useAuthStore();
-const themeStore = useThemeStore();
 const siteStore = useSiteStore();
 type AdminTabKey = 'bookmarks' | 'notes' | 'imgbed' | 'drive' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
 
@@ -1176,21 +1166,8 @@ async function registerPasskey() {
 // ==========================================
 const logoUploadInputRef = ref<HTMLInputElement | null>(null);
 const uploadingLogo = ref(false);
-const searchBgUploadInputRef = ref<HTMLInputElement | null>(null);
-const uploadingSearchBg = ref(false);
 const moduleOrderListRef = ref<HTMLElement | null>(null);
 let moduleOrderSortable: Sortable | null = null;
-
-const sidebarModuleMeta: Record<SidebarModuleKey, { label: string; icon: any; fixed?: boolean }> = {
-  home: { label: '网址导航', icon: Compass, fixed: true },
-  ai: { label: 'AI 对话', icon: Bot },
-  notes: { label: '我的笔记', icon: SquarePen },
-  snippets: { label: '代码片段库', icon: Terminal },
-  imgbed: { label: '我的图床', icon: ImageIcon },
-  openlist: { label: '我的网盘', icon: HardDrive },
-  reminders: { label: '待办提醒', icon: CheckSquare },
-  clipboard: { label: '闪传', icon: Clipboard },
-};
 
 const SEARCH_ENGINE_PRESETS: SearchEngineItem[] = [
   { id: 'baidu', name: '百度', url: 'https://www.baidu.com/s?wd=' },
@@ -1267,31 +1244,6 @@ function removeSearchEngine(idx: number) {
 function resetSearchEngines() {
   siteForm.value.searchEngines = DEFAULT_SEARCH_ENGINES.map((e) => ({ ...e }));
   siteForm.value.defaultEngine = DEFAULT_SEARCH_ENGINES[0].id;
-}
-
-function getModuleEnabled(key: SidebarModuleKey): boolean {
-  switch (key) {
-    case 'home': return true;
-    case 'ai': return siteForm.value.enableAi;
-    case 'notes': return siteForm.value.enableNotes;
-    case 'snippets': return siteForm.value.enableSnippets;
-    case 'imgbed': return siteForm.value.enableImgbed;
-    case 'openlist': return siteForm.value.enableOpenlist;
-    case 'reminders': return siteForm.value.enableReminders;
-    case 'clipboard': return siteForm.value.enableClipboard;
-  }
-}
-
-function setModuleEnabled(key: SidebarModuleKey, val: boolean) {
-  switch (key) {
-    case 'ai': siteForm.value.enableAi = val; break;
-    case 'notes': siteForm.value.enableNotes = val; break;
-    case 'snippets': siteForm.value.enableSnippets = val; break;
-    case 'imgbed': siteForm.value.enableImgbed = val; break;
-    case 'openlist': siteForm.value.enableOpenlist = val; break;
-    case 'reminders': siteForm.value.enableReminders = val; break;
-    case 'clipboard': siteForm.value.enableClipboard = val; break;
-  }
 }
 
 async function initModuleOrderSortable() {
@@ -1385,32 +1337,6 @@ function clearCustomLogo() {
   siteForm.value.siteLogo = '';
   siteStore.setSiteLogo('');
   toast.success('已恢复为默认图标');
-}
-
-async function handleSearchBgUpload(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (!file) return;
-
-  uploadingSearchBg.value = true;
-  try {
-    const { data } = await noteApi.uploadAttachment(file);
-    const url = data.file?.url || ('/api/notes/raw/' + data.file?.path);
-    siteForm.value.searchBgImage = url;
-    siteForm.value.searchBgMode = 'custom_image';
-    toast.success('搜索区背景图上传成功，点击下方「保存站点设置」持久生效');
-  } catch {
-    toast.error('背景图上传失败');
-  } finally {
-    uploadingSearchBg.value = false;
-    target.value = '';
-  }
-}
-
-function clearCustomSearchBg() {
-  siteForm.value.searchBgImage = '';
-  siteForm.value.searchBgMode = 'dynamic';
-  toast.success('已切换回动态粒子背景');
 }
 
 async function saveSiteSettings() {
@@ -2552,18 +2478,7 @@ onMounted(() => {
           <div class="space-y-4">
             <h3 class="text-xs font-semibold text-foreground m-0">站点信息与外观</h3>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div class="space-y-1.5">
-                <label class="block text-xs font-medium text-foreground">外观主题</label>
-                <Tabs :model-value="themeStore.mode" @update:model-value="(val) => themeStore.setMode(val as any)">
-                  <TabsList class="h-8 w-full grid grid-cols-3">
-                    <TabsTrigger value="system" class="text-xs px-1.5 cursor-pointer">跟随系统</TabsTrigger>
-                    <TabsTrigger value="light" class="text-xs px-1.5 cursor-pointer">浅色</TabsTrigger>
-                    <TabsTrigger value="dark" class="text-xs px-1.5 cursor-pointer">深色</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
-
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div class="space-y-1.5">
                 <label class="block text-xs font-medium text-foreground">站点名称</label>
                 <Input v-model="siteForm.siteName" placeholder="ZenLink" class="text-xs h-8 bg-background" />
@@ -2634,56 +2549,6 @@ onMounted(() => {
                 <RotateCcw class="size-3" />
                 <span>恢复默认引擎</span>
               </Button>
-            </div>
-
-            <!-- 顶部搜索区背景 -->
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-              <div class="space-y-1.5">
-                <label class="block text-xs font-medium text-foreground">顶部搜索区背景</label>
-                <Tabs :model-value="siteForm.searchBgMode" @update:model-value="(val) => siteForm.searchBgMode = val === 'custom_image' ? 'custom_image' : 'dynamic'">
-                  <TabsList class="h-8 w-full grid grid-cols-2">
-                    <TabsTrigger value="dynamic" class="text-xs px-1.5 cursor-pointer">动态粒子</TabsTrigger>
-                    <TabsTrigger value="custom_image" class="text-xs px-1.5 cursor-pointer">自定义背景图</TabsTrigger>
-                  </TabsList>
-                </Tabs>
-              </div>
-
-              <div v-if="siteForm.searchBgMode === 'custom_image'" class="space-y-1.5">
-                <label class="block text-xs font-medium text-foreground">自定义背景图</label>
-                <div class="flex items-center gap-2">
-                  <div class="w-12 h-8 rounded-md bg-[#1B1D1F] border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
-                    <img v-if="siteForm.searchBgImage" :src="siteForm.searchBgImage" alt="搜索背景预览" class="w-full h-full object-cover" />
-                    <ImageIcon v-else class="h-3.5 w-3.5 text-muted-foreground/60" />
-                    <Button
-                      v-if="siteForm.searchBgImage"
-                      variant="ghost"
-                      size="icon"
-                      class="absolute inset-0 w-full h-full bg-black/60 text-white rounded-none hover:bg-black/80 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                      title="清除"
-                      @click="clearCustomSearchBg"
-                    >
-                      <Trash2 class="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  <Input
-                    v-model="siteForm.searchBgImage"
-                    placeholder="输入横向壁纸 URL 或上传..."
-                    class="flex-1 text-xs h-8 bg-background"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
-                    :disabled="uploadingSearchBg"
-                    @click="searchBgUploadInputRef?.click()"
-                  >
-                    <Loader2 v-if="uploadingSearchBg" class="h-3 w-3 animate-spin text-primary" />
-                    <Upload v-else class="h-3 w-3 text-muted-foreground" />
-                    <span>{{ uploadingSearchBg ? '上传中...' : '上传' }}</span>
-                  </Button>
-                  <input ref="searchBgUploadInputRef" type="file" accept="image/*" hidden @change="handleSearchBgUpload" />
-                </div>
-              </div>
             </div>
 
             <!-- 搜索引擎列表 -->
@@ -2807,33 +2672,6 @@ onMounted(() => {
                   </TabsTrigger>
                 </TabsList>
               </Tabs>
-            </div>
-
-            <!-- 功能模块显隐开关与拖拽排序 -->
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <label class="block text-xs font-medium text-foreground">侧边栏模块开关与排序</label>
-                <span class="text-[0.6875rem] text-muted-foreground">拖拽左侧手柄排序</span>
-              </div>
-              <div ref="moduleOrderListRef" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
-                <div
-                  v-for="modKey in siteForm.sidebarModuleOrder"
-                  :key="modKey"
-                  class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-border/70 bg-background text-xs select-none"
-                >
-                  <div class="flex items-center gap-1.5 min-w-0">
-                    <GripVertical class="module-drag-handle size-3.5 text-muted-foreground/60 hover:text-foreground cursor-grab shrink-0" />
-                    <component :is="sidebarModuleMeta[modKey].icon" class="size-3.5 text-muted-foreground shrink-0" />
-                    <span class="truncate text-foreground">{{ sidebarModuleMeta[modKey].label }}</span>
-                  </div>
-                  <span v-if="sidebarModuleMeta[modKey].fixed" class="text-[0.625rem] text-muted-foreground shrink-0">常驻</span>
-                  <Switch
-                    v-else
-                    :checked="getModuleEnabled(modKey)"
-                    @update:checked="setModuleEnabled(modKey, $event)"
-                  />
-                </div>
-              </div>
             </div>
 
             <!-- 回收站保留天数 -->

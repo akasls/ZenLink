@@ -15,7 +15,7 @@ export default definePlugin({
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['2x1', '4x1', '2x2', '4x2', 'full'],
-      defaultSize: 'full',
+      defaultSize: '4x1',
       allowMultiple: false,
       defaultConfig: {
         clockStyle: 'classic',

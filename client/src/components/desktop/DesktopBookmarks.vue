@@ -49,6 +49,14 @@ function isSafeProtocol(url: string): boolean {
   return /^https?:\/\//i.test((url || '').trim());
 }
 
+function formatHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return url;
+  }
+}
+
 // Drag-and-drop sorting
 const gridRef = ref<HTMLElement | null>(null);
 let sortable: Sortable | null = null;
@@ -186,8 +194,12 @@ onUnmounted(() => {
       @touchcancel="clearBmLongPress"
     >
       <div
-        class="zen-os-glass size-[3.25rem] sm:size-[3.75rem] rounded-[16px] flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95"
-        :class="useDarkGlass ? 'dark' : ''"
+        class="size-[3.25rem] sm:size-[3.75rem] rounded-[16px] flex items-center justify-center overflow-hidden transition-all duration-200 ease-out group-hover:-translate-y-1 group-active:scale-95 shadow-md border"
+        :class="
+          useDarkGlass
+            ? 'bg-zinc-900/90 border-white/[0.12]'
+            : 'bg-white/95 border-black/[0.06]'
+        "
       >
         <img
           v-if="!failedIcons[bm.id]"
@@ -263,10 +275,12 @@ onUnmounted(() => {
     <div
       v-for="bm in bookmarks"
       :key="bm.id"
-      class="bm-draggable-item zen-os-glass group flex items-center gap-2.5 rounded-xl backdrop-blur-xl border hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 cursor-pointer select-none overflow-hidden"
+      class="bm-draggable-item group flex items-center gap-3 rounded-2xl border hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 cursor-pointer select-none overflow-hidden shadow-xs hover:shadow-md"
       :class="[
-        style === 'list' ? 'px-3 py-2' : style === 'compact' ? 'px-2.5 py-2' : 'px-3.5 py-2.5',
-        useDarkGlass ? 'dark text-foreground' : 'text-foreground',
+        style === 'list' ? 'px-3.5 py-2.5' : style === 'compact' ? 'px-3 py-2' : 'px-3.5 py-3',
+        useDarkGlass
+          ? 'bg-zinc-900/88 hover:bg-zinc-900/95 border-white/[0.1] text-zinc-100'
+          : 'bg-white/92 hover:bg-white border-black/[0.06] text-zinc-900',
       ]"
       :title="bm.description ? `${bm.title} — ${bm.description}` : bm.title"
       @click="openUrl(bm, true)"
@@ -277,14 +291,17 @@ onUnmounted(() => {
       @touchcancel="clearBmLongPress"
     >
       <div
-        class="rounded-lg bg-foreground/[0.06] flex items-center justify-center overflow-hidden shrink-0"
-        :class="style === 'cards' ? 'size-8' : 'size-6'"
+        class="rounded-xl flex items-center justify-center overflow-hidden shrink-0"
+        :class="[
+          style === 'cards' ? 'size-9' : 'size-7',
+          useDarkGlass ? 'bg-white/[0.08]' : 'bg-zinc-100',
+        ]"
       >
         <img
           v-if="!failedIcons[bm.id]"
           :src="getFaviconSrc(bm)"
           :alt="bm.title"
-          :class="style === 'cards' ? 'size-[1.125rem]' : 'size-3.5'"
+          :class="style === 'cards' ? 'size-5' : 'size-4'"
           class="object-contain rounded"
           loading="lazy"
           decoding="async"
@@ -292,7 +309,7 @@ onUnmounted(() => {
         />
         <div
           v-else
-          class="w-full h-full flex items-center justify-center text-white text-[10px] font-semibold uppercase"
+          class="w-full h-full flex items-center justify-center text-white text-xs font-semibold uppercase"
           :style="{ backgroundColor: getAvatarColor(bm.title || bm.url) }"
         >
           {{ getAvatarChar(bm.title, bm.url) }}
@@ -300,9 +317,13 @@ onUnmounted(() => {
       </div>
 
       <div class="flex-1 min-w-0">
-        <div class="text-xs font-semibold text-foreground/90 truncate">{{ bm.title }}</div>
-        <div v-if="style !== 'compact'" class="text-[11px] text-muted-foreground truncate mt-0.5">
-          {{ bm.description || bm.url }}
+        <div class="text-[13px] font-semibold truncate leading-snug">{{ bm.title }}</div>
+        <div
+          v-if="style !== 'compact'"
+          class="text-[11px] truncate mt-0.5 leading-snug"
+          :class="useDarkGlass ? 'text-zinc-400' : 'text-zinc-500'"
+        >
+          {{ bm.description || formatHost(bm.url) }}
         </div>
       </div>
     </div>

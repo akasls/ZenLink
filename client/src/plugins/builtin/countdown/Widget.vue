@@ -57,13 +57,14 @@ function openItem(id?: string) {
     <div v-else class="w-full text-center text-xs text-white/70">点击添加倒数日</div>
   </div>
 
-  <!-- 2x2 / 4x2 深邃星夜 iOS 纪念日卡片 -->
+  <!-- 2x2 / 4x2 深邃星夜 iOS 纪念日卡片（点击任意区域即可打开倒数日插件） -->
   <div
     v-else
-    class="h-full px-3.5 py-3 text-white flex flex-col justify-between select-none relative overflow-hidden"
+    class="h-full px-3.5 py-3 text-white flex flex-col justify-between select-none relative overflow-hidden cursor-pointer"
     :style="{ background: heroCover }"
+    @click="openItem()"
   >
-    <div v-if="items.length === 0" class="h-full flex items-center justify-center text-xs text-white/70 cursor-pointer" @click="openItem()">
+    <div v-if="items.length === 0" class="h-full flex items-center justify-center text-xs text-white/70">
       点击添加第一个倒数日
     </div>
 
@@ -73,7 +74,7 @@ function openItem(id?: string) {
         :key="row.ev.id"
         type="button"
         class="w-full flex items-baseline justify-between gap-2 px-1.5 py-1 rounded-xl hover:bg-white/10 transition-colors cursor-pointer text-left"
-        @click="openItem(row.ev.id)"
+        @click.stop="openItem(row.ev.id)"
       >
         <div class="min-w-0 flex-1">
           <div class="text-xs font-medium text-white/90 truncate">{{ row.ev.title }}</div>

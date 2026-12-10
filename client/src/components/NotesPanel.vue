@@ -2108,7 +2108,7 @@ watch(
 
 <template>
   <div
-    class="flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
+    class="relative flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
     :class="selectedNote ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
       <!-- 1. 顶部控制栏（仅在阅读/编辑具体笔记时显示，列表态零顶栏） -->
@@ -3299,10 +3299,11 @@ watch(
       </DialogContent>
     </Dialog>
 
-    <!-- 30 天笔记回收站与历史版本快照弹窗（按需异步子组件） -->
+    <!-- 30 天笔记回收站（内嵌内容区展示，避免在插件弹窗内二次弹窗） -->
     <NotesTrashDialog
       v-if="showNoteTrashDialog"
       v-model:open="showNoteTrashDialog"
+      inline
       @restored="handleNoteTrashRestored"
     />
 

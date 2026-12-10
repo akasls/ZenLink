@@ -18,6 +18,7 @@ import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import DateTimePicker from '@/components/DateTimePicker.vue';
+import { getLunarInfo } from '@/utils/lunar';
 import {
   Select,
   SelectContent,
@@ -239,21 +240,24 @@ const remindersByDay = computed(() => {
 
 const calYear = computed(() => calCursor.value.getFullYear());
 const calMonth = computed(() => calCursor.value.getMonth() + 1);
+const todayLunarInfo = computed(() => getLunarInfo(new Date()));
 
 const calCells = computed(() => {
   const y = calCursor.value.getFullYear();
   const m = calCursor.value.getMonth();
   const firstDow = new Date(y, m, 1).getDay();
   const daysCount = new Date(y, m + 1, 0).getDate();
-  const cells: Array<{ key: string; day: number | null; isToday: boolean; isSelected: boolean; count: number }> = [];
+  const cells: Array<{ key: string; day: number | null; lunar: string; isToday: boolean; isSelected: boolean; count: number }> = [];
   for (let i = 0; i < firstDow; i++) {
-    cells.push({ key: `pad-${i}`, day: null, isToday: false, isSelected: false, count: 0 });
+    cells.push({ key: `pad-${i}`, day: null, lunar: '', isToday: false, isSelected: false, count: 0 });
   }
   for (let d = 1; d <= daysCount; d++) {
     const k = toYmdKey(y, m, d);
+    const lInfo = getLunarInfo(new Date(y, m, d));
     cells.push({
       key: k,
       day: d,
+      lunar: lInfo.shortText,
       isToday: k === todayYmdKey.value,
       isSelected: selectedCalDateKey.value === k,
       count: remindersByDay.value.get(k)?.length || 0,
@@ -686,9 +690,12 @@ onMounted(loadReminders);
         class="rounded-2xl border border-border/70 bg-card p-4 shadow-xs space-y-3 select-none"
       >
         <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             <span class="text-sm font-bold tracking-tight tabular-nums text-foreground">
               {{ calYear }}年{{ calMonth }}月
+            </span>
+            <span class="text-[11px] text-muted-foreground">
+              {{ todayLunarInfo.weekday }}<template v-if="todayLunarInfo.fullText"> · 农历{{ todayLunarInfo.fullText }}</template>
             </span>
             <span v-if="selectedCalDateKey" class="text-xs text-primary font-medium">
               · 已选 {{ selectedCalDateKey }}
@@ -735,7 +742,7 @@ onMounted(loadReminders);
             :key="cell.key"
             type="button"
             :disabled="!cell.day"
-            class="relative mx-auto size-8 sm:size-9 rounded-full flex flex-col items-center justify-center text-xs tabular-nums transition-all"
+            class="relative mx-auto w-10 h-11 sm:w-11 sm:h-12 rounded-xl flex flex-col items-center justify-center tabular-nums transition-all"
             :class="
               cell.isSelected && cell.day
                 ? 'bg-primary text-primary-foreground font-bold shadow-sm cursor-pointer'
@@ -747,10 +754,17 @@ onMounted(loadReminders);
             "
             @click="cell.day && toggleCalDate(cell.key)"
           >
-            <span>{{ cell.day ?? '' }}</span>
+            <span class="text-xs leading-tight">{{ cell.day ?? '' }}</span>
+            <span
+              v-if="cell.day && cell.lunar"
+              class="text-[9px] leading-tight mt-0.5 truncate max-w-full"
+              :class="cell.isSelected || cell.isToday ? 'text-white/85 font-normal' : 'text-muted-foreground/80 font-normal'"
+            >
+              {{ cell.lunar }}
+            </span>
             <span
               v-if="cell.count > 0 && cell.day"
-              class="absolute bottom-1 size-1 rounded-full"
+              class="absolute top-1 right-1 size-1.5 rounded-full"
               :class="cell.isSelected || cell.isToday ? 'bg-white' : 'bg-blue-500'"
             />
           </button>

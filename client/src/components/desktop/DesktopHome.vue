@@ -16,6 +16,9 @@ import {
   Search,
   X,
   Plus,
+  SlidersHorizontal,
+  Check,
+  Sparkles,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
 import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
@@ -24,6 +27,7 @@ import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
+import { usePluginStore } from '@/stores/plugins';
 import { useLongPress } from '@/composables/useLongPress';
 import { useContextMenu } from '@/composables/useContextMenu';
 import type { Bookmark, CategoryItem } from '@/types/bookmark';
@@ -56,6 +60,28 @@ const emit = defineEmits<{
 
 const wallpaperStore = useWallpaperStore();
 const siteStore = useSiteStore();
+const pluginStore = usePluginStore();
+
+// ===== 每日一言（右上角清爽呈现，点击可切换） =====
+const HITOKOTO_QUOTES = [
+  '山高路远，看世界，也找自己。',
+  '凡是过往，皆为序章；凡是未来，皆有可期。',
+  '保持热爱，奔赴下一场山海。',
+  '慢下来，灵魂才能跟上脚步。',
+  '星光不问赶路人，时光不负有心人。',
+  '于高山之巅，方见大河奔涌。',
+  '心有静气，自有清风徐来。',
+  '把复杂留给系统，把专注留给自己。',
+  '日拱一卒，功不唐捐。',
+  '风起于青萍之末，浪成于微澜之间。',
+  '万物皆有裂痕，那是光照进来的地方。',
+  '知行合一，方得始终。',
+];
+const quoteIndex = ref(Math.floor((Date.now() / 86_400_000) % HITOKOTO_QUOTES.length));
+const currentQuote = computed(() => HITOKOTO_QUOTES[quoteIndex.value % HITOKOTO_QUOTES.length]);
+function nextQuote() {
+  quoteIndex.value = (quoteIndex.value + 1) % HITOKOTO_QUOTES.length;
+}
 
 const activeGroupId = ref<number | 'all'>('all');
 const activeSubId = ref<number | null>(null);
@@ -291,6 +317,29 @@ const activeCategoryName = computed(() => {
   return cat ? cat.name : '书签';
 });
 
+// Page 2 按分类清晰分组，告别杂乱平铺
+const groupedPage2Sections = computed(() => {
+  if (activeGroupId.value !== 'all') return [];
+  const list = activeGroupBookmarks.value;
+  const sections: Array<{ id: number | 'uncat'; name: string; icon?: string; items: Bookmark[] }> = [];
+  const usedIds = new Set<number>();
+
+  for (const cat of props.topCategories) {
+    const subs = subCategoriesByParent.value.get(cat.id) || [];
+    const catIds = new Set<number>([cat.id, ...subs.map((s) => s.id)]);
+    const items = list.filter((b) => b.category_id != null && catIds.has(b.category_id));
+    if (items.length > 0) {
+      items.forEach((b) => usedIds.add(b.id));
+      sections.push({ id: cat.id, name: cat.name, icon: cat.icon, items });
+    }
+  }
+  const rest = list.filter((b) => !usedIds.has(b.id));
+  if (rest.length > 0) {
+    sections.push({ id: 'uncat', name: '未分类', items: rest });
+  }
+  return sections;
+});
+
 function selectGroup(groupId: number | 'all', ev?: Event) {
   activeGroupId.value = groupId;
   searchQuery.value = '';
@@ -339,6 +388,10 @@ function runDesktopAction(fn: () => void) {
 }
 
 function onDesktopPageKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && pluginStore.editMode) {
+    pluginStore.setEditMode(false);
+    return;
+  }
   if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
   if (document.querySelector('[role="dialog"]')) return;
   const active = document.activeElement as HTMLElement | null;
@@ -366,12 +419,6 @@ onUnmounted(() => {
   window.removeEventListener('resize', updateCatScrollArrows);
   window.removeEventListener('keydown', onDesktopPageKeydown);
 });
-
-const bareIconBtnClass = computed(() =>
-  isLight.value
-    ? 'text-zinc-800/80 hover:text-zinc-950 hover:bg-black/5'
-    : 'text-white/80 hover:text-white hover:bg-white/10 drop-shadow-[0_1px_6px_rgba(0,0,0,0.45)]'
-);
 </script>
 
 <template>
@@ -421,17 +468,32 @@ const bareIconBtnClass = computed(() =>
         <span class="truncate max-w-[11rem]">{{ siteStore.siteName }}</span>
       </button>
 
-      <!-- Right: Bare Minimal Icon Control ONLY (No Theme Switcher, No Outer Wrappers) -->
-      <div class="pointer-events-auto flex items-center gap-1">
+      <!-- Right: Edit Mode Done Pill + Daily Quote (Hitokoto) -->
+      <div class="pointer-events-auto flex items-center gap-2 min-w-0 max-w-[68%] sm:max-w-[55%]">
         <button
+          v-if="pluginStore.editMode"
           type="button"
-          class="size-8 rounded-full bg-transparent border-0 flex items-center justify-center transition-colors cursor-pointer"
-          :class="bareIconBtnClass"
-          :title="isLoggedIn ? '系统设置' : '管理员登录'"
-          @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
+          class="h-7 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-md inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+          @click="pluginStore.setEditMode(false)"
         >
-          <Settings v-if="isLoggedIn" class="size-[1.125rem] stroke-[1.8]" />
-          <LogIn v-else class="size-[1.125rem] stroke-[1.8]" />
+          <Check class="size-3.5" />
+          <span>完成编辑</span>
+        </button>
+
+        <button
+          v-else
+          type="button"
+          class="inline-flex items-center gap-1.5 bg-transparent border-0 px-2 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0"
+          :class="
+            isLight
+              ? 'text-zinc-800/80 hover:text-zinc-950'
+              : 'text-white/80 hover:text-white drop-shadow-[0_1px_6px_rgba(0,0,0,0.5)]'
+          "
+          title="每日一言 · 点击切换下一句"
+          @click="nextQuote"
+        >
+          <Sparkles class="size-3 shrink-0 opacity-75" />
+          <span class="truncate">{{ currentQuote }}</span>
         </button>
       </div>
     </nav>
@@ -480,7 +542,7 @@ const bareIconBtnClass = computed(() =>
           class="relative w-full h-full overflow-y-auto overscroll-contain flex flex-col"
         >
           <div
-            class="w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 flex-1 flex flex-col"
+            class="w-full max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col"
             :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-11 sm:pt-12 pb-5'"
           >
             <!-- Clean Wallpaper Mode: Only Clock -->
@@ -561,7 +623,7 @@ const bareIconBtnClass = computed(() =>
           class="relative w-full h-full overflow-hidden flex flex-col pt-12 sm:pt-14"
         >
           <!-- Page 2 Fixed Non-Overlapping Category Strip -->
-          <div class="shrink-0 w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 pt-2 pb-3 space-y-2 z-[15]">
+          <div class="shrink-0 w-full max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-3 space-y-2 z-[15]">
             <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <!-- Back to Page 1 -->
             <button
@@ -749,24 +811,92 @@ const bareIconBtnClass = computed(() =>
 
           <!-- Scrollable Bookmarks Viewport (Zero overlap with category strip) -->
           <div ref="page2Ref" class="flex-1 min-h-0 overflow-y-auto overscroll-contain">
-            <div class="w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 pt-2 pb-12 min-h-full flex flex-col">
+            <div class="w-full max-w-[92rem] mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-12 min-h-full flex flex-col">
               <!-- Bookmarks Grid -->
               <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
                 <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-700' : 'text-white/80'" />
                 <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/70'">正在加载书签...</span>
               </div>
 
-              <DesktopBookmarks
+              <!-- 全部视图：按分类结构化分区展示，清爽明了 -->
+              <div v-else-if="activeGroupId === 'all' && groupedPage2Sections.length > 0" class="space-y-6">
+                <section
+                  v-for="sec in groupedPage2Sections"
+                  :key="sec.id"
+                  class="rounded-3xl border p-4 sm:p-5 backdrop-blur-2xl space-y-3.5"
+                  :class="
+                    isLight
+                      ? 'bg-white/65 border-black/[0.06] shadow-sm'
+                      : 'bg-zinc-950/45 border-white/[0.09] shadow-lg'
+                  "
+                >
+                  <div class="flex items-center justify-between gap-2">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <span
+                        class="size-6 rounded-lg flex items-center justify-center shrink-0"
+                        :class="isLight ? 'bg-zinc-900/10 text-zinc-800' : 'bg-white/12 text-white'"
+                      >
+                        <CategorySolidIcon v-if="sec.icon" :icon="sec.icon" class="size-3.5" />
+                        <FolderOpen v-else class="size-3.5" />
+                      </span>
+                      <h3
+                        class="text-sm font-semibold tracking-tight truncate m-0"
+                        :class="isLight ? 'text-zinc-900' : 'text-white'"
+                      >
+                        {{ sec.name }}
+                      </h3>
+                      <span
+                        class="text-[11px] font-mono px-1.5 py-0.5 rounded-full"
+                        :class="isLight ? 'bg-black/[0.06] text-zinc-600' : 'bg-white/10 text-white/70'"
+                      >
+                        {{ sec.items.length }}
+                      </span>
+                    </div>
+                    <button
+                      v-if="sec.id !== 'uncat'"
+                      type="button"
+                      class="text-[11px] font-medium px-2.5 py-1 rounded-full transition-colors cursor-pointer bg-transparent border-0"
+                      :class="isLight ? 'text-zinc-600 hover:bg-black/[0.06] hover:text-zinc-900' : 'text-white/70 hover:bg-white/10 hover:text-white'"
+                      @click="selectGroup(sec.id as number)"
+                    >
+                      仅看此分类
+                    </button>
+                  </div>
+
+                  <DesktopBookmarks
+                    :bookmarks="sec.items"
+                    :is-logged-in="isLoggedIn"
+                    :show-add-tile="false"
+                    @copy="(bm) => emit('copyBookmark', bm)"
+                    @edit="(bm) => emit('editBookmark', bm)"
+                    @delete="(bm) => emit('deleteBookmark', bm)"
+                    @reorder="(items) => emit('reorderBookmarks', items)"
+                    @add-bookmark="emit('addBookmark')"
+                  />
+                </section>
+              </div>
+
+              <!-- 单分类视图 -->
+              <section
                 v-else
-                :bookmarks="activeGroupBookmarks"
-                :is-logged-in="isLoggedIn"
-                :show-add-tile="true"
-                @copy="(bm) => emit('copyBookmark', bm)"
-                @edit="(bm) => emit('editBookmark', bm)"
-                @delete="(bm) => emit('deleteBookmark', bm)"
-                @reorder="(items) => emit('reorderBookmarks', items)"
-                @add-bookmark="emit('addBookmark')"
-              />
+                class="rounded-3xl border p-4 sm:p-5 backdrop-blur-2xl"
+                :class="
+                  isLight
+                    ? 'bg-white/65 border-black/[0.06] shadow-sm'
+                    : 'bg-zinc-950/45 border-white/[0.09] shadow-lg'
+                "
+              >
+                <DesktopBookmarks
+                  :bookmarks="activeGroupBookmarks"
+                  :is-logged-in="isLoggedIn"
+                  :show-add-tile="true"
+                  @copy="(bm) => emit('copyBookmark', bm)"
+                  @edit="(bm) => emit('editBookmark', bm)"
+                  @delete="(bm) => emit('deleteBookmark', bm)"
+                  @reorder="(items) => emit('reorderBookmarks', items)"
+                  @add-bookmark="emit('addBookmark')"
+                />
+              </section>
 
               <!-- Subtle Footer -->
               <footer class="mt-auto pt-12 pb-2 text-center select-none">
@@ -795,6 +925,17 @@ const bareIconBtnClass = computed(() =>
         @click.stop
         @contextmenu.prevent
       >
+
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          @click="runDesktopAction(() => pluginStore.toggleEditMode())"
+        >
+          <SlidersHorizontal class="size-3.5 text-muted-foreground" />
+          <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑桌面布局' }}</span>
+        </button>
+
+        <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
 
         <button
           type="button"

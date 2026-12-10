@@ -14,13 +14,13 @@ export default definePlugin({
   capabilities: {
     widget: {
       component: () => import('./Widget.vue'),
-      sizes: ['2x1', '4x1', 'full'],
-      defaultSize: 'full',
+      sizes: ['4x1', '6x1', '8x1', 'full'],
+      defaultSize: '8x1',
       allowMultiple: false,
       defaultConfig: {
         searchStyle: 'pill',
-        searchWidth: 'normal',
-        borderless: false,
+        searchWidth: 'wide',
+        borderless: true,
       },
       configSchema: [
         {

@@ -1,6 +1,6 @@
 import type { Component } from 'vue';
 
-export type WidgetSize = '1x1' | '2x1' | '4x1' | '2x2' | '4x2' | 'full';
+export type WidgetSize = '1x1' | '2x1' | '4x1' | '6x1' | '8x1' | '2x2' | '4x2' | 'full';
 
 export type PluginCategory = 'workspace' | 'productivity' | 'utility' | 'media';
 

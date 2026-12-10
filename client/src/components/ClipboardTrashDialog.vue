@@ -14,10 +14,11 @@ import {
   DialogDescription,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Loader2, RotateCcw, Trash2 } from 'lucide-vue-next';
+import { ArrowLeft, Loader2, RotateCcw, Trash2 } from 'lucide-vue-next';
 
 const props = defineProps<{
   open: boolean;
+  inline?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -105,7 +106,76 @@ async function emptyTrash() {
 </script>
 
 <template>
-  <Dialog :open="open" @update:open="emit('update:open', $event)">
+  <!-- 内嵌页面模式（避免在插件弹窗内套娃弹窗） -->
+  <div v-if="inline" class="space-y-3">
+    <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+      <div class="flex items-center gap-2 min-w-0">
+        <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="emit('update:open', false)">
+          <ArrowLeft class="size-3.5" />
+          <span>返回剪贴板</span>
+        </Button>
+        <span class="text-sm font-semibold text-foreground truncate">
+          闪传回收站（保留 {{ trashRetentionDays }} 天）
+        </span>
+      </div>
+      <Button
+        v-if="trashItems.length > 0"
+        variant="ghost"
+        size="sm"
+        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+        @click="emptyTrash"
+      >
+        清空回收站
+      </Button>
+    </div>
+
+    <div v-if="trashLoading" class="py-16 text-center text-xs text-muted-foreground">
+      <Loader2 class="size-5 animate-spin mx-auto mb-2" />
+      加载中...
+    </div>
+    <div v-else-if="trashItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+      回收站为空
+    </div>
+    <div v-else class="divide-y divide-border border border-border rounded-xl bg-card overflow-hidden">
+      <div
+        v-for="item in trashItems"
+        :key="item.id"
+        class="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+      >
+        <div class="min-w-0 flex-1">
+          <div class="font-medium text-foreground truncate">
+            {{ getPreviewSnippet(item).slice(0, 80) }}
+          </div>
+          <div class="text-[0.6875rem] text-muted-foreground mt-0.5 flex items-center gap-2">
+            <span>删除于 {{ formatTime(item.deletedAt || item.createdAt) }}</span>
+            <span v-if="item.attachments?.length">· {{ item.attachments.length }} 个附件</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-muted-foreground hover:text-primary cursor-pointer"
+            title="恢复"
+            @click="restoreTrashItem(item.id)"
+          >
+            <RotateCcw class="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+            title="彻底删除"
+            @click="permanentDeleteTrashItem(item.id)"
+          >
+            <Trash2 class="size-3.5" />
+          </Button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <Dialog v-else :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="sm:max-w-[35rem]">
       <DialogHeader>
         <DialogTitle>闪传回收站（保留 {{ trashRetentionDays }} 天）</DialogTitle>

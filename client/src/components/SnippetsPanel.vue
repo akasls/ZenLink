@@ -26,13 +26,11 @@ import {
 } from '@/components/ui/dialog';
 import {
   Terminal,
-  Search,
   Copy,
   Check,
   Pin,
   Pencil,
   Trash2,
-  Recycle,
   RotateCcw,
   Loader2,
   Sliders,
@@ -590,6 +588,7 @@ async function resetNextermToken() {
 }
 
 function setCategoryFilter(cat: SnippetCategoryFilter) {
+  showTrashDialog.value = false;
   categoryFilter.value = cat;
   emitState();
 }
@@ -618,50 +617,74 @@ onMounted(() => {
 
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground pt-3 sm:pt-4">
-    <!-- 移动端快捷搜索与分类胶囊 -->
-    <div class="sm:hidden px-3.5 pb-2 space-y-2">
-      <div class="relative flex items-center">
-        <Search class="size-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
-        <input
-          v-model="searchQuery"
-          type="text"
-          placeholder="搜索片段..."
-          class="h-8 w-full pl-8 pr-7 rounded-lg border border-border/60 bg-card text-xs outline-none"
-        />
-        <button
-          v-if="searchQuery"
-          type="button"
-          class="absolute right-2 text-muted-foreground hover:text-foreground cursor-pointer"
-          @click="searchQuery = ''"
-        >
-          <X class="size-3" />
-        </button>
-      </div>
-      <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5">
-        <button
-          v-for="tab in ([
-            { key: 'all', label: '全部' },
-            { key: 'command', label: '脚本与命令' },
-            { key: 'code', label: '代码与配置' },
-            { key: 'prompt', label: 'AI 提示词' },
-          ] as const)"
-          :key="tab.key"
-          type="button"
-          class="h-7 px-3 rounded-full text-xs whitespace-nowrap transition-colors cursor-pointer"
-          :class="
-            categoryFilter === tab.key && nextermFilter === 'all'
-              ? 'bg-primary text-primary-foreground font-medium'
-              : 'bg-muted/70 text-muted-foreground'
-          "
-          @click="nextermFilter = 'all'; setCategoryFilter(tab.key)"
-        >
-          {{ tab.label }}
-        </button>
-      </div>
-    </div>
-
-    <!-- 主内容极简卡片网格（点击卡片查看详情/填空，悬停一键复制/编辑/删除） -->
+    <!-- 主内容区：回收站内嵌视图 OR 片段卡片网格（移动端搜索与分类统一收敛到左侧抽屉） -->
     <main class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0">
+      <div v-if="showTrashDialog" class="space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center gap-2 min-w-0">
+            <Button size="sm" variant="ghost" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showTrashDialog = false">
+              <X class="size-3.5" />
+              <span>返回列表</span>
+            </Button>
+            <span class="text-sm font-semibold text-foreground truncate">
+              片段回收站（保留 {{ trashRetentionDays }} 天）
+            </span>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ trashItems.length }}</Badge>
+          </div>
+          <Button
+            v-if="trashItems.length > 0"
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+            @click="handleEmptyTrash"
+          >
+            清空回收站
+          </Button>
+        </div>
+
+        <div v-if="loadingTrash" class="py-16 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+          <Loader2 class="size-4 animate-spin text-primary" />
+          <span>加载中...</span>
+        </div>
+        <div v-else-if="trashItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+          回收站为空
+        </div>
+        <div v-else class="space-y-2">
+          <div
+            v-for="item in trashItems"
+            :key="item.id"
+            class="rounded-xl border border-border/80 bg-card p-3 flex items-start justify-between gap-3"
+          >
+            <div class="min-w-0 flex-1 space-y-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-medium text-foreground truncate">{{ item.title }}</span>
+                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ getCategoryLabel(item.category) }}</Badge>
+                <span v-if="item.deleted_at" class="text-[0.625rem] text-muted-foreground">
+                  删除于 {{ formatDateTime(item.deleted_at) }}
+                </span>
+              </div>
+              <pre class="text-[0.6875rem] font-mono text-muted-foreground bg-muted/40 rounded px-2 py-1 line-clamp-2 overflow-hidden m-0 whitespace-pre-wrap break-all">{{ item.content }}</pre>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button size="sm" variant="outline" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="handleRestoreTrash(item)">
+                <RotateCcw class="size-3" />
+                <span>恢复</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                title="彻底删除"
+                @click="handlePermanentDelete(item)"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template v-else>
       <div v-if="loading && !snippets.length" class="py-24 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
         <Loader2 class="size-5 animate-spin text-primary" />
         <span>加载中...</span>
@@ -745,6 +768,7 @@ onMounted(() => {
           </div>
         </article>
       </div>
+      </template>
     </main>
 
     <!-- 片段详情与参数填空复制弹窗（点击卡片打开，清爽聚焦） -->
@@ -1052,79 +1076,6 @@ onMounted(() => {
             <Loader2 v-if="saving" class="size-3.5 animate-spin mr-1" />
             <span>保存</span>
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 片段回收站弹窗 -->
-    <Dialog :open="showTrashDialog" @update:open="showTrashDialog = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-2xl max-h-[82vh] flex flex-col">
-        <DialogHeader class="shrink-0">
-          <DialogTitle class="flex items-center gap-2 text-sm">
-            <Recycle class="size-4 text-primary" />
-            <span>片段回收站（保留 {{ trashRetentionDays }} 天）</span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ trashItems.length }}</Badge>
-          </DialogTitle>
-          <DialogDescription class="sr-only">
-            已删除的片段保留 {{ trashRetentionDays }} 天，可随时恢复或彻底删除
-          </DialogDescription>
-        </DialogHeader>
-
-        <div class="flex-1 overflow-y-auto py-2 px-1 space-y-2 min-h-[180px]">
-          <div v-if="loadingTrash" class="py-12 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 class="size-4 animate-spin text-primary" />
-            <span>加载中...</span>
-          </div>
-
-          <div v-else-if="trashItems.length === 0" class="py-12 text-center text-xs text-muted-foreground">
-            回收站为空
-          </div>
-
-          <div
-            v-for="item in trashItems"
-            :key="item.id"
-            class="rounded-lg border border-border/80 bg-card p-3 flex items-start justify-between gap-3"
-          >
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-xs font-medium text-foreground truncate">{{ item.title }}</span>
-                <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5">{{ getCategoryLabel(item.category) }}</Badge>
-                <span v-if="item.deleted_at" class="text-[0.625rem] text-muted-foreground">
-                  删除于 {{ formatDateTime(item.deleted_at) }}
-                </span>
-              </div>
-              <pre class="text-[0.6875rem] font-mono text-muted-foreground bg-muted/40 rounded px-2 py-1 line-clamp-2 overflow-hidden m-0 whitespace-pre-wrap break-all">{{ item.content }}</pre>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <Button size="sm" variant="outline" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="handleRestoreTrash(item)">
-                <RotateCcw class="size-3" />
-                <span>恢复</span>
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
-                title="彻底删除"
-                @click="handlePermanentDelete(item)"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter class="shrink-0 flex items-center justify-between sm:justify-between gap-2">
-          <Button
-            v-if="trashItems.length > 0"
-            size="sm"
-            variant="destructive"
-            class="h-8 text-xs cursor-pointer"
-            @click="handleEmptyTrash"
-          >
-            清空回收站
-          </Button>
-          <span v-else />
-          <Button size="sm" variant="secondary" class="h-8 text-xs cursor-pointer" @click="showTrashDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

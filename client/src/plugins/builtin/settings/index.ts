@@ -19,7 +19,7 @@ export default definePlugin({
     },
     widget: {
       component: () => import('./Widget.vue'),
-      sizes: ['1x1', '2x1'],
+      sizes: ['1x1'],
       defaultSize: '1x1',
       allowMultiple: false,
       requiresAuth: true,

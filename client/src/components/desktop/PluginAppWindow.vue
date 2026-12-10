@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, provide, onMounted, onUnmounted } from 'vue';
 import {
   X,
   Maximize2,
@@ -133,6 +133,22 @@ watch(maximized, (val) => {
   } catch {}
 });
 const mobileListOpen = ref(false);
+const customMobileSidebarToggle = ref<(() => void) | null>(null);
+provide('zenWindowMobileSidebar', {
+  register(fn: (() => void) | null) {
+    customMobileSidebarToggle.value = fn;
+  },
+});
+const showMobileSidebarBtn = computed(
+  () => hasWindowSidebar.value || customMobileSidebarToggle.value !== null
+);
+function handleMobileSidebarClick() {
+  if (hasWindowSidebar.value) {
+    mobileListOpen.value = !mobileListOpen.value;
+  } else {
+    customMobileSidebarToggle.value?.();
+  }
+}
 const sidebarSearch = ref('');
 
 // 天气采用全沉浸天空渐变窗口
@@ -294,7 +310,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       >
         <button
           type="button"
-          class="size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer"
+          class="hidden sm:flex size-7 rounded-full bg-white/20 hover:bg-white/30 text-white backdrop-blur-md items-center justify-center transition-colors cursor-pointer"
           :title="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
         >
@@ -321,19 +337,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         }"
         @dblclick="handleHeaderDblClick"
       >
-        <!-- Left: Pure App Icon + App Name -->
+        <!-- Left: Pure App Icon + App Name (on mobile, hide app icon when sidebar drawer button is shown) -->
         <div class="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
-            v-if="hasWindowSidebar"
+            v-if="showMobileSidebarBtn"
             type="button"
             class="md:hidden size-7 rounded-lg hover:bg-foreground/10 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             title="展开导航栏"
-            @click="mobileListOpen = !mobileListOpen"
+            @click="handleMobileSidebarClick"
           >
             <PanelLeft class="size-4" />
           </button>
 
-          <span class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0 flex items-center justify-center">
+          <span
+            class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0 items-center justify-center"
+            :class="showMobileSidebarBtn ? 'hidden md:flex' : 'flex'"
+          >
             <IosAppIcon :plugin-id="activePlugin?.id || activeView" size="sm" class="!size-full !rounded-[inherit]" />
           </span>
           <span class="text-sm sm:text-[15px] font-semibold text-foreground truncate">
@@ -341,7 +360,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           </span>
         </div>
 
-        <!-- Right: Maximize + Close Circular Controls ONLY -->
+        <!-- Right: Maximize (desktop only) + Close Circular Controls -->
         <div class="flex items-center gap-2 shrink-0">
           <button
             v-if="activeView === 'admin' && isLoggedIn"
@@ -355,7 +374,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
           <button
             type="button"
-            class="size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            class="hidden sm:flex size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground items-center justify-center transition-colors cursor-pointer"
             :title="maximized ? '还原窗口' : '全屏展开'"
             @click="maximized = !maximized"
           >

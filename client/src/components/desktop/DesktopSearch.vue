@@ -196,12 +196,12 @@ const darkTextOnSurface = computed(() =>
 const widthClass = computed(() => {
   switch (wallpaperStore.config.searchWidth) {
     case 'compact':
-      return 'max-w-[30rem]';
+      return 'max-w-[34rem]';
     case 'wide':
-      return 'max-w-[46rem]';
+      return 'max-w-full';
     case 'normal':
     default:
-      return 'max-w-[38rem]';
+      return 'max-w-[46rem]';
   }
 });
 
@@ -234,13 +234,8 @@ const containerClass = computed(() => {
           type="button"
           :aria-expanded="engineMenuOpen"
           aria-haspopup="listbox"
-          class="h-8 sm:h-9 px-2 flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
-          :class="[
-            searchStyle === 'pill' ? 'rounded-full' : 'rounded-xl',
-            darkTextOnSurface
-              ? 'bg-black/[0.06] hover:bg-black/[0.12] text-zinc-800'
-              : 'bg-white/[0.1] hover:bg-white/[0.18] text-white/90',
-          ]"
+          class="h-8 sm:h-9 px-1.5 flex items-center gap-0.5 text-xs font-medium bg-transparent transition-opacity hover:opacity-80 cursor-pointer"
+          :class="darkTextOnSurface ? 'text-zinc-800' : 'text-white/90'"
           :title="`切换搜索引擎 (${selectedEngine.name})`"
           @click.stop="toggleEngineMenu"
         >

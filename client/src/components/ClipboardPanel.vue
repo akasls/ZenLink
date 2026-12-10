@@ -47,7 +47,6 @@ import {
   X,
   Link2,
   ExternalLink,
-  Plus,
   Pencil,
   Image as ImageIcon,
   ImageOff,
@@ -934,33 +933,173 @@ defineExpose({
     <!-- 隐藏的文件选择器 -->
     <input ref="fileInputRef" type="file" multiple class="hidden" @change="handleFileSelect" />
 
-    <!-- 主内容区：移除多余右侧顶栏，搜索/分享管理/回收站统一收归左侧栏 -->
+    <!-- 主内容区：支持内嵌回收站/分享管理视图（避免套娃弹窗），去掉冗余新建卡片 -->
     <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 box-border">
-      <div v-if="loading && items.length === 0" class="py-20 text-center text-xs text-muted-foreground">
+      <ClipboardTrashDialog
+        v-if="showTrashDialog"
+        v-model:open="showTrashDialog"
+        inline
+        @restored="handleTrashRestored"
+      />
+
+      <div v-else-if="showShareManagerDialog" class="space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center gap-2 min-w-0">
+            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showShareManagerDialog = false">
+              <X class="size-3.5" />
+              <span>返回剪贴板</span>
+            </Button>
+            <span class="text-sm font-semibold text-foreground truncate">公开分享管理</span>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ sharedItems.length }}</Badge>
+          </div>
+        </div>
+
+        <div v-if="sharedItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+          暂无正在公开分享的闪传记录
+        </div>
+
+        <div v-else class="space-y-3">
+          <div
+            v-for="item in sharedItems"
+            :key="item.id"
+            class="rounded-xl border border-border bg-card p-3.5 space-y-3"
+          >
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="text-xs font-medium text-foreground line-clamp-2 break-words">
+                  {{ getPreviewSnippet(item) }}
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+                  <span class="font-mono text-primary">{{ getShareUrl(item.shareCode) }}</span>
+                  <Badge v-if="item.hasSharePassword" variant="secondary" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
+                    <Lock class="size-2.5" />
+                    已设密码
+                  </Badge>
+                  <Badge v-else variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
+                    <Unlock class="size-2.5" />
+                    公开直访
+                  </Badge>
+                  <Badge variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
+                    <Clock class="size-2.5" />
+                    {{ item.expiresAt ? formatRemaining(item.expiresAt) : '永不过期' }}
+                  </Badge>
+                </div>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  class="size-7 rounded-md cursor-pointer"
+                  title="复制分享链接"
+                  @click="copyShareUrl(item.shareCode)"
+                >
+                  <Copy class="size-3.5" />
+                </Button>
+                <a
+                  :href="getShareUrl(item.shareCode)"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center justify-center size-7 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground"
+                  title="打开分享页"
+                >
+                  <ExternalLink class="size-3.5" />
+                </a>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
+              <Input
+                v-model="shareDraftPasswords[item.id]"
+                type="text"
+                placeholder="输入新密码修改访问密码..."
+                class="h-7 text-xs flex-1 min-w-[9.375rem]"
+                maxlength="64"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-7 px-2.5 text-xs cursor-pointer"
+                :disabled="shareManagerBusyId === item.id"
+                @click="handleManagerUpdatePassword(item, false)"
+              >
+                更新密码
+              </Button>
+              <Button
+                v-if="item.hasSharePassword"
+                size="sm"
+                variant="ghost"
+                class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                :disabled="shareManagerBusyId === item.id"
+                @click="handleManagerUpdatePassword(item, true)"
+              >
+                清除密码
+              </Button>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5">
+                <input
+                  v-model="shareDraftExpiries[item.id]"
+                  type="datetime-local"
+                  class="h-7 px-2 text-xs rounded-md border border-input bg-background text-foreground"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-7 px-2.5 text-xs cursor-pointer"
+                  :disabled="shareManagerBusyId === item.id"
+                  @click="handleManagerUpdateExpiry(item, false)"
+                >
+                  保存时间
+                </Button>
+                <Button
+                  v-if="item.expiresAt"
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                  :disabled="shareManagerBusyId === item.id"
+                  @click="handleManagerUpdateExpiry(item, true)"
+                >
+                  设为永久
+                </Button>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                  :disabled="shareManagerBusyId === item.id"
+                  @click="handleDisableShare(item)"
+                >
+                  取消分享
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+                  :disabled="shareManagerBusyId === item.id"
+                  @click="handleManagerDeleteItem(item)"
+                >
+                  删除
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div v-else-if="loading && items.length === 0" class="py-20 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>加载中...</span>
       </div>
 
-      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3.5">
-        <!-- 第一个方块：新建闪传 / 上传文件一体化入口 -->
-        <div
-          class="group h-44 rounded-2xl border-2 border-dashed border-border/80 hover:border-primary/60 bg-card/60 hover:bg-card transition-all duration-200 flex flex-col items-center justify-center gap-2 p-4 cursor-pointer text-muted-foreground hover:text-foreground select-none"
-          @click="openCreateEditor"
-        >
-          <div class="size-10 rounded-full bg-primary/10 text-primary flex items-center justify-center transition-transform group-hover:scale-105">
-            <Plus class="size-5" />
-          </div>
-          <div class="text-xs font-semibold text-foreground/90">新建文本闪传</div>
-          <div class="text-[0.6875rem] text-muted-foreground/80">Markdown · 粘贴截图 · 拖拽文件</div>
-          <button
-            type="button"
-            class="mt-0.5 h-6 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[11px] font-medium text-foreground/80 transition-colors cursor-pointer"
-            @click.stop="triggerUpload"
-          >
-            上传图片 / 文件
-          </button>
-        </div>
+      <div v-else-if="filteredItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
+        <p class="m-0">暂无闪传记录</p>
+        <p class="text-[11px] opacity-75 m-0">点击左侧「+」新建文本，或直接粘贴截图 / 拖拽文件上传</p>
+      </div>
 
+      <div v-else class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(16.25rem,1fr))] gap-3.5">
         <!-- 各闪传方块卡片 -->
         <article
           v-for="item in filteredItems"
@@ -1614,165 +1753,6 @@ defineExpose({
         </DialogFooter>
       </DialogContent>
     </Dialog>
-
-    <Dialog :open="showShareManagerDialog" @update:open="showShareManagerDialog = $event">
-      <DialogContent class="sm:max-w-[40rem]">
-        <DialogHeader>
-          <DialogTitle>公开分享管理</DialogTitle>
-          <DialogDescription class="sr-only">管理所有公开分享的闪传记录</DialogDescription>
-        </DialogHeader>
-
-        <div v-if="sharedItems.length === 0" class="py-12 text-center text-xs text-muted-foreground">
-          暂无正在公开分享的闪传记录
-        </div>
-
-        <ScrollArea v-else class="max-h-[60vh] pr-2">
-          <div class="space-y-3">
-            <div
-              v-for="item in sharedItems"
-              :key="item.id"
-              class="rounded-xl border border-border bg-card p-3.5 space-y-3"
-            >
-              <!-- 摘要与链接操作 -->
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0 flex-1 space-y-1">
-                  <div class="text-xs font-medium text-foreground line-clamp-2 break-words">
-                    {{ getPreviewSnippet(item) }}
-                  </div>
-                  <div class="flex flex-wrap items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
-                    <span class="font-mono text-primary">{{ getShareUrl(item.shareCode) }}</span>
-                    <Badge v-if="item.hasSharePassword" variant="secondary" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
-                      <Lock class="size-2.5" />
-                      已设密码
-                    </Badge>
-                    <Badge v-else variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
-                      <Unlock class="size-2.5" />
-                      公开直访
-                    </Badge>
-                    <Badge variant="outline" class="text-[0.625rem] px-1.5 py-0 h-4 gap-0.5">
-                      <Clock class="size-2.5" />
-                      {{ item.expiresAt ? formatRemaining(item.expiresAt) : '永不过期' }}
-                    </Badge>
-                  </div>
-                </div>
-                <div class="flex items-center gap-1 shrink-0">
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    class="size-7 rounded-md cursor-pointer"
-                    title="复制分享链接"
-                    @click="copyShareUrl(item.shareCode)"
-                  >
-                    <Copy class="size-3.5" />
-                  </Button>
-                  <a
-                    :href="getShareUrl(item.shareCode)"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="inline-flex items-center justify-center size-7 rounded-md hover:bg-accent text-muted-foreground hover:text-foreground"
-                    title="打开分享页"
-                  >
-                    <ExternalLink class="size-3.5" />
-                  </a>
-                </div>
-              </div>
-
-              <!-- 密码管理行 -->
-              <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-border/60">
-                <Input
-                  v-model="shareDraftPasswords[item.id]"
-                  type="text"
-                  placeholder="输入新密码修改访问密码..."
-                  class="h-7 text-xs flex-1 min-w-[9.375rem]"
-                  maxlength="64"
-                />
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="h-7 px-2.5 text-xs cursor-pointer"
-                  :disabled="shareManagerBusyId === item.id"
-                  @click="handleManagerUpdatePassword(item, false)"
-                >
-                  更新密码
-                </Button>
-                <Button
-                  v-if="item.hasSharePassword"
-                  size="sm"
-                  variant="ghost"
-                  class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                  :disabled="shareManagerBusyId === item.id"
-                  @click="handleManagerUpdatePassword(item, true)"
-                >
-                  清除密码
-                </Button>
-              </div>
-
-              <!-- 到期时间与删除操作行 -->
-              <div class="flex flex-wrap items-center justify-between gap-2">
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <input
-                    v-model="shareDraftExpiries[item.id]"
-                    type="datetime-local"
-                    class="h-7 px-2 text-xs rounded-md border border-input bg-background text-foreground"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-7 px-2.5 text-xs cursor-pointer"
-                    :disabled="shareManagerBusyId === item.id"
-                    @click="handleManagerUpdateExpiry(item, false)"
-                  >
-                    保存时间
-                  </Button>
-                  <Button
-                    v-if="item.expiresAt"
-                    size="sm"
-                    variant="ghost"
-                    class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                    :disabled="shareManagerBusyId === item.id"
-                    @click="handleManagerUpdateExpiry(item, true)"
-                  >
-                    设为永久
-                  </Button>
-                </div>
-
-                <div class="flex items-center gap-1.5">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    class="h-7 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                    :disabled="shareManagerBusyId === item.id"
-                    @click="handleDisableShare(item)"
-                  >
-                    取消分享
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    class="h-7 px-2 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                    :disabled="shareManagerBusyId === item.id"
-                    @click="handleManagerDeleteItem(item)"
-                  >
-                    删除
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </ScrollArea>
-
-        <DialogFooter>
-          <Button variant="outline" size="sm" class="cursor-pointer" @click="showShareManagerDialog = false">关闭</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 闪传回收站弹窗（按需异步子组件） -->
-    <ClipboardTrashDialog
-      v-if="showTrashDialog"
-      v-model:open="showTrashDialog"
-      @restored="handleTrashRestored"
-    />
 
     <!-- 图片灯箱 -->
     <Dialog :open="Boolean(lightboxUrl)" @update:open="!$event && (lightboxUrl = null)">

@@ -6,7 +6,6 @@ import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ScrollArea } from '@/components/ui/scroll-area';
 import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
 import {
   Select,
@@ -857,6 +856,67 @@ onUnmounted(() => {
     </div>
 
     <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <!-- 图床回收站内嵌视图（避免套娃弹窗） -->
+      <div v-if="showTrashDialog" class="space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center gap-2 min-w-0">
+            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showTrashDialog = false">
+              <X class="size-3.5" />
+              <span>返回图床</span>
+            </Button>
+            <span class="text-sm font-semibold text-foreground truncate">
+              图床回收站（保留 {{ trashRetentionDays }} 天）
+            </span>
+          </div>
+          <Button v-if="trashItems.length > 0" variant="ghost" size="sm" class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0" @click="emptyImgbedTrash">
+            清空回收站
+          </Button>
+        </div>
+
+        <div v-if="trashLoading" class="py-16 text-center text-xs text-muted-foreground">
+          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
+          加载中...
+        </div>
+        <div v-else-if="trashItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+          回收站为空
+        </div>
+        <div v-else class="divide-y divide-border border border-border rounded-xl bg-card overflow-hidden">
+          <div
+            v-for="item in trashItems"
+            :key="item.id"
+            class="flex items-center justify-between gap-3 px-3.5 py-2.5"
+          >
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <div class="size-10 rounded-md border border-border bg-muted/40 overflow-hidden shrink-0 flex items-center justify-center">
+                <img
+                  v-if="item.mime_type?.startsWith('image/') && getTrashThumbUrl(item)"
+                  :src="getTrashThumbUrl(item)"
+                  :alt="item.filename"
+                  class="size-full object-cover"
+                />
+                <ImageIcon v-else class="size-4 text-muted-foreground" />
+              </div>
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-medium truncate">{{ item.filename }}</div>
+                <div class="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
+                  删除于 {{ item.deleted_at }}
+                </div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer gap-1" @click="restoreTrashedItem(item.id)">
+                <RotateCcw class="size-3" />
+                恢复
+              </Button>
+              <Button size="sm" variant="ghost" class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer" @click="permanentDeleteTrashedItem(item.id)">
+                彻底删除
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <template v-else>
       <div
         v-if="uploading"
         class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-xs text-primary font-medium"
@@ -999,6 +1059,7 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
+      </template>
     </div>
 
     <!-- 媒体预览、分类调整与统一容灾链接弹窗（上传成功后自动弹出） -->
@@ -1114,68 +1175,6 @@ onUnmounted(() => {
         <DialogFooter class="gap-2">
           <Button variant="outline" size="sm" class="cursor-pointer" @click="showCatDialog = false">取消</Button>
           <Button size="sm" class="cursor-pointer" :disabled="savingCat" @click="handleSaveCategory">保存</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 图床回收站弹窗 -->
-    <Dialog v-model:open="showTrashDialog">
-      <DialogContent class="sm:max-w-[36.25rem]">
-        <DialogHeader>
-          <DialogTitle>图床回收站</DialogTitle>
-          <DialogDescription class="sr-only">已删除图片保留 {{ trashRetentionDays }} 天，超期自动清理</DialogDescription>
-        </DialogHeader>
-
-        <div v-if="trashLoading" class="py-10 text-center text-xs text-muted-foreground">
-          <Loader2 class="size-5 animate-spin mx-auto mb-2" />
-          加载中...
-        </div>
-        <div v-else-if="trashItems.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-          回收站为空
-        </div>
-        <ScrollArea v-else class="max-h-[380px] pr-2">
-          <div class="divide-y divide-border border border-border rounded-md">
-            <div
-              v-for="item in trashItems"
-              :key="item.id"
-              class="flex items-center justify-between gap-3 px-3 py-2"
-            >
-              <div class="flex items-center gap-2.5 min-w-0 flex-1">
-                <div class="size-10 rounded-md border border-border bg-muted/40 overflow-hidden shrink-0 flex items-center justify-center">
-                  <img
-                    v-if="item.mime_type?.startsWith('image/') && getTrashThumbUrl(item)"
-                    :src="getTrashThumbUrl(item)"
-                    :alt="item.filename"
-                    class="size-full object-cover"
-                  />
-                  <ImageIcon v-else class="size-4 text-muted-foreground" />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="text-xs font-medium truncate">{{ item.filename }}</div>
-                  <div class="text-[0.6875rem] text-muted-foreground mt-0.5 truncate">
-                    删除于 {{ item.deleted_at }}
-                  </div>
-                </div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer gap-1" @click="restoreTrashedItem(item.id)">
-                  <RotateCcw class="size-3" />
-                  恢复
-                </Button>
-                <Button size="sm" variant="ghost" class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer" @click="permanentDeleteTrashedItem(item.id)">
-                  彻底删除
-                </Button>
-              </div>
-            </div>
-          </div>
-        </ScrollArea>
-
-        <DialogFooter class="flex items-center justify-between sm:justify-between">
-          <Button v-if="trashItems.length > 0" variant="destructive" size="sm" class="cursor-pointer" @click="emptyImgbedTrash">
-            清空回收站
-          </Button>
-          <div v-else />
-          <Button variant="outline" size="sm" @click="showTrashDialog = false">关闭</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

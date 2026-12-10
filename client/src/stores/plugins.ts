@@ -11,29 +11,31 @@ import {
 } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
-const LAYOUT_STORAGE_KEY = 'zl_desktop_layout_v5';
+const LAYOUT_STORAGE_KEY = 'zl_desktop_layout_v6';
 const ENABLED_STORAGE_KEY = 'zl_enabled_plugins_v1';
 
 export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
   {
     id: 'w-clock',
     pluginId: 'desktop-clock',
-    size: 'full',
+    size: '4x1',
     config: {
       clockStyle: 'classic',
       clockSize: 'md',
       clock24h: true,
       clockShowSeconds: false,
       clockShowDate: true,
+      borderless: true,
     },
   },
   {
     id: 'w-search',
     pluginId: 'desktop-search',
-    size: 'full',
+    size: '8x1',
     config: {
       searchStyle: 'pill',
-      searchWidth: 'normal',
+      searchWidth: 'wide',
+      borderless: true,
     },
   },
   {
@@ -142,7 +144,7 @@ function normalizeLayout(raw: unknown): DesktopWidgetInstance[] | null {
   }
   if (!list) return null;
 
-  const allowedSizes = new Set<WidgetSize>(['1x1', '2x1', '4x1', '2x2', '4x2', 'full']);
+  const allowedSizes = new Set<WidgetSize>(['1x1', '2x1', '4x1', '6x1', '8x1', '2x2', '4x2', 'full']);
   const seen = new Set<string>();
   const result: DesktopWidgetInstance[] = [];
 
@@ -154,9 +156,11 @@ function normalizeLayout(raw: unknown): DesktopWidgetInstance[] | null {
     if (!id || !pluginId || seen.has(id)) continue;
     const plugin = getPluginById(pluginId);
     if (!plugin?.capabilities.widget) continue;
-    const size: WidgetSize = allowedSizes.has(obj.size)
-      ? obj.size
-      : plugin.capabilities.widget.defaultSize;
+    const pluginSizes = plugin.capabilities.widget.sizes;
+    const size: WidgetSize =
+      allowedSizes.has(obj.size) && pluginSizes.includes(obj.size)
+        ? obj.size
+        : plugin.capabilities.widget.defaultSize;
     seen.add(id);
     result.push({
       id,
@@ -359,7 +363,18 @@ export const usePluginStore = defineStore('plugins', () => {
     persistLocal();
   }
 
+  const editMode = ref(false);
+  function setEditMode(val: boolean) {
+    editMode.value = val;
+  }
+  function toggleEditMode() {
+    editMode.value = !editMode.value;
+  }
+
   return {
+    editMode,
+    setEditMode,
+    toggleEditMode,
     widgets,
     activeWidgets,
     enabledOverrides,

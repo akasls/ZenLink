@@ -4,6 +4,7 @@ import { Circle, CheckCircle2, Plus, Lock } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
+import { getLunarInfo } from '@/utils/lunar';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -22,6 +23,7 @@ const selectedDay = ref(now.value.getDate());
 const reminders = ref<any[]>([]);
 const hasLoaded = ref(false);
 const quickText = ref('');
+const quickDate = ref('');
 const adding = ref(false);
 
 watch(
@@ -92,9 +94,18 @@ const year = computed(() => now.value.getFullYear());
 const month = computed(() => now.value.getMonth() + 1);
 const day = computed(() => now.value.getDate());
 const weekdayFull = computed(() => WEEKDAYS_FULL[now.value.getDay()]);
+const todayLunar = computed(() => getLunarInfo(now.value));
 
 const selectedDateKey = computed(() => toDateKey(year.value, now.value.getMonth(), selectedDay.value));
 const todayDateKey = computed(() => toDateKey(year.value, now.value.getMonth(), day.value));
+
+watch(
+  selectedDateKey,
+  (val) => {
+    quickDate.value = val;
+  },
+  { immediate: true }
+);
 
 const remindersByDate = computed(() => {
   const map = new Map<string, any[]>();
@@ -149,8 +160,14 @@ async function handleQuickAdd() {
   if (!text || adding.value) return;
   adding.value = true;
   try {
-    const datePrefix = selectedDay.value !== day.value ? `${selectedDateKey.value} ` : '';
-    await remindersApi.quickCreate({ text: `${datePrefix}${text}`, type: 'todo' });
+    const dueDate = quickDate.value || selectedDateKey.value;
+    const dueAt = dueDate ? `${dueDate}T09:00:00` : null;
+    await remindersApi.create({
+      title: text,
+      type: 'todo',
+      due_at: dueAt,
+      priority: 'medium',
+    });
     quickText.value = '';
     await loadReminders(true);
     toast.success('已添加到待办');
@@ -191,7 +208,9 @@ function openReminderDetail(item?: any) {
         </div>
       </div>
       <div class="flex flex-col">
-        <span class="text-xs font-semibold text-zinc-800">{{ weekdayFull }}</span>
+        <span class="text-xs font-semibold text-zinc-800">
+          {{ weekdayFull }}<span v-if="todayLunar.fullText" class="ml-1 font-normal text-zinc-500">· {{ todayLunar.fullText }}</span>
+        </span>
         <span class="text-[11px] text-zinc-500">
           {{ isLoggedIn ? `${reminders.length} 项待办进行中` : '登录后同步待办' }}
         </span>
@@ -220,9 +239,10 @@ function openReminderDetail(item?: any) {
       class="px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs font-bold tracking-wide tabular-nums">{{ year }}年{{ month }}月</span>
-        <span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full leading-none">{{ weekdayFull }}</span>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-xs font-bold tracking-wide tabular-nums shrink-0">{{ year }}年{{ month }}月</span>
+        <span class="text-[10px] bg-white/20 px-1.5 py-0.5 rounded-full leading-none shrink-0">{{ weekdayFull }}</span>
+        <span v-if="todayLunar.fullText" class="text-[10px] text-white/90 truncate hidden sm:inline">农历{{ todayLunar.fullText }}</span>
       </div>
       <span class="text-[11px] font-medium text-white/95 truncate shrink-0">
         {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
@@ -317,12 +337,18 @@ function openReminderDetail(item?: any) {
             </div>
           </div>
 
-          <form class="flex items-center gap-1.5 pt-1.5 border-t border-zinc-100 shrink-0" @click.stop @submit.prevent="handleQuickAdd">
+          <form class="flex items-center gap-1 pt-1.5 border-t border-zinc-100 shrink-0" @click.stop @submit.prevent="handleQuickAdd">
             <input
               v-model="quickText"
               type="text"
               class="flex-1 min-w-0 bg-zinc-100 rounded-lg px-2 py-1 text-xs text-zinc-900 placeholder:text-zinc-400 outline-none focus:bg-zinc-200/70"
-              :placeholder="`添加${selectedDay === day ? '今日' : `${selectedDay}日`}待办...`"
+              :placeholder="`添加待办...`"
+            />
+            <input
+              v-model="quickDate"
+              type="date"
+              title="选择截止日期"
+              class="w-[6.3rem] bg-zinc-100 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-zinc-700 outline-none focus:bg-zinc-200/70 shrink-0 cursor-pointer"
             />
             <button
               type="submit"
@@ -353,8 +379,11 @@ function openReminderDetail(item?: any) {
       <div class="text-[3.25rem] font-bold tracking-tight tabular-nums leading-none text-zinc-900">
         {{ day }}
       </div>
-      <div class="mt-2 text-xs font-medium text-zinc-500">
+      <div class="mt-1.5 text-xs font-medium text-zinc-600">
         {{ weekdayFull }}
+      </div>
+      <div v-if="todayLunar.fullText" class="text-[11px] text-zinc-400 mt-0.5">
+        农历{{ todayLunar.fullText }}
       </div>
       <div
         v-if="isLoggedIn"
