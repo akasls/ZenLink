@@ -196,74 +196,75 @@ export function applyAdaptiveCssVars(
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
 
-  const h = enabled && palette ? palette.hue : 220;
-  const rawS = enabled && palette ? palette.sat : 14;
-  // Give clear, tasteful chromatic presence (not washed-out transparent gray!)
-  const surfaceSat = enabled && palette ? clamp(Math.round(rawS * 0.58), 14, 38) : 12;
-  const accentSat = enabled && palette ? clamp(Math.round(rawS * 0.92), 36, 76) : 18;
+  const h = enabled && palette ? palette.hue : 211;
+  const rawS = enabled && palette ? palette.sat : 78;
+  // Subtle micro-tint for clean Apple-grade neutral surfaces (never muddy colored soup)
+  const microSat = enabled && palette ? clamp(Math.round(rawS * 0.22), 4, 12) : 6;
+  // Crisp, vibrant wallpaper-adaptive accent color for primary controls, switches, focus rings & active pills
+  const accentH = enabled && palette ? rgbToHsl(...hexToRgb(palette.accentHex))[0] : 211;
+  const accentSat = enabled && palette ? clamp(Math.round(Math.max(rawS * 1.05, 62)), 62, 86) : 84;
 
   if (useDarkGlass) {
-    // Crisp iOS-grade high-opacity dark surfaces (tangible, never muddy transparent)
-    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 13%, 0.92)`);
-    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 17%, 0.96)`);
-    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(surfaceSat + 10, 16, 40)}%, 76%, 0.14)`);
-    root.style.setProperty('--zen-glass-highlight', `hsla(${h}, ${clamp(surfaceSat + 12, 18, 44)}%, 94%, 0.12)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 11%, 0.97)`);
-    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(surfaceSat + 2, 12, 28)}%, 14%, 0.96)`);
-    root.style.setProperty('--zen-window-card', `hsla(${h}, ${clamp(surfaceSat + 2, 12, 28)}%, 17%, 0.92)`);
-    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(surfaceSat, 10, 26)}%, 13%, 0.96)`);
-    root.style.setProperty('--zen-input-bg', `hsla(${h}, ${surfaceSat}%, 22%, 0.72)`);
-    root.style.setProperty('--zen-accent', `hsl(${h}, ${accentSat}%, 66%)`);
+    // Modern Apple-grade dark obsidian surfaces with subtle wallpaper warmth/coolness
+    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${microSat}%, 12%, 0.92)`);
+    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${microSat}%, 16%, 0.96)`);
+    root.style.setProperty('--zen-glass-border', `rgba(255, 255, 255, 0.10)`);
+    root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.10)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 9%, 0.98)`);
+    root.style.setProperty('--zen-window-header', `hsla(${h}, ${microSat}%, 12%, 0.98)`);
+    root.style.setProperty('--zen-window-card', `hsla(${h}, ${microSat}%, 15%, 0.96)`);
+    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${microSat}%, 13%, 0.97)`);
+    root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.07)`);
+    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 60%)`);
 
-    // Drive core Tailwind / Shadcn design tokens dynamically
-    root.style.setProperty('--background', `${h} ${clamp(surfaceSat, 14, 32)}% 9%`);
-    root.style.setProperty('--foreground', `${h} 16% 96%`);
-    root.style.setProperty('--card', `${h} ${clamp(surfaceSat, 14, 32)}% 13%`);
-    root.style.setProperty('--card-foreground', `${h} 16% 96%`);
-    root.style.setProperty('--popover', `${h} ${clamp(surfaceSat, 14, 32)}% 12%`);
-    root.style.setProperty('--popover-foreground', `${h} 16% 96%`);
-    root.style.setProperty('--primary', enabled && palette ? `${h} ${accentSat}% 64%` : `210 20% 96%`);
-    root.style.setProperty('--primary-foreground', `${h} 28% 10%`);
-    root.style.setProperty('--secondary', `${h} ${clamp(surfaceSat, 14, 30)}% 18%`);
-    root.style.setProperty('--secondary-foreground', `${h} 16% 95%`);
-    root.style.setProperty('--muted', `${h} ${clamp(surfaceSat, 14, 30)}% 17%`);
-    root.style.setProperty('--muted-foreground', `${h} 14% 68%`);
-    root.style.setProperty('--accent', `${h} ${clamp(surfaceSat + 8, 18, 38)}% 22%`);
-    root.style.setProperty('--accent-foreground', `${h} 18% 96%`);
-    root.style.setProperty('--border', `${h} ${clamp(surfaceSat, 14, 32)}% 23%`);
-    root.style.setProperty('--input', `${h} ${clamp(surfaceSat, 14, 32)}% 24%`);
-    root.style.setProperty('--ring', `${h} ${accentSat}% 64%`);
+    // Core Tailwind / Shadcn tokens
+    root.style.setProperty('--background', `${h} ${microSat}% 9%`);
+    root.style.setProperty('--foreground', `${h} 10% 96%`);
+    root.style.setProperty('--card', `${h} ${microSat}% 14%`);
+    root.style.setProperty('--card-foreground', `${h} 10% 96%`);
+    root.style.setProperty('--popover', `${h} ${microSat}% 13%`);
+    root.style.setProperty('--popover-foreground', `${h} 10% 96%`);
+    root.style.setProperty('--primary', `${accentH} ${accentSat}% 58%`);
+    root.style.setProperty('--primary-foreground', `0 0% 100%`);
+    root.style.setProperty('--secondary', `${h} ${microSat}% 18%`);
+    root.style.setProperty('--secondary-foreground', `${h} 10% 94%`);
+    root.style.setProperty('--muted', `${h} ${microSat}% 17%`);
+    root.style.setProperty('--muted-foreground', `${h} 8% 66%`);
+    root.style.setProperty('--accent', `${accentH} ${clamp(Math.round(accentSat * 0.45), 18, 36)}% 22%`);
+    root.style.setProperty('--accent-foreground', `0 0% 98%`);
+    root.style.setProperty('--border', `${h} ${microSat}% 21%`);
+    root.style.setProperty('--input', `${h} ${microSat}% 22%`);
+    root.style.setProperty('--ring', `${accentH} ${accentSat}% 60%`);
   } else {
-    // Crisp, tangible iOS-grade light surfaces (clean white cards, subtle wallpaper tint, zero muddy bleed)
-    const lightTintSat = clamp(Math.round(surfaceSat * 0.65), 8, 24);
-    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${lightTintSat}%, 99%, 0.95)`);
-    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${lightTintSat}%, 100%, 0.99)`);
-    root.style.setProperty('--zen-glass-border', `hsla(${h}, ${clamp(lightTintSat + 6, 12, 32)}%, 26%, 0.10)`);
-    root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.95)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 96%, 0.98)`);
-    root.style.setProperty('--zen-window-header', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 99%, 0.98)`);
-    root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, 0.98)`);
-    root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${clamp(lightTintSat, 8, 22)}%, 99%, 0.97)`);
-    root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.94)`);
-    root.style.setProperty('--zen-accent', `hsl(${h}, ${accentSat}%, 42%)`);
+    // Ultra-clean Apple iOS/macOS luminous light surfaces + vibrant wallpaper-adapted primary accent
+    root.style.setProperty('--zen-glass-bg', `rgba(255, 255, 255, 0.94)`);
+    root.style.setProperty('--zen-glass-hover', `rgba(255, 255, 255, 0.99)`);
+    root.style.setProperty('--zen-glass-border', `rgba(15, 23, 42, 0.08)`);
+    root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.96)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 96.5%, 0.99)`);
+    root.style.setProperty('--zen-window-header', `rgba(255, 255, 255, 0.99)`);
+    root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, 0.99)`);
+    root.style.setProperty('--zen-menu-bg', `rgba(255, 255, 255, 0.97)`);
+    root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.96)`);
+    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 48%)`);
 
-    // Drive core Tailwind / Shadcn design tokens dynamically
-    root.style.setProperty('--background', `${h} ${lightTintSat}% 95%`);
-    root.style.setProperty('--foreground', `${h} 24% 12%`);
-    root.style.setProperty('--card', `${h} ${clamp(Math.round(lightTintSat * 0.8), 10, 26)}% 99%`);
-    root.style.setProperty('--card-foreground', `${h} 24% 12%`);
-    root.style.setProperty('--popover', `${h} ${clamp(Math.round(lightTintSat * 0.85), 10, 28)}% 98%`);
-    root.style.setProperty('--popover-foreground', `${h} 24% 12%`);
-    root.style.setProperty('--primary', enabled && palette ? `${h} ${accentSat}% 38%` : `222 16% 12%`);
-    root.style.setProperty('--primary-foreground', `${h} 20% 98%`);
-    root.style.setProperty('--secondary', `${h} ${clamp(lightTintSat, 14, 34)}% 90%`);
-    root.style.setProperty('--secondary-foreground', `${h} 24% 14%`);
-    root.style.setProperty('--muted', `${h} ${clamp(lightTintSat, 14, 34)}% 90%`);
-    root.style.setProperty('--muted-foreground', `${h} 14% 42%`);
-    root.style.setProperty('--accent', `${h} ${clamp(lightTintSat + 6, 18, 40)}% 88%`);
-    root.style.setProperty('--accent-foreground', `${h} 24% 12%`);
-    root.style.setProperty('--border', `${h} ${clamp(lightTintSat, 14, 34)}% 83%`);
-    root.style.setProperty('--input', `${h} ${clamp(lightTintSat, 14, 34)}% 84%`);
-    root.style.setProperty('--ring', `${h} ${accentSat}% 42%`);
+    // Core Tailwind / Shadcn tokens
+    root.style.setProperty('--background', `${h} ${microSat}% 96.5%`);
+    root.style.setProperty('--foreground', `222 24% 12%`);
+    root.style.setProperty('--card', `0 0% 100%`);
+    root.style.setProperty('--card-foreground', `222 24% 12%`);
+    root.style.setProperty('--popover', `0 0% 100%`);
+    root.style.setProperty('--popover-foreground', `222 24% 12%`);
+    root.style.setProperty('--primary', `${accentH} ${accentSat}% 48%`);
+    root.style.setProperty('--primary-foreground', `0 0% 100%`);
+    root.style.setProperty('--secondary', `${h} ${microSat}% 92%`);
+    root.style.setProperty('--secondary-foreground', `222 24% 16%`);
+    root.style.setProperty('--muted', `${h} ${microSat}% 92%`);
+    root.style.setProperty('--muted-foreground', `220 10% 44%`);
+    root.style.setProperty('--accent', `${accentH} ${clamp(Math.round(accentSat * 0.55), 24, 52)}% 93%`);
+    root.style.setProperty('--accent-foreground', `222 24% 12%`);
+    root.style.setProperty('--border', `${h} ${microSat}% 89%`);
+    root.style.setProperty('--input', `${h} ${microSat}% 88%`);
+    root.style.setProperty('--ring', `${accentH} ${accentSat}% 48%`);
   }
 }

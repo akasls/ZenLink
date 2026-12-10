@@ -1540,7 +1540,7 @@ defineExpose({
 
         <!-- 3. 底部输入卡片 (默认多层柔和深阴影，底色与主页完全统一) -->
         <div
-          class="sticky bottom-0 w-full max-w-4xl 2xl:max-w-5xl mx-auto px-4 pt-1 bg-gradient-to-t from-[#f8f9fa] via-[#f8f9fa]/90 to-transparent dark:from-background dark:via-background/90 shrink-0"
+          class="sticky bottom-0 w-full max-w-4xl 2xl:max-w-5xl mx-auto px-4 pt-1 bg-gradient-to-t from-background via-background/90 to-transparent shrink-0"
           style="padding-bottom: max(1rem, calc(1rem + env(safe-area-inset-bottom, 0px)));"
         >
           <div class="relative rounded-[26px] border border-border/80 dark:border-border/60 bg-card/95 dark:bg-card/80 backdrop-blur-md shadow-xl shadow-black/8 dark:shadow-[0_12px_36px_rgba(0,0,0,0.4)] focus-within:border-foreground/30 focus-within:ring-2 focus-within:ring-primary/10 transition-all p-3 sm:p-3.5 flex flex-col gap-2">

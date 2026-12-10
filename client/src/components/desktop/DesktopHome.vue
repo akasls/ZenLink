@@ -502,7 +502,7 @@ const bareIconBtnClass = computed(() =>
 
               <!-- Instant Bookmark Search Results Panel when Typing in Search Plugin -->
               <div v-if="searchQuery.trim()" class="mt-6 space-y-4">
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
                   <span
                     class="text-xs font-semibold"
                     :class="isLight ? 'text-zinc-800' : 'text-white/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]'"
@@ -562,7 +562,7 @@ const bareIconBtnClass = computed(() =>
         >
           <!-- Page 2 Fixed Non-Overlapping Category Strip -->
           <div class="shrink-0 w-full max-w-[74rem] mx-auto px-4 sm:px-7 lg:px-10 pt-2 pb-3 space-y-2 z-[15]">
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
             <!-- Back to Page 1 -->
             <button
               type="button"
@@ -662,7 +662,7 @@ const bareIconBtnClass = computed(() =>
 
             <!-- Inline Bookmark Filter (Page 2) -->
             <div
-              class="h-8 w-32 sm:w-44 focus-within:w-40 focus-within:sm:w-52 rounded-full backdrop-blur-xl border px-2.5 flex items-center gap-1.5 shrink-0 transition-all"
+              class="order-last sm:order-none w-full sm:w-44 focus-within:sm:w-52 h-8 rounded-full backdrop-blur-xl border px-2.5 flex items-center gap-1.5 shrink-0 transition-all"
               :style="{
                 backgroundColor: 'var(--zen-glass-bg)',
                 borderColor: 'var(--zen-glass-border)',

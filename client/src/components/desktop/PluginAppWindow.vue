@@ -267,7 +267,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 
 <template>
   <div
-    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-2 sm:p-5"
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-0 sm:p-5"
     @mousedown.self="emit('close')"
   >
     <div
@@ -275,16 +275,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       aria-modal="true"
       :aria-label="windowTitle"
       data-zen-window-shell="true"
-      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden transition-[width,height,max-width,border-radius] duration-200"
+      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border-0 sm:border overflow-hidden transition-[width,height,max-width,border-radius] duration-200"
       :class="[
         useDarkSurface && !isImmersiveApp ? 'dark' : '',
         maximized
-          ? 'w-full h-full rounded-xl'
+          ? 'w-full h-full rounded-none sm:rounded-xl'
           : isImmersiveApp
-            ? 'w-full max-w-[60rem] h-[84vh] max-h-[84dvh] rounded-2xl'
+            ? 'w-full h-full sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-none sm:rounded-2xl'
             : activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
-              ? 'w-full max-w-[64rem] h-[84vh] max-h-[84dvh] rounded-2xl'
-              : 'w-full max-w-[78rem] h-[88vh] max-h-[88dvh] rounded-2xl',
+              ? 'w-full h-full sm:max-w-[64rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-none sm:rounded-2xl'
+              : 'w-full h-full sm:max-w-[78rem] sm:h-[88vh] sm:max-h-[88dvh] rounded-none sm:rounded-2xl',
       ]"
     >
       <!-- Immersive App Floating Top-Right Controls (Weather) -->
@@ -333,8 +333,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             <PanelLeft class="size-4" />
           </button>
 
-          <span class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0">
-            <IosAppIcon :plugin-id="activePlugin?.id || activeView" size="lg" />
+          <span class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0 flex items-center justify-center">
+            <IosAppIcon :plugin-id="activePlugin?.id || activeView" size="sm" class="!size-full !rounded-[inherit]" />
           </span>
           <span class="text-sm sm:text-[15px] font-semibold text-foreground truncate">
             {{ windowTitle }}

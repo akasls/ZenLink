@@ -231,9 +231,9 @@ function openReminderDetail(item?: any) {
     </div>
 
     <!-- Body: Left Mini Calendar + Right Linked Todo List -->
-    <div class="flex-1 min-h-0 grid grid-cols-12 gap-3 px-3.5 py-2.5">
+    <div class="flex-1 min-h-0 grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5">
       <!-- Left: Interactive Month Calendar -->
-      <div class="col-span-6 flex flex-col justify-center pr-2.5 border-r border-zinc-100 min-h-0">
+      <div class="col-span-6 flex flex-col justify-center pr-2 sm:pr-2.5 border-r border-zinc-100 min-h-0">
         <div class="grid grid-cols-7 gap-y-0.5 text-center">
           <span
             v-for="(w, wi) in WEEKDAYS"

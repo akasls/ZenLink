@@ -4,65 +4,65 @@
 
 @layer base {
   :root {
-    --background: 40 16% 96%;
-    --foreground: 222 16% 10%;
+    --background: 220 20% 97%;
+    --foreground: 222 24% 12%;
 
     --card: 0 0% 100%;
-    --card-foreground: 222 16% 10%;
+    --card-foreground: 222 24% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 222 16% 10%;
+    --popover-foreground: 222 24% 12%;
 
-    --primary: 222 16% 12%;
-    --primary-foreground: 40 20% 98%;
+    --primary: 211 84% 50%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 38 12% 92%;
-    --secondary-foreground: 222 16% 12%;
+    --secondary: 220 14% 93%;
+    --secondary-foreground: 222 24% 16%;
 
-    --muted: 38 12% 92%;
-    --muted-foreground: 220 8% 44%;
+    --muted: 220 14% 93%;
+    --muted-foreground: 220 10% 44%;
 
-    --accent: 38 14% 91%;
-    --accent-foreground: 222 16% 10%;
+    --accent: 211 48% 93%;
+    --accent-foreground: 222 24% 12%;
 
     --destructive: 0 76% 56%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 35 10% 87%;
-    --input: 35 10% 86%;
-    --ring: 222 16% 14%;
+    --border: 220 14% 89%;
+    --input: 220 14% 88%;
+    --ring: 211 84% 50%;
 
     --radius: 0.75rem;
   }
 
   .dark {
-    --background: 222 18% 7%;
-    --foreground: 210 20% 96%;
+    --background: 222 14% 9%;
+    --foreground: 210 14% 96%;
 
-    --card: 222 16% 10.5%;
-    --card-foreground: 210 20% 96%;
+    --card: 222 14% 14%;
+    --card-foreground: 210 14% 96%;
 
-    --popover: 222 16% 10%;
-    --popover-foreground: 210 20% 96%;
+    --popover: 222 14% 13%;
+    --popover-foreground: 210 14% 96%;
 
-    --primary: 210 20% 96%;
-    --primary-foreground: 222 18% 9%;
+    --primary: 211 84% 58%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 222 14% 15%;
-    --secondary-foreground: 210 20% 96%;
+    --secondary: 222 12% 18%;
+    --secondary-foreground: 210 14% 94%;
 
-    --muted: 222 14% 15%;
-    --muted-foreground: 215 10% 60%;
+    --muted: 222 12% 17%;
+    --muted-foreground: 215 10% 66%;
 
-    --accent: 222 14% 17%;
-    --accent-foreground: 210 20% 96%;
+    --accent: 211 32% 22%;
+    --accent-foreground: 0 0% 98%;
 
-    --destructive: 0 65% 42%;
+    --destructive: 0 65% 48%;
     --destructive-foreground: 0 0% 98%;
 
-    --border: 222 12% 18%;
-    --input: 222 12% 19%;
-    --ring: 210 18% 82%;
+    --border: 222 12% 21%;
+    --input: 222 12% 22%;
+    --ring: 211 84% 60%;
   }
 }
 
@@ -296,29 +296,29 @@ body::-webkit-scrollbar,
 
 /* ===== ZenOS 壁纸自适应配色令牌与展开插件窗口统一视觉规范 ===== */
 :root {
-  --zen-glass-bg: rgba(255, 255, 255, 0.78);
-  --zen-glass-hover: rgba(255, 255, 255, 0.90);
-  --zen-glass-border: rgba(15, 23, 42, 0.10);
-  --zen-glass-highlight: rgba(255, 255, 255, 0.72);
-  --zen-window-bg: rgba(248, 247, 244, 0.92);
-  --zen-window-header: rgba(255, 255, 255, 0.76);
-  --zen-window-card: rgba(255, 255, 255, 0.72);
-  --zen-menu-bg: rgba(252, 251, 249, 0.90);
-  --zen-input-bg: rgba(255, 255, 255, 0.65);
-  --zen-accent: #18181b;
+  --zen-glass-bg: rgba(255, 255, 255, 0.94);
+  --zen-glass-hover: rgba(255, 255, 255, 0.99);
+  --zen-glass-border: rgba(15, 23, 42, 0.08);
+  --zen-glass-highlight: rgba(255, 255, 255, 0.96);
+  --zen-window-bg: rgba(245, 246, 249, 0.99);
+  --zen-window-header: rgba(255, 255, 255, 0.99);
+  --zen-window-card: rgba(255, 255, 255, 0.99);
+  --zen-menu-bg: rgba(255, 255, 255, 0.97);
+  --zen-input-bg: rgba(255, 255, 255, 0.96);
+  --zen-accent: #007aff;
 }
 
 .dark {
-  --zen-glass-bg: rgba(20, 23, 29, 0.58);
-  --zen-glass-hover: rgba(28, 32, 40, 0.72);
-  --zen-glass-border: rgba(255, 255, 255, 0.14);
-  --zen-glass-highlight: rgba(255, 255, 255, 0.12);
-  --zen-window-bg: rgba(15, 18, 24, 0.88);
-  --zen-window-header: rgba(22, 26, 34, 0.78);
-  --zen-window-card: rgba(255, 255, 255, 0.048);
-  --zen-menu-bg: rgba(20, 23, 30, 0.86);
-  --zen-input-bg: rgba(255, 255, 255, 0.05);
-  --zen-accent: #e4e4e7;
+  --zen-glass-bg: rgba(20, 22, 28, 0.92);
+  --zen-glass-hover: rgba(28, 31, 39, 0.96);
+  --zen-glass-border: rgba(255, 255, 255, 0.10);
+  --zen-glass-highlight: rgba(255, 255, 255, 0.10);
+  --zen-window-bg: rgba(19, 20, 24, 0.98);
+  --zen-window-header: rgba(25, 27, 33, 0.98);
+  --zen-window-card: rgba(32, 35, 43, 0.96);
+  --zen-menu-bg: rgba(24, 26, 32, 0.97);
+  --zen-input-bg: rgba(255, 255, 255, 0.07);
+  --zen-accent: #3b82f6;
 }
 
 /* ZenOS 统一物理玻璃材质类：窗口、抽屉、弹窗、右键菜单、桌面卡片共用 */
