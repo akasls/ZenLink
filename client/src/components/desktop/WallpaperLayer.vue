@@ -47,6 +47,11 @@ const imageStyle = computed(() => {
 
 const overlayStyle = computed(() => {
   const opacity = wallpaperStore.config.overlayOpacity / 100;
+  if (wallpaperStore.isLightWallpaper) {
+    return {
+      backgroundColor: `rgba(255, 255, 255, ${Math.min(0.28, opacity * 0.25)})`,
+    };
+  }
   return {
     backgroundColor: `rgba(8, 10, 14, ${opacity})`,
   };

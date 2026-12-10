@@ -248,8 +248,30 @@ defineExpose({
       </nav>
     </aside>
 
-    <!-- Middle Column: Filter Bar + Hero Event + Event List -->
-    <section class="flex-1 min-w-0 flex flex-col overflow-hidden p-4 sm:p-5 gap-3.5">
+    <!-- Middle Column: Mobile Categories + Filter Bar + Hero Event + Event List -->
+    <section class="flex-1 min-w-0 flex flex-col overflow-hidden p-3.5 sm:p-5 gap-3">
+      <!-- Mobile Horizontally Scrollable Category Strip -->
+      <div class="flex md:hidden items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 shrink-0">
+        <button
+          type="button"
+          class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
+          :class="activeCategory === 'all' ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
+          @click="activeCategory = 'all'"
+        >
+          全部 ({{ categoryCount('all') }})
+        </button>
+        <button
+          v-for="cat in COUNTDOWN_CATEGORIES"
+          :key="cat.id"
+          type="button"
+          class="h-7 px-3 rounded-full text-xs font-medium shrink-0 cursor-pointer transition-colors"
+          :class="activeCategory === cat.id ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] text-foreground/80'"
+          @click="activeCategory = cat.id"
+        >
+          {{ cat.label }}
+        </button>
+      </div>
+
       <div class="flex items-center justify-between gap-2 shrink-0">
         <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
           <button
@@ -301,8 +323,20 @@ defineExpose({
             </span>
             <span class="text-sm text-white/80 font-medium">天</span>
           </div>
-          <div class="mt-3 text-[11px] text-white/65 tabular-nums">
-            {{ computeCountdownMetrics(heroEvent).displayDate }}
+          <div class="mt-3 flex items-center justify-between gap-2">
+            <span class="text-[11px] text-white/65 tabular-nums">
+              {{ computeCountdownMetrics(heroEvent).displayDate }}
+            </span>
+            <span class="lg:hidden inline-flex items-center gap-1">
+              <span
+                role="button"
+                tabindex="0"
+                class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] text-white"
+                @click.stop="openEdit(heroEvent)"
+              >
+                编辑
+              </span>
+            </span>
           </div>
         </button>
 
@@ -340,7 +374,15 @@ defineExpose({
               {{ computeCountdownMetrics(ev).absDays }}
             </span>
             <span class="text-xs text-muted-foreground">天</span>
-            <ChevronRight class="size-3.5 text-muted-foreground/50 ml-0.5" />
+            <button
+              type="button"
+              class="lg:hidden ml-1 size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+              title="编辑倒数日"
+              @click.stop="openEdit(ev)"
+            >
+              <Pencil class="size-3" />
+            </button>
+            <ChevronRight class="hidden lg:inline size-3.5 text-muted-foreground/50 ml-0.5" />
           </div>
         </button>
 

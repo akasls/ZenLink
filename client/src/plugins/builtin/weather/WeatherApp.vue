@@ -100,39 +100,20 @@ async function pickCity(c: string) {
   }
 }
 
-function handleAutoLocate() {
+async function handleAutoLocate() {
   if (locating.value || weatherStore.loading) return;
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    toast.warning('当前浏览器不支持定位，请手动输入或点选下方快捷城市');
-    return;
-  }
   locating.value = true;
-  navigator.geolocation.getCurrentPosition(
-    async (pos) => {
-      try {
-        const res = await weatherStore.fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude);
-        if (res) {
-          selectedDayIdx.value = 0;
-          toast.success(`已定位到 ${res.city}`);
-        } else {
-          toast.error(weatherStore.error || '获取定位天气失败，请手动切换城市');
-        }
-      } finally {
-        locating.value = false;
-      }
-    },
-    (err) => {
-      locating.value = false;
-      const reason =
-        err.code === err.PERMISSION_DENIED
-          ? '定位权限已被拒绝'
-          : err.code === err.TIMEOUT
-            ? '定位请求超时'
-            : '暂时无法获取当前位置';
-      toast.warning(`${reason}，请手动输入或点选下方快捷城市`);
-    },
-    { enableHighAccuracy: false, timeout: 8000, maximumAge: 300000 }
-  );
+  try {
+    const res = await weatherStore.fetchWeatherByIp(true);
+    if (res) {
+      selectedDayIdx.value = 0;
+      toast.success(`已通过 IP 定位到 ${res.city}`);
+    } else {
+      toast.warning(weatherStore.error || 'IP 定位暂不可用，请手动输入或点选下方快捷城市');
+    }
+  } finally {
+    locating.value = false;
+  }
 }
 </script>
 

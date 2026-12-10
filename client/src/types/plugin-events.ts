@@ -107,6 +107,9 @@ export interface NotesPanelHandle {
   filterByCategory: (catId: number | null) => void;
   filterByTag: (tag: string | null) => void;
   setSearchQuery: (q: string) => void;
+  openGraphDialog: () => void;
+  openAllNoteSharesDialog: () => void;
+  openNoteTrash: () => void;
   loadCategories: () => void;
   loadNotes: () => void;
 }
@@ -114,6 +117,7 @@ export interface NotesPanelHandle {
 export interface SnippetsPanelHandle {
   setCategoryFilter: (cat: SnippetCategoryFilter) => void;
   openCreate: () => void;
+  openTrashModal: () => void;
   setSearchQuery: (q: string) => void;
 }
 
@@ -127,6 +131,8 @@ export interface ImageHostPanelHandle {
   selectCategory: (cid: string | number) => void;
   triggerUpload: () => void;
   openCreateCategory: () => void;
+  openTrashDialog: () => void;
+  enterSelectionMode: () => void;
   setSearchQuery: (q: string) => void;
   reload: () => void;
 }
@@ -141,6 +147,7 @@ export interface OpenListPanelHandle {
 export interface RemindersPanelHandle {
   selectFilter: (filter: string) => void;
   openCreate: () => void;
+  openIcsDialog: () => void;
   setSearchQuery: (q: string) => void;
   reload: () => void;
 }

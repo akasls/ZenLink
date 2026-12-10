@@ -41,6 +41,9 @@ import {
   Share2,
   Recycle,
   CalendarClock,
+  CalendarPlus,
+  Network,
+  CheckSquare,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -82,15 +85,21 @@ const emit = defineEmits<{
   filterNoteCategory: [catId: number | null];
   filterNoteTag: [tag: string | null];
   searchNote: [q: string];
+  openNoteGraph: [];
+  openNoteShares: [];
+  openNoteTrash: [];
   newAiChat: [];
   selectAiChat: [id: string];
   deleteAiChat: [id: string];
   selectImgbedCategory: [cid: string | number];
   uploadImgbed: [];
   createImgbedCategory: [];
+  openImgbedTrash: [];
+  enterImgbedSelect: [];
   searchImgbed: [q: string];
   selectReminderFilter: [f: string];
   createReminder: [];
+  openReminderIcs: [];
   searchReminder: [q: string];
   selectClipboardType: [t: ClipboardFilterType];
   createClipboard: [];
@@ -103,6 +112,7 @@ const emit = defineEmits<{
   searchDrive: [q: string];
   selectSnippetCategory: [c: SnippetCategoryFilter];
   createSnippet: [];
+  openSnippetTrash: [];
   searchSnippet: [q: string];
 }>();
 
@@ -484,6 +494,32 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 </button>
               </div>
             </div>
+            <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openNoteGraph'); mobileListOpen = false"
+              >
+                <Network class="size-3.5 opacity-80" />
+                <span>知识图谱</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openNoteShares'); mobileListOpen = false"
+              >
+                <Share2 class="size-3.5 opacity-80" />
+                <span>分享管理</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openNoteTrash'); mobileListOpen = false"
+              >
+                <Recycle class="size-3.5 opacity-80" />
+                <span>回收站</span>
+              </button>
+            </div>
           </template>
 
           <!-- 2. AI 助手：左侧搜索 + 新建对话 + 会话列表 -->
@@ -638,6 +674,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <span>{{ f.label }}</span>
               </button>
             </div>
+            <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                title="获取日历订阅地址 (.ics)"
+                @click="emit('openReminderIcs'); mobileListOpen = false"
+              >
+                <CalendarPlus class="size-3.5 opacity-80" />
+                <span>日历订阅 (.ics)</span>
+              </button>
+            </div>
           </template>
 
           <!-- 5. 代码片段：左侧分类导航 + 新建 -->
@@ -681,6 +728,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <span v-if="snippetData.categoryCounts?.[c.id] != null" class="text-[10px] font-mono opacity-80">
                   {{ snippetData.categoryCounts[c.id] }}
                 </span>
+              </button>
+            </div>
+            <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openSnippetTrash'); mobileListOpen = false"
+              >
+                <Recycle class="size-3.5 opacity-80" />
+                <span>回收站</span>
               </button>
             </div>
           </template>
@@ -754,6 +811,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </div>
               <button
                 type="button"
+                class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer"
+                title="上传图片"
+                @click="emit('uploadImgbed'); mobileListOpen = false"
+              >
+                <Plus class="size-4 stroke-[2.2]" />
+              </button>
+              <button
+                type="button"
                 class="size-8 rounded-full bg-foreground/[0.07] hover:bg-foreground/15 text-foreground flex items-center justify-center shrink-0 cursor-pointer"
                 title="新建相册分类"
                 @click="emit('createImgbedCategory'); mobileListOpen = false"
@@ -797,14 +862,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 <span class="text-[10px] font-mono opacity-80">{{ cat.count }}</span>
               </button>
             </div>
-            <div class="p-3 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 hover:opacity-90 cursor-pointer"
-                @click="emit('uploadImgbed'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('enterImgbedSelect'); mobileListOpen = false"
               >
-                <Upload class="size-3.5" />
-                <span>上传图片</span>
+                <CheckSquare class="size-3.5 opacity-80" />
+                <span>批量多选</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                @click="emit('openImgbedTrash'); mobileListOpen = false"
+              >
+                <Recycle class="size-3.5 opacity-80" />
+                <span>回收站</span>
               </button>
             </div>
           </template>

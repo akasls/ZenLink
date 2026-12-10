@@ -10,6 +10,7 @@ export interface MemoItem {
 }
 
 const STORAGE_KEY = 'zl_memos_v2';
+const TRASH_STORAGE_KEY = 'zl_memos_trash_v1';
 
 function formatNow(): string {
   const d = new Date();
@@ -50,8 +51,24 @@ function loadMemos(): MemoItem[] {
   return createDefaultMemos();
 }
 
+function loadTrashedMemos(): MemoItem[] {
+  try {
+    const raw = localStorage.getItem(TRASH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (m) => m && typeof m.id === 'string' && typeof m.title === 'string' && typeof m.content === 'string'
+        );
+      }
+    }
+  } catch {}
+  return [];
+}
+
 export const useMemoStore = defineStore('memos', () => {
   const memos = ref<MemoItem[]>(loadMemos());
+  const trashedMemos = ref<MemoItem[]>(loadTrashedMemos());
   const activeMemoId = ref<string>(memos.value[0]?.id || '');
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
@@ -69,6 +86,7 @@ export const useMemoStore = defineStore('memos', () => {
     dirty = false;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(memos.value));
+      localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(trashedMemos.value));
     } catch {}
   }
 
@@ -143,15 +161,39 @@ export const useMemoStore = defineStore('memos', () => {
   function deleteMemo(id: string) {
     const idx = memos.value.findIndex((m) => m.id === id);
     if (idx === -1) return;
+    const removed = memos.value[idx];
     memos.value = memos.value.filter((m) => m.id !== id);
+    if (removed && (removed.title.trim() || removed.content.trim())) {
+      trashedMemos.value = [{ ...removed, updatedAt: formatNow() }, ...trashedMemos.value].slice(0, 50);
+    }
     if (activeMemoId.value === id) {
       activeMemoId.value = memos.value[Math.min(idx, memos.value.length - 1)]?.id || '';
     }
     persist(true);
   }
 
+  function restoreMemo(id: string) {
+    const item = trashedMemos.value.find((m) => m.id === id);
+    if (!item) return;
+    trashedMemos.value = trashedMemos.value.filter((m) => m.id !== id);
+    memos.value = [{ ...item, updatedAt: formatNow() }, ...memos.value];
+    activeMemoId.value = item.id;
+    persist(true);
+  }
+
+  function permanentlyDeleteMemo(id: string) {
+    trashedMemos.value = trashedMemos.value.filter((m) => m.id !== id);
+    persist(true);
+  }
+
+  function emptyTrash() {
+    trashedMemos.value = [];
+    persist(true);
+  }
+
   return {
     memos,
+    trashedMemos,
     activeMemoId,
     activeMemo,
     migrateLegacyText,
@@ -159,5 +201,8 @@ export const useMemoStore = defineStore('memos', () => {
     createMemo,
     updateMemo,
     deleteMemo,
+    restoreMemo,
+    permanentlyDeleteMemo,
+    emptyTrash,
   };
 });

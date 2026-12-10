@@ -101,11 +101,9 @@ import {
   ChevronLeft,
   History,
   Link2,
-  Recycle,
   ImageDown,
   ListTree,
   LayoutTemplate,
-  Network,
   Lock,
   Unlock,
 } from 'lucide-vue-next';
@@ -416,8 +414,6 @@ const filteredNotes = computed(() => {
       (Array.isArray(n.tags) && n.tags.some(t => t.toLowerCase().includes(q)))
   );
 });
-
-const totalNoteCount = computed(() => notes.value.length);
 
 const noteCategoriesWithCount = computed(() => {
   return noteCategories.value.map(c => {
@@ -1675,6 +1671,12 @@ defineExpose({
   filterByTag,
   filterByCategory,
   openManageCategories,
+  openGraphDialog: () => {
+    refreshAllNotesIndex();
+    showGraphDialog.value = true;
+  },
+  openAllNoteSharesDialog,
+  openNoteTrash,
   deleteNote,
   loadNotes,
   loadTags,
@@ -2109,80 +2111,13 @@ watch(
     class="flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
     :class="selectedNote ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
-      <!-- 1. 顶部控制栏 -->
+      <!-- 1. 顶部控制栏（仅在阅读/编辑具体笔记时显示，列表态零顶栏） -->
       <div
+        v-if="selectedNote"
         class="px-4 sm:px-6 h-11 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-background/75 backdrop-blur-xl border-b border-border/50"
       >
-        <!-- 场景 A：列表视图顶部（分类与标签已在左侧栏清晰展示，此处仅展示当前视图名与精简工具） -->
-        <template v-if="!selectedNote">
-          <div class="flex-1 flex items-center gap-2 min-w-0">
-            <span class="text-xs font-semibold text-foreground truncate">
-              {{
-                selectedTag
-                  ? `#${selectedTag}`
-                  : selectedNoteCategoryId
-                    ? (noteCategories.find((c) => c.id === selectedNoteCategoryId)?.name || '分类笔记')
-                    : '全部笔记'
-              }}
-            </span>
-            <span class="text-[11px] font-mono text-muted-foreground">
-              ({{ filteredNotes.length }}<template v-if="filteredNotes.length !== totalNoteCount"> / {{ totalNoteCount }}</template>)
-            </span>
-            <button
-              v-if="selectedTag || selectedNoteCategoryId !== null"
-              type="button"
-              class="text-[11px] text-primary hover:underline bg-transparent border-0 p-0 cursor-pointer"
-              @click="filterByCategory(null); filterByTag(null)"
-            >
-              重置筛选
-            </button>
-          </div>
-          <!-- 右侧：知识图谱 + 公开分享管理 + 回收站入口（模板已移入编辑器，批量导入已移至「系统设置 → 笔记管理」） -->
-          <div class="shrink-0 pl-2 flex items-center gap-1">
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="refreshAllNotesIndex(); showGraphDialog = true"
-                >
-                  <Network class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">笔记双链知识图谱</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="openAllNoteSharesDialog"
-                >
-                  <Share2 class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">公开分享管理</TooltipContent>
-            </Tooltip>
-            <Tooltip>
-              <TooltipTrigger as-child>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="openNoteTrash"
-                >
-                  <Recycle class="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天笔记回收站</TooltipContent>
-            </Tooltip>
-          </div>
-        </template>
-
         <!-- 场景 B1：阅读预览视图顶部导航 (极简纯图标、无文字) -->
-        <template v-else-if="viewMode === 'preview'">
+        <template v-if="viewMode === 'preview'">
           <div class="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2 mr-2">
             <!-- 左上角返回图标 (靠近左侧) -->
             <Tooltip>

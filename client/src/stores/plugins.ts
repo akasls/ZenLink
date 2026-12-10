@@ -40,9 +40,7 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
     id: 'w-weather',
     pluginId: 'weather',
     size: '2x2',
-    config: {
-      city: '北京',
-    },
+    config: {},
   },
   {
     id: 'w-calendar',

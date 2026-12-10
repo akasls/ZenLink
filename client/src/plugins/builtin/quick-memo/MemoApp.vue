@@ -1,13 +1,22 @@
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue';
-import { Search, Plus, Trash2, FilePlus2, List } from 'lucide-vue-next';
+import { Search, Plus, Trash2, List, Recycle, RotateCcw } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
 
 const memoStore = useMemoStore();
 const searchQuery = ref('');
 const mobileListOpen = ref(false);
+const trashOpen = ref(false);
 const titleInputRef = ref<HTMLInputElement | null>(null);
 
 const filteredMemos = computed(() => {
@@ -36,8 +45,8 @@ async function handleDelete(id: string) {
   const target = memoStore.memos.find((m) => m.id === id);
   if (target && (target.title.trim() || target.content.trim())) {
     try {
-      await confirmBox(`确定要删除备忘录「${target.title.trim() || '无标题备忘录'}」吗？`, '删除备忘录', {
-        confirmText: '删除',
+      await confirmBox(`确定将备忘录「${target.title.trim() || '无标题备忘录'}」移入回收站吗？`, '移入回收站', {
+        confirmText: '移入回收站',
         destructive: true,
       });
     } catch {
@@ -45,7 +54,31 @@ async function handleDelete(id: string) {
     }
   }
   memoStore.deleteMemo(id);
-  toast.success('已删除备忘录');
+  toast.success('已移入回收站');
+}
+
+function handleRestore(id: string) {
+  memoStore.restoreMemo(id);
+  toast.success('已从回收站恢复');
+}
+
+function handlePermanentDelete(id: string) {
+  memoStore.permanentlyDeleteMemo(id);
+  toast.success('已彻底删除');
+}
+
+async function handleEmptyTrash() {
+  if (memoStore.trashedMemos.length === 0) return;
+  try {
+    await confirmBox('确定清空回收站中的所有备忘录吗？此操作不可撤销。', '清空回收站', {
+      confirmText: '清空',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
+  memoStore.emptyTrash();
+  toast.success('回收站已清空');
 }
 
 function onTitleInput(e: Event) {
@@ -77,7 +110,7 @@ defineExpose({
       @click="mobileListOpen = false"
     />
 
-    <!-- Left Column: Search + '+' Button + Memo List -->
+    <!-- Left Column: Unified Search + '+' Create Button + Memo List + Bottom Trash -->
     <aside
       class="w-60 sm:w-64 border-r flex-col shrink-0 overflow-hidden z-20"
       :class="mobileListOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
@@ -86,8 +119,8 @@ defineExpose({
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="p-3.5 shrink-0">
-        <div class="relative">
+      <div class="p-3 flex items-center gap-2 shrink-0">
+        <div class="relative flex-1 min-w-0">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="searchQuery"
@@ -96,9 +129,17 @@ defineExpose({
             class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-colors"
           />
         </div>
+        <button
+          type="button"
+          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-opacity"
+          title="新建备忘录"
+          @click="handleCreate"
+        >
+          <Plus class="size-4 stroke-[2.4]" />
+        </button>
       </div>
 
-      <div class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
+      <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
         <div
           v-for="m in filteredMemos"
           :key="m.id"
@@ -116,13 +157,13 @@ defineExpose({
             </span>
             <button
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer"
+              class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer"
               :class="
                 currentMemo?.id === m.id
-                  ? 'text-primary-foreground/80 hover:text-primary-foreground hover:bg-black/15'
+                  ? 'text-primary-foreground/85 hover:text-primary-foreground hover:bg-black/15'
                   : 'text-muted-foreground hover:text-destructive hover:bg-destructive/15'
               "
-              title="删除此条"
+              title="移入回收站"
               @click.stop="handleDelete(m.id)"
             >
               <Trash2 class="size-3" />
@@ -140,16 +181,29 @@ defineExpose({
           暂无匹配的备忘录
         </div>
       </div>
+
+      <!-- Bottom-Left Trash Entry -->
+      <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <button
+          type="button"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
+          @click="trashOpen = true; mobileListOpen = false"
+        >
+          <span class="flex items-center gap-2">
+            <Recycle class="size-3.5 opacity-80" />
+            <span>回收站</span>
+          </span>
+          <span v-if="memoStore.trashedMemos.length > 0" class="text-[10px] font-mono opacity-75">
+            {{ memoStore.trashedMemos.length }}
+          </span>
+        </button>
+      </div>
     </aside>
 
-    <!-- Right Column: Content Editor + Right-Side New Action & Timestamps -->
+    <!-- Right Column: Pure Clean Writing Canvas (NO Top Toolbar!) -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-      <!-- Editor Toolbar (Includes Right-Side Create Button & Mobile List Switcher) -->
-      <div
-        class="px-5 sm:px-7 pt-4 pb-3 border-b flex items-center justify-between gap-3 shrink-0"
-        :style="{ borderColor: 'var(--zen-glass-border)' }"
-      >
-        <div class="flex items-center gap-2 flex-1 min-w-0">
+      <div v-if="currentMemo" class="flex-1 min-h-0 flex flex-col px-5 sm:px-8 pt-5 pb-4">
+        <div class="flex items-center gap-2 mb-3 shrink-0">
           <button
             type="button"
             class="md:hidden size-8 rounded-lg bg-foreground/[0.06] text-muted-foreground hover:text-foreground flex items-center justify-center shrink-0 cursor-pointer"
@@ -158,44 +212,16 @@ defineExpose({
           >
             <List class="size-4" />
           </button>
-
           <input
-            v-if="currentMemo"
             ref="titleInputRef"
             :value="currentMemo.title"
             type="text"
             placeholder="输入备忘录标题..."
-            class="flex-1 min-w-0 bg-transparent text-lg sm:text-xl font-bold text-foreground placeholder:text-muted-foreground/50 outline-none"
+            class="flex-1 min-w-0 bg-transparent text-xl sm:text-2xl font-bold text-foreground placeholder:text-muted-foreground/45 outline-none"
             @input="onTitleInput"
           />
-          <span v-else class="text-sm text-muted-foreground">未选择备忘录</span>
         </div>
 
-        <!-- Right-Side Actions: Create New Memo + Delete -->
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            class="h-8 w-8 sm:w-auto sm:px-3 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center justify-center gap-1.5 shadow-sm cursor-pointer transition-opacity"
-            title="新建备忘录"
-            @click="handleCreate"
-          >
-            <FilePlus2 class="size-3.5" />
-            <span class="hidden sm:inline">新建</span>
-          </button>
-          <button
-            v-if="currentMemo"
-            type="button"
-            class="size-8 rounded-full bg-foreground/[0.06] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
-            title="删除当前备忘录"
-            @click="handleDelete(currentMemo.id)"
-          >
-            <Trash2 class="size-3.5" />
-          </button>
-        </div>
-      </div>
-
-      <!-- Main Writing Area -->
-      <div v-if="currentMemo" class="flex-1 min-h-0 flex flex-col px-5 sm:px-7 py-4">
         <textarea
           :value="currentMemo.content"
           placeholder="开始记录想法、待办清单、灵感或工作笔记..."
@@ -203,7 +229,7 @@ defineExpose({
           @input="onContentInput"
         />
 
-        <!-- Bottom Timestamps Footer (Exact Touch from Reference Screenshot 1) -->
+        <!-- Bottom Timestamps Footer -->
         <div
           class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
@@ -216,7 +242,15 @@ defineExpose({
 
       <!-- Empty State -->
       <div v-else class="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <p class="text-sm text-muted-foreground m-0">还没有备忘录，立即新建一条吧</p>
+        <button
+          type="button"
+          class="md:hidden h-8 px-3 rounded-full bg-foreground/[0.06] text-xs text-foreground inline-flex items-center gap-1.5 cursor-pointer"
+          @click="mobileListOpen = true"
+        >
+          <List class="size-3.5" />
+          <span>打开备忘录列表</span>
+        </button>
+        <p class="text-sm text-muted-foreground m-0">还没有备忘录，点击左侧 + 立即新建</p>
         <button
           type="button"
           class="h-8 px-4 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity"
@@ -227,5 +261,60 @@ defineExpose({
         </button>
       </div>
     </section>
+
+    <!-- Memo Trash Dialog -->
+    <Dialog v-model:open="trashOpen">
+      <DialogContent class="sm:max-w-md">
+        <DialogHeader>
+          <div class="flex items-center justify-between pr-6">
+            <DialogTitle>备忘录回收站</DialogTitle>
+            <Button
+              v-if="memoStore.trashedMemos.length > 0"
+              variant="ghost"
+              size="xs"
+              class="text-destructive hover:text-destructive cursor-pointer"
+              @click="handleEmptyTrash"
+            >
+              清空回收站
+            </Button>
+          </div>
+          <DialogDescription>可恢复误删的备忘录，或将其永久删除。</DialogDescription>
+        </DialogHeader>
+
+        <div v-if="memoStore.trashedMemos.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+          回收站空空如也
+        </div>
+        <div v-else class="max-h-72 overflow-y-auto space-y-2 pr-1">
+          <div
+            v-for="item in memoStore.trashedMemos"
+            :key="item.id"
+            class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-foreground/[0.04] border border-border/60"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold text-foreground truncate">
+                {{ item.title.trim() || '无标题备忘录' }}
+              </div>
+              <div class="text-[11px] text-muted-foreground truncate mt-0.5">
+                {{ item.content.trim().slice(0, 60) || '无正文内容' }}
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button variant="ghost" size="icon-xs" title="恢复" class="cursor-pointer" @click="handleRestore(item.id)">
+                <RotateCcw class="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="永久删除"
+                class="text-destructive hover:text-destructive cursor-pointer"
+                @click="handlePermanentDelete(item.id)"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>

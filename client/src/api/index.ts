@@ -545,6 +545,12 @@ export const settingsApi = {
       timeout: 15000,
     });
   },
+  getWeatherByIp() {
+    return api.get<WeatherData>('/settings/weather', {
+      params: { auto: '1' },
+      timeout: 15000,
+    });
+  },
 };
 
 export interface WeatherData {

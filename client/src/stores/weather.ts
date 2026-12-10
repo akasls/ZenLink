@@ -17,7 +17,7 @@ function loadSavedCity(): string {
     const c = localStorage.getItem(CITY_STORAGE_KEY);
     if (c && c.trim()) return c.trim();
   } catch {}
-  return '北京';
+  return '';
 }
 
 function loadCachedRecord(): CachedWeatherRecord | null {
@@ -50,7 +50,11 @@ export const useWeatherStore = defineStore('weather', () => {
   let inFlightPromise: Promise<WeatherData | null> | null = null;
 
   async function fetchWeather(targetCity?: string, force = false): Promise<WeatherData | null> {
-    const queryCity = (targetCity ?? city.value).trim() || '北京';
+    const rawCity = (targetCity ?? city.value).trim();
+    if (!rawCity) {
+      return fetchWeatherByIp(force);
+    }
+    const queryCity = rawCity;
     const key = queryCity.toLowerCase();
     const now = Date.now();
 
@@ -145,6 +149,45 @@ export const useWeatherStore = defineStore('weather', () => {
     return null;
   }
 
+  async function fetchWeatherByIp(force = false): Promise<WeatherData | null> {
+    const now = Date.now();
+    if (!force && data.value && !error.value && cachedExpiresAt > now && cachedQueryKey === '__ip__') {
+      return data.value;
+    }
+    const seq = ++reqSeq;
+    loading.value = true;
+    error.value = '';
+    try {
+      const res = await settingsApi.getWeatherByIp();
+      if (seq !== reqSeq) return data.value;
+      if (res.data) {
+        const resolvedCity = (res.data.city || '').trim() || '北京';
+        const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
+        data.value = res.data;
+        city.value = resolvedCity;
+        cachedQueryKey = '__ip__';
+        cachedExpiresAt = expiresAt;
+        try {
+          localStorage.setItem(CITY_STORAGE_KEY, resolvedCity);
+          localStorage.setItem(
+            CACHE_STORAGE_KEY,
+            JSON.stringify({ queriedCity: '__ip__', data: res.data, expiresAt })
+          );
+        } catch {}
+        return res.data;
+      }
+    } catch (err: any) {
+      if (seq === reqSeq) {
+        error.value = err?.response?.data?.error || 'IP 自动定位失败';
+      }
+    } finally {
+      if (seq === reqSeq) {
+        loading.value = false;
+      }
+    }
+    return null;
+  }
+
   return {
     city,
     data,
@@ -152,5 +195,6 @@ export const useWeatherStore = defineStore('weather', () => {
     error,
     fetchWeather,
     fetchWeatherByCoords,
+    fetchWeatherByIp,
   };
 });

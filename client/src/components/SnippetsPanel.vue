@@ -25,11 +25,6 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
-import {
   Terminal,
   Search,
   Copy,
@@ -239,13 +234,6 @@ const filteredSnippets = computed(() => {
       (s.tags || []).some((t) => t.toLowerCase().includes(kw))
     );
   });
-});
-
-const currentViewTitle = computed(() => {
-  if (nextermFilter.value === 'script') return 'Nexterm 脚本';
-  if (nextermFilter.value === 'snippet') return 'Nexterm 片段';
-  if (categoryFilter.value === 'all') return '全部片段';
-  return getCategoryLabel(categoryFilter.value);
 });
 
 const activeSnippet = computed(() => {
@@ -629,38 +617,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground">
-    <!-- 紧凑应用内工具条 -->
-    <header
-      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs font-semibold tracking-tight text-foreground truncate">{{ currentViewTitle }}</span>
-        <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ filteredSnippets.length }})</span>
-      </div>
-
-      <div class="flex items-center gap-1 shrink-0">
-        <Tooltip>
-          <TooltipTrigger as-child>
-            <Button
-              size="icon"
-              variant="ghost"
-              class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer relative shrink-0"
-              @click="openTrashModal"
-            >
-              <Recycle class="size-4" />
-              <span
-                v-if="trashCount > 0"
-                class="absolute top-1 right-1 size-1.5 rounded-full bg-primary"
-              />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天片段回收站</TooltipContent>
-        </Tooltip>
-      </div>
-    </header>
-
+  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground pt-3 sm:pt-4">
     <!-- 移动端快捷搜索与分类胶囊 -->
     <div class="sm:hidden px-3.5 pb-2 space-y-2">
       <div class="relative flex items-center">

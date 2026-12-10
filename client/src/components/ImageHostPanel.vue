@@ -38,10 +38,8 @@ import {
   ImageOff,
   Film,
   Check,
-  CheckSquare,
   X,
   RotateCcw,
-  Recycle,
 } from 'lucide-vue-next';
 
 const siteStore = useSiteStore();
@@ -112,14 +110,6 @@ const selectedCount = computed(() => selectedIds.value.size);
 const isAllSelected = computed(
   () => items.value.length > 0 && items.value.every((it) => selectedIds.value.has(it.id))
 );
-
-const currentCategoryName = computed(() => {
-  if (searchQuery.value.trim()) return '搜索结果';
-  if (selectedCategoryId.value === 'all') return '全部图片';
-  if (selectedCategoryId.value === 'uncategorized') return '未分类';
-  const found = categories.value.find((c) => String(c.id) === String(selectedCategoryId.value));
-  return found ? found.name : '全部图片';
-});
 
 const previewCategoryValue = computed({
   get: () => (previewItem.value?.category_id != null ? String(previewItem.value.category_id) : 'none'),
@@ -712,6 +702,8 @@ defineExpose({
   selectCategory,
   setSearchQuery,
   openCreateCategory,
+  openTrashDialog,
+  enterSelectionMode,
   openRenameCategory,
   deleteCategory,
   reload: () => Promise.all([loadProfiles(), loadCategories(), loadItems()]),
@@ -782,136 +774,96 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 紧凑应用内工具条 -->
+    <!-- 批量多选上下文工具条（常规浏览态无顶栏，操作收归左侧栏） -->
     <div
+      v-if="isSelecting"
       class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
       :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <template v-if="isSelecting">
-        <div class="flex items-center gap-1.5 min-w-0 shrink-0">
-          <span class="text-xs font-semibold text-foreground whitespace-nowrap">已选 {{ selectedCount }}</span>
-          <Button
-            size="sm"
-            variant="ghost"
-            class="h-8 px-2 text-xs cursor-pointer rounded-lg"
-            @click="toggleSelectAll"
-          >
-            {{ isAllSelected ? '取消全选' : '全选' }}
-          </Button>
-        </div>
+      <div class="flex items-center gap-1.5 min-w-0 shrink-0">
+        <span class="text-xs font-semibold text-foreground whitespace-nowrap">已选 {{ selectedCount }}</span>
+        <Button
+          size="sm"
+          variant="ghost"
+          class="h-8 px-2 text-xs cursor-pointer rounded-lg"
+          @click="toggleSelectAll"
+        >
+          {{ isAllSelected ? '取消全选' : '全选' }}
+        </Button>
+      </div>
 
-        <div class="flex items-center gap-1 shrink-0 overflow-x-auto scrollbar-none">
-          <Select
-            v-model="batchMovePlaceholder"
-            :disabled="selectedCount === 0 || batchBusy"
-            @update:model-value="handleBatchMoveCategory"
-          >
-            <SelectTrigger class="w-[7rem] sm:w-[8.5rem] h-8 text-xs rounded-lg">
-              <SelectValue placeholder="移动分类" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="none">未分类</SelectItem>
-              <SelectItem v-for="c in categories" :key="c.id" :value="String(c.id)">
-                {{ c.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+      <div class="flex items-center gap-1 shrink-0 overflow-x-auto scrollbar-none">
+        <Select
+          v-model="batchMovePlaceholder"
+          :disabled="selectedCount === 0 || batchBusy"
+          @update:model-value="handleBatchMoveCategory"
+        >
+          <SelectTrigger class="w-[7rem] sm:w-[8.5rem] h-8 text-xs rounded-lg">
+            <SelectValue placeholder="移动分类" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">未分类</SelectItem>
+            <SelectItem v-for="c in categories" :key="c.id" :value="String(c.id)">
+              {{ c.name }}
+            </SelectItem>
+          </SelectContent>
+        </Select>
 
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="size-8 rounded-lg cursor-pointer"
-                :disabled="selectedCount === 0 || batchBusy"
-                @click="handleBatchCopyUrls"
-              >
-                <Copy class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">复制选中链接</TooltipContent>
-          </Tooltip>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="size-8 rounded-lg cursor-pointer"
+              :disabled="selectedCount === 0 || batchBusy"
+              @click="handleBatchCopyUrls"
+            >
+              <Copy class="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">复制选中链接</TooltipContent>
+        </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="size-8 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                :disabled="selectedCount === 0 || batchBusy"
-                @click="handleBatchDelete"
-              >
-                <Loader2 v-if="batchBusy" class="size-4 animate-spin" />
-                <Trash2 v-else class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">删除选中</TooltipContent>
-          </Tooltip>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="size-8 rounded-lg text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
+              :disabled="selectedCount === 0 || batchBusy"
+              @click="handleBatchDelete"
+            >
+              <Loader2 v-if="batchBusy" class="size-4 animate-spin" />
+              <Trash2 v-else class="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">删除选中</TooltipContent>
+        </Tooltip>
 
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="size-8 rounded-lg cursor-pointer"
-                @click="exitSelectionMode"
-              >
-                <X class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">退出多选 (Esc)</TooltipContent>
-          </Tooltip>
-        </div>
-      </template>
-
-      <template v-else>
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs font-semibold tracking-tight text-foreground truncate">
-            {{ currentCategoryName }}
-          </span>
-          <span class="text-[0.6875rem] font-mono text-muted-foreground">({{ items.length }})</span>
-        </div>
-
-        <div class="flex items-center gap-1">
-          <div
-            v-if="uploading"
-            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted text-xs text-foreground mr-1"
-          >
-            <Loader2 class="h-3.5 w-3.5 animate-spin" />
-            <span>{{ uploadText }}</span>
-          </div>
-
-          <Tooltip v-if="items.length > 0">
-            <TooltipTrigger as-child>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                @click="enterSelectionMode"
-              >
-                <CheckSquare class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">多选</TooltipContent>
-          </Tooltip>
-          <Tooltip>
-            <TooltipTrigger as-child>
-              <Button
-                size="icon"
-                variant="ghost"
-                class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
-                @click="openTrashDialog"
-              >
-                <Recycle class="size-4" />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent side="bottom">{{ siteStore.trashRetentionDays }} 天图床回收站</TooltipContent>
-          </Tooltip>
-        </div>
-      </template>
+        <Tooltip>
+          <TooltipTrigger as-child>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="size-8 rounded-lg cursor-pointer"
+              @click="exitSelectionMode"
+            >
+              <X class="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">退出多选 (Esc)</TooltipContent>
+        </Tooltip>
+      </div>
     </div>
 
-    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <div
+        v-if="uploading"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-xs text-primary font-medium"
+      >
+        <Loader2 class="h-3.5 w-3.5 animate-spin" />
+        <span>{{ uploadText }}</span>
+      </div>
 
       <!-- 清爽图片网格 -->
       <div v-if="loading && !items.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">

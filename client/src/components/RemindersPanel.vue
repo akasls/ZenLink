@@ -45,7 +45,6 @@ import {
   Loader2,
   Send,
   CalendarClock,
-  CalendarPlus,
   Copy,
   Wallet,
   TrendingUp,
@@ -330,19 +329,6 @@ const currencyModel = computed({
   },
 });
 
-const filterTitleMap: Record<string, string> = {
-  upcoming: '近期待办',
-  all: '近期待办',
-  todo: '待办事项',
-  subscription: '订阅续费',
-  completed: '已完成',
-};
-
-const currentFilterTitle = computed(() => {
-  if (searchQuery.value.trim()) return '搜索结果';
-  return filterTitleMap[activeFilter.value] || '近期待办';
-});
-
 const currencyOptions: Array<{ code: string; label: string }> = [
   // 常用币种优先前置
   { code: 'CNY', label: 'CNY 人民币 (¥)' },
@@ -597,6 +583,7 @@ function setSearchQuery(q: string) {
 
 defineExpose({
   openCreate,
+  openIcsDialog,
   selectFilter,
   setSearchQuery,
   reload: loadReminders,
@@ -620,41 +607,7 @@ onMounted(loadReminders);
 
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
-    <!-- 紧凑应用内工具条 -->
-    <div
-      class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-xs font-semibold tracking-tight text-foreground truncate">
-          {{ currentFilterTitle }}
-        </span>
-        <span class="text-[0.6875rem] font-mono text-muted-foreground shrink-0">({{ reminders.length }})</span>
-        <Badge
-          v-if="displayMonthlySpendCny > 0"
-          variant="secondary"
-          class="text-[0.625rem] h-5 px-2 font-mono cursor-pointer hover:bg-secondary/80 transition-colors shrink-0"
-          title="点击查看月度与年度订阅账单明细"
-          @click="selectFilter('subscription'); billingCollapsed = false"
-        >
-          <span>月均 ¥{{ formatMoney(displayMonthlySpendCny) }}</span>
-          <span class="hidden sm:inline"> · 年 ¥{{ formatMoney(displayYearlySpendCny) }}</span>
-        </Badge>
-      </div>
-
-      <Button
-        size="sm"
-        variant="ghost"
-        class="h-7 px-2.5 rounded-lg text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 cursor-pointer shrink-0"
-        title="获取日历订阅地址 (.ics)"
-        @click="openIcsDialog"
-      >
-        <CalendarPlus class="size-3.5" />
-        <span>日历订阅</span>
-      </Button>
-    </div>
-
-    <div class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4 box-border">
+    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
       <!-- 订阅账单支出统计仪表盘（订阅视图展示） -->
       <section
         v-if="showBillingDashboard"

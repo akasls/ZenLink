@@ -296,16 +296,15 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   const isLightWallpaper = computed(() => {
     const dimFactor = 1 - config.value.overlayOpacity / 100;
     if (config.value.mode === 'preset') {
-      return activePreset.value.mood === 'light' && config.value.overlayOpacity < 42;
+      return activePreset.value.mood === 'light' && config.value.overlayOpacity < 50;
     }
     if (config.value.mode === 'solid') {
       const [r, g, b] = hexToRgb(config.value.solidColor);
       const lum = ((0.299 * r + 0.587 * g + 0.114 * b) / 255) * dimFactor;
-      return lum > 0.50;
+      return lum > 0.48;
     }
     if (extractedPalette.value) {
-      const effectiveLum = extractedPalette.value.luminance * dimFactor;
-      return effectiveLum > 0.48;
+      return extractedPalette.value.luminance > 0.44 && config.value.overlayOpacity < 50;
     }
     return false;
   });
