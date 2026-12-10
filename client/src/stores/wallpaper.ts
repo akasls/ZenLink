@@ -378,6 +378,15 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }
   }
 
+  function prefetchNextBingWallpaper(currentIndex: number) {
+    if (typeof Image === 'undefined') return;
+    const count = bingItems.value.length > 0 ? bingItems.value.length : 8;
+    const nextIdx = (currentIndex + 1) % count;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = `/api/settings/wallpapers/bing-image/${nextIdx}`;
+  }
+
   function rotateWallpaper(syncRemote = false) {
     const source = config.value.rotationSource;
     const candidates: Array<{ mode: WallpaperMode; presetId?: string; bingIndex?: number }> = [];
@@ -405,6 +414,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     const picked = pool[Math.floor(Math.random() * pool.length)];
     extractedPalette.value = null;
     updateConfig(picked, syncRemote);
+    if (picked.mode === 'bing' && typeof picked.bingIndex === 'number') {
+      prefetchNextBingWallpaper(picked.bingIndex);
+    }
   }
 
   function setupRotationTimer() {
@@ -413,7 +425,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       rotationTimer = null;
     }
     if (config.value.rotationMode === 'interval') {
-      const ms = Math.max(5, config.value.rotationIntervalMinutes) * 60_000;
+      const minutes = Number.isFinite(config.value.rotationIntervalMinutes)
+        ? Math.max(5, config.value.rotationIntervalMinutes)
+        : 30;
+      const ms = minutes * 60_000;
       rotationTimer = setInterval(() => {
         if (typeof document !== 'undefined' && document.hidden) return;
         rotateWallpaper(false);

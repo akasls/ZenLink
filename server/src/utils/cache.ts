@@ -12,7 +12,8 @@ export type CacheKey =
   | 'reminders'
   | 'clipboard'
   | 'imgbed'
-  | 'ai';
+  | 'ai'
+  | 'users';
 
 const versions: Record<CacheKey, number> = {
   bookmarks: 1,
@@ -24,6 +25,7 @@ const versions: Record<CacheKey, number> = {
   clipboard: 1,
   imgbed: 1,
   ai: 1,
+  users: 1,
 };
 
 let renderedIndexCache: { version: number; html: string } | null = null;

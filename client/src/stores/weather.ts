@@ -154,39 +154,51 @@ export const useWeatherStore = defineStore('weather', () => {
     if (!force && data.value && !error.value && cachedExpiresAt > now && cachedQueryKey === '__ip__') {
       return data.value;
     }
+    if (!force && inFlightPromise && inFlightKey === '__ip__') {
+      return inFlightPromise;
+    }
     const seq = ++reqSeq;
     loading.value = true;
     error.value = '';
-    try {
-      const res = await settingsApi.getWeatherByIp();
-      if (seq !== reqSeq) return data.value;
-      if (res.data) {
-        const resolvedCity = (res.data.city || '').trim() || '北京';
-        const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
-        data.value = res.data;
-        city.value = resolvedCity;
-        cachedQueryKey = '__ip__';
-        cachedExpiresAt = expiresAt;
-        try {
-          // IP 自动定位不锁死为手动城市，保证下次打开仍自动跟随当前 IP 城市
-          localStorage.removeItem(CITY_STORAGE_KEY);
-          localStorage.setItem(
-            CACHE_STORAGE_KEY,
-            JSON.stringify({ queriedCity: '__ip__', data: res.data, expiresAt })
-          );
-        } catch {}
-        return res.data;
+    inFlightKey = '__ip__';
+
+    const promise = (async (): Promise<WeatherData | null> => {
+      try {
+        const res = await settingsApi.getWeatherByIp();
+        if (seq !== reqSeq) return data.value;
+        if (res.data) {
+          const resolvedCity = (res.data.city || '').trim() || '北京';
+          const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
+          data.value = res.data;
+          city.value = resolvedCity;
+          cachedQueryKey = '__ip__';
+          cachedExpiresAt = expiresAt;
+          try {
+            // IP 自动定位不锁死为手动城市，保证下次打开仍自动跟随当前 IP 城市
+            localStorage.removeItem(CITY_STORAGE_KEY);
+            localStorage.setItem(
+              CACHE_STORAGE_KEY,
+              JSON.stringify({ queriedCity: '__ip__', data: res.data, expiresAt })
+            );
+          } catch {}
+          return res.data;
+        }
+      } catch (err: any) {
+        if (seq === reqSeq) {
+          error.value = err?.response?.data?.error || 'IP 自动定位失败';
+        }
+      } finally {
+        if (seq === reqSeq) {
+          loading.value = false;
+          inFlightPromise = null;
+          inFlightKey = '';
+        }
       }
-    } catch (err: any) {
-      if (seq === reqSeq) {
-        error.value = err?.response?.data?.error || 'IP 自动定位失败';
-      }
-    } finally {
-      if (seq === reqSeq) {
-        loading.value = false;
-      }
-    }
-    return null;
+      return null;
+    })();
+
+    inFlightPromise = promise;
+    return promise;
   }
 
   return {

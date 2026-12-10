@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import crypto from 'crypto';
 import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
@@ -360,6 +360,23 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       webp: 'image/webp',
       gif: 'image/gif',
     };
+    let etag: string;
+    try {
+      const st = await stat(filePath);
+      etag = `W/"wp-${st.size.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
+    } catch (err: any) {
+      if (err?.code === 'ENOENT') {
+        return reply.status(404).send({ error: '壁纸不存在' });
+      }
+      return reply.status(500).send({ error: '读取壁纸失败' });
+    }
+    reply
+      .header('ETag', etag)
+      .header('Cache-Control', 'public, max-age=31536000, immutable')
+      .header('X-Content-Type-Options', 'nosniff');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     let data: Buffer;
     try {
       data = await readFile(filePath);
@@ -371,8 +388,6 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     return reply
       .header('Content-Type', mimeMap[ext || ''] || 'application/octet-stream')
-      .header('Cache-Control', 'public, max-age=31536000, immutable')
-      .header('X-Content-Type-Options', 'nosniff')
       .send(data);
   });
 
@@ -387,10 +402,16 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     const { thumb } = request.query as { thumb?: string };
     try {
       const { buf, mime } = await getBingWallpaperImage(index, thumb === '1');
+      const etag = `W/"bing-${buf.length.toString(16)}-${crypto.createHash('sha1').update(buf.subarray(0, 4096)).digest('hex').slice(0, 12)}"`;
+      reply
+        .header('ETag', etag)
+        .header('Cache-Control', 'public, max-age=7200')
+        .header('X-Content-Type-Options', 'nosniff');
+      if (request.headers['if-none-match'] === etag) {
+        return reply.status(304).send();
+      }
       return reply
         .header('Content-Type', mime)
-        .header('Cache-Control', 'public, max-age=7200')
-        .header('X-Content-Type-Options', 'nosniff')
         .send(buf);
     } catch (err) {
       if (err instanceof BingWallpaperError) {

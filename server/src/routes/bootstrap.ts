@@ -120,7 +120,7 @@ export default async function bootstrapRoutes(fastify: FastifyInstance): Promise
     const authPayload = (request as any).user as { userId?: number; tokenVersion?: number } | undefined;
     const isLoggedIn = Boolean(authPayload && typeof authPayload.userId === 'number');
 
-    const dataVer = `s${getCacheVersion('settings')}:c${getCacheVersion('categories')}:b${getCacheVersion('bookmarks')}`;
+    const dataVer = `u${getCacheVersion('users')}:s${getCacheVersion('settings')}:c${getCacheVersion('categories')}:b${getCacheVersion('bookmarks')}`;
     const cacheKey = isLoggedIn ? `auth:${authPayload!.userId}:v${authPayload!.tokenVersion ?? 1}` : 'public';
     const etag = buildWeakEtag('bookmarks', `bootstrap:${cacheKey}:${dataVer}`);
     reply.header('ETag', etag);

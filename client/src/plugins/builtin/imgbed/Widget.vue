@@ -21,20 +21,26 @@ const siteStore = useSiteStore();
 const recent = ref<any[]>([]);
 const failedThumbIds = ref<Record<string | number, boolean>>({});
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    recent.value = [];
-    hasLoaded = false;
+  if (!props.isLoggedIn || props.size === '1x1') {
+    if (!props.isLoggedIn) {
+      recent.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await imgbedApi.getItems({ limit: 4 });
     recent.value = (data?.items || []).slice(0, 4);
     hasLoaded = true;
   } catch {
-    recent.value = [];
+    // Preserve last known thumbnails on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
@@ -48,6 +54,9 @@ function openImgbed() {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('imgbed', () => load(true));
 </script>
 
@@ -73,7 +82,6 @@ useWindowCloseRefresh('imgbed', () => load(true));
           v-for="img in recent.slice(0, 4)"
           :key="img.id"
           class="rounded-xl overflow-hidden bg-zinc-100 cursor-pointer flex items-center justify-center"
-          @click="openImgbed"
         >
           <img
             v-if="!failedThumbIds[img.id]"
@@ -86,7 +94,7 @@ useWindowCloseRefresh('imgbed', () => load(true));
           <ImageIcon v-else class="size-4 text-zinc-400" />
         </div>
       </div>
-      <div v-else class="text-center text-[11px] text-zinc-500 cursor-pointer" @click="openImgbed">
+      <div v-else class="text-center text-[11px] text-zinc-500 cursor-pointer">
         {{ isLoggedIn ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
       </div>
     </div>

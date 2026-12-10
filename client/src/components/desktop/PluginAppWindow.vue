@@ -271,6 +271,15 @@ function onKeydown(e: KeyboardEvent) {
       mobileListOpen.value = false;
       return;
     }
+    // 若当前焦点在输入框/文本域内，先失焦保护编辑态，二次按 ESC 再关闭窗口
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (
+      activeEl &&
+      (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.isContentEditable)
+    ) {
+      activeEl.blur();
+      return;
+    }
     if (!document.querySelector('[role="dialog"]:not([data-zen-window-shell])')) {
       emit('close');
     }

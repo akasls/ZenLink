@@ -19,20 +19,26 @@ const emit = defineEmits<{
 
 const items = ref<any[]>([]);
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    items.value = [];
-    hasLoaded = false;
+  if (!props.isLoggedIn || props.size === '1x1') {
+    if (!props.isLoggedIn) {
+      items.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await snippetsApi.getAll();
     items.value = (data?.snippets || []).slice(0, 5);
     hasLoaded = true;
   } catch {
-    items.value = [];
+    // Preserve last known snippets on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
@@ -47,6 +53,9 @@ function copySnippet(item: any) {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('snippets', () => load(true));
 </script>
 
@@ -83,7 +92,7 @@ useWindowCloseRefresh('snippets', () => load(true));
           type="button"
           class="text-xs font-mono text-emerald-300 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
           title="在代码片段中查看"
-          @click="emit('openApp', 'snippets', { query: item.title })"
+          @click.stop="emit('openApp', 'snippets', { query: item.title })"
         >
           $ {{ item.title }}
         </button>

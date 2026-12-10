@@ -156,6 +156,8 @@ export async function initDatabase(): Promise<void> {
   try { db.run("ALTER TABLE snippets ADD COLUMN deleted_at TEXT DEFAULT NULL;"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_deleted ON snippets(deleted_at);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_updated ON snippets(is_pinned DESC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_snippets_active_list ON snippets(deleted_at, is_pinned DESC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_categories_parent_sort ON categories(parent_id, is_private, sort_order ASC, created_at ASC);"); } catch {}
   try { db.run("CREATE TABLE IF NOT EXISTS drive_mounts (id TEXT PRIMARY KEY, mount_path TEXT NOT NULL UNIQUE, name TEXT NOT NULL, driver TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, sort_order INTEGER NOT NULL DEFAULT 0, public_visible INTEGER NOT NULL DEFAULT 0, config TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
   try { db.run("ALTER TABLE drive_mounts ADD COLUMN remark TEXT NOT NULL DEFAULT '';"); } catch {}
   try { db.run("ALTER TABLE drive_mounts ADD COLUMN public_download INTEGER NOT NULL DEFAULT 1;"); } catch {}
@@ -297,6 +299,7 @@ function autoInvalidateCacheForSql(sql: string): void {
   if (/\bclipboard_items\b/i.test(sql)) bumpCacheVersion('clipboard');
   if (/\b(image_host_items|image_host_categories|image_host_profiles)\b/i.test(sql)) bumpCacheVersion('imgbed');
   if (/\b(ai_conversations|ai_projects|ai_messages)\b/i.test(sql)) bumpCacheVersion('ai');
+  if (/\busers\b/i.test(sql)) bumpCacheVersion('users');
 }
 
 /**

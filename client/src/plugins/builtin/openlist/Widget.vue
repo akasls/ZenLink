@@ -20,20 +20,27 @@ const emit = defineEmits<{
 const siteStore = useSiteStore();
 const drives = ref<any[]>([]);
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn && !siteStore.openlistPublicEnabled) {
-    drives.value = [];
-    hasLoaded = false;
+  const canAccess = props.isLoggedIn || siteStore.openlistPublicEnabled;
+  if (!canAccess || props.size === '1x1') {
+    if (!canAccess) {
+      drives.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await openlistApi.getDrives();
     drives.value = (data?.drives || []).slice(0, 4);
     hasLoaded = true;
   } catch {
-    drives.value = [];
+    // Preserve last known drives on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
@@ -47,6 +54,9 @@ function openDrive(path?: string) {
 
 onMounted(() => load(true));
 watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && (props.isLoggedIn || siteStore.openlistPublicEnabled) && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('openlist', () => load(true));
 </script>
 
@@ -73,14 +83,14 @@ useWindowCloseRefresh('openlist', () => load(true));
           :key="d.id"
           type="button"
           class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sky-50/90 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
-          @click="openDrive(d.mount_path)"
+          @click.stop="openDrive(d.mount_path)"
         >
           <Folder class="size-3.5 text-sky-500 shrink-0" />
           <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ d.name }}</span>
           <span class="text-[10px] text-zinc-400 shrink-0">{{ d.driver_label || d.driver }}</span>
         </button>
       </div>
-      <div v-else class="h-full flex items-center justify-center text-[11px] text-zinc-400 cursor-pointer" @click="openDrive()">
+      <div v-else class="h-full flex items-center justify-center text-[11px] text-zinc-400 cursor-pointer">
         点击进入云盘文件与分享
       </div>
     </div>

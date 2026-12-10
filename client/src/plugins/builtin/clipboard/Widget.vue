@@ -19,20 +19,26 @@ const emit = defineEmits<{
 
 const items = ref<any[]>([]);
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    items.value = [];
-    hasLoaded = false;
+  if (!props.isLoggedIn || props.size === '1x1') {
+    if (!props.isLoggedIn) {
+      items.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await clipboardApi.getAll({ type: 'all' });
     items.value = (data?.items || []).slice(0, 5);
     hasLoaded = true;
   } catch {
-    items.value = [];
+    // Preserve last known items on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
@@ -47,6 +53,9 @@ function copyText(item: any) {
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('clipboard', () => load(true));
 </script>
 
@@ -86,7 +95,7 @@ useWindowCloseRefresh('clipboard', () => load(true));
           type="button"
           class="text-xs font-medium text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
           title="在云剪贴板中打开"
-          @click="emit('openApp', 'clipboard', { query: item.title || item.filename || '' })"
+          @click.stop="emit('openApp', 'clipboard', { query: item.title || item.filename || '' })"
         >
           {{ item.title || item.content || item.filename || '剪贴板条目' }}
         </button>

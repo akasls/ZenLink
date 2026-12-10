@@ -48,6 +48,43 @@ api.interceptors.response.use(
   }
 );
 
+// 全局 GET 并发去重：同一时刻对相同 URL+参数 的并发 GET 请求共享 1 次网络 RTT
+const inFlightGets = new Map<string, Promise<any>>();
+const rawApiGet = api.get.bind(api);
+
+function buildGetDedupeKey(url: string, config?: any): string | null {
+  if (config?.signal || config?.responseType || config?.headers?.['X-No-Dedupe']) {
+    return null;
+  }
+  const hasAuth = Boolean(localStorage.getItem('zenlink_token'));
+  let paramsKey = '';
+  if (config?.params) {
+    try {
+      const entries = Object.entries(config.params)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => a.localeCompare(b));
+      paramsKey = JSON.stringify(entries);
+    } catch {
+      return null;
+    }
+  }
+  return `${hasAuth ? '1' : '0'}:${url}:${paramsKey}`;
+}
+
+api.get = ((url: string, config?: any) => {
+  const key = buildGetDedupeKey(url, config);
+  if (!key) return rawApiGet(url, config);
+  const existing = inFlightGets.get(key);
+  if (existing) return existing;
+  const promise = rawApiGet(url, config).finally(() => {
+    if (inFlightGets.get(key) === promise) {
+      inFlightGets.delete(key);
+    }
+  });
+  inFlightGets.set(key, promise);
+  return promise;
+}) as typeof api.get;
+
 export default api;
 
 // ==================== Bootstrap 聚合初始化 API ====================

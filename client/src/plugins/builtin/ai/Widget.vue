@@ -18,25 +18,34 @@ const emit = defineEmits<{
 
 const conversations = ref<any[]>([]);
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    conversations.value = [];
-    hasLoaded = false;
+  if (!props.isLoggedIn || props.size === '1x1') {
+    if (!props.isLoggedIn) {
+      conversations.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await aiApi.getConversations();
     conversations.value = (data?.conversations || []).slice(0, 5);
     hasLoaded = true;
   } catch {
-    conversations.value = [];
+    // Preserve last known list on transient network error
+  } finally {
+    inFlight = false;
   }
 }
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('ai', () => load(true));
 
 function openAi(payload?: Record<string, any>) {
@@ -83,7 +92,7 @@ function openAi(payload?: Record<string, any>) {
         type="button"
         class="w-full flex items-center gap-2 px-2 rounded-xl hover:bg-indigo-50/80 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
         :class="size === '2x1' ? 'py-1' : 'py-1.5'"
-        @click="openAi({ conversationId: c.id })"
+        @click.stop="openAi({ conversationId: c.id })"
       >
         <MessageSquare class="size-3.5 text-indigo-500 shrink-0" />
         <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ c.title || '新对话' }}</span>
@@ -97,7 +106,7 @@ function openAi(payload?: Record<string, any>) {
       <button
         type="button"
         class="px-3 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium transition-colors cursor-pointer"
-        @click="openAi()"
+        @click.stop="openAi()"
       >
         {{ isLoggedIn ? '进入对话' : '登录后使用' }}
       </button>

@@ -18,25 +18,34 @@ const emit = defineEmits<{
 
 const notes = ref<any[]>([]);
 let hasLoaded = false;
+let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    notes.value = [];
-    hasLoaded = false;
+  if (!props.isLoggedIn || props.size === '1x1') {
+    if (!props.isLoggedIn) {
+      notes.value = [];
+      hasLoaded = false;
+    }
     return;
   }
-  if (!force && hasLoaded) return;
+  if ((!force && hasLoaded) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await noteApi.getAll();
     notes.value = (data?.notes || []).slice(0, 6);
     hasLoaded = true;
   } catch {
-    notes.value = [];
+    // Preserve last known notes on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
+watch(() => props.size, (sz) => {
+  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+});
 useWindowCloseRefresh('notes', () => load(true));
 </script>
 

@@ -301,21 +301,34 @@ watch(
   { immediate: true }
 );
 
+const topCategoryMap = computed(() => {
+  const map = new Map<number, CategoryItem>();
+  for (const c of props.topCategories) {
+    map.set(c.id, c);
+  }
+  return map;
+});
+
 const activeTopCategory = computed(() =>
-  activeGroupId.value === null
-    ? null
-    : props.topCategories.find((c) => c.id === activeGroupId.value) || null
+  activeGroupId.value === null ? null : topCategoryMap.value.get(activeGroupId.value) || null
+);
+
+// 预构建书签小写检索索引（仅在 bookmarks 变动时计算一次，避免每次按键 O(3N) 字符串分配）
+const indexedBookmarks = computed(() =>
+  props.bookmarks.map((bm) => ({
+    bm,
+    haystack: `${bm.title || ''}\n${bm.description || ''}\n${bm.url || ''}`.toLowerCase(),
+  }))
 );
 
 const filteredSearchBookmarks = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return [];
-  return props.bookmarks.filter(
-    (b) =>
-      (b.title && b.title.toLowerCase().includes(q)) ||
-      (b.description && b.description.toLowerCase().includes(q)) ||
-      (b.url && b.url.toLowerCase().includes(q))
-  );
+  const out: Bookmark[] = [];
+  for (const entry of indexedBookmarks.value) {
+    if (entry.haystack.includes(q)) out.push(entry.bm);
+  }
+  return out;
 });
 
 const activeGroupBookmarks = computed(() => {
@@ -336,9 +349,18 @@ function selectGroup(groupId: number, ev?: Event) {
   if (wallpaperStore.cleanMode) {
     wallpaperStore.cleanMode = false;
   }
+  if (page2Ref.value) {
+    page2Ref.value.scrollTop = 0;
+  }
   const btn = ev?.currentTarget as HTMLElement | undefined;
   btn?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
 }
+
+watch(activeSubId, () => {
+  if (page2Ref.value && page2Ref.value.scrollTop > 0) {
+    page2Ref.value.scrollTop = 0;
+  }
+});
 
 // ===== Desktop Canvas Right-Click & Mobile Long-Press Menu =====
 const {

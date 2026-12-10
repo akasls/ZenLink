@@ -47,19 +47,26 @@ function extractItemDateKey(item: any): string | null {
   return m ? m[1] : null;
 }
 
+let inFlight = false;
+
 async function loadReminders(force = false) {
   if (!props.isLoggedIn || props.size === '1x1') {
-    reminders.value = [];
-    hasLoaded.value = false;
+    if (!props.isLoggedIn) {
+      reminders.value = [];
+      hasLoaded.value = false;
+    }
     return;
   }
-  if (!force && hasLoaded.value) return;
+  if ((!force && hasLoaded.value) || inFlight) return;
+  inFlight = true;
   try {
     const { data } = await remindersApi.getAll({ status: 'pending' });
     reminders.value = Array.isArray(data?.reminders) ? data.reminders : [];
     hasLoaded.value = true;
   } catch {
-    reminders.value = [];
+    // Keep last loaded reminders on transient error
+  } finally {
+    inFlight = false;
   }
 }
 
@@ -303,7 +310,7 @@ function openReminderDetail(item?: any) {
           <button
             type="button"
             class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-100 hover:bg-zinc-200 text-zinc-800 cursor-pointer transition-colors"
-            @click="emit('openLogin', 'reminders')"
+            @click.stop="emit('openLogin', 'reminders')"
           >
             立即登录
           </button>
@@ -328,7 +335,7 @@ function openReminderDetail(item?: any) {
               <button
                 type="button"
                 class="text-xs text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
-                @click="openReminderDetail(item)"
+                @click.stop="openReminderDetail(item)"
               >
                 {{ item.title }}
               </button>

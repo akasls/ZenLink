@@ -154,6 +154,18 @@ function destroySortable() {
 }
 
 watch(
+  () => props.bookmarks,
+  (list) => {
+    const keys = Object.keys(failedIcons.value);
+    if (keys.length === 0) return;
+    const valid = new Set(list.map((b) => String(b.id)));
+    for (const k of keys) {
+      if (!valid.has(k)) delete failedIcons.value[Number(k)];
+    }
+  }
+);
+
+watch(
   [() => props.isLoggedIn, style],
   () => {
     destroySortable();
@@ -186,7 +198,7 @@ onUnmounted(() => {
       :key="bm.id"
       role="link"
       tabindex="0"
-      class="bm-draggable-item group flex items-center gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+      class="bm-draggable-item group flex items-center gap-3 px-3.5 py-3 sm:px-4 sm:py-3.5 rounded-xl border transition-all duration-150 cursor-pointer select-none overflow-hidden hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 [contain:layout_style]"
       :class="
         useDarkGlass
           ? 'bg-[#1a1d24] hover:bg-[#1f232c] border-white/[0.07] hover:border-white/[0.14] text-zinc-100 shadow-[0_1px_3px_rgba(0,0,0,0.2)] hover:shadow-[0_6px_18px_rgba(0,0,0,0.32)]'

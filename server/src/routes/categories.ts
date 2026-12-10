@@ -181,11 +181,12 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
       return reply.status(400).send({ error: '无效的分类 ID' });
     }
 
-    // 将该分类下的书签移到"未分类"，将子分类提升为顶级分类
-    dbHelper.run('UPDATE bookmarks SET category_id = NULL WHERE category_id = ?', [numId]);
-    dbHelper.run('UPDATE categories SET parent_id = NULL WHERE parent_id = ?', [numId]);
-
-    const result = dbHelper.run('DELETE FROM categories WHERE id = ?', [numId]);
+    // 原子化将分类下的书签移到"未分类"、子分类提升为顶级分类并删除该分类
+    const result = dbHelper.transaction(() => {
+      dbHelper.run('UPDATE bookmarks SET category_id = NULL WHERE category_id = ?', [numId]);
+      dbHelper.run('UPDATE categories SET parent_id = NULL WHERE parent_id = ?', [numId]);
+      return dbHelper.run('DELETE FROM categories WHERE id = ?', [numId]);
+    });
     if (result.changes === 0) {
       return reply.status(404).send({ error: '分类不存在' });
     }
