@@ -108,11 +108,16 @@ function saveCustomTemplates() {
   } catch {}
 }
 
+let templatesLoaded = false;
+
 watch(
   () => props.open,
   (val) => {
     if (val) {
-      loadCustomTemplates();
+      if (!templatesLoaded) {
+        loadCustomTemplates();
+        templatesLoaded = true;
+      }
       showCreateCustom.value = false;
     }
   },

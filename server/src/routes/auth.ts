@@ -159,7 +159,14 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
   function issueAuthSession(
     request: FastifyRequest,
     reply: FastifyReply,
-    user: { id: number; username: string; token_version?: number; must_change_password?: number },
+    user: {
+      id: number;
+      username: string;
+      token_version?: number;
+      must_change_password?: number;
+      totp_enabled?: number;
+      webauthn_enabled?: number;
+    },
     loginMethod: 'password' | 'passkey' | 'telegram',
     temporary = false
   ) {
@@ -171,20 +178,22 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     const deviceName = parseDeviceName(ua);
     const ipAddress = String(request.ip || 'unknown').slice(0, 64);
 
-    // 清理过久历史失效会话，保持表体积轻量
-    try {
-      const staleCutoff = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
-      dbHelper.run(
-        'DELETE FROM user_sessions WHERE user_id = ? AND (revoked_at IS NOT NULL OR expires_at < ?)',
-        [user.id, staleCutoff]
-      );
-    } catch {}
+    // 清理过久历史失效会话并写入新会话（事务原子化）
+    dbHelper.transaction(() => {
+      try {
+        const staleCutoff = new Date(Date.now() - 14 * 24 * 3600 * 1000).toISOString();
+        dbHelper.run(
+          'DELETE FROM user_sessions WHERE user_id = ? AND (revoked_at IS NOT NULL OR expires_at < ?)',
+          [user.id, staleCutoff]
+        );
+      } catch {}
 
-    dbHelper.run(
-      `INSERT INTO user_sessions (id, user_id, login_method, is_temporary, device_name, user_agent, ip_address, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [sid, user.id, loginMethod, temporary ? 1 : 0, deviceName, ua, ipAddress, expiresAt]
-    );
+      dbHelper.run(
+        `INSERT INTO user_sessions (id, user_id, login_method, is_temporary, device_name, user_agent, ip_address, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        [sid, user.id, loginMethod, temporary ? 1 : 0, deviceName, ua, ipAddress, expiresAt]
+      );
+    });
     saveDatabase();
 
     const token = fastify.jwt.sign(
@@ -233,6 +242,9 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       user: {
         id: user.id,
         username: user.username,
+        totp_enabled: !!user.totp_enabled,
+        webauthn_enabled: !!user.webauthn_enabled,
+        must_change_password: !!user.must_change_password,
         mustChangePassword: !!user.must_change_password,
       },
       session: {

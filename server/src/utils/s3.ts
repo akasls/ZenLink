@@ -67,7 +67,14 @@ export function validateR2Settings(cfg: Partial<StorageConfig>): { valid: boolea
   return { valid: true };
 }
 
+let cachedStorageSettings: StorageConfig | null = null;
+const r2ClientCache = new Map<string, S3Client>();
+const MAX_R2_CLIENTS = 8;
+
 export function getStorageSettings(): StorageConfig {
+  if (cachedStorageSettings) {
+    return { ...cachedStorageSettings };
+  }
   const rows = dbHelper.all('SELECT key, value FROM storage_settings');
   const config: StorageConfig = {
     storage_type: 'local',
@@ -84,7 +91,8 @@ export function getStorageSettings(): StorageConfig {
     }
   }
 
-  return config;
+  cachedStorageSettings = config;
+  return { ...config };
 }
 
 const ALLOWED_STORAGE_KEYS = new Set([
@@ -105,15 +113,19 @@ export function saveStorageSettings(settings: Partial<StorageConfig>): void {
     throw new Error(validation.error);
   }
 
-  for (const [k, v] of Object.entries(settings)) {
-    if (!ALLOWED_STORAGE_KEYS.has(k) || v === undefined) continue;
-    // 若提交的是掩码占位符，保留数据库中既有的真实密钥不被覆盖
-    if (k === 'r2_secret_access_key' && (String(v) === '••••••••••••••••' || String(v).includes('••••'))) {
-      continue;
+  dbHelper.transaction(() => {
+    for (const [k, v] of Object.entries(settings)) {
+      if (!ALLOWED_STORAGE_KEYS.has(k) || v === undefined) continue;
+      // 若提交的是掩码占位符，保留数据库中既有的真实密钥不被覆盖
+      if (k === 'r2_secret_access_key' && (String(v) === '••••••••••••••••' || String(v).includes('••••'))) {
+        continue;
+      }
+      const storedVal = k === 'r2_secret_access_key' ? encryptAtRest(String(v)) : String(v);
+      dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, storedVal]);
     }
-    const storedVal = k === 'r2_secret_access_key' ? encryptAtRest(String(v)) : String(v);
-    dbHelper.run('INSERT OR REPLACE INTO storage_settings (key, value) VALUES (?, ?)', [k, storedVal]);
-  }
+  });
+  cachedStorageSettings = null;
+  r2ClientCache.clear();
   saveDatabase();
 }
 
@@ -143,14 +155,26 @@ export function getR2Client(customConfig?: Partial<StorageConfig>): S3Client | n
     return null;
   }
 
-  return new S3Client({
+  const accessKeyId = cfg.r2_access_key_id.trim();
+  const secretAccessKey = cfg.r2_secret_access_key.trim();
+  const clientKey = `${endpoint}:${accessKeyId}:${crypto.createHash('sha256').update(secretAccessKey).digest('hex').slice(0, 12)}`;
+  const cached = r2ClientCache.get(clientKey);
+  if (cached) return cached;
+
+  const client = new S3Client({
     region: 'auto',
     endpoint,
     credentials: {
-      accessKeyId: cfg.r2_access_key_id.trim(),
-      secretAccessKey: cfg.r2_secret_access_key.trim(),
+      accessKeyId,
+      secretAccessKey,
     },
   });
+  if (r2ClientCache.size >= MAX_R2_CLIENTS) {
+    const oldest = r2ClientCache.keys().next().value;
+    if (oldest) r2ClientCache.delete(oldest);
+  }
+  r2ClientCache.set(clientKey, client);
+  return client;
 }
 
 export async function testR2Connection(customConfig?: Partial<StorageConfig>): Promise<{ success: boolean; message: string }> {

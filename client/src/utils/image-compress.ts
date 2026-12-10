@@ -116,6 +116,9 @@ export async function compressImageToWebp(
     const blob = await new Promise<Blob | null>((resolve) => {
       canvas.toBlob((b) => resolve(b), 'image/webp', quality);
     });
+    // Explicitly release backing store memory immediately (important for bulk mobile uploads)
+    canvas.width = 0;
+    canvas.height = 0;
 
     if (!blob || blob.size === 0 || blob.type !== 'image/webp') {
       return { file, processed: false, originalBytes, finalBytes: originalBytes };

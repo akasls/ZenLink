@@ -36,6 +36,8 @@ export interface AuditLogRow {
   created_at: string;
 }
 
+let auditInsertCounter = 0;
+
 export function recordAuditLog(input: AuditLogInput): void {
   try {
     dbHelper.run(
@@ -51,11 +53,15 @@ export function recordAuditLog(input: AuditLogInput): void {
       ]
     );
 
-    // 仅保留最近 200 条安全审计日志，防止数据库膨胀
-    dbHelper.run(
-      `DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT ?)`,
-      [MAX_AUDIT_LOGS]
-    );
+    // 每写入 20 条裁剪一次（保留最近 200 条），减少每次审计写入的 SQL 开销
+    auditInsertCounter++;
+    if (auditInsertCounter >= 20) {
+      auditInsertCounter = 0;
+      dbHelper.run(
+        `DELETE FROM audit_logs WHERE id NOT IN (SELECT id FROM audit_logs ORDER BY id DESC LIMIT ?)`,
+        [MAX_AUDIT_LOGS]
+      );
+    }
     saveDatabase();
   } catch {}
 }

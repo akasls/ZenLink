@@ -29,7 +29,10 @@ export function useContextMenu<T = null>(options: UseContextMenuOptions) {
   let bound = false;
 
   function onEsc(e: KeyboardEvent) {
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      close();
+    }
   }
 
   function close() {
@@ -63,8 +66,8 @@ export function useContextMenu<T = null>(options: UseContextMenuOptions) {
     if (!bound && typeof window !== 'undefined') {
       bound = true;
       window.addEventListener('click', close);
-      window.addEventListener('scroll', close, true);
-      window.addEventListener('resize', close);
+      window.addEventListener('scroll', close, { capture: true, passive: true });
+      window.addEventListener('resize', close, { passive: true });
       window.addEventListener('keydown', onEsc);
       window.addEventListener(globalEvent, close);
     }

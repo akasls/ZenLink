@@ -343,9 +343,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   });
 
   fastify.delete('/api/notes/trash', { preHandler: [authenticate] }, async () => {
-    dbHelper.run('DELETE FROM note_revisions WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
-    const res = dbHelper.run('DELETE FROM notes WHERE deleted_at IS NOT NULL');
-    saveDatabase();
+    const res = dbHelper.transaction(() => {
+      dbHelper.run('DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
+      dbHelper.run('DELETE FROM note_revisions WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
+      return dbHelper.run('DELETE FROM notes WHERE deleted_at IS NOT NULL');
+    });
+    if (res.changes > 0) saveDatabase();
     return { success: true, deleted: res.changes };
   });
 
@@ -370,6 +373,11 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
+    const etag = buildWeakEtag('notes', `rev:${numId}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const existing = dbHelper.get('SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
     const revisions = dbHelper.all(
@@ -391,14 +399,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const rev = dbHelper.get('SELECT * FROM note_revisions WHERE id = ? AND note_id = ?', [numRevId, numId]);
     if (!rev) return reply.status(404).send({ error: '历史快照不存在' });
 
-    // 恢复前将当前内容也存一份快照防止回滚误操作
-    if (existing.title !== rev.title || existing.content !== rev.content) {
-      saveNoteRevisionSnapshot(numId, existing.title, existing.content);
-    }
-    dbHelper.run(
-      `UPDATE notes SET title = ?, content = ?, updated_at = datetime('now') WHERE id = ?`,
-      [rev.title, rev.content, numId]
-    );
+    // 恢复前将当前内容也存一份快照防止回滚误操作（事务原子化）
+    dbHelper.transaction(() => {
+      if (existing.title !== rev.title || existing.content !== rev.content) {
+        saveNoteRevisionSnapshot(numId, existing.title, existing.content);
+      }
+      dbHelper.run(
+        `UPDATE notes SET title = ?, content = ?, updated_at = datetime('now') WHERE id = ?`,
+        [rev.title, rev.content, numId]
+      );
+    });
     saveDatabase();
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     let parsedTags: string[] = [];
@@ -408,12 +418,17 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { success: true, note: { ...note, tags: parsedTags } };
   });
 
-  // 获取单个笔记
+  // 获取单个笔记（版本化 ETag 304）
   fastify.get('/api/notes/:id', { preHandler: [authenticate] }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const etag = buildWeakEtag('notes', `one:${numId}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
     }
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!note) return reply.status(404).send({ error: '笔记不存在' });

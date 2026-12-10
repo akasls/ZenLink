@@ -32,24 +32,29 @@ const fetchingModels = ref(false);
 const allFetchedModels = ref<string[]>([]);
 const customModelName = ref('');
 
+function safeParseStringArray(raw: unknown): string[] {
+  if (Array.isArray(raw)) return raw.filter((s): s is string => typeof s === 'string');
+  if (typeof raw === 'string' && raw.trim()) {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 async function loadAiSettings() {
   try {
     const { data } = await aiApi.getSettings();
     if (data && data.settings) {
       aiSettings.value = { ...aiSettings.value, ...data.settings };
       if (data.settings.available_models !== undefined) {
-        aiSettings.value.available_models = Array.isArray(data.settings.available_models)
-          ? data.settings.available_models
-          : data.settings.available_models
-            ? JSON.parse(data.settings.available_models)
-            : [];
+        aiSettings.value.available_models = safeParseStringArray(data.settings.available_models);
       }
       if (data.settings.all_models !== undefined) {
-        allFetchedModels.value = Array.isArray(data.settings.all_models)
-          ? data.settings.all_models
-          : data.settings.all_models
-            ? JSON.parse(data.settings.all_models)
-            : [];
+        allFetchedModels.value = safeParseStringArray(data.settings.all_models);
       } else if (data.settings.available_models !== undefined) {
         allFetchedModels.value = [...aiSettings.value.available_models];
       } else {
@@ -75,6 +80,7 @@ function removeModel(modelId: string) {
 }
 
 async function fetchOnlineModels() {
+  if (fetchingModels.value) return;
   fetchingModels.value = true;
   try {
     const { data } = await aiApi.fetchModels({

@@ -19,6 +19,7 @@ import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import { getLunarInfo } from '@/utils/lunar';
+import { useClockTick } from '@/composables/useClockTick';
 import {
   Select,
   SelectContent,
@@ -127,6 +128,7 @@ watch(fxPopoverOpen, (open) => {
 });
 
 async function handleSaveFxRates() {
+  if (fxSaving.value || fxRefreshing.value) return;
   fxSaving.value = true;
   try {
     const overrides: Record<string, number> = {};
@@ -149,6 +151,7 @@ async function handleSaveFxRates() {
 }
 
 async function handleRefreshFxRates() {
+  if (fxSaving.value || fxRefreshing.value) return;
   fxRefreshing.value = true;
   try {
     const { data } = await remindersApi.refreshFxRates();
@@ -167,6 +170,7 @@ async function handleRefreshFxRates() {
 }
 
 async function handleResetFxRates() {
+  if (fxSaving.value || fxRefreshing.value) return;
   fxSaving.value = true;
   try {
     const { data } = await remindersApi.updateFxRates({});
@@ -202,9 +206,14 @@ const showBillingDashboard = computed(() => {
   );
 });
 
+const MONEY_FORMATTER = new Intl.NumberFormat('zh-CN', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
 function formatMoney(n: number | null | undefined): string {
   const v = Number(n || 0);
-  return v.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return MONEY_FORMATTER.format(v);
 }
 
 function openTopSubscription(id: string) {
@@ -220,8 +229,9 @@ function toYmdKey(y: number, mZero: number, d: number): string {
   return `${y}-${String(mZero + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
 }
 
+const { now: liveNow } = useClockTick(false);
 const todayYmdKey = computed(() => {
-  const n = new Date();
+  const n = liveNow.value;
   return toYmdKey(n.getFullYear(), n.getMonth(), n.getDate());
 });
 

@@ -925,12 +925,13 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
       if (!isAuth) {
         purgeExpiredClipboardItems();
+        const escapedKey = storageKey.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
         const sharedRow = dbHelper.get(
           `SELECT share_code, share_password FROM clipboard_items
             WHERE deleted_at IS NULL AND share_code IS NOT NULL
-              AND (attachments LIKE ? OR content LIKE ?)
+              AND (attachments LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
             LIMIT 1`,
-          [`%${storageKey}%`, `%${storageKey}%`]
+          [`%${escapedKey}%`, `%${escapedKey}%`]
         ) as { share_code?: string; share_password?: string | null } | undefined;
 
         if (!sharedRow || !sharedRow.share_code) {

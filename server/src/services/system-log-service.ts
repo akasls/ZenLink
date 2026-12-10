@@ -30,6 +30,8 @@ export interface UnifiedLogEntry {
   created_at: string;
 }
 
+const logInsertCounter: Record<'push' | 'runtime', number> = { push: 0, runtime: 0 };
+
 export function recordSystemLog(input: RecordSystemLogInput): void {
   try {
     const category = input.category === 'push' ? 'push' : 'runtime';
@@ -47,13 +49,17 @@ export function recordSystemLog(input: RecordSystemLogInput): void {
       ]
     );
 
-    // 每类最多保留最近 300 条，防止数据库膨胀
-    dbHelper.run(
-      `DELETE FROM system_logs
-        WHERE category = ?
-          AND id NOT IN (SELECT id FROM system_logs WHERE category = ? ORDER BY id DESC LIMIT ?)`,
-      [category, category, MAX_LOGS_PER_CATEGORY]
-    );
+    // 每写入 20 条裁剪一次（每类最多保留最近 300 条），避免每次写入都执行子查询 DELETE
+    logInsertCounter[category] = (logInsertCounter[category] || 0) + 1;
+    if (logInsertCounter[category] >= 20) {
+      logInsertCounter[category] = 0;
+      dbHelper.run(
+        `DELETE FROM system_logs
+          WHERE category = ?
+            AND id NOT IN (SELECT id FROM system_logs WHERE category = ? ORDER BY id DESC LIMIT ?)`,
+        [category, category, MAX_LOGS_PER_CATEGORY]
+      );
+    }
     saveDatabase();
   } catch {
     // 日志落库失败绝不阻塞主业务流程
@@ -73,19 +79,18 @@ export function listSystemLogs(options: {
   const kw = String(options.q || '').trim().toLowerCase();
   const levelFilter = options.level || 'all';
 
-  const pushCountRow = dbHelper.get(
-    `SELECT COUNT(*) AS cnt FROM system_logs WHERE category = 'push'`
-  ) as { cnt?: number } | undefined;
-  const runtimeCountRow = dbHelper.get(
-    `SELECT COUNT(*) AS cnt FROM system_logs WHERE category = 'runtime'`
-  ) as { cnt?: number } | undefined;
+  const sysCountsRow = dbHelper.get(
+    `SELECT SUM(CASE WHEN category = 'push' THEN 1 ELSE 0 END) AS push_cnt,
+            SUM(CASE WHEN category = 'runtime' THEN 1 ELSE 0 END) AS runtime_cnt
+       FROM system_logs`
+  ) as { push_cnt?: number; runtime_cnt?: number } | undefined;
   const securityCountRow = dbHelper.get(`SELECT COUNT(*) AS cnt FROM audit_logs`) as
     | { cnt?: number }
     | undefined;
 
   const counts = {
-    push: Number(pushCountRow?.cnt || 0),
-    runtime: Number(runtimeCountRow?.cnt || 0),
+    push: Number(sysCountsRow?.push_cnt || 0),
+    runtime: Number(sysCountsRow?.runtime_cnt || 0),
     security: Number(securityCountRow?.cnt || 0),
   };
 

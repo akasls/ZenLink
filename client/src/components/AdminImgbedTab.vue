@@ -108,6 +108,7 @@ const eligiblePublicProfilesCount = computed(
 );
 
 async function loadPublicSettings() {
+  if (loadingPublic.value) return;
   loadingPublic.value = true;
   try {
     const { data } = await imgbedApi.getPublicSettings();
@@ -131,6 +132,7 @@ function togglePublicProfile(profileId: string, checked: boolean) {
 }
 
 async function savePublicSettings() {
+  if (savingPublic.value) return;
   if (publicCfg.enabled && publicCfg.profileIds.length === 0) {
     toast.warning('启用公共图床前，请至少勾选一个支持独立直链的上传渠道');
     return;

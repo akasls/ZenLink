@@ -110,9 +110,12 @@ function isSafeImageUrl(url: string): boolean {
 
 const faviconPreviewSrc = computed(() => {
   if (form.favicon && isSafeImageUrl(form.favicon)) return form.favicon.trim();
-  if (form.url) {
-    const u = form.url.startsWith('http') ? form.url : `https://${form.url}`;
-    return `/api/favicon?url=${encodeURIComponent(u)}`;
+  const raw = form.url.trim();
+  if (raw) {
+    const u = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (/^https?:\/\/[^/\s]+\.[^/\s]{2,}/i.test(u)) {
+      return `/api/favicon?url=${encodeURIComponent(u)}`;
+    }
   }
   return '';
 });
@@ -143,6 +146,7 @@ watch(
 
 // AI 智能重新解析
 async function fetchMeta() {
+  if (fetching.value) return;
   if (!form.url) {
     toast.warning('请先填写网址链接');
     return;

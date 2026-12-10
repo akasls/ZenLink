@@ -113,7 +113,6 @@ async function handleLogin(e?: Event) {
       });
     } else {
       toast.success('登录成功，欢迎回来');
-      await authStore.fetchUser();
       router.push(getSafeRedirectTarget());
     }
   } catch (err: any) {

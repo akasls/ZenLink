@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
-import { buildWeakEtag } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 
@@ -566,15 +566,21 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   fastify.delete('/api/snippets/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的片段 ID' });
-    dbHelper.run("UPDATE snippets SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL", [id]);
+    const res = dbHelper.run("UPDATE snippets SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL", [id]);
+    if (res.changes === 0) return reply.status(404).send({ error: '片段不存在' });
     saveDatabase();
     return { success: true };
   });
 
   // ==================== 7. Nexterm (gnmyt/Nexterm) Custom Source 订阅接入 ====================
 
-  // 7.1 读取 Nexterm 订阅源配置（仅管理员会话）
-  fastify.get('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async () => {
+  // 7.1 读取 Nexterm 订阅源配置（仅管理员会话，支持版本化 ETag 304）
+  fastify.get('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const etag = buildWeakEtag('snippets', `nexterm:s${getCacheVersion('settings')}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const token = getOrCreateNextermSourceToken();
     const enabled = getSystemSetting('nexterm_source_enabled') === 'true';
     const rows = dbHelper.all(
@@ -596,23 +602,25 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
     };
   });
 
-  // 7.2 更新 Nexterm 订阅源开关或重置密钥（仅管理员会话）
+  // 7.2 更新 Nexterm 订阅源开关或重置密钥（仅管理员会话，事务原子化）
   fastify.post('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
     const body = nextermSettingsSchema.parse(request.body || {});
     let token = getOrCreateNextermSourceToken();
-    if (body.resetToken) {
-      token = crypto.randomBytes(20).toString('hex');
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
-        'internal_nexterm_source_token',
-        token,
-      ]);
-    }
-    if (body.enabled !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
-        'nexterm_source_enabled',
-        body.enabled ? 'true' : 'false',
-      ]);
-    }
+    dbHelper.transaction(() => {
+      if (body.resetToken) {
+        token = crypto.randomBytes(20).toString('hex');
+        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+          'internal_nexterm_source_token',
+          token,
+        ]);
+      }
+      if (body.enabled !== undefined) {
+        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+          'nexterm_source_enabled',
+          body.enabled ? 'true' : 'false',
+        ]);
+      }
+    });
     saveDatabase();
     const enabled = getSystemSetting('nexterm_source_enabled') === 'true';
     return {

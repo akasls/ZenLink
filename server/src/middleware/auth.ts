@@ -45,9 +45,11 @@ const authCacheCleanupTimer = setInterval(() => {
   for (const [k, ts] of sessionTouchCache.entries()) {
     if (now - ts > 120_000) sessionTouchCache.delete(k);
   }
+  if (sessionTouchCache.size > 2000) sessionTouchCache.clear();
   for (const [k, ts] of apiKeyTouchCache.entries()) {
     if (now - ts > 120_000) apiKeyTouchCache.delete(k);
   }
+  if (apiKeyTouchCache.size > 2000) apiKeyTouchCache.clear();
   for (const store of [apiKeyRateWindow, apiKeyFailRateByIp]) {
     for (const [k, v] of store.entries()) {
       if (v.resetAt <= now) store.delete(k);

@@ -127,11 +127,13 @@ function emitSidebarState() {
   });
 }
 
+const PAGE_ORIGIN = typeof window !== 'undefined' ? window.location.origin : '';
+
 function resolveFullUrl(rawUrl: string): string {
   if (!rawUrl) return '';
   if (/^https?:\/\//i.test(rawUrl)) return rawUrl;
-  if (rawUrl.startsWith('/') && typeof window !== 'undefined') {
-    return `${window.location.origin}${rawUrl}`;
+  if (rawUrl.startsWith('/') && PAGE_ORIGIN) {
+    return `${PAGE_ORIGIN}${rawUrl}`;
   }
   return rawUrl;
 }
@@ -171,17 +173,15 @@ function onMediaError(item: ImgbedItem) {
   const candidates = getMediaCandidates(item);
   const cur = replicaAttemptMap.value[item.id] || 0;
   if (cur + 1 < candidates.length) {
-    replicaAttemptMap.value = { ...replicaAttemptMap.value, [item.id]: cur + 1 };
+    replicaAttemptMap.value[item.id] = cur + 1;
   } else {
-    failedMediaIds.value = { ...failedMediaIds.value, [item.id]: true };
+    failedMediaIds.value[item.id] = true;
   }
 }
 
 function retryMedia(item: ImgbedItem) {
-  const nextFailed = { ...failedMediaIds.value };
-  delete nextFailed[item.id];
-  failedMediaIds.value = nextFailed;
-  replicaAttemptMap.value = { ...replicaAttemptMap.value, [item.id]: 0 };
+  delete failedMediaIds.value[item.id];
+  replicaAttemptMap.value[item.id] = 0;
 }
 
 function formatSnippet(item: ImgbedItem, format: 'url' | 'markdown' | 'html' | 'bbcode'): string {

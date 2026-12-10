@@ -125,14 +125,18 @@ export function getAuthSecuritySettings(): AuthSecuritySettings {
     preferred = 'password';
   }
 
+  const notifyCfg = getRawNotifySettings();
+  const tgConfigured = Boolean(notifyCfg.tg_enabled && notifyCfg.tg_bot_token.trim() && notifyCfg.tg_chat_id.trim());
+  const barkConfigured = Boolean(notifyCfg.bark_enabled && notifyCfg.bark_url.trim());
+
   return {
     tg_login_enabled: tgEnabled,
     tg_bot_commands_enabled: map.tg_bot_commands_enabled === 'true',
     login_alert_enabled: map.login_alert_enabled === 'true',
     temp_session_minutes: clampTempSessionMinutes(map.temp_session_minutes ?? DEFAULT_TEMP_SESSION_MINUTES),
     preferred_login_method: preferred,
-    tg_bot_configured: isTelegramBotConfigured(),
-    notify_any_configured: isAnyNotifyChannelConfigured(),
+    tg_bot_configured: tgConfigured,
+    notify_any_configured: tgConfigured || barkConfigured,
   };
 }
 

@@ -1447,19 +1447,32 @@ async function runAiAction(action: string, customInstruction = '') {
   aiAbortController = new AbortController();
 
   try {
+    let authToken = '';
+    try {
+      authToken = localStorage.getItem('zenlink_token') || '';
+    } catch {}
+    const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (authToken) reqHeaders.Authorization = `Bearer ${authToken}`;
     const res = await fetch('/api/ai/writing-assistant', {
       method: 'POST',
       signal: aiAbortController.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: localStorage.getItem('zenlink_token') ? `Bearer ${localStorage.getItem('zenlink_token')}` : '',
-      },
+      headers: reqHeaders,
       body: JSON.stringify({
         action,
         content: contextText,
         instruction: customInstruction,
       }),
     });
+
+    if (!res.ok) {
+      let errMsg = `AI 协同请求失败 (${res.status})`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) errMsg = errJson.error;
+      } catch {}
+      toast.error(errMsg);
+      return;
+    }
 
     const reader = res.body?.getReader();
     const decoder = new TextDecoder('utf-8');
@@ -1510,7 +1523,7 @@ async function runAiAction(action: string, customInstruction = '') {
 
 // AI 智能同时提炼标题和标签
 async function generateAiTitleAndTags() {
-  if (!selectedNote.value) return;
+  if (!selectedNote.value || isAiWorking.value) return;
   const noteText = (editTitle.value + '\n\n' + editContent.value).trim();
   if (!noteText) {
     toast.warning('请先撰写笔记正文');
@@ -1518,18 +1531,32 @@ async function generateAiTitleAndTags() {
   }
 
   isAiWorking.value = true;
+  aiAbortController = new AbortController();
   try {
+    let authToken = '';
+    try {
+      authToken = localStorage.getItem('zenlink_token') || '';
+    } catch {}
+    const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (authToken) reqHeaders.Authorization = `Bearer ${authToken}`;
     const res = await fetch('/api/ai/writing-assistant', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: localStorage.getItem('zenlink_token') ? `Bearer ${localStorage.getItem('zenlink_token')}` : '',
-      },
+      signal: aiAbortController.signal,
+      headers: reqHeaders,
       body: JSON.stringify({
         action: 'title_and_tags',
         content: noteText.slice(0, 1500),
       }),
     });
+    if (!res.ok) {
+      let errMsg = `AI 提炼失败 (${res.status})`;
+      try {
+        const errJson = await res.json();
+        if (errJson?.error) errMsg = errJson.error;
+      } catch {}
+      toast.error(errMsg);
+      return;
+    }
 
     const reader = res.body?.getReader();
     const decoder = new TextDecoder('utf-8');

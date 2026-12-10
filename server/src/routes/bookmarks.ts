@@ -911,7 +911,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   fastify.delete('/api/bookmarks/trash', { preHandler: [requireAuth] }, async () => {
     const result = dbHelper.run('DELETE FROM bookmarks WHERE deleted_at IS NOT NULL');
-    saveDatabase();
+    if (result.changes > 0) saveDatabase();
     return { success: true, deleted: result.changes };
   });
 

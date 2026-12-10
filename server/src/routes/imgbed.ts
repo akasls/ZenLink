@@ -1788,8 +1788,9 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       params.push(q.provider, `%"provider":"${q.provider}"%`);
     }
     if (q.search && q.search.trim()) {
-      conditions.push('(i.filename LIKE ? OR i.url LIKE ? OR i.replicas LIKE ?)');
-      const like = `%${q.search.trim()}%`;
+      const escaped = q.search.trim().replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
+      conditions.push("(i.filename LIKE ? ESCAPE '\\' OR i.url LIKE ? ESCAPE '\\' OR i.replicas LIKE ? ESCAPE '\\')");
+      const like = `%${escaped}%`;
       params.push(like, like, like);
     }
 
@@ -1817,8 +1818,14 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       };
     });
 
-    const totalRow = dbHelper.get(`SELECT COUNT(*) as total FROM image_host_items i ${whereSql}`, params);
-    return { items, total: totalRow?.total || 0 };
+    let total: number;
+    if (offset === 0 && rows.length < limit) {
+      total = rows.length;
+    } else {
+      const totalRow = dbHelper.get(`SELECT COUNT(*) as total FROM image_host_items i ${whereSql}`, params);
+      total = Number(totalRow?.total || 0);
+    }
+    return { items, total };
   });
 
   fastify.post('/api/imgbed/items/batch', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {

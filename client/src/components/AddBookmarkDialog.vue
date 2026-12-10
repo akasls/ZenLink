@@ -112,9 +112,12 @@ function isSafeImageUrl(url: string): boolean {
 
 const faviconPreviewSrc = computed(() => {
   if (form.favicon && isSafeImageUrl(form.favicon)) return form.favicon.trim();
-  if (form.url) {
-    const u = form.url.startsWith('http') ? form.url : `https://${form.url}`;
-    return `/api/favicon?url=${encodeURIComponent(u)}`;
+  const raw = form.url.trim();
+  if (raw) {
+    const u = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+    if (/^https?:\/\/[^/\s]+\.[^/\s]{2,}/i.test(u)) {
+      return `/api/favicon?url=${encodeURIComponent(u)}`;
+    }
   }
   return '';
 });
@@ -141,12 +144,17 @@ function resetForm() {
 watch(
   () => props.visible,
   (val) => {
-    if (!val) resetForm();
+    if (val) {
+      form.categoryId = props.defaultCategoryId || null;
+    } else {
+      resetForm();
+    }
   }
 );
 
 // AI 智能解析 (自动精简标题 + 提炼描述 + 抓取图标)
 async function fetchMeta() {
+  if (fetching.value) return;
   if (!form.url) {
     errors.url = '请先输入网址链接';
     return;

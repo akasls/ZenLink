@@ -55,6 +55,7 @@ function formatTime(iso: string | null): string {
 }
 
 async function loadAutoBackup() {
+  if (loading.value) return;
   loading.value = true;
   try {
     const { data } = await backupApi.getAutoSettings();
@@ -90,6 +91,7 @@ async function saveAutoBackup(overrides?: Partial<{
   webdavEnabled: boolean;
   encryptEnabled: boolean;
 }>) {
+  if (saving.value) return;
   saving.value = true;
   try {
     const payload = {

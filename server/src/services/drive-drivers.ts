@@ -135,9 +135,11 @@ const driveCacheCleanupTimer = setInterval(() => {
   for (const [k, v] of oauthTokenCache.entries()) {
     if (v.expiresAt <= now) oauthTokenCache.delete(k);
   }
+  if (oauthTokenCache.size > 200) oauthTokenCache.clear();
   for (const [k, v] of gdriveIdCache.entries()) {
     if (v.expiresAt <= now) gdriveIdCache.delete(k);
   }
+  if (gdriveIdCache.size > 500) gdriveIdCache.clear();
   for (const [k, v] of driveListCache.entries()) {
     if (v.expiresAt <= now) driveListCache.delete(k);
   }

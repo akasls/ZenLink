@@ -59,7 +59,9 @@ const periodText = computed(() => {
 });
 
 const WEEKDAYS = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
+const dateKey = computed(() => `${now.value.getFullYear()}-${now.value.getMonth()}-${now.value.getDate()}`);
 const dateText = computed(() => {
+  void dateKey.value;
   const d = now.value;
   const lunar = getLunarInfo(d);
   return `${d.getMonth() + 1}月${d.getDate()}日 · ${WEEKDAYS[d.getDay()]}${lunar.fullText ? ` · ${lunar.fullText}` : ''}`;

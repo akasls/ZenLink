@@ -860,18 +860,21 @@ defineExpose({
   openTrash: () => toast.info('当前挂载网盘为直连模式，文件删除将直接同步至远端存储'),
 });
 
+let panelUnmounted = false;
+
 onMounted(async () => {
   lastAutoRefreshAt = Date.now();
-  await loadDirectory('/', 1, false);
-  if (drives.value.length > 0 && currentPath.value === '/') {
-    await loadDirectory(drives.value[0].mount_path, 1, false);
-  }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onWindowFocusRefresh);
+  }
+  await loadDirectory('/', 1, false);
+  if (!panelUnmounted && drives.value.length > 0 && currentPath.value === '/') {
+    await loadDirectory(drives.value[0].mount_path, 1, false);
   }
 });
 
 onUnmounted(() => {
+  panelUnmounted = true;
   if (driveSearchTimer) clearTimeout(driveSearchTimer);
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', onWindowFocusRefresh);

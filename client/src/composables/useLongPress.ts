@@ -13,6 +13,7 @@ export interface UseLongPressOptions<T> {
 export function useLongPress<T = void>(options: UseLongPressOptions<T>) {
   const delay = options.delay ?? 480;
   const moveThreshold = options.moveThreshold ?? 8;
+  const thresholdSq = moveThreshold * moveThreshold;
 
   let timer: ReturnType<typeof setTimeout> | null = null;
   let startX = 0;
@@ -26,7 +27,10 @@ export function useLongPress<T = void>(options: UseLongPressOptions<T>) {
   }
 
   function onTouchStart(e: TouchEvent, payload: T) {
-    if (e.touches.length !== 1) return;
+    if (e.touches.length !== 1) {
+      cancel();
+      return;
+    }
     if (options.shouldIgnore?.(e)) return;
     const t = e.touches[0];
     startX = t.clientX;
@@ -42,9 +46,15 @@ export function useLongPress<T = void>(options: UseLongPressOptions<T>) {
   }
 
   function onTouchMove(e: TouchEvent) {
-    if (!timer || e.touches.length !== 1) return;
+    if (!timer) return;
+    if (e.touches.length !== 1) {
+      cancel();
+      return;
+    }
     const t = e.touches[0];
-    if (Math.hypot(t.clientX - startX, t.clientY - startY) > moveThreshold) {
+    const dx = t.clientX - startX;
+    const dy = t.clientY - startY;
+    if (dx * dx + dy * dy > thresholdSq) {
       cancel();
     }
   }

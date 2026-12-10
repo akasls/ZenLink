@@ -139,11 +139,17 @@ async function handleRequest() {
       if (pending.value.remainingSeconds > 1) {
         pending.value.remainingSeconds -= 1;
       } else {
+        pending.value.remainingSeconds = 0;
+        if (countdownTimer) {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+        }
         pollOnce();
       }
     }, 1000);
 
     pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       pollOnce();
     }, 2000);
   } catch (err: any) {

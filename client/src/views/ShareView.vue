@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import { ref, computed, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useSiteStore } from '@/stores/site';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -16,6 +16,11 @@ import { Loader2, AlertTriangle, Lock, Copy } from 'lucide-vue-next';
 const route = useRoute();
 const router = useRouter();
 const siteStore = useSiteStore();
+const wallpaperStore = useWallpaperStore();
+const themeStore = useThemeStore();
+const useDarkSurface = computed(
+  () => themeStore.mode === 'dark' || (themeStore.mode === 'system' && (!wallpaperStore.isLightWallpaper || themeStore.isDark))
+);
 
 const code = route.params.code as string;
 const loading = ref(true);
@@ -63,6 +68,7 @@ async function loadShare() {
 }
 
 async function handleUnlock() {
+  if (verifying.value) return;
   if (!password.value.trim()) {
     toast.warning('请输入提取密码');
     return;
@@ -81,15 +87,27 @@ async function handleUnlock() {
   }
 }
 
-function copyContent(content: string) {
-  navigator.clipboard.writeText(content);
-  toast.success('已复制到剪贴板');
+const SHARE_TIME_FMT = new Intl.DateTimeFormat('zh-CN', {
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+async function copyContent(content: string) {
+  try {
+    await navigator.clipboard.writeText(content);
+    toast.success('已复制到剪贴板');
+  } catch {
+    toast.error('复制失败，请手动复制');
+  }
 }
 
 function formatTime(dateStr: string) {
   if (!dateStr) return '';
   const d = new Date(dateStr.endsWith('Z') ? dateStr : dateStr + 'Z');
-  return d.toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  if (Number.isNaN(d.getTime())) return dateStr;
+  return SHARE_TIME_FMT.format(d);
 }
 
 onMounted(() => {
@@ -100,7 +118,7 @@ onMounted(() => {
 <template>
   <div
     class="relative min-h-screen min-h-dvh text-foreground flex flex-col items-center justify-center p-4 sm:p-6 selection:bg-primary/10 overflow-x-hidden"
-    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+    :class="useDarkSurface ? 'dark' : ''"
   >
     <WallpaperLayer />
     <Card class="relative z-10 w-full max-w-3xl border-white/20 dark:border-white/15 bg-card/90 backdrop-blur-2xl shadow-2xl">

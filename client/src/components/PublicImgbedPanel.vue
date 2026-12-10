@@ -92,6 +92,7 @@ function persistHistory() {
 const activeChannel = computed(() => channels.value.find((c) => c.id === selectedChannelId.value) || channels.value[0] || null);
 
 async function loadChannels() {
+  if (loading.value) return;
   loading.value = true;
   try {
     const { data } = await imgbedApi.getPublicChannels();

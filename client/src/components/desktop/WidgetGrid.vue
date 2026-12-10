@@ -433,16 +433,20 @@ function handleSaveConfig(payload: {
   toast.success('已保存插件配置');
 }
 
-// ===== Drag-and-Drop Reordering =====
+// ===== Drag-and-Drop Reordering (Lazy-loaded only when entering editMode to save 46KB on initial load) =====
 const gridRef = ref<HTMLElement | null>(null);
 let sortable: Sortable | null = null;
+let sortableInitSeq = 0;
+let isUnmounted = false;
+let dragEndTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function initSortable() {
+  const seq = ++sortableInitSeq;
   sortable?.destroy();
   sortable = null;
-  if (!gridRef.value) return;
+  if (!gridRef.value || !pluginStore.editMode || isUnmounted) return;
   const { default: SortableLib } = await import('sortablejs');
-  if (!gridRef.value) return;
+  if (seq !== sortableInitSeq || !gridRef.value || !pluginStore.editMode || isUnmounted) return;
   sortable = SortableLib.create(gridRef.value, {
     animation: 180,
     disabled: !pluginStore.editMode,
@@ -459,7 +463,9 @@ async function initSortable() {
       closeCtxMenu();
     },
     onEnd: (evt) => {
-      setTimeout(() => {
+      if (dragEndTimer) clearTimeout(dragEndTimer);
+      dragEndTimer = setTimeout(() => {
+        dragEndTimer = null;
         isDragging = false;
       }, 150);
       if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return;
@@ -473,19 +479,26 @@ async function initSortable() {
 }
 
 onMounted(() => {
-  nextTick(initSortable);
+  if (pluginStore.editMode) {
+    nextTick(initSortable);
+  }
 });
 
 watch(
   () => pluginStore.editMode,
   (editing) => {
-    sortable?.option('disabled', !editing);
+    if (editing && !sortable) {
+      nextTick(initSortable);
+    } else {
+      sortable?.option('disabled', !editing);
+    }
   }
 );
 
 watch(
   () => pluginStore.activeWidgets.length,
   () => {
+    if (!pluginStore.editMode) return;
     nextTick(() => {
       if (!sortable && gridRef.value) initSortable();
     });
@@ -493,6 +506,12 @@ watch(
 );
 
 onUnmounted(() => {
+  isUnmounted = true;
+  sortableInitSeq++;
+  if (dragEndTimer) {
+    clearTimeout(dragEndTimer);
+    dragEndTimer = null;
+  }
   cleanupActiveResize?.();
   sortable?.destroy();
   sortable = null;

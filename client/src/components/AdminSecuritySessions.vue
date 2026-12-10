@@ -113,6 +113,7 @@ function formatRemainingExpiry(expiresAt: string): string {
 }
 
 async function loadSecuritySettings() {
+  if (loadingSettings.value) return;
   loadingSettings.value = true;
   try {
     const { data } = await authApi.getSecuritySettings();

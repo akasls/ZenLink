@@ -117,7 +117,6 @@ async function handleLogin(e?: Event) {
       });
     } else {
       toast.success('登录成功，欢迎回来');
-      await authStore.fetchUser();
       emit('update:visible', false);
       emit('success', props.targetView);
     }
@@ -132,6 +131,7 @@ async function handleLogin(e?: Event) {
 
 // Passkey 免密登录
 async function handlePasskeyLogin() {
+  if (passkeyLoading.value) return;
   generalError.value = '';
   passkeyLoading.value = true;
   try {

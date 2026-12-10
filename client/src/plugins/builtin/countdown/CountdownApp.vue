@@ -36,6 +36,7 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui/sonner';
+import { useClockTick } from '@/composables/useClockTick';
 
 const store = useCountdownStore();
 
@@ -53,16 +54,28 @@ const CATEGORY_ICON_MAP: Record<CountdownCategory, any> = {
   other: Flag,
 };
 
+const CATEGORY_META_MAP = new Map(COUNTDOWN_CATEGORIES.map((c) => [c.id, c]));
+const { now: clockNow } = useClockTick(false);
+const todayKey = computed(() => `${clockNow.value.getFullYear()}-${clockNow.value.getMonth()}-${clockNow.value.getDate()}`);
+
+const categoryCounts = computed<Record<string, number>>(() => {
+  const counts: Record<string, number> = { all: store.events.length };
+  for (const e of store.events) {
+    counts[e.category] = (counts[e.category] || 0) + 1;
+  }
+  return counts;
+});
+
 function categoryCount(cat: 'all' | CountdownCategory): number {
-  if (cat === 'all') return store.events.length;
-  return store.events.filter((e) => e.category === cat).length;
+  return categoryCounts.value[cat] ?? 0;
 }
 
 function getCategoryMeta(cat: CountdownCategory) {
-  return COUNTDOWN_CATEGORIES.find((c) => c.id === cat) || COUNTDOWN_CATEGORIES[5];
+  return CATEGORY_META_MAP.get(cat) || COUNTDOWN_CATEGORIES[5];
 }
 
 const filteredEvents = computed(() => {
+  void todayKey.value;
   const q = searchQuery.value.trim().toLowerCase();
   return store.sortedEvents.filter((ev) => {
     if (activeCategory.value !== 'all' && ev.category !== activeCategory.value) return false;
@@ -82,9 +95,10 @@ const selectedEvent = computed(() => {
   return found || filteredEvents.value[0] || store.sortedEvents[0] || null;
 });
 
-const selectedMetrics = computed(() =>
-  selectedEvent.value ? computeCountdownMetrics(selectedEvent.value) : null
-);
+const selectedMetrics = computed(() => {
+  void todayKey.value;
+  return selectedEvent.value ? computeCountdownMetrics(selectedEvent.value) : null;
+});
 
 const formattedUnitValue = computed(() => {
   if (!selectedMetrics.value) return { num: '0', unitText: '天' };

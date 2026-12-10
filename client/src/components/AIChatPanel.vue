@@ -435,7 +435,9 @@ function saveCustomRole() {
     editingRole.value.id = newRole.id;
   }
 
-  localStorage.setItem('zenlink_ai_roles_v2', JSON.stringify(roles.value));
+  try {
+    localStorage.setItem('zenlink_ai_roles_v2', JSON.stringify(roles.value));
+  } catch {}
   selectedRoleId.value = editingRole.value.id;
   showRoleModal.value = false;
   toast.success(`已保存角色「${name}」`);
@@ -448,7 +450,9 @@ function deleteRole(roleId: string, e?: Event) {
     return;
   }
   roles.value = roles.value.filter(r => r.id !== roleId);
-  localStorage.setItem('zenlink_ai_roles_v2', JSON.stringify(roles.value));
+  try {
+    localStorage.setItem('zenlink_ai_roles_v2', JSON.stringify(roles.value));
+  } catch {}
   if (selectedRoleId.value === roleId) {
     selectedRoleId.value = roles.value[0]?.id || 'default';
   }
@@ -896,13 +900,16 @@ async function sendMessage(customText?: string) {
   currentAbortController = new AbortController();
 
   try {
+    let authToken = '';
+    try {
+      authToken = localStorage.getItem('zenlink_token') || '';
+    } catch {}
+    const reqHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (authToken) reqHeaders.Authorization = `Bearer ${authToken}`;
     const response = await fetch('/api/ai/chat', {
       method: 'POST',
       signal: currentAbortController.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: localStorage.getItem('zenlink_token') ? `Bearer ${localStorage.getItem('zenlink_token')}` : '',
-      },
+      headers: reqHeaders,
       body: JSON.stringify({
         conversation_id: isPrivateMode.value ? undefined : (activeConversationId.value || undefined),
         message: userDisplayText,

@@ -81,7 +81,7 @@ function createAndOpen() {
             {{ m.title.trim() || '无标题备忘录' }}
           </div>
           <div v-if="size !== '2x1' && m.content.trim()" class="text-[11px] text-zinc-500 truncate mt-0.5">
-            {{ m.content.trim().replace(/\s+/g, ' ') }}
+            {{ m.content.slice(0, 120).trim().replace(/\s+/g, ' ') }}
           </div>
         </div>
         <span class="text-[10px] text-zinc-400 tabular-nums shrink-0">

@@ -171,7 +171,11 @@ function emitState() {
   });
 }
 
+let loadItemsInFlight = false;
+
 async function loadItems(silent = false) {
+  if (loadItemsInFlight) return;
+  loadItemsInFlight = true;
   if (!silent) loading.value = true;
   try {
     const { data } = await clipboardApi.getAll();
@@ -184,6 +188,7 @@ async function loadItems(silent = false) {
   } catch (err: any) {
     if (!silent) toast.error(err?.response?.data?.error || '加载闪传列表失败');
   } finally {
+    loadItemsInFlight = false;
     if (!silent) loading.value = false;
   }
 }
@@ -855,9 +860,15 @@ function connectSse() {
   }
 }
 
+let lastFocusRefreshAt = 0;
+
 function onVisibilityOrFocus() {
   if (document.visibilityState === 'visible' && props.active) {
-    loadItems(true);
+    const now = Date.now();
+    if (now - lastFocusRefreshAt > 500) {
+      lastFocusRefreshAt = now;
+      loadItems(true);
+    }
     connectSse();
   } else {
     disconnectSse();

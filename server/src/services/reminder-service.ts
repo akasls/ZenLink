@@ -1279,13 +1279,17 @@ async function checkAndDispatchScheduledDigests(): Promise<void> {
   }
 }
 
+let schedulerInitTimer: ReturnType<typeof setTimeout> | null = null;
+
 export function startReminderScheduler(): void {
   if (schedulerTimer || process.env.NODE_ENV === 'test') return;
   // 服务启动 10 秒后首次巡检，之后每 60 秒检查一次到期提醒与每日/每周简报
-  setTimeout(() => {
+  schedulerInitTimer = setTimeout(() => {
+    schedulerInitTimer = null;
     runReminderScanOnce().catch(() => {});
     checkAndDispatchScheduledDigests().catch(() => {});
   }, 10_000);
+  if (schedulerInitTimer.unref) schedulerInitTimer.unref();
   schedulerTimer = setInterval(() => {
     runReminderScanOnce().catch(() => {});
     checkAndDispatchScheduledDigests().catch(() => {});
@@ -1302,6 +1306,10 @@ export function startReminderScheduler(): void {
 }
 
 export function stopReminderScheduler(): void {
+  if (schedulerInitTimer) {
+    clearTimeout(schedulerInitTimer);
+    schedulerInitTimer = null;
+  }
   if (schedulerTimer) {
     clearInterval(schedulerTimer);
     schedulerTimer = null;

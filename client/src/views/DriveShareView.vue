@@ -127,16 +127,17 @@ function getFileIconColor(item: { name: string; is_dir?: boolean }): string {
   return 'text-muted-foreground';
 }
 
+const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB'] as const;
+
 function formatSize(bytes: number): string {
   if (!bytes || bytes <= 0) return '-';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
   let v = bytes;
   let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
+  while (v >= 1024 && i < SIZE_UNITS.length - 1) {
     v /= 1024;
     i++;
   }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${SIZE_UNITS[i]}`;
 }
 
 function formatDate(raw: string): string {

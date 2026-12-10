@@ -149,9 +149,13 @@ const nextermFullSourceUrl = computed(() => {
   return `${window.location.origin}${nextermCfg.value.sourcePath}`;
 });
 
+const CATEGORY_LABEL_MAP = new Map<string, string>(
+  CATEGORY_OPTIONS.map((c) => [c.value, c.label])
+);
+
 function getCategoryLabel(cat: SnippetItem['category']): string {
   const norm = normalizeDisplayCategory(cat);
-  return CATEGORY_OPTIONS.find((c) => c.value === norm)?.label || '代码与配置';
+  return CATEGORY_LABEL_MAP.get(norm) || '代码与配置';
 }
 
 interface ParsedParam {
@@ -159,12 +163,20 @@ interface ParsedParam {
   defaultVal: string;
 }
 
+const SNIPPET_PARAM_RE = /\{\{\s*([a-zA-Z0-9_\u4e00-\u9fa5.-]+)(?::([^}]*))?\s*\}\}/g;
+const SNIPPET_DATE_FMT = new Intl.DateTimeFormat('zh-CN', {
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
 function extractParams(content: string): ParsedParam[] {
-  const re = /\{\{\s*([a-zA-Z0-9_\u4e00-\u9fa5.-]+)(?::([^}]*))?\s*\}\}/g;
+  SNIPPET_PARAM_RE.lastIndex = 0;
   const seen = new Set<string>();
   const out: ParsedParam[] = [];
   let m: RegExpExecArray | null;
-  while ((m = re.exec(content)) !== null) {
+  while ((m = SNIPPET_PARAM_RE.exec(content)) !== null) {
     const key = m[1];
     if (!seen.has(key)) {
       seen.add(key);
@@ -175,7 +187,8 @@ function extractParams(content: string): ParsedParam[] {
 }
 
 function renderWithParams(content: string, vals: Record<string, string>): string {
-  return content.replace(/\{\{\s*([a-zA-Z0-9_\u4e00-\u9fa5.-]+)(?::([^}]*))?\s*\}\}/g, (_all, key, defVal) => {
+  SNIPPET_PARAM_RE.lastIndex = 0;
+  return content.replace(SNIPPET_PARAM_RE, (_all, key, defVal) => {
     const v = vals[key];
     if (v !== undefined && v !== '') return v;
     return (defVal ?? '').trim() || `{{${key}}}`;
@@ -186,7 +199,7 @@ function formatDateTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso.endsWith('Z') ? iso : `${iso.replace(' ', 'T')}Z`);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return SNIPPET_DATE_FMT.format(d);
 }
 
 const categoryCounts = computed<Record<SnippetCategoryFilter, number>>(() => {

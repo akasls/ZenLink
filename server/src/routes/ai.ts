@@ -755,26 +755,35 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true, title: fallbackTitle });
   });
 
-  // 5. 删除会话
+  // 5. 删除会话（事务原子化）
   fastify.delete('/api/ai/conversations/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ?', [id]);
-    dbHelper.run('DELETE FROM ai_conversations WHERE id = ?', [id]);
-    saveDatabase();
+    const delRes = dbHelper.transaction(() => {
+      dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ?', [id]);
+      return dbHelper.run('DELETE FROM ai_conversations WHERE id = ?', [id]);
+    });
+    if (delRes.changes > 0) saveDatabase();
     return reply.send({ success: true });
   });
 
-  // 6. 清空所有会话
+  // 6. 清空所有会话（事务原子化）
   fastify.post('/api/ai/conversations/clear', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
-    dbHelper.run('DELETE FROM ai_messages');
-    dbHelper.run('DELETE FROM ai_conversations');
+    dbHelper.transaction(() => {
+      dbHelper.run('DELETE FROM ai_messages');
+      dbHelper.run('DELETE FROM ai_conversations');
+    });
     saveDatabase();
     return reply.send({ success: true });
   });
 
-  // 7. 获取某会话的消息历史
+  // 7. 获取某会话的消息历史（版本化 ETag 304 协商缓存）
   fastify.get('/api/ai/conversations/:id/messages', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
+    const etag = buildWeakEtag('ai', `messages:${id}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
     const messages = dbHelper.all('SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY id ASC', [id]);
     return reply.send({ messages });
   });
@@ -802,8 +811,8 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的消息 ID' });
     }
-    dbHelper.run('DELETE FROM ai_messages WHERE id = ?', [numId]);
-    saveDatabase();
+    const delRes = dbHelper.run('DELETE FROM ai_messages WHERE id = ?', [numId]);
+    if (delRes.changes > 0) saveDatabase();
     return reply.send({ success: true });
   });
 
