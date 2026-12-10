@@ -74,11 +74,6 @@
   html {
     font-size: 16px;
   }
-  @media (min-width: 1680px) {
-    html {
-      font-size: clamp(16px, calc(11.8px + 0.25vw), 22px);
-    }
-  }
   html, body {
     @apply bg-background text-foreground;
     min-height: 100%;
