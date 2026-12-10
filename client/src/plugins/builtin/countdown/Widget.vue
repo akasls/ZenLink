@@ -40,7 +40,7 @@ function openItem(id?: string) {
   <!-- 2x1 紧凑条 -->
   <div
     v-if="size === '2x1'"
-    class="h-full px-3.5 py-2.5 rounded-2xl text-white flex items-center justify-between gap-2 select-none cursor-pointer relative"
+    class="h-full px-3.5 py-2.5 rounded-xl text-white flex items-center justify-between gap-2 select-none cursor-pointer relative"
     :style="{ background: heroCover }"
     @click="openItem(items[0]?.ev.id)"
   >
@@ -60,7 +60,7 @@ function openItem(id?: string) {
   <!-- 2x2 / 4x2 深邃星夜 iOS 纪念日卡片（点击任意区域即可打开倒数日插件） -->
   <div
     v-else
-    class="h-full px-3.5 py-3 rounded-2xl text-white flex flex-col justify-between select-none relative cursor-pointer"
+    class="h-full px-3.5 py-3 rounded-xl text-white flex flex-col justify-between select-none relative cursor-pointer"
     :style="{ background: heroCover }"
     @click="openItem()"
   >

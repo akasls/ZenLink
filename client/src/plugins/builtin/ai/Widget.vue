@@ -50,7 +50,7 @@ function openAi(payload?: Record<string, any>) {
   >
     <!-- Indigo-Blue iOS AI Header -->
     <div
-      class="px-3.5 py-2 rounded-t-2xl flex items-center justify-between gap-2 shrink-0 text-white"
+      class="px-3.5 py-2 rounded-t-xl flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #6366f1 0%, #2563eb 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -72,7 +72,7 @@ function openAi(payload?: Record<string, any>) {
 
     <div
       v-if="isLoggedIn && conversations.length > 0"
-      class="flex-1 bg-white rounded-b-2xl overflow-y-auto px-2.5 min-h-0"
+      class="flex-1 bg-white rounded-b-xl overflow-y-auto px-2.5 min-h-0"
       :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
       <button
@@ -88,7 +88,7 @@ function openAi(payload?: Record<string, any>) {
       </button>
     </div>
 
-    <div v-else class="flex-1 bg-white rounded-b-2xl flex flex-col items-center justify-center text-center gap-2 p-3">
+    <div v-else class="flex-1 bg-white rounded-b-xl flex flex-col items-center justify-center text-center gap-2 p-3">
       <p class="text-[11px] text-zinc-500 leading-relaxed m-0">
         {{ isLoggedIn ? '暂无历史对话，点击 + 开始对话' : '多模型对话与站内笔记上下文引用' }}
       </p>

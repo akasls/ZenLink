@@ -55,7 +55,7 @@ watch(() => props.isLoggedIn, () => load(true));
   >
     <!-- Mint-Teal iOS Clipboard Header -->
     <div
-      class="px-3.5 py-2 rounded-t-2xl flex items-center justify-between gap-2 shrink-0 text-white"
+      class="px-3.5 py-2 rounded-t-xl flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #2dd4bf 0%, #0d9488 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -64,14 +64,14 @@ watch(() => props.isLoggedIn, () => load(true));
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 bg-white rounded-b-2xl flex flex-col items-center justify-center text-center gap-1 p-3">
+    <div v-if="!isLoggedIn" class="flex-1 bg-white rounded-b-xl flex flex-col items-center justify-center text-center gap-1 p-3">
       <Lock v-if="size !== '2x1'" class="size-4 text-zinc-400" />
       <p class="text-[11px] text-zinc-500 m-0">登录后同步跨设备剪贴板</p>
     </div>
 
     <div
       v-else
-      class="flex-1 bg-white rounded-b-2xl overflow-y-auto px-2.5 min-h-0"
+      class="flex-1 bg-white rounded-b-xl overflow-y-auto px-2.5 min-h-0"
       :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
       <div
