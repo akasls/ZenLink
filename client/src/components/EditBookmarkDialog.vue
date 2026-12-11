@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref, reactive, watch, computed } from 'vue';
 import { bookmarkApi } from '@/api';
-import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 import { toast } from '@/components/ui/sonner';
+import BookmarkIconPicker from './BookmarkIconPicker.vue';
 import {
   Dialog,
   DialogContent,
@@ -44,7 +44,6 @@ const emit = defineEmits<{
 
 const saving = ref(false);
 const fetching = ref(false);
-const previewError = ref(false);
 
 const form = reactive({
   title: '',
@@ -99,34 +98,6 @@ const categoryOptions = computed(() => {
   return options;
 });
 
-function isSafeImageUrl(url: string): boolean {
-  const u = url.trim();
-  if (!u) return false;
-  if (/^https?:\/\//i.test(u)) return true;
-  if (u.startsWith('/') && !u.startsWith('//')) return true;
-  if (/^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(u)) return true;
-  return false;
-}
-
-const faviconPreviewSrc = computed(() => {
-  if (form.favicon && isSafeImageUrl(form.favicon)) return form.favicon.trim();
-  const raw = form.url.trim();
-  if (raw) {
-    const u = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
-    if (/^https?:\/\/[^/\s]+\.[^/\s]{2,}/i.test(u)) {
-      return `/api/favicon?url=${encodeURIComponent(u)}`;
-    }
-  }
-  return '';
-});
-
-watch(
-  () => [form.favicon, form.url],
-  () => {
-    previewError.value = false;
-  }
-);
-
 watch(
   () => props.bookmark,
   (bm) => {
@@ -138,7 +109,6 @@ watch(
       form.favicon = bm.favicon || '';
       form.categoryId = bm.category_id || null;
       form.isPrivate = !!bm.is_private;
-      previewError.value = false;
     }
   },
   { immediate: true }
@@ -163,7 +133,6 @@ async function fetchMeta() {
   }
 
   fetching.value = true;
-  previewError.value = false;
   try {
     const { data } = await bookmarkApi.fetchMeta(url);
     const meta = data.meta;
@@ -247,7 +216,11 @@ async function handleSave() {
 
   let finalFavicon = form.favicon.trim();
   if (!finalFavicon && form.url) {
-    finalFavicon = props.bookmark?.favicon || `/api/favicon?url=${encodeURIComponent(form.url)}`;
+    const prevFav = String(props.bookmark?.favicon || '').trim();
+    finalFavicon =
+      prevFav && !prevFav.startsWith('/zen-icon/monogram')
+        ? prevFav
+        : `/api/favicon?url=${encodeURIComponent(form.url.trim())}`;
   }
 
   saving.value = true;
@@ -318,36 +291,11 @@ async function handleSave() {
           />
         </div>
 
-        <!-- 图标与分类 -->
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <!-- 图标 -->
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground/80">网站图标</label>
-            <div class="flex items-center gap-2">
-              <Input
-                v-model="form.favicon"
-                placeholder="留空自动抓取"
-                class="flex-1 text-xs"
-              />
-              <div class="w-8 h-8 flex items-center justify-center rounded-lg border border-border bg-muted/40 overflow-hidden shrink-0">
-                <img
-                  v-if="!previewError && faviconPreviewSrc"
-                  :src="faviconPreviewSrc"
-                  class="w-5 h-5 object-contain"
-                  alt=""
-                  @error="previewError = true"
-                />
-                <div
-                  v-else
-                  class="w-full h-full flex items-center justify-center text-white text-xs font-bold"
-                  :style="{ backgroundColor: getAvatarColor(form.title || form.url) }"
-                >
-                  {{ getAvatarChar(form.title, form.url) }}
-                </div>
-              </div>
-            </div>
-          </div>
+        <!-- 书签图标定义 -->
+        <BookmarkIconPicker v-model="form.favicon" :title="form.title" :url="form.url" />
 
+        <!-- 分类与备用链接 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <!-- 分类 -->
           <div class="space-y-1.5">
             <label class="text-xs font-medium text-foreground/80">所属分类</label>
@@ -367,12 +315,12 @@ async function handleSave() {
               </SelectContent>
             </Select>
           </div>
-        </div>
 
-        <!-- 备用链接 -->
-        <div class="space-y-1.5">
-          <label class="text-xs font-medium text-foreground/80">备用链接</label>
-          <Input v-model="form.backupUrl" placeholder="备用镜像链接（可选）" />
+          <!-- 备用链接 -->
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground/80">备用链接</label>
+            <Input v-model="form.backupUrl" placeholder="备用镜像链接（可选）" />
+          </div>
         </div>
 
         <!-- 私有开关 -->

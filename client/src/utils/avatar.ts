@@ -3,7 +3,7 @@
   '#06b6d4', '#ec4899', '#6366f1', '#14b8a6', '#f97316'
 ];
 
-const IOS_GRADIENTS: ReadonlyArray<readonly [string, string]> = [
+export const IOS_GRADIENTS: ReadonlyArray<readonly [string, string]> = [
   ['#38bdf8', '#2563eb'],
   ['#34d399', '#059669'],
   ['#fb923c', '#ea580c'],
@@ -17,6 +17,35 @@ const IOS_GRADIENTS: ReadonlyArray<readonly [string, string]> = [
   ['#fb7185', '#dc2626'],
   ['#22d3ee', '#0284c7'],
 ];
+
+export const MONOGRAM_FAVICON_PREFIX = '/zen-icon/monogram';
+
+export interface ParsedMonogramFavicon {
+  gradientIndex: number | null;
+  text: string;
+}
+
+export function parseMonogramFavicon(favicon?: string | null): ParsedMonogramFavicon | null {
+  const raw = (favicon || '').trim();
+  if (!raw.startsWith(MONOGRAM_FAVICON_PREFIX)) return null;
+  const queryIdx = raw.indexOf('?');
+  const params = new URLSearchParams(queryIdx >= 0 ? raw.slice(queryIdx + 1) : '');
+  const gRaw = params.get('g');
+  const gNum = gRaw !== null && gRaw !== '' ? Number(gRaw) : NaN;
+  const gradientIndex =
+    Number.isInteger(gNum) && gNum >= 0 && gNum < IOS_GRADIENTS.length ? gNum : null;
+  const text = (params.get('text') || '').trim().slice(0, 4);
+  return { gradientIndex, text };
+}
+
+export function buildMonogramFavicon(gradientIndex: number, text?: string): string {
+  const safeIdx = Math.max(0, Math.min(IOS_GRADIENTS.length - 1, Math.floor(gradientIndex)));
+  const params = new URLSearchParams();
+  params.set('g', String(safeIdx));
+  const cleanText = (text || '').trim().slice(0, 4);
+  if (cleanText) params.set('text', cleanText);
+  return `${MONOGRAM_FAVICON_PREFIX}?${params.toString()}`;
+}
 
 const colorCache = new Map<string, string>();
 const gradientCache = new Map<string, readonly [string, string]>();

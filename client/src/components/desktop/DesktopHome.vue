@@ -14,11 +14,9 @@ import {
   SlidersHorizontal,
   Check,
   Sparkles,
-  Palette,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
 import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
-import DesktopSearch from './DesktopSearch.vue';
 import WidgetGrid from './WidgetGrid.vue';
 import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
@@ -87,25 +85,6 @@ const activeNav = ref<'home' | number>('home');
 const activeSubId = ref<number | null>(null);
 const scrollContainerRef = ref<HTMLElement | null>(null);
 
-// ===== 书签图标风格偏好：'auto'（白底 iOS 图标 + 低清/失效自动渐变字母）| 'monogram'（纯色 Apple 渐变字母） =====
-const BM_ICON_MODE_KEY = 'zl_bm_icon_mode';
-const bookmarkIconMode = ref<'auto' | 'monogram'>(
-  (() => {
-    try {
-      return localStorage.getItem(BM_ICON_MODE_KEY) === 'monogram' ? 'monogram' : 'auto';
-    } catch {
-      return 'auto';
-    }
-  })()
-);
-
-function toggleBookmarkIconMode() {
-  bookmarkIconMode.value = bookmarkIconMode.value === 'auto' ? 'monogram' : 'auto';
-  try {
-    localStorage.setItem(BM_ICON_MODE_KEY, bookmarkIconMode.value);
-  } catch {}
-}
-
 const subCategoriesByParent = computed(() => {
   const map = new Map<number, CategoryItem[]>();
   for (const c of props.categories) {
@@ -120,18 +99,6 @@ const subCategoriesByParent = computed(() => {
   }
   return map;
 });
-
-const topCategoryMap = computed(() => {
-  const map = new Map<number, CategoryItem>();
-  for (const c of props.topCategories) {
-    map.set(c.id, c);
-  }
-  return map;
-});
-
-const activeTopCategory = computed(() =>
-  typeof activeNav.value === 'number' ? topCategoryMap.value.get(activeNav.value) || null : null
-);
 
 const currentSubCategories = computed(() => {
   if (typeof activeNav.value !== 'number') return [];
@@ -525,7 +492,6 @@ onUnmounted(() => {
                 v-if="filteredSearchBookmarks.length > 0"
                 :bookmarks="filteredSearchBookmarks"
                 :is-logged-in="isLoggedIn"
-                :icon-mode="bookmarkIconMode"
                 @copy="(bm) => emit('copyBookmark', bm)"
                 @edit="(bm) => emit('editBookmark', bm)"
                 @delete="(bm) => emit('deleteBookmark', bm)"
@@ -540,154 +506,50 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- ==================== VIEW B: 一级分类 · iOS 图标书签页 ==================== -->
+          <!-- ==================== VIEW B: 一级分类 · 纯净 iOS 图标书签页 ==================== -->
           <div v-else class="w-full flex flex-col space-y-5 sm:space-y-6">
-            <!-- Compact Centered Search Pill -->
-            <div class="w-full flex justify-center">
-              <div class="w-full max-w-[34rem]">
-                <DesktopSearch
-                  v-model="searchQuery"
-                  :borderless="true"
-                  @open-command-palette="emit('openCommandPalette')"
-                />
-              </div>
+            <!-- Subcategory Frosted Pills -->
+            <div
+              v-if="currentSubCategories.length > 0"
+              class="flex items-center gap-1.5 overflow-x-auto touch-pan-x scrollbar-none py-0.5"
+            >
+              <button
+                v-for="sub in currentSubCategories"
+                :key="sub.id"
+                type="button"
+                class="h-7 px-3.5 rounded-full text-xs font-medium transition-all duration-150 cursor-pointer shrink-0 border backdrop-blur-md"
+                :class="
+                  activeSubId === sub.id
+                    ? isLight
+                      ? 'bg-zinc-900 text-white border-zinc-900 font-semibold shadow-sm'
+                      : 'bg-white text-zinc-900 border-white font-semibold shadow-sm'
+                    : isLight
+                      ? 'bg-white/60 hover:bg-white/85 text-zinc-700 border-black/[0.08]'
+                      : 'bg-white/[0.12] hover:bg-white/[0.22] text-white/85 border-white/[0.16]'
+                "
+                @click="activeSubId = sub.id"
+              >
+                {{ sub.name }}
+              </button>
             </div>
 
-            <!-- Live Cross-Category Search Results -->
-            <template v-if="searchQuery.trim()">
-              <div class="flex items-center justify-center gap-2">
-                <span
-                  class="text-xs font-semibold"
-                  :class="isLight ? 'text-zinc-800' : 'text-white/90 [text-shadow:0_1px_4px_rgba(0,0,0,0.45)]'"
-                >
-                  全站书签匹配
-                </span>
-                <span class="text-[11px] font-mono" :class="isLight ? 'text-zinc-600' : 'text-white/65'">
-                  ({{ filteredSearchBookmarks.length }})
-                </span>
-              </div>
-              <DesktopBookmarks
-                v-if="filteredSearchBookmarks.length > 0"
-                :bookmarks="filteredSearchBookmarks"
-                :is-logged-in="isLoggedIn"
-                :icon-mode="bookmarkIconMode"
-                @copy="(bm) => emit('copyBookmark', bm)"
-                @edit="(bm) => emit('editBookmark', bm)"
-                @delete="(bm) => emit('deleteBookmark', bm)"
-                @reorder="(items) => emit('reorderBookmarks', items)"
-              />
-              <div v-else class="py-12 flex flex-col items-center justify-center text-center">
-                <FolderOpen class="size-8 mb-2 stroke-[1.5]" :class="isLight ? 'text-zinc-500/70' : 'text-white/50'" />
-                <p class="text-xs m-0" :class="isLight ? 'text-zinc-600' : 'text-white/70'">
-                  未找到匹配书签，按 Enter 可直接使用搜索引擎检索
-                </p>
-              </div>
-            </template>
+            <!-- Bookmarks iOS Icon Grid -->
+            <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
+              <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-600' : 'text-white/75'" />
+              <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/75'">正在加载书签...</span>
+            </div>
 
-            <!-- Category Sub-Pills & Unified iOS Icon Grid -->
-            <template v-else>
-              <!-- Category Title + Icon Style Switcher + Add -->
-              <div class="flex flex-wrap items-center justify-between gap-2.5">
-                <div v-if="activeTopCategory" class="flex items-center gap-2">
-                  <span
-                    class="size-7 rounded-xl backdrop-blur-md flex items-center justify-center shrink-0 border"
-                    :class="
-                      isLight
-                        ? 'bg-white/65 border-black/[0.08] text-zinc-800'
-                        : 'bg-white/[0.14] border-white/[0.18] text-white'
-                    "
-                  >
-                    <CategorySolidIcon :icon="activeTopCategory.icon" class="size-3.5" />
-                  </span>
-                  <h2
-                    class="text-sm sm:text-[15px] font-semibold tracking-tight m-0"
-                    :class="
-                      isLight
-                        ? 'text-zinc-900 [text-shadow:0_1px_4px_rgba(255,255,255,0.65)]'
-                        : 'text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.55)]'
-                    "
-                  >
-                    {{ activeTopCategory.name }}
-                  </h2>
-                </div>
-
-                <div class="flex items-center gap-2 ml-auto">
-                  <button
-                    type="button"
-                    class="h-7 px-2.5 rounded-full backdrop-blur-md text-[11px] font-medium border inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                    :class="
-                      isLight
-                        ? 'bg-white/65 hover:bg-white/85 border-black/[0.08] text-zinc-700'
-                        : 'bg-white/[0.12] hover:bg-white/[0.2] border-white/[0.16] text-white/90'
-                    "
-                    title="切换书签图标风格（网站图标 / 统一渐变字母）"
-                    @click="toggleBookmarkIconMode"
-                  >
-                    <Palette class="size-3 shrink-0" />
-                    <span>{{ bookmarkIconMode === 'auto' ? '网站图标' : '渐变字母' }}</span>
-                  </button>
-
-                  <button
-                    v-if="isLoggedIn"
-                    type="button"
-                    class="h-7 px-2.5 rounded-full backdrop-blur-md text-[11px] font-medium border inline-flex items-center gap-1 transition-colors cursor-pointer"
-                    :class="
-                      isLight
-                        ? 'bg-white/65 hover:bg-white/85 border-black/[0.08] text-zinc-800'
-                        : 'bg-white/[0.14] hover:bg-white/[0.24] border-white/[0.18] text-white'
-                    "
-                    @click="emit('addBookmark')"
-                  >
-                    <Plus class="size-3.5" />
-                    <span>新增</span>
-                  </button>
-                </div>
-              </div>
-
-              <!-- Subcategory Frosted Pills -->
-              <div
-                v-if="currentSubCategories.length > 0"
-                class="flex items-center gap-1.5 overflow-x-auto touch-pan-x scrollbar-none py-0.5"
-              >
-                <button
-                  v-for="sub in currentSubCategories"
-                  :key="sub.id"
-                  type="button"
-                  class="h-7 px-3.5 rounded-full text-xs font-medium transition-all duration-150 cursor-pointer shrink-0 border backdrop-blur-md"
-                  :class="
-                    activeSubId === sub.id
-                      ? isLight
-                        ? 'bg-zinc-900 text-white border-zinc-900 font-semibold shadow-sm'
-                        : 'bg-white text-zinc-900 border-white font-semibold shadow-sm'
-                      : isLight
-                        ? 'bg-white/60 hover:bg-white/85 text-zinc-700 border-black/[0.08]'
-                        : 'bg-white/[0.12] hover:bg-white/[0.22] text-white/85 border-white/[0.16]'
-                  "
-                  @click="activeSubId = sub.id"
-                >
-                  {{ sub.name }}
-                </button>
-              </div>
-
-              <!-- Bookmarks iOS Icon Grid -->
-              <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
-                <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-600' : 'text-white/75'" />
-                <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/75'">正在加载书签...</span>
-              </div>
-
-              <DesktopBookmarks
-                v-else
-                :bookmarks="activeGroupBookmarks"
-                :is-logged-in="isLoggedIn"
-                :icon-mode="bookmarkIconMode"
-                :show-add-tile="isLoggedIn"
-                @copy="(bm) => emit('copyBookmark', bm)"
-                @edit="(bm) => emit('editBookmark', bm)"
-                @delete="(bm) => emit('deleteBookmark', bm)"
-                @reorder="(items) => emit('reorderBookmarks', items)"
-                @add-bookmark="emit('addBookmark')"
-              />
-            </template>
+            <DesktopBookmarks
+              v-else
+              :bookmarks="activeGroupBookmarks"
+              :is-logged-in="isLoggedIn"
+              :show-add-tile="isLoggedIn"
+              @copy="(bm) => emit('copyBookmark', bm)"
+              @edit="(bm) => emit('editBookmark', bm)"
+              @delete="(bm) => emit('deleteBookmark', bm)"
+              @reorder="(items) => emit('reorderBookmarks', items)"
+              @add-bookmark="emit('addBookmark')"
+            />
           </div>
         </div>
       </main>

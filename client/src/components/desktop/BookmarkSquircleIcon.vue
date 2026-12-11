@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { getAvatarGradient, getMonogram } from '@/utils/avatar';
+import { IOS_GRADIENTS, getAvatarGradient, getMonogram, parseMonogramFavicon } from '@/utils/avatar';
 import type { Bookmark } from '@/types/bookmark';
 
 const props = withDefaults(
   defineProps<{
-    bookmark: Bookmark;
-    mode?: 'auto' | 'monogram';
+    bookmark: Pick<Bookmark, 'id' | 'title' | 'url' | 'favicon'>;
+    size?: 'md' | 'sm';
   }>(),
   {
-    mode: 'auto',
+    size: 'md',
   }
 );
 
@@ -22,7 +22,10 @@ watch(
   }
 );
 
+const parsedMonogram = computed(() => parseMonogramFavicon(props.bookmark.favicon));
+
 const faviconSrc = computed(() => {
+  if (parsedMonogram.value) return '';
   const fav = (props.bookmark.favicon || '').trim();
   if (
     fav &&
@@ -38,16 +41,22 @@ const faviconSrc = computed(() => {
   return `/api/favicon?${params.toString()}`;
 });
 
-const showFavicon = computed(() => props.mode === 'auto' && !imgFailed.value);
+const showFavicon = computed(() => !parsedMonogram.value && Boolean(faviconSrc.value) && !imgFailed.value);
 
 const gradientStyle = computed(() => {
-  const [from, to] = getAvatarGradient(props.bookmark.title || props.bookmark.url || String(props.bookmark.id));
+  const customIdx = parsedMonogram.value?.gradientIndex;
+  const [from, to] =
+    customIdx != null
+      ? IOS_GRADIENTS[customIdx]
+      : getAvatarGradient(props.bookmark.title || props.bookmark.url || String(props.bookmark.id));
   return {
     background: `linear-gradient(145deg, ${from} 0%, ${to} 100%)`,
   };
 });
 
-const monogram = computed(() => getMonogram(props.bookmark.title, props.bookmark.url));
+const monogram = computed(
+  () => parsedMonogram.value?.text || getMonogram(props.bookmark.title, props.bookmark.url)
+);
 
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement | null;
@@ -58,21 +67,25 @@ function onImgLoad(e: Event) {
 </script>
 
 <template>
-  <!-- Unified iOS Squircle Tile (56px mobile / 60px desktop) -->
+  <!-- Unified iOS Squircle Tile (56px/60px on desktop grid, 44px in dialog preview) -->
   <div
-    class="relative size-[3.5rem] sm:size-[3.75rem] rounded-[16px] flex items-center justify-center overflow-hidden select-none transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95"
-    :class="
+    class="relative flex items-center justify-center overflow-hidden select-none transition-all duration-200 ease-out"
+    :class="[
+      size === 'sm'
+        ? 'size-11 rounded-[12px]'
+        : 'size-[3.5rem] sm:size-[3.75rem] rounded-[16px] group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95',
       showFavicon
         ? 'bg-gradient-to-b from-white to-[#f2f4f8] shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.95)] group-hover:shadow-[0_12px_26px_rgba(0,0,0,0.3),0_0_0_1px_rgba(255,255,255,0.45)] ring-1 ring-black/[0.06]'
-        : 'text-white shadow-[0_8px_20px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.38)] group-hover:shadow-[0_12px_26px_rgba(0,0,0,0.34),0_0_0_1px_rgba(255,255,255,0.32)]'
-    "
+        : 'text-white shadow-[0_8px_20px_rgba(0,0,0,0.24),inset_0_1px_0_rgba(255,255,255,0.38)] group-hover:shadow-[0_12px_26px_rgba(0,0,0,0.34),0_0_0_1px_rgba(255,255,255,0.32)]',
+    ]"
     :style="showFavicon ? undefined : gradientStyle"
   >
     <img
       v-if="showFavicon"
       :src="faviconSrc"
       :alt="bookmark.title"
-      class="size-8 sm:size-9 object-contain rounded-[8px]"
+      class="object-contain rounded-[8px]"
+      :class="size === 'sm' ? 'size-6' : 'size-8 sm:size-9'"
       loading="lazy"
       decoding="async"
       @load="onImgLoad"
@@ -81,7 +94,15 @@ function onImgLoad(e: Event) {
     <span
       v-else
       class="font-bold tracking-tight leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.2)]"
-      :class="monogram.length > 1 ? 'text-[19px] sm:text-[21px]' : 'text-[22px] sm:text-[24px]'"
+      :class="
+        size === 'sm'
+          ? monogram.length > 1
+            ? 'text-sm'
+            : 'text-base'
+          : monogram.length > 1
+            ? 'text-[19px] sm:text-[21px]'
+            : 'text-[22px] sm:text-[24px]'
+      "
     >
       {{ monogram }}
     </span>

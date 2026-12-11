@@ -13,11 +13,9 @@ const props = withDefaults(
     bookmarks: Bookmark[];
     isLoggedIn: boolean;
     showAddTile?: boolean;
-    iconMode?: 'auto' | 'monogram';
   }>(),
   {
     showAddTile: false,
-    iconMode: 'auto',
   }
 );
 
@@ -181,7 +179,7 @@ onUnmounted(() => {
       @touchend="clearBmLongPress"
       @touchcancel="clearBmLongPress"
     >
-      <BookmarkSquircleIcon :bookmark="bm" :mode="iconMode" />
+      <BookmarkSquircleIcon :bookmark="bm" />
 
       <span
         class="w-full max-w-[4.75rem] sm:max-w-[5.25rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
