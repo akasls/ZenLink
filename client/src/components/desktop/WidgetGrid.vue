@@ -169,6 +169,10 @@ const draggingOutPluginId = ref<string | null>(null);
 const dragOutPluginOverBackdrop = ref(false);
 
 function onPluginFolderItemDragStart(e: DragEvent, pluginId: string) {
+  if (!pluginStore.editMode) {
+    e.preventDefault();
+    return;
+  }
   draggingOutPluginId.value = pluginId;
   dragOutPluginOverBackdrop.value = false;
   if (e.dataTransfer) {
@@ -183,14 +187,14 @@ function onPluginFolderItemDragEnd() {
 }
 
 function onPluginFolderBackdropDragOver(e: DragEvent) {
-  if (!draggingOutPluginId.value) return;
+  if (!pluginStore.editMode || !draggingOutPluginId.value) return;
   e.preventDefault();
   if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
   dragOutPluginOverBackdrop.value = true;
 }
 
 function onPluginFolderBackdropDrop(e: DragEvent) {
-  if (!draggingOutPluginId.value) return;
+  if (!pluginStore.editMode || !draggingOutPluginId.value) return;
   e.preventDefault();
   const pid = draggingOutPluginId.value;
   draggingOutPluginId.value = null;
@@ -234,6 +238,7 @@ function launchPluginFromFolder(plugin: ZenPluginManifest) {
 }
 
 function removePluginFromFolder(pluginId: string) {
+  if (!pluginStore.editMode) return;
   const folder = activeFolderWidget.value;
   if (!folder) return;
   const remaining = getFolderItemIds(folder).filter((id) => id !== pluginId);
@@ -289,7 +294,7 @@ let isDragging = false;
 let suppressNextClick = false;
 
 function handlePureIconClick(w: DesktopWidgetInstance) {
-  if (pluginStore.editMode || isDragging || suppressNextClick) {
+  if (isDragging || suppressNextClick) {
     suppressNextClick = false;
     return;
   }
@@ -297,6 +302,7 @@ function handlePureIconClick(w: DesktopWidgetInstance) {
     activeFolderWidgetId.value = w.id;
     return;
   }
+  if (pluginStore.editMode) return;
   const plugin = getPlugin(w.pluginId);
   if (!plugin) return;
 
@@ -1269,16 +1275,19 @@ onUnmounted(() => {
               <div
                 v-for="plugin in activeFolderPlugins"
                 :key="plugin.id"
-                draggable="true"
+                :draggable="pluginStore.editMode"
                 class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 transition-opacity"
-                :class="draggingOutPluginId === plugin.id ? 'opacity-40' : ''"
+                :class="[
+                  draggingOutPluginId === plugin.id ? 'opacity-40' : '',
+                  pluginStore.editMode ? 'cursor-grab active:cursor-grabbing' : '',
+                ]"
                 @dragstart="onPluginFolderItemDragStart($event, plugin.id)"
                 @dragend="onPluginFolderItemDragEnd"
               >
                 <button
                   type="button"
                   class="w-full flex flex-col items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer outline-none"
-                  @click="launchPluginFromFolder(plugin)"
+                  @click="!pluginStore.editMode && launchPluginFromFolder(plugin)"
                 >
                   <div class="zen-os-squircle size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden group-hover:-translate-y-0.5 transition-transform">
                     <IosAppIcon :plugin-id="plugin.id" size="lg" />
@@ -1288,8 +1297,9 @@ onUnmounted(() => {
                   </span>
                 </button>
                 <button
+                  v-if="pluginStore.editMode"
                   type="button"
-                  class="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 right-0 size-5 rounded-full bg-zinc-900/75 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer border border-white/30"
+                  class="absolute -top-1.5 right-0 size-5 rounded-full bg-zinc-900/80 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer border border-white/30 shadow-xs transition-colors"
                   title="移出文件夹"
                   @click.stop="removePluginFromFolder(plugin.id)"
                 >
