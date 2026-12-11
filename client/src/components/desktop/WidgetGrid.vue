@@ -8,6 +8,7 @@ import {
   Minus,
   FolderPlus,
   FolderOpen,
+  X,
 } from 'lucide-vue-next';
 import {
   Dialog,
@@ -155,12 +156,89 @@ function getSizeClasses(size: WidgetSize): string {
   }
 }
 
-// ===== Utility Mini-Popup when clicking a 1x1 pure-icon utility plugin =====
+// ===== Utility Mini-Popup & iPadOS Plugin Folder Overlay =====
 const activeUtilityWidget = ref<DesktopWidgetInstance | null>(null);
 const utilityModalOpen = ref(false);
 const activeUtilityPlugin = computed(() =>
   activeUtilityWidget.value ? getPlugin(activeUtilityWidget.value.pluginId) : undefined
 );
+
+const activeFolderWidgetId = ref<string | null>(null);
+const activeFolderWidget = computed(() =>
+  activeFolderWidgetId.value
+    ? pluginStore.activeWidgets.find((w) => w.id === activeFolderWidgetId.value && w.pluginId === 'plugin-folder') || null
+    : null
+);
+const activeFolderPlugins = computed<ZenPluginManifest[]>(() => {
+  if (!activeFolderWidget.value) return [];
+  return getFolderItemIds(activeFolderWidget.value)
+    .map((id) => getPlugin(id))
+    .filter((p): p is ZenPluginManifest => Boolean(p));
+});
+
+function launchPluginFromFolder(plugin: ZenPluginManifest) {
+  activeFolderWidgetId.value = null;
+  if (plugin.id === 'settings') {
+    if (props.isLoggedIn) emit('openApp', 'admin');
+    else emit('openLogin', 'admin');
+    return;
+  }
+  if (plugin.capabilities.app) {
+    const viewId = plugin.capabilities.app.viewId;
+    if (canOpenAppPlugin(plugin)) emit('openApp', viewId);
+    else emit('openLogin', viewId);
+    return;
+  }
+  const tempInstance: DesktopWidgetInstance = {
+    id: `temp-${plugin.id}`,
+    pluginId: plugin.id,
+    size: '1x1',
+    config: { ...(plugin.capabilities.widget?.defaultConfig || {}) },
+  };
+  activeUtilityWidget.value = tempInstance;
+  utilityModalOpen.value = true;
+}
+
+function removePluginFromFolder(pluginId: string) {
+  const folder = activeFolderWidget.value;
+  if (!folder) return;
+  const remaining = getFolderItemIds(folder).filter((id) => id !== pluginId);
+  const plugin = getPlugin(pluginId);
+  const restoredWidget: DesktopWidgetInstance | null = plugin
+    ? {
+        id: `w-${pluginId}-${Date.now().toString(36)}`,
+        pluginId,
+        size: '1x1',
+        config: { ...(plugin.capabilities.widget?.defaultConfig || {}) },
+      }
+    : null;
+
+  const list = [...pluginStore.activeWidgets];
+  const idx = list.findIndex((w) => w.id === folder.id);
+  if (remaining.length === 0) {
+    if (idx >= 0) {
+      if (restoredWidget) list.splice(idx, 1, restoredWidget);
+      else list.splice(idx, 1);
+    }
+    pluginStore.reorderWidgets(list);
+    activeFolderWidgetId.value = null;
+  } else {
+    pluginStore.updateWidgetConfig(folder.id, { items: remaining });
+    if (restoredWidget) {
+      const updated = [...pluginStore.activeWidgets];
+      const fIdx = updated.findIndex((w) => w.id === folder.id);
+      if (fIdx >= 0) updated.splice(fIdx + 1, 0, restoredWidget);
+      else updated.push(restoredWidget);
+      pluginStore.reorderWidgets(updated);
+    }
+  }
+}
+
+function renameActivePluginFolder(val: string) {
+  if (!activeFolderWidget.value) return;
+  const clean = val.trim() || '文件夹';
+  pluginStore.updateWidgetConfig(activeFolderWidget.value.id, { title: clean });
+}
 
 function canOpenAppPlugin(plugin: ZenPluginManifest): boolean {
   if (props.isLoggedIn) return true;
@@ -179,6 +257,10 @@ let suppressNextClick = false;
 function handlePureIconClick(w: DesktopWidgetInstance) {
   if (pluginStore.editMode || isDragging || suppressNextClick) {
     suppressNextClick = false;
+    return;
+  }
+  if (w.pluginId === 'plugin-folder') {
+    activeFolderWidgetId.value = w.id;
     return;
   }
   const plugin = getPlugin(w.pluginId);
@@ -384,36 +466,6 @@ function handleCtxMoveToFolder(folderId: string) {
   toast.success(`已移入「${folder.config?.title || '文件夹'}」`);
 }
 
-const renamingFolderId = ref<string | null>(null);
-const renameFolderDraft = ref('');
-const folderRenameInputRef = ref<HTMLInputElement | null>(null);
-
-function startInlineRenamePluginFolder(w: DesktopWidgetInstance) {
-  renamingFolderId.value = w.id;
-  renameFolderDraft.value = String(w.config?.title || '文件夹');
-  nextTick(() => {
-    folderRenameInputRef.value?.focus();
-    folderRenameInputRef.value?.select();
-  });
-}
-
-function commitInlineRenamePluginFolder(w: DesktopWidgetInstance) {
-  if (renamingFolderId.value !== w.id) return;
-  renamingFolderId.value = null;
-  const clean = renameFolderDraft.value.trim() || '文件夹';
-  pluginStore.updateWidgetConfig(w.id, { title: clean });
-}
-
-function handleModalFolderRename(val: string) {
-  if (!activeUtilityWidget.value) return;
-  const clean = val.trim() || '文件夹';
-  pluginStore.updateWidgetConfig(activeUtilityWidget.value.id, { title: clean });
-  activeUtilityWidget.value = {
-    ...activeUtilityWidget.value,
-    config: { ...activeUtilityWidget.value.config, title: clean },
-  };
-}
-
 function getFolderItemIds(w: DesktopWidgetInstance): string[] {
   return Array.isArray(w.config?.items)
     ? w.config.items.filter((x: any): x is string => typeof x === 'string')
@@ -606,6 +658,37 @@ async function initSortable() {
       window.addEventListener('dragover', onEditDragOver, { passive: true });
       clearLongPress();
       closeCtxMenu();
+    },
+    onMove: (evt, originalEvent) => {
+      const srcId = draggingWidgetId;
+      const relatedEl = evt.related as HTMLElement | null;
+      const relatedId = relatedEl?.dataset?.widgetId || null;
+      if (srcId && relatedId && relatedId !== srcId && relatedEl?.dataset?.mergeable === 'true') {
+        const srcWidget = pluginStore.activeWidgets.find((w) => w.id === srcId);
+        if (srcWidget && srcWidget.size === '1x1' && !NON_FOLDERABLE_PLUGINS.has(srcWidget.pluginId)) {
+          const ev = originalEvent as MouseEvent | TouchEvent | undefined;
+          let cx: number | null = null;
+          let cy: number | null = null;
+          if (ev && 'clientX' in ev && typeof ev.clientX === 'number') {
+            cx = ev.clientX;
+            cy = ev.clientY;
+          } else if (ev && 'touches' in ev && ev.touches?.[0]) {
+            cx = ev.touches[0].clientX;
+            cy = ev.touches[0].clientY;
+          }
+          if (cx !== null && cy !== null) {
+            const rect = relatedEl.getBoundingClientRect();
+            const padX = rect.width * 0.22;
+            const padY = rect.height * 0.22;
+            if (cx >= rect.left + padX && cx <= rect.right - padX && cy >= rect.top + padY && cy <= rect.bottom - padY) {
+              mergeTargetWidgetId.value = relatedId;
+              return false;
+            }
+          }
+        }
+      }
+      mergeTargetWidgetId.value = null;
+      return true;
     },
     onEnd: (evt) => {
       window.removeEventListener('pointermove', onEditDragPointerMove);
@@ -825,30 +908,7 @@ onUnmounted(() => {
               <IosAppIcon :plugin-id="w.pluginId" size="lg" />
             </div>
 
-            <input
-              v-if="w.pluginId === 'plugin-folder' && renamingFolderId === w.id"
-              ref="folderRenameInputRef"
-              v-model="renameFolderDraft"
-              type="text"
-              maxlength="20"
-              data-no-drag
-              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium bg-black/60 text-white rounded px-1 py-0.5 outline-none border border-white/40"
-              @click.stop
-              @blur="commitInlineRenamePluginFolder(w)"
-              @keydown.enter.prevent="commitInlineRenamePluginFolder(w)"
-              @keydown.escape.prevent="renamingFolderId = null"
-            />
             <span
-              v-else-if="w.pluginId === 'plugin-folder'"
-              data-no-drag
-              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)] cursor-text hover:underline"
-              title="点击修改文件夹名称"
-              @click.stop="startInlineRenamePluginFolder(w)"
-            >
-              {{ w.config?.title || getPlugin(w.pluginId)?.name }}
-            </span>
-            <span
-              v-else
               class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
@@ -1062,17 +1122,7 @@ onUnmounted(() => {
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
             <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs shrink-0" />
-            <input
-              v-if="activeUtilityWidget?.pluginId === 'plugin-folder'"
-              :value="activeUtilityWidget.config?.title || '文件夹'"
-              type="text"
-              maxlength="20"
-              placeholder="输入文件夹名称"
-              class="flex-1 min-w-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] focus:bg-foreground/[0.12] border border-transparent focus:border-primary/40 rounded-lg outline-none text-sm font-semibold text-foreground px-2 py-0.5 transition-colors mr-5"
-              @change="handleModalFolderRename(($event.target as HTMLInputElement).value)"
-              @keydown.enter="($event.target as HTMLInputElement).blur()"
-            />
-            <span v-else>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
+            <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
           </DialogTitle>
           <DialogDescription class="text-xs flex items-center justify-between gap-2">
             <span>右键图标可随时切换尺寸</span>
@@ -1104,6 +1154,70 @@ onUnmounted(() => {
         </div>
       </DialogContent>
     </Dialog>
+
+    <!-- Pure iPadOS / iTab Style Plugin Folder Overlay -->
+    <Teleport to="body">
+      <Transition name="zen-menu-pop">
+        <div
+          v-if="activeFolderWidget"
+          role="dialog"
+          aria-modal="true"
+          class="fixed inset-0 z-50 bg-black/35 backdrop-blur-xl flex flex-col items-center justify-center p-5 gap-5"
+          @click="activeFolderWidgetId = null"
+        >
+          <input
+            :value="activeFolderWidget.config?.title || '文件夹'"
+            type="text"
+            maxlength="20"
+            placeholder="文件夹"
+            class="w-full max-w-[18rem] text-center bg-transparent border-0 border-b border-transparent focus:border-white/50 outline-none text-xl font-medium tracking-wide text-white [text-shadow:0_2px_10px_rgba(0,0,0,0.45)] px-2 py-1 transition-colors"
+            @click.stop
+            @change="renameActivePluginFolder(($event.target as HTMLInputElement).value)"
+            @keydown.enter="($event.target as HTMLInputElement).blur()"
+          />
+
+          <div
+            class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border border-white/45 shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6"
+            @click.stop
+          >
+            <div
+              v-if="activeFolderPlugins.length > 0"
+              class="grid grid-cols-4 sm:grid-cols-6 justify-items-start gap-x-4 gap-y-5"
+            >
+              <div
+                v-for="plugin in activeFolderPlugins"
+                :key="plugin.id"
+                class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5"
+              >
+                <button
+                  type="button"
+                  class="w-full flex flex-col items-center gap-1.5 bg-transparent border-0 p-0 cursor-pointer outline-none"
+                  @click="launchPluginFromFolder(plugin)"
+                >
+                  <div class="zen-os-squircle size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden group-hover:-translate-y-0.5 transition-transform">
+                    <IosAppIcon :plugin-id="plugin.id" size="lg" />
+                  </div>
+                  <span class="w-full text-center text-[11px] sm:text-xs font-medium truncate text-zinc-900/90">
+                    {{ plugin.name }}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1.5 right-0 size-5 rounded-full bg-zinc-900/75 hover:bg-rose-500 text-white flex items-center justify-center cursor-pointer border border-white/30"
+                  title="移出文件夹"
+                  @click.stop="removePluginFromFolder(plugin.id)"
+                >
+                  <X class="size-3" />
+                </button>
+              </div>
+            </div>
+            <div v-else class="h-36 flex items-center justify-center text-xs text-zinc-700/80">
+              文件夹为空，编辑模式下可将桌面图标拖拽至此文件夹收纳
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
 
     <!-- Schema-driven Plugin Edit Dialog (Lazy-loaded) -->
     <WidgetConfigDialog
