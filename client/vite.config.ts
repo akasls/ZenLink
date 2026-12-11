@@ -76,6 +76,14 @@ export default defineConfig({
               expiration: { maxEntries: 500, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
+          {
+            urlPattern: /^\/wallpapers\//i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'zenlink-wallpapers',
+              expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
         ],
       },
     }),

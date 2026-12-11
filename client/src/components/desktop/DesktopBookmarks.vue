@@ -551,7 +551,23 @@ function handleFolderMenuAction(action: 'open' | 'dissolve' | 'delete') {
   else deleteFolder(target.id);
 }
 
+function onBookmarkFolderKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && activeFolderId.value) {
+    e.stopPropagation();
+    activeFolderId.value = null;
+  }
+}
+
+watch(activeFolderId, (id) => {
+  if (typeof window === 'undefined') return;
+  if (id) window.addEventListener('keydown', onBookmarkFolderKeydown);
+  else window.removeEventListener('keydown', onBookmarkFolderKeydown);
+});
+
 onUnmounted(() => {
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('keydown', onBookmarkFolderKeydown);
+  }
   clearBmLongPress();
   folderLongPress.cancel();
   closeMenu();

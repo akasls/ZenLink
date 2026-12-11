@@ -1,3 +1,73 @@
+<script lang="ts">
+// Module-level shared 8x8 offscreen canvas & bounded LRU cache (1 canvas shared across all 600+ bookmark icons!)
+let sharedProbeCanvas: HTMLCanvasElement | null = null;
+let sharedProbeCtx: CanvasRenderingContext2D | null = null;
+const placeholderProbeCache = new Map<string, boolean>();
+const MAX_PROBE_CACHE = 1024;
+
+function getProbeCtx(): CanvasRenderingContext2D | null {
+  if (sharedProbeCtx) return sharedProbeCtx;
+  if (typeof document === 'undefined') return null;
+  sharedProbeCanvas = document.createElement('canvas');
+  sharedProbeCanvas.width = 8;
+  sharedProbeCanvas.height = 8;
+  sharedProbeCtx = sharedProbeCanvas.getContext('2d', { willReadFrequently: true });
+  return sharedProbeCtx;
+}
+
+function isGrayPlaceholderIcon(img: HTMLImageElement, cacheKey: string): boolean {
+  const hit = placeholderProbeCache.get(cacheKey);
+  if (hit !== undefined) return hit;
+
+  let result = false;
+  try {
+    const ctx = getProbeCtx();
+    if (ctx) {
+      ctx.clearRect(0, 0, 8, 8);
+      ctx.drawImage(img, 0, 0, 8, 8);
+      const data = ctx.getImageData(0, 0, 8, 8).data;
+      const corners = [
+        (1 * 8 + 1) * 4,
+        (1 * 8 + 6) * 4,
+        (6 * 8 + 1) * 4,
+        (6 * 8 + 6) * 4,
+      ];
+      let cornersGray = true;
+      for (const idx of corners) {
+        const r = data[idx];
+        const g = data[idx + 1];
+        const b = data[idx + 2];
+        const a = data[idx + 3];
+        if (a < 230 || r < 210 || r > 246 || Math.abs(r - g) > 8 || Math.abs(g - b) > 8) {
+          cornersGray = false;
+          break;
+        }
+      }
+      if (cornersGray) {
+        let allGray = true;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 40) continue;
+          if (Math.abs(data[i] - data[i + 1]) > 10 || Math.abs(data[i + 1] - data[i + 2]) > 10) {
+            allGray = false;
+            break;
+          }
+        }
+        result = allGray;
+      }
+    }
+  } catch {
+    result = false;
+  }
+
+  if (placeholderProbeCache.size >= MAX_PROBE_CACHE) {
+    const oldest = placeholderProbeCache.keys().next().value;
+    if (oldest !== undefined) placeholderProbeCache.delete(oldest);
+  }
+  placeholderProbeCache.set(cacheKey, result);
+  return result;
+}
+</script>
+
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
 import { IOS_GRADIENTS, getAvatarGradient, getMonogram, parseMonogramFavicon } from '@/utils/avatar';
@@ -51,7 +121,10 @@ const faviconSrc = computed(() => {
   return `/api/favicon?${params.toString()}`;
 });
 
-const showFavicon = computed(() => !parsedMonogram.value && Boolean(faviconSrc.value) && !imgFailed.value);
+const showFavicon = computed(() => {
+  if (parsedMonogram.value || !faviconSrc.value || imgFailed.value) return false;
+  return placeholderProbeCache.get(faviconSrc.value) !== true;
+});
 
 const gradientStyle = computed(() => {
   const customIdx = parsedMonogram.value?.gradientIndex;
@@ -68,51 +141,9 @@ const monogram = computed(
   () => parsedMonogram.value?.text || getMonogram(props.bookmark.title, props.bookmark.url)
 );
 
-// Detect cached monochrome light-gray letter placeholder PNGs (e.g. old icon.horse fallbacks)
-let probeCanvas: HTMLCanvasElement | null = null;
-function isGrayPlaceholderIcon(img: HTMLImageElement): boolean {
-  try {
-    if (!probeCanvas) {
-      probeCanvas = document.createElement('canvas');
-      probeCanvas.width = 8;
-      probeCanvas.height = 8;
-    }
-    const ctx = probeCanvas.getContext('2d', { willReadFrequently: true });
-    if (!ctx) return false;
-    ctx.clearRect(0, 0, 8, 8);
-    ctx.drawImage(img, 0, 0, 8, 8);
-    const data = ctx.getImageData(0, 0, 8, 8).data;
-    // Check 4 inner-corner pixels are opaque light-gray (210..246)
-    const corners = [
-      (1 * 8 + 1) * 4,
-      (1 * 8 + 6) * 4,
-      (6 * 8 + 1) * 4,
-      (6 * 8 + 6) * 4,
-    ];
-    for (const idx of corners) {
-      const r = data[idx];
-      const g = data[idx + 1];
-      const b = data[idx + 2];
-      const a = data[idx + 3];
-      if (a < 230) return false;
-      if (r < 210 || r > 246 || Math.abs(r - g) > 8 || Math.abs(g - b) > 8) return false;
-    }
-    // Check entire 8x8 sample is strictly grayscale (zero color saturation)
-    for (let i = 0; i < data.length; i += 4) {
-      if (data[i + 3] < 40) continue;
-      if (Math.abs(data[i] - data[i + 1]) > 10 || Math.abs(data[i + 1] - data[i + 2]) > 10) {
-        return false;
-      }
-    }
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement | null;
-  if (!img || img.naturalWidth < 16 || img.naturalHeight < 16 || isGrayPlaceholderIcon(img)) {
+  if (!img || img.naturalWidth < 16 || img.naturalHeight < 16 || isGrayPlaceholderIcon(img, faviconSrc.value)) {
     imgFailed.value = true;
   }
 }

@@ -817,12 +817,31 @@ watch(
   }
 );
 
+function onFolderOverlayKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && activeFolderWidgetId.value) {
+    e.stopPropagation();
+    activeFolderWidgetId.value = null;
+  }
+}
+
+watch(activeFolderWidgetId, (id) => {
+  if (typeof window === 'undefined') return;
+  if (id) window.addEventListener('keydown', onFolderOverlayKeydown);
+  else window.removeEventListener('keydown', onFolderOverlayKeydown);
+});
+
 onUnmounted(() => {
   isUnmounted = true;
   sortableInitSeq++;
   if (dragEndTimer) {
     clearTimeout(dragEndTimer);
     dragEndTimer = null;
+  }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('pointermove', onEditDragPointerMove);
+    window.removeEventListener('mousemove', onEditDragPointerMove);
+    window.removeEventListener('touchmove', onEditDragTouchMove);
+    window.removeEventListener('keydown', onFolderOverlayKeydown);
   }
   cleanupActiveResize?.();
   sortable?.destroy();

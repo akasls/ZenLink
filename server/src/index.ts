@@ -477,6 +477,8 @@ if (existsSync(clientDist)) {
     setHeaders: (reply, path) => {
       if (path.includes('assets') || path.includes('/assets/')) {
         reply.header('Cache-Control', 'public, max-age=31536000, immutable');
+      } else if (path.includes('wallpapers')) {
+        reply.header('Cache-Control', 'public, max-age=2592000, immutable');
       } else if (path.endsWith('theme-init.js')) {
         reply.header('Cache-Control', 'public, max-age=86400');
       } else if (path.endsWith('sw.js') || path.includes('workbox') || path.endsWith('index.html')) {
