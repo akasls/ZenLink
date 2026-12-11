@@ -264,6 +264,41 @@ function renameFolder(folderId: string, name: string) {
   updateScopeFolders((list) => list.map((f) => (f.id === folderId ? { ...f, name: clean } : f)));
 }
 
+function dissolveFolder(folderId: string) {
+  const folder = currentFolders.value.find((f) => f.id === folderId);
+  if (!folder) return;
+  const restoredKeys = folder.bookmarkIds
+    .filter((id) => bookmarkById.value.has(id))
+    .map((id) => `b:${id}`);
+  const prevKeys = orderedEntries.value.map((e) => e.key);
+  const idx = prevKeys.indexOf(`f:${folderId}`);
+  const nextKeys = [...prevKeys];
+  if (idx >= 0) nextKeys.splice(idx, 1, ...restoredKeys);
+  else nextKeys.push(...restoredKeys);
+
+  updateScopeFolders((list) => list.filter((f) => f.id !== folderId));
+  saveCurrentOrder(nextKeys);
+  if (activeFolderId.value === folderId) activeFolderId.value = null;
+  toast.success('已解散文件夹');
+}
+
+function deleteFolder(folderId: string) {
+  const folder = currentFolders.value.find((f) => f.id === folderId);
+  if (!folder) return;
+  const contained = getFolderBookmarks(folder);
+  const prevKeys = orderedEntries.value.map((e) => e.key).filter((k) => k !== `f:${folderId}`);
+  updateScopeFolders((list) => list.filter((f) => f.id !== folderId));
+  saveCurrentOrder(prevKeys);
+  if (activeFolderId.value === folderId) activeFolderId.value = null;
+  if (props.isLoggedIn && contained.length > 0) {
+    for (const bm of contained) {
+      emit('delete', bm);
+    }
+  } else {
+    toast.success('已删除文件夹');
+  }
+}
+
 watch(
   () => props.scopeKey,
   () => {
@@ -446,9 +481,47 @@ function handleMoveToExistingFolder(folderId: string) {
   moveBookmarkToFolder(target.id, folderId);
 }
 
+const {
+  isOpen: folderMenuOpen,
+  x: folderMenuX,
+  y: folderMenuY,
+  data: menuFolder,
+  openAt: openFolderMenuAt,
+  close: closeFolderMenu,
+} = useContextMenu<BookmarkFolder>({
+  width: 164,
+  height: 120,
+});
+
+function openFolderMenu(e: MouseEvent, folder: BookmarkFolder) {
+  e.preventDefault();
+  e.stopPropagation();
+  openFolderMenuAt(e.clientX, e.clientY, folder);
+}
+
+const folderLongPress = useLongPress<BookmarkFolder>({
+  delay: 480,
+  moveThreshold: 8,
+  onLongPress: (x, y, folder) => {
+    suppressNextClick = true;
+    openFolderMenuAt(x, y, folder);
+  },
+});
+
+function handleFolderMenuAction(action: 'open' | 'dissolve' | 'delete') {
+  const target = menuFolder.value;
+  closeFolderMenu();
+  if (!target) return;
+  if (action === 'open') activeFolderId.value = target.id;
+  else if (action === 'dissolve') dissolveFolder(target.id);
+  else deleteFolder(target.id);
+}
+
 onUnmounted(() => {
   clearBmLongPress();
+  folderLongPress.cancel();
   closeMenu();
+  closeFolderMenu();
 });
 </script>
 
@@ -491,13 +564,18 @@ onUnmounted(() => {
         class="pointer-events-none absolute -right-2 top-1 bottom-5 w-1 rounded-full bg-white shadow-[0_0_8px_rgba(255,255,255,0.9)]"
       />
 
-      <!-- A. iOS 2x2 Folder Tile (Clicking opens folder; no rename when closed) -->
+      <!-- A. iOS 2x2 Folder Tile (Clicking opens folder; right-click dissolves or deletes) -->
       <button
         v-if="entry.kind === 'folder'"
         type="button"
         class="w-full group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-2xl"
         :title="`${entry.folder.name} (${getFolderBookmarks(entry.folder).length})`"
         @click="!isDragging && (activeFolderId = entry.folder.id)"
+        @contextmenu="openFolderMenu($event, entry.folder)"
+        @touchstart.passive="folderLongPress.onTouchStart($event, entry.folder)"
+        @touchmove.passive="folderLongPress.onTouchMove"
+        @touchend="folderLongPress.cancel"
+        @touchcancel="folderLongPress.cancel"
       >
         <div
           class="size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
@@ -722,6 +800,48 @@ onUnmounted(() => {
             <span>删除书签</span>
           </button>
         </template>
+      </div>
+    </Transition>
+  </Teleport>
+
+  <!-- Bookmark Folder Right-Click Context Menu -->
+  <Teleport to="body">
+    <Transition name="zen-menu-pop">
+      <div
+        v-if="folderMenuOpen && menuFolder"
+        class="zen-os-menu fixed z-50 w-44 rounded-xl border p-1.5 text-popover-foreground select-none"
+        :style="{ left: `${folderMenuX}px`, top: `${folderMenuY}px` }"
+        @click.stop
+        @contextmenu.prevent
+      >
+        <div class="px-2 py-1 text-[11px] font-medium text-muted-foreground truncate">
+          {{ menuFolder.name }}
+        </div>
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          @click="handleFolderMenuAction('open')"
+        >
+          <FolderOpen class="size-3.5 text-muted-foreground" />
+          <span>打开文件夹</span>
+        </button>
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+          @click="handleFolderMenuAction('dissolve')"
+        >
+          <FolderOutput class="size-3.5 text-muted-foreground" />
+          <span>解散文件夹</span>
+        </button>
+        <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-destructive hover:bg-destructive/15 transition-colors cursor-pointer text-left"
+          @click="handleFolderMenuAction('delete')"
+        >
+          <Trash2 class="size-3.5 text-destructive" />
+          <span>删除文件夹</span>
+        </button>
       </div>
     </Transition>
   </Teleport>

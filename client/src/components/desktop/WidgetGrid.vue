@@ -8,6 +8,7 @@ import {
   Minus,
   FolderPlus,
   FolderOpen,
+  FolderOutput,
   X,
 } from 'lucide-vue-next';
 import {
@@ -466,6 +467,34 @@ function handleCtxMoveToFolder(folderId: string) {
   toast.success(`已移入「${folder.config?.title || '文件夹'}」`);
 }
 
+function handleCtxDissolveFolder() {
+  const target = ctxWidget.value;
+  closeCtxMenu();
+  if (!target || target.pluginId !== 'plugin-folder') return;
+  const itemIds = getFolderItemIds(target);
+  const restored: DesktopWidgetInstance[] = [];
+  for (const pid of itemIds) {
+    const p = getPlugin(pid);
+    if (!p) continue;
+    restored.push({
+      id: `w-${pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      pluginId: pid,
+      size: '1x1',
+      config: { ...(p.capabilities.widget?.defaultConfig || {}) },
+    });
+  }
+  const list = [...pluginStore.activeWidgets];
+  const idx = list.findIndex((w) => w.id === target.id);
+  if (idx >= 0) {
+    list.splice(idx, 1, ...restored);
+  }
+  pluginStore.reorderWidgets(list);
+  if (activeFolderWidgetId.value === target.id) {
+    activeFolderWidgetId.value = null;
+  }
+  toast.success('已解散文件夹');
+}
+
 function getFolderItemIds(w: DesktopWidgetInstance): string[] {
   return Array.isArray(w.config?.items)
     ? w.config.items.filter((x: any): x is string => typeof x === 'string')
@@ -573,8 +602,8 @@ function findMergeCandidateAt(clientX: number, clientY: number): string | null {
     const wid = node.dataset.widgetId;
     if (!wid || wid === draggingWidgetId) continue;
     const rect = node.getBoundingClientRect();
-    const padX = rect.width * 0.16;
-    const padY = rect.height * 0.16;
+    const padX = rect.width * 0.14;
+    const padY = rect.height * 0.14;
     if (
       clientX >= rect.left + padX &&
       clientX <= rect.right - padX &&
@@ -587,12 +616,15 @@ function findMergeCandidateAt(clientX: number, clientY: number): string | null {
   return null;
 }
 
-function onEditDragPointerMove(ev: PointerEvent) {
+function onEditDragPointerMove(ev: PointerEvent | MouseEvent) {
   mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
 }
 
-function onEditDragOver(ev: DragEvent) {
-  mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
+function onEditDragTouchMove(ev: TouchEvent) {
+  const t = ev.touches?.[0];
+  if (t) {
+    mergeTargetWidgetId.value = findMergeCandidateAt(t.clientX, t.clientY);
+  }
 }
 
 function mergeWidgetsIntoFolder(srcId: string, targetId: string) {
@@ -646,8 +678,11 @@ async function initSortable() {
     draggable: '.widget-card-item',
     filter: 'input, textarea, select, [data-no-drag]',
     preventOnFilter: false,
+    forceFallback: true,
+    fallbackOnBody: true,
+    fallbackTolerance: 4,
     ghostClass: 'opacity-40',
-    delay: 220,
+    delay: 180,
     delayOnTouchOnly: true,
     touchStartThreshold: 6,
     onStart: (evt) => {
@@ -655,7 +690,8 @@ async function initSortable() {
       draggingWidgetId = (evt.item as HTMLElement)?.dataset?.widgetId || null;
       mergeTargetWidgetId.value = null;
       window.addEventListener('pointermove', onEditDragPointerMove, { passive: true });
-      window.addEventListener('dragover', onEditDragOver, { passive: true });
+      window.addEventListener('mousemove', onEditDragPointerMove, { passive: true });
+      window.addEventListener('touchmove', onEditDragTouchMove, { passive: true });
       clearLongPress();
       closeCtxMenu();
     },
@@ -678,8 +714,8 @@ async function initSortable() {
           }
           if (cx !== null && cy !== null) {
             const rect = relatedEl.getBoundingClientRect();
-            const padX = rect.width * 0.22;
-            const padY = rect.height * 0.22;
+            const padX = rect.width * 0.14;
+            const padY = rect.height * 0.14;
             if (cx >= rect.left + padX && cx <= rect.right - padX && cy >= rect.top + padY && cy <= rect.bottom - padY) {
               mergeTargetWidgetId.value = relatedId;
               return false;
@@ -692,7 +728,8 @@ async function initSortable() {
     },
     onEnd: (evt) => {
       window.removeEventListener('pointermove', onEditDragPointerMove);
-      window.removeEventListener('dragover', onEditDragOver);
+      window.removeEventListener('mousemove', onEditDragPointerMove);
+      window.removeEventListener('touchmove', onEditDragTouchMove);
       const srcId = draggingWidgetId;
       const targetId = mergeTargetWidgetId.value;
       draggingWidgetId = null;
@@ -1105,12 +1142,22 @@ onUnmounted(() => {
         <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
 
         <button
+          v-if="ctxWidget.pluginId === 'plugin-folder'"
+          type="button"
+          class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] active:scale-[0.98] transition-all cursor-pointer text-left"
+          @click="handleCtxDissolveFolder"
+        >
+          <FolderOutput class="size-3.5 text-muted-foreground" />
+          <span>解散文件夹</span>
+        </button>
+
+        <button
           type="button"
           class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-destructive hover:bg-destructive/15 active:scale-[0.98] transition-all cursor-pointer text-left"
           @click="handleCtxDelete"
         >
           <Trash2 class="size-3.5 text-destructive" />
-          <span>从桌面删除</span>
+          <span>{{ ctxWidget.pluginId === 'plugin-folder' ? '删除文件夹' : '从桌面删除' }}</span>
         </button>
       </div>
       </Transition>
