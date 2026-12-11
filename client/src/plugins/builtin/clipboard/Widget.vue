@@ -64,14 +64,16 @@ useWindowCloseRefresh('clipboard', () => load(true));
     class="h-full flex flex-col text-zinc-900 select-none min-h-0 cursor-pointer"
     @click="isLoggedIn ? emit('openApp', 'clipboard') : emit('openLogin', 'clipboard')"
   >
-    <!-- Mint-Teal iOS Clipboard Header -->
-    <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
-      style="background: linear-gradient(135deg, #2dd4bf 0%, #0d9488 100%)"
-    >
+    <!-- Clean Unified iOS Card Header -->
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
       <div class="flex items-center gap-1.5 min-w-0">
-        <Clipboard class="size-3.5 stroke-[2.2] shrink-0" />
-        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '云剪贴板' }}</span>
+        <span
+          class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
+          style="background: linear-gradient(135deg, #14b8a6 0%, #0d9488 100%)"
+        >
+          <Clipboard class="size-3 stroke-[2.2]" />
+        </span>
+        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || '云剪贴板' }}</span>
       </div>
     </div>
 

@@ -212,8 +212,7 @@ function getGridMetrics() {
   const totalCols = Math.max(4, colsArr.length || 10);
   const gap = parseFloat(cs.columnGap || cs.gap || '12') || 12;
   const cellW = Math.max(64, (rect.width - gap * (totalCols - 1)) / totalCols);
-  const cellH = 84;
-  return { totalCols, cellW, cellH, gap, gridWidth: rect.width, gridLeft: rect.left };
+  return { totalCols, cellW, cellH: 88, gap, gridWidth: rect.width, gridLeft: rect.left };
 }
 
 function dimsForSize(sz: WidgetSize, totalCols: number): { cols: number; rows: number } {
@@ -524,7 +523,7 @@ onUnmounted(() => {
   <section v-if="pluginStore.activeWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-2.5 sm:gap-3.5 auto-rows-[4.75rem] sm:auto-rows-[5.25rem] grid-flow-dense"
+      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] auto-rows-[5rem] sm:auto-rows-[5.5rem] grid-flow-dense"
     >
       <template v-for="w in pluginStore.activeWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框通栏态） -->
@@ -532,7 +531,7 @@ onUnmounted(() => {
           v-if="w.size === 'full'"
           class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-all rounded-2xl"
           :class="[
-            w.pluginId === 'desktop-clock' ? 'min-h-[5.75rem]' : 'min-h-[3.5rem]',
+            w.pluginId === 'desktop-clock' ? 'min-h-[5.5rem] sm:min-h-[6.25rem]' : 'min-h-[3.5rem] mb-1 sm:mb-2',
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode ? 'ring-2 ring-primary/60 cursor-grab active:cursor-grabbing bg-black/5 dark:bg-white/5 px-2' : '',
           ]"

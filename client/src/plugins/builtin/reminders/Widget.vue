@@ -143,22 +143,24 @@ useWindowCloseRefresh('reminders', () => load(true));
     class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
     @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
   >
-    <!-- Indigo iOS Reminders Header -->
-    <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
-      style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)"
-    >
+    <!-- Clean Unified iOS Card Header -->
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
       <div class="flex items-center gap-1.5 min-w-0">
-        <CheckSquare class="size-3.5 stroke-[2.2] shrink-0" />
-        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '待办提醒' }}</span>
-        <span v-if="isLoggedIn" class="text-[10px] font-mono tabular-nums bg-white/25 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
+        <span
+          class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
+          style="background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)"
+        >
+          <CheckSquare class="size-3 stroke-[2.2]" />
+        </span>
+        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || '待办提醒' }}</span>
+        <span v-if="isLoggedIn" class="text-[10px] font-mono tabular-nums bg-indigo-50 text-indigo-600 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
       </div>
       <div class="flex items-center gap-0.5 shrink-0" @click.stop>
         <button
           v-if="size === '2x2'"
           type="button"
           :aria-label="showCalendar ? '切换待办列表' : '切换日历视图'"
-          class="size-5 rounded-md hover:bg-white/20 active:scale-95 text-white/90 hover:text-white flex items-center justify-center transition-all cursor-pointer"
+          class="size-5 rounded-md hover:bg-zinc-100 active:scale-95 text-zinc-500 hover:text-zinc-900 flex items-center justify-center transition-all cursor-pointer"
           :title="showCalendar ? '切换待办列表' : '切换日历视图'"
           @click="showCalendar = !showCalendar"
         >

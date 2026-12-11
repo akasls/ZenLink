@@ -54,20 +54,22 @@ useWindowCloseRefresh('notes', () => load(true));
     class="h-full flex flex-col text-zinc-900 select-none cursor-pointer"
     @click="isLoggedIn ? emit('openApp', 'notes') : emit('openLogin', 'notes')"
   >
-    <!-- Emerald iOS Notes Header -->
-    <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
-      style="background: linear-gradient(135deg, #10b981 0%, #059669 100%)"
-    >
+    <!-- Clean Unified iOS Card Header -->
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
       <div class="flex items-center gap-1.5 min-w-0">
-        <SquarePen class="size-3.5 stroke-[2.2] shrink-0" />
-        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '在线笔记' }}</span>
+        <span
+          class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
+          style="background: linear-gradient(135deg, #10b981 0%, #059669 100%)"
+        >
+          <SquarePen class="size-3 stroke-[2.2]" />
+        </span>
+        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || '在线笔记' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           v-if="isLoggedIn"
           type="button"
-          class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-zinc-100 hover:bg-emerald-50 text-zinc-600 hover:text-emerald-600 flex items-center justify-center transition-colors cursor-pointer"
           title="新建笔记"
           @click="emit('openApp', 'notes', { createNew: true })"
         >

@@ -647,8 +647,8 @@ onUnmounted(() => {
           class="relative w-full h-full overflow-y-auto overscroll-contain flex flex-col"
         >
           <div
-            class="w-full max-w-[92rem] mx-auto px-3.5 sm:px-6 lg:px-8 flex-1 flex flex-col"
-            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-3.5 sm:pt-12 pb-8 sm:pb-5'"
+            class="w-full max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col"
+            :class="wallpaperStore.cleanMode ? 'justify-center py-12' : 'pt-3 sm:pt-14 pb-20 sm:pb-16 sm:justify-center'"
           >
             <!-- Mobile Non-Fixed In-Flow Header (Scrolls away naturally with Page 1) -->
             <div

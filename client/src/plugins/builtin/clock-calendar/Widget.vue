@@ -263,14 +263,14 @@ function openReminderDetail(item?: any) {
     </div>
 
     <!-- Body: Left Mini Calendar + Right Linked Todo List -->
-    <div class="flex-1 bg-white min-h-0 grid grid-cols-12 gap-2 sm:gap-3 px-2.5 sm:px-3.5 py-2 sm:py-2.5">
+    <div class="flex-1 bg-white min-h-0 grid grid-cols-12 gap-2 sm:gap-3 px-2 sm:px-3.5 py-1.5 sm:py-2.5">
       <!-- Left: Interactive Month Calendar -->
-      <div class="col-span-6 flex flex-col justify-center pr-2 sm:pr-2.5 border-r border-zinc-100 min-h-0">
+      <div class="col-span-6 flex flex-col justify-center pr-1.5 sm:pr-2.5 border-r border-zinc-100 min-h-0">
         <div class="grid grid-cols-7 gap-y-0.5 text-center">
           <span
             v-for="(w, wi) in WEEKDAYS"
             :key="w"
-            class="text-[10px] font-semibold pb-0.5"
+            class="text-[9px] sm:text-[10px] font-semibold pb-0.5"
             :class="wi === 0 || wi === 6 ? 'text-rose-400' : 'text-zinc-400'"
           >
             {{ w }}
@@ -280,7 +280,7 @@ function openReminderDetail(item?: any) {
             :key="idx"
             type="button"
             :disabled="!cell.day"
-            class="relative mx-auto size-[1.2rem] sm:size-[1.3rem] flex items-center justify-center rounded-full text-[10px] sm:text-[11px] tabular-nums transition-colors"
+            class="relative mx-auto size-[1.1rem] sm:size-[1.3rem] flex items-center justify-center rounded-full text-[9.5px] sm:text-[11px] tabular-nums transition-colors"
             :class="
               cell.isToday
                 ? 'bg-rose-500 text-white font-bold cursor-pointer shadow-xs'
@@ -360,7 +360,7 @@ function openReminderDetail(item?: any) {
               v-model="quickDate"
               type="date"
               title="选择截止日期"
-              class="w-[5.75rem] sm:w-[6.1rem] bg-zinc-100 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-zinc-700 outline-none focus:bg-zinc-200/70 shrink-0 cursor-pointer"
+              class="hidden sm:block w-[6.1rem] bg-zinc-100 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-zinc-700 outline-none focus:bg-zinc-200/70 shrink-0 cursor-pointer"
             />
             <button
               type="submit"

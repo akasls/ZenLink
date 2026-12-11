@@ -220,12 +220,12 @@ const darkTextOnSurface = computed(() =>
 const widthClass = computed(() => {
   switch (wallpaperStore.config.searchWidth) {
     case 'compact':
-      return 'max-w-[34rem]';
+      return 'max-w-[30rem]';
     case 'wide':
-      return 'max-w-full';
+      return 'max-w-[42rem]';
     case 'normal':
     default:
-      return 'max-w-[46rem]';
+      return 'max-w-[36rem]';
   }
 });
 

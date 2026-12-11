@@ -59,20 +59,22 @@ function openAi(payload?: Record<string, any>) {
     class="h-full flex flex-col text-zinc-900 select-none cursor-pointer"
     @click="openAi()"
   >
-    <!-- Indigo-Blue iOS AI Header -->
-    <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
-      style="background: linear-gradient(135deg, #6366f1 0%, #2563eb 100%)"
-    >
+    <!-- Clean Unified iOS Card Header -->
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
       <div class="flex items-center gap-1.5 min-w-0">
-        <Bot class="size-3.5 stroke-[2.2] shrink-0" />
-        <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || 'AI 助手' }}</span>
+        <span
+          class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
+          style="background: linear-gradient(135deg, #6366f1 0%, #2563eb 100%)"
+        >
+          <Bot class="size-3 stroke-[2.2]" />
+        </span>
+        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || 'AI 助手' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           v-if="isLoggedIn"
           type="button"
-          class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-zinc-100 hover:bg-indigo-50 text-zinc-600 hover:text-indigo-600 flex items-center justify-center transition-colors cursor-pointer"
           title="开启新对话"
           @click="openAi({ createNew: true })"
         >

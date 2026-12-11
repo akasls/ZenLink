@@ -20,6 +20,9 @@ const MODES: ReadonlyArray<{ id: Mode; label: string; maxMinutes: number }> = [
   { id: 'short', label: '短休', maxMinutes: 60 },
   { id: 'long', label: '长休', maxMinutes: 90 },
 ];
+const visibleModes = computed(() =>
+  !props.inModal && props.size === '2x1' ? MODES.slice(0, 2) : MODES
+);
 const mode = ref<Mode>('focus');
 const running = ref(false);
 const editingTime = ref(false);
@@ -183,9 +186,9 @@ onUnmounted(() => {
     @keydown="handlePomoKeydown"
   >
     <div class="flex items-center justify-between gap-1">
-      <div class="flex items-center gap-0.5 min-w-0">
+      <div class="flex items-center gap-0.5 min-w-0 overflow-hidden">
         <button
-          v-for="item in MODES"
+          v-for="item in visibleModes"
           :key="item.id"
           type="button"
           class="px-2 py-0.5 rounded-full text-[10px] font-semibold whitespace-nowrap shrink-0 transition-all active:scale-95 cursor-pointer"

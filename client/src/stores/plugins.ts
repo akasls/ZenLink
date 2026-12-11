@@ -18,7 +18,7 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
   {
     id: 'w-clock',
     pluginId: 'desktop-clock',
-    size: '4x1',
+    size: 'full',
     config: {
       clockStyle: 'classic',
       clockSize: 'md',
@@ -31,10 +31,10 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
   {
     id: 'w-search',
     pluginId: 'desktop-search',
-    size: '8x1',
+    size: 'full',
     config: {
       searchStyle: 'pill',
-      searchWidth: 'wide',
+      searchWidth: 'normal',
       borderless: true,
     },
   },
@@ -71,10 +71,8 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
   {
     id: 'w-notes',
     pluginId: 'notes',
-    size: '2x2',
-    config: {
-      title: '在线笔记',
-    },
+    size: '1x1',
+    config: {},
   },
   {
     id: 'w-ai',
