@@ -165,6 +165,39 @@ const activeUtilityPlugin = computed(() =>
 );
 
 const activeFolderWidgetId = ref<string | null>(null);
+const draggingOutPluginId = ref<string | null>(null);
+const dragOutPluginOverBackdrop = ref(false);
+
+function onPluginFolderItemDragStart(e: DragEvent, pluginId: string) {
+  draggingOutPluginId.value = pluginId;
+  dragOutPluginOverBackdrop.value = false;
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', pluginId);
+  }
+}
+
+function onPluginFolderItemDragEnd() {
+  draggingOutPluginId.value = null;
+  dragOutPluginOverBackdrop.value = false;
+}
+
+function onPluginFolderBackdropDragOver(e: DragEvent) {
+  if (!draggingOutPluginId.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOutPluginOverBackdrop.value = true;
+}
+
+function onPluginFolderBackdropDrop(e: DragEvent) {
+  if (!draggingOutPluginId.value) return;
+  e.preventDefault();
+  const pid = draggingOutPluginId.value;
+  draggingOutPluginId.value = null;
+  dragOutPluginOverBackdrop.value = false;
+  removePluginFromFolder(pid);
+  toast.success('已移出文件夹');
+}
 const activeFolderWidget = computed(() =>
   activeFolderWidgetId.value
     ? pluginStore.activeWidgets.find((w) => w.id === activeFolderWidgetId.value && w.pluginId === 'plugin-folder') || null
@@ -1205,8 +1238,11 @@ onUnmounted(() => {
           v-if="activeFolderWidget"
           role="dialog"
           aria-modal="true"
-          class="fixed inset-0 z-50 bg-black/35 backdrop-blur-xl flex flex-col items-center justify-center p-5 gap-5"
+          class="fixed inset-0 z-50 bg-black/35 backdrop-blur-xl flex flex-col items-center justify-center p-5 gap-5 transition-colors"
+          :class="dragOutPluginOverBackdrop ? 'bg-black/50' : ''"
           @click="activeFolderWidgetId = null"
+          @dragover="onPluginFolderBackdropDragOver"
+          @drop="onPluginFolderBackdropDrop"
         >
           <input
             :value="activeFolderWidget.config?.title || '文件夹'"
@@ -1220,8 +1256,11 @@ onUnmounted(() => {
           />
 
           <div
-            class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border border-white/45 shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6"
+            class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6 transition-all"
+            :class="dragOutPluginOverBackdrop ? 'border-white/80 scale-[0.985]' : 'border-white/45'"
             @click.stop
+            @dragover.stop="dragOutPluginOverBackdrop = false"
+            @drop.stop="onPluginFolderItemDragEnd"
           >
             <div
               v-if="activeFolderPlugins.length > 0"
@@ -1230,7 +1269,11 @@ onUnmounted(() => {
               <div
                 v-for="plugin in activeFolderPlugins"
                 :key="plugin.id"
-                class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5"
+                draggable="true"
+                class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 transition-opacity"
+                :class="draggingOutPluginId === plugin.id ? 'opacity-40' : ''"
+                @dragstart="onPluginFolderItemDragStart($event, plugin.id)"
+                @dragend="onPluginFolderItemDragEnd"
               >
                 <button
                   type="button"
@@ -1257,6 +1300,13 @@ onUnmounted(() => {
             <div v-else class="h-36 flex items-center justify-center text-xs text-zinc-700/80">
               文件夹为空，编辑模式下可将桌面图标拖拽至此文件夹收纳
             </div>
+          </div>
+
+          <div
+            class="h-6 flex items-center justify-center text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)] transition-opacity pointer-events-none"
+            :class="draggingOutPluginId !== null ? 'opacity-100' : 'opacity-0'"
+          >
+            {{ dragOutPluginOverBackdrop ? '松手移出文件夹到桌面' : '拖到空白处可移出文件夹' }}
           </div>
         </div>
       </Transition>

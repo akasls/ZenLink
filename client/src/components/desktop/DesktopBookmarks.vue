@@ -71,6 +71,40 @@ function loadJsonRecord<T>(key: string): Record<string, T> {
 const allFolders = ref<Record<string, BookmarkFolder[]>>(loadJsonRecord<BookmarkFolder[]>(FOLDERS_STORAGE_KEY));
 const allOrders = ref<Record<string, string[]>>(loadJsonRecord<string[]>(ORDER_STORAGE_KEY));
 const activeFolderId = ref<string | null>(null);
+const draggingOutBmId = ref<number | null>(null);
+const dragOutOverBackdrop = ref(false);
+
+function onFolderItemDragStart(e: DragEvent, bm: Bookmark) {
+  draggingOutBmId.value = bm.id;
+  dragOutOverBackdrop.value = false;
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(bm.id));
+  }
+}
+
+function onFolderItemDragEnd() {
+  draggingOutBmId.value = null;
+  dragOutOverBackdrop.value = false;
+}
+
+function onFolderBackdropDragOver(e: DragEvent) {
+  if (draggingOutBmId.value === null) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOutOverBackdrop.value = true;
+}
+
+function onFolderBackdropDrop(e: DragEvent) {
+  if (draggingOutBmId.value === null || !activeFolderId.value) return;
+  e.preventDefault();
+  const bmId = draggingOutBmId.value;
+  const folderId = activeFolderId.value;
+  draggingOutBmId.value = null;
+  dragOutOverBackdrop.value = false;
+  removeBookmarkFromFolder(bmId, folderId);
+  toast.success('已移出文件夹');
+}
 
 function persistFolders() {
   try {
@@ -658,8 +692,11 @@ onUnmounted(() => {
         v-if="activeFolder"
         role="dialog"
         aria-modal="true"
-        class="fixed inset-0 z-50 bg-black/35 backdrop-blur-xl flex flex-col items-center justify-center p-5 gap-5"
+        class="fixed inset-0 z-50 bg-black/35 backdrop-blur-xl flex flex-col items-center justify-center p-5 gap-5 transition-colors"
+        :class="dragOutOverBackdrop ? 'bg-black/50' : ''"
         @click="activeFolderId = null"
+        @dragover="onFolderBackdropDragOver"
+        @drop="onFolderBackdropDrop"
       >
         <!-- Centered Floating Editable Folder Name Above Box -->
         <input
@@ -675,8 +712,11 @@ onUnmounted(() => {
 
         <!-- Translucent Frosted Glass Rounded Box -->
         <div
-          class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border border-white/45 shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6"
+          class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6 transition-all"
+          :class="dragOutOverBackdrop ? 'border-white/80 scale-[0.985]' : 'border-white/45'"
           @click.stop
+          @dragover.stop="dragOutOverBackdrop = false"
+          @drop.stop="onFolderItemDragEnd"
         >
           <div
             v-if="getFolderBookmarks(activeFolder).length > 0"
@@ -685,7 +725,11 @@ onUnmounted(() => {
             <div
               v-for="bm in getFolderBookmarks(activeFolder)"
               :key="bm.id"
-              class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5"
+              draggable="true"
+              class="relative w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 transition-opacity"
+              :class="draggingOutBmId === bm.id ? 'opacity-40' : ''"
+              @dragstart="onFolderItemDragStart($event, bm)"
+              @dragend="onFolderItemDragEnd"
             >
               <button
                 type="button"
@@ -712,6 +756,13 @@ onUnmounted(() => {
           <div v-else class="h-36 flex items-center justify-center text-xs text-zinc-700/80">
             文件夹为空，可将书签拖拽至此文件夹图标上收纳
           </div>
+        </div>
+
+        <div
+          class="h-6 flex items-center justify-center text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.5)] transition-opacity pointer-events-none"
+          :class="draggingOutBmId !== null ? 'opacity-100' : 'opacity-0'"
+        >
+          {{ dragOutOverBackdrop ? '松手移出文件夹' : '拖到空白处可移出文件夹' }}
         </div>
       </div>
     </Transition>
