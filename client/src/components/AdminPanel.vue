@@ -72,6 +72,7 @@ import {
   LayoutGrid,
   Grid3x3,
   List,
+  X,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';

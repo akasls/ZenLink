@@ -508,62 +508,62 @@ onUnmounted(() => {
       class="relative z-10 flex-1 min-w-0 h-full flex flex-col transition-[transform,opacity] duration-300 ease-out origin-center"
       :class="windowOpen ? 'scale-[0.986] opacity-90 pointer-events-none select-none' : 'opacity-100'"
     >
-      <!-- Top Minimal Floating Bar (Home only: Left = Daily Quote, Right = Edit Done / Settings Icon) -->
-      <header
-        v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
-        class="relative z-20 flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
-      >
-        <!-- Left: 每日一言（无网站名称） -->
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[78%]"
-          :class="
-            isLight
-              ? 'text-zinc-800/85 hover:text-zinc-950'
-              : 'text-white/85 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'
-          "
-          title="每日一言 · 点击切换下一句"
-          @click="nextQuote"
-        >
-          <Sparkles class="size-3.5 shrink-0 opacity-80" />
-          <span class="truncate">{{ currentQuote }}</span>
-        </button>
-
-        <!-- Right: Edit Done OR Settings Icon -->
-        <div class="flex items-center gap-2 shrink-0">
-          <button
-            v-if="pluginStore.editMode"
-            type="button"
-            class="h-7 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-md inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
-            @click="pluginStore.setEditMode(false)"
-          >
-            <Check class="size-3.5" />
-            <span>完成编辑</span>
-          </button>
-
-          <button
-            type="button"
-            class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
-            :class="
-              isLight
-                ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
-                : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
-            "
-            :title="isLoggedIn ? '系统设置' : '管理员登录'"
-            :aria-label="isLoggedIn ? '系统设置' : '管理员登录'"
-            @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
-          >
-            <Settings v-if="isLoggedIn" class="size-[18px]" />
-            <LogIn v-else class="size-[18px]" />
-          </button>
-        </div>
-      </header>
-
       <!-- Scrollable Full-Width Workspace Content -->
       <main
         ref="scrollContainerRef"
         class="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col"
       >
+        <!-- Top Minimal Floating Bar (Home only; in-flow so it scrolls away naturally on mobile) -->
+        <header
+          v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
+          class="relative z-20 flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
+        >
+          <!-- Left: 每日一言（无网站名称） -->
+          <button
+            type="button"
+            class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[78%]"
+            :class="
+              isLight
+                ? 'text-zinc-800/85 hover:text-zinc-950'
+                : 'text-white/85 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'
+            "
+            title="每日一言 · 点击切换下一句"
+            @click="nextQuote"
+          >
+            <Sparkles class="size-3.5 shrink-0 opacity-80" />
+            <span class="truncate">{{ currentQuote }}</span>
+          </button>
+
+          <!-- Right: Edit Done OR Settings Icon -->
+          <div class="flex items-center gap-2 shrink-0">
+            <button
+              v-if="pluginStore.editMode"
+              type="button"
+              class="h-7 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-md inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+              @click="pluginStore.setEditMode(false)"
+            >
+              <Check class="size-3.5" />
+              <span>完成编辑</span>
+            </button>
+
+            <button
+              type="button"
+              class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              :class="
+                isLight
+                  ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
+                  : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
+              "
+              :title="isLoggedIn ? '系统设置' : '管理员登录'"
+              :aria-label="isLoggedIn ? '系统设置' : '管理员登录'"
+              @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
+            >
+              <Settings v-if="isLoggedIn" class="size-[18px]" />
+              <LogIn v-else class="size-[18px]" />
+            </button>
+          </div>
+        </header>
+
         <div
           class="w-full px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"
           :class="

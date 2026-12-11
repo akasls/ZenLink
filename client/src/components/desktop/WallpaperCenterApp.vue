@@ -484,10 +484,27 @@ onUnmounted(() => {
             :style="{ background: preset.previewBg }"
             @click="selectPreset(preset.id)"
           >
-            <div class="flex items-center justify-between gap-2">
+            <img
+              v-if="preset.imageUrl"
+              :src="preset.imageUrl"
+              alt=""
+              loading="lazy"
+              decoding="async"
+              class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+            />
+            <div
+              v-if="preset.imageUrl"
+              class="absolute inset-0"
+              :class="
+                preset.mood === 'light'
+                  ? 'bg-gradient-to-t from-white/75 via-white/20 to-transparent'
+                  : 'bg-gradient-to-t from-black/70 via-black/15 to-transparent'
+              "
+            />
+            <div class="relative z-10 flex items-center justify-between gap-2">
               <span
-                class="text-[10px] px-2 py-0.5 rounded-full font-medium"
-                :class="preset.mood === 'light' ? 'bg-black/10 text-zinc-900' : 'bg-white/15 text-white'"
+                class="text-[10px] px-2 py-0.5 rounded-full font-medium backdrop-blur-sm"
+                :class="preset.mood === 'light' ? 'bg-white/70 text-zinc-900' : 'bg-black/35 text-white'"
               >
                 {{ preset.mood === 'light' ? '浅色自适应' : '深色自适应' }}
               </span>
@@ -498,11 +515,11 @@ onUnmounted(() => {
                 <Check class="size-3" />
               </span>
             </div>
-            <div>
+            <div class="relative z-10">
               <div class="text-sm font-semibold" :class="preset.mood === 'light' ? 'text-zinc-900' : 'text-white'">
                 {{ preset.name }}
               </div>
-              <div class="text-[11px] opacity-80" :class="preset.mood === 'light' ? 'text-zinc-700' : 'text-white/80'">
+              <div class="text-[11px] opacity-85" :class="preset.mood === 'light' ? 'text-zinc-700' : 'text-white/85'">
                 {{ preset.subtitle }}
               </div>
             </div>

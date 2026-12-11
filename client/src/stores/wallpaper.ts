@@ -27,6 +27,8 @@ export interface WallpaperPreset {
   subtitle: string;
   background: string;
   previewBg: string;
+  /** Optional local HD wallpaper image path */
+  imageUrl?: string;
   /** Ambient base RGB for adaptive color engine */
   baseHex: string;
   accentHex: string;
@@ -58,70 +60,70 @@ export interface WallpaperConfig {
 
 export const WALLPAPER_PRESETS: WallpaperPreset[] = [
   {
-    id: 'mist-ridge',
-    name: '晨雾山脊',
+    id: 'alpine-dawn',
+    name: '雪山晨曦',
     mood: 'dark',
-    subtitle: '冷灰松影 · 静谧低对比',
-    background:
-      'radial-gradient(120% 90% at 18% 12%, rgba(148, 163, 184, 0.28) 0%, transparent 55%), radial-gradient(95% 85% at 85% 20%, rgba(100, 116, 139, 0.24) 0%, transparent 58%), radial-gradient(110% 80% at 50% 100%, rgba(30, 41, 59, 0.85) 0%, transparent 65%), linear-gradient(160deg, #1b222c 0%, #242e3b 42%, #171c24 100%)',
-    previewBg: 'linear-gradient(145deg, #2b3545 0%, #1b222c 55%, #12161d 100%)',
-    baseHex: '#253142',
-    accentHex: '#7da2c8',
+    subtitle: '阿尔卑斯日照金山 · 冰川湖影',
+    imageUrl: '/wallpapers/alpine-dawn.jpg',
+    background: 'linear-gradient(150deg, #1b2838 0%, #2a3d52 50%, #16222f 100%)',
+    previewBg: 'linear-gradient(150deg, #2b425c 0%, #16222f 100%)',
+    baseHex: '#23354a',
+    accentHex: '#60a5fa',
   },
   {
-    id: 'warm-stone',
-    name: '暖砂纸纹',
+    id: 'ghibli-forest',
+    name: '翠林晴光',
+    mood: 'dark',
+    subtitle: '林间晨光 · 治愈系自然风',
+    imageUrl: '/wallpapers/ghibli-forest.jpg',
+    background: 'linear-gradient(150deg, #132a1e 0%, #1e4230 50%, #0f1f17 100%)',
+    previewBg: 'linear-gradient(150deg, #24523b 0%, #102419 100%)',
+    baseHex: '#1c3b2a',
+    accentHex: '#34d399',
+  },
+  {
+    id: 'aurora-fjord',
+    name: '极光峡湾',
+    mood: 'dark',
+    subtitle: '北欧星空 · 翡翠极光倒影',
+    imageUrl: '/wallpapers/aurora-fjord.jpg',
+    background: 'linear-gradient(155deg, #0b1622 0%, #132c36 50%, #09111a 100%)',
+    previewBg: 'linear-gradient(155deg, #163b47 0%, #09111a 100%)',
+    baseHex: '#122938',
+    accentHex: '#2dd4bf',
+  },
+  {
+    id: 'twilight-bay',
+    name: '暮色海湾',
+    mood: 'dark',
+    subtitle: '霞光柔紫 · 镜面海平线',
+    imageUrl: '/wallpapers/twilight-bay.jpg',
+    background: 'linear-gradient(150deg, #27223a 0%, #44314a 52%, #1a1829 100%)',
+    previewBg: 'linear-gradient(150deg, #543b5c 0%, #1d1a2e 100%)',
+    baseHex: '#352742',
+    accentHex: '#c084fc',
+  },
+  {
+    id: 'golden-dunes',
+    name: '鎏金沙丘',
+    mood: 'dark',
+    subtitle: '大漠落日 · 暖金与深蓝光影',
+    imageUrl: '/wallpapers/golden-dunes.jpg',
+    background: 'linear-gradient(155deg, #2a1d17 0%, #5c3926 48%, #181722 100%)',
+    previewBg: 'linear-gradient(155deg, #73462d 0%, #1c1a26 100%)',
+    baseHex: '#4a2e20',
+    accentHex: '#f59e0b',
+  },
+  {
+    id: 'morning-mist',
+    name: '晨雾晴空',
     mood: 'light',
-    subtitle: '亚麻灰白 · 纸感编排',
-    background:
-      'radial-gradient(90% 80% at 15% 15%, rgba(255, 251, 245, 0.9) 0%, transparent 55%), radial-gradient(80% 70% at 88% 85%, rgba(214, 206, 194, 0.6) 0%, transparent 60%), linear-gradient(135deg, #eae6df 0%, #ded8ce 52%, #d4cdc2 100%)',
-    previewBg: 'linear-gradient(135deg, #f0ece5 0%, #dad3c7 100%)',
-    baseHex: '#dfd8cd',
-    accentHex: '#8b6f4e',
-  },
-  {
-    id: 'nordic-pine',
-    name: '松林深岚',
-    mood: 'dark',
-    subtitle: '深苔绿灰 · 护眼专注',
-    background:
-      'radial-gradient(100% 85% at 22% 18%, rgba(94, 129, 118, 0.34) 0%, transparent 56%), radial-gradient(90% 75% at 82% 78%, rgba(45, 74, 67, 0.45) 0%, transparent 58%), linear-gradient(155deg, #131e1b 0%, #1a2a26 48%, #101715 100%)',
-    previewBg: 'linear-gradient(145deg, #273d36 0%, #15221e 100%)',
-    baseHex: '#1f352e',
-    accentHex: '#6cb39a',
-  },
-  {
-    id: 'terracotta-dusk',
-    name: '暮色陶土',
-    mood: 'dark',
-    subtitle: '暖褐暮光 · 沉稳质感',
-    background:
-      'radial-gradient(95% 85% at 75% 18%, rgba(194, 134, 102, 0.32) 0%, transparent 55%), radial-gradient(100% 80% at 20% 85%, rgba(92, 67, 60, 0.45) 0%, transparent 60%), linear-gradient(160deg, #1f1917 0%, #2b211e 48%, #181311 100%)',
-    previewBg: 'linear-gradient(145deg, #573d33 0%, #241b18 100%)',
-    baseHex: '#432d26',
-    accentHex: '#d18e6b',
-  },
-  {
-    id: 'deep-fjord',
-    name: '静谧峡湾',
-    mood: 'dark',
-    subtitle: '深海灰蓝 · 冷静克制',
-    background:
-      'radial-gradient(105% 85% at 80% 14%, rgba(86, 122, 152, 0.34) 0%, transparent 58%), radial-gradient(90% 80% at 15% 88%, rgba(30, 58, 82, 0.48) 0%, transparent 60%), linear-gradient(165deg, #0f1722 0%, #162435 46%, #0c131c 100%)',
-    previewBg: 'linear-gradient(145deg, #274059 0%, #0f1722 100%)',
-    baseHex: '#1c3248',
-    accentHex: '#63a1d6',
-  },
-  {
-    id: 'fog-porcelain',
-    name: '青瓷薄雾',
-    mood: 'light',
-    subtitle: '淡灰冷青 · 清爽通透',
-    background:
-      'radial-gradient(95% 80% at 20% 10%, rgba(255, 255, 255, 0.82) 0%, transparent 52%), radial-gradient(95% 80% at 85% 90%, rgba(186, 204, 210, 0.55) 0%, transparent 58%), linear-gradient(145deg, #e5ecef 0%, #d4dfe3 50%, #c8d5da 100%)',
-    previewBg: 'linear-gradient(145deg, #ebf0f2 0%, #c8d5da 100%)',
-    baseHex: '#d2dee3',
-    accentHex: '#3f768c',
+    subtitle: '浅青远山 · 清透浅色桌面',
+    imageUrl: '/wallpapers/morning-mist.jpg',
+    background: 'linear-gradient(145deg, #e5eef4 0%, #d4e2ea 52%, #c8d7e0 100%)',
+    previewBg: 'linear-gradient(145deg, #edf3f7 0%, #c8d7e0 100%)',
+    baseHex: '#d7e3eb',
+    accentHex: '#3b82f6',
   },
   {
     id: 'obsidian-ink',
@@ -135,26 +137,26 @@ export const WALLPAPER_PRESETS: WallpaperPreset[] = [
     accentHex: '#a1a1aa',
   },
   {
-    id: 'matcha-mist',
-    name: '抹茶静岚',
+    id: 'warm-stone',
+    name: '暖砂纸纹',
     mood: 'light',
-    subtitle: '浅灰豆绿 · 柔和自然',
+    subtitle: '亚麻灰白 · 纸感编排',
     background:
-      'radial-gradient(90% 80% at 22% 16%, rgba(250, 252, 248, 0.85) 0%, transparent 55%), radial-gradient(90% 80% at 80% 84%, rgba(189, 201, 184, 0.58) 0%, transparent 58%), linear-gradient(145deg, #e4e9e1 0%, #d5ddd1 55%, #cad3c5 100%)',
-    previewBg: 'linear-gradient(145deg, #eaf0e7 0%, #c8d3c3 100%)',
-    baseHex: '#d5ddd1',
-    accentHex: '#517357',
+      'radial-gradient(90% 80% at 15% 15%, rgba(255, 251, 245, 0.9) 0%, transparent 55%), radial-gradient(80% 70% at 88% 85%, rgba(214, 206, 194, 0.6) 0%, transparent 60%), linear-gradient(135deg, #eae6df 0%, #ded8ce 52%, #d4cdc2 100%)',
+    previewBg: 'linear-gradient(135deg, #f0ece5 0%, #dad3c7 100%)',
+    baseHex: '#dfd8cd',
+    accentHex: '#8b6f4e',
   },
 ];
 
 export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   mode: 'preset',
-  presetId: 'mist-ridge',
+  presetId: 'alpine-dawn',
   bingIndex: 0,
   customUrl: '',
   solidColor: '#111318',
-  blur: 4,
-  overlayOpacity: 24,
+  blur: 0,
+  overlayOpacity: 16,
   rotationMode: 'fixed',
   rotationIntervalMinutes: 30,
   rotationSource: 'all',
@@ -284,6 +286,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   });
 
   const activeImageUrl = computed(() => {
+    if (config.value.mode === 'preset' && activePreset.value.imageUrl) {
+      return activePreset.value.imageUrl;
+    }
     if (config.value.mode === 'bing') {
       return `/api/settings/wallpapers/bing-image/${config.value.bingIndex}`;
     }

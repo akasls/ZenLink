@@ -2,7 +2,6 @@
 import { ref, computed, defineAsyncComponent, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue';
 import type Sortable from 'sortablejs';
 import {
-  Loader2,
   Trash2,
   Pencil,
   CopyPlus,
@@ -594,25 +593,18 @@ onUnmounted(() => {
             <Minus class="size-3 stroke-[2.6]" />
           </button>
           <div class="w-full" :class="pluginStore.editMode ? 'pointer-events-none' : ''">
-            <Suspense>
-              <component
-                :is="resolveWidgetComponent(w.pluginId)"
-                :size="w.size"
-                :config="w.config"
-                :is-logged-in="isLoggedIn"
-                :search-query="searchQuery"
-                @update:search-query="(val: string) => (searchQuery = val)"
-                @open-command-palette="emit('openCommandPalette')"
-                @open-app="(v: string, payload?: Record<string, any>) => emit('openApp', v, payload)"
-                @open-login="(v: string) => emit('openLogin', v)"
-                @update-config="(patch: Record<string, any>) => pluginStore.updateWidgetConfig(w.id, patch)"
-              />
-              <template #fallback>
-                <div class="h-12 flex items-center justify-center text-muted-foreground">
-                  <Loader2 class="size-4 animate-spin" />
-                </div>
-              </template>
-            </Suspense>
+            <component
+              :is="resolveWidgetComponent(w.pluginId)"
+              :size="w.size"
+              :config="w.config"
+              :is-logged-in="isLoggedIn"
+              :search-query="searchQuery"
+              @update:search-query="(val: string) => (searchQuery = val)"
+              @open-command-palette="emit('openCommandPalette')"
+              @open-app="(v: string, payload?: Record<string, any>) => emit('openApp', v, payload)"
+              @open-login="(v: string) => emit('openLogin', v)"
+              @update-config="(patch: Record<string, any>) => pluginStore.updateWidgetConfig(w.id, patch)"
+            />
           </div>
           <!-- 编辑模式下通栏右下角拖拽缩放手柄 -->
           <div
@@ -769,25 +761,18 @@ onUnmounted(() => {
             class="flex-1 min-h-0 h-full w-full"
             :class="pluginStore.editMode ? 'pointer-events-none select-none' : ''"
           >
-            <Suspense>
-              <component
-                :is="resolveWidgetComponent(w.pluginId)"
-                :size="w.size"
-                :config="w.config"
-                :is-logged-in="isLoggedIn"
-                :search-query="searchQuery"
-                @update:search-query="(val: string) => (searchQuery = val)"
-                @open-command-palette="emit('openCommandPalette')"
-                @open-app="(v: string, payload?: Record<string, any>) => emit('openApp', v, payload)"
-                @open-login="(v: string) => emit('openLogin', v)"
-                @update-config="(patch: Record<string, any>) => pluginStore.updateWidgetConfig(w.id, patch)"
-              />
-              <template #fallback>
-                <div class="h-full flex items-center justify-center text-muted-foreground">
-                  <Loader2 class="size-4 animate-spin" />
-                </div>
-              </template>
-            </Suspense>
+            <component
+              :is="resolveWidgetComponent(w.pluginId)"
+              :size="w.size"
+              :config="w.config"
+              :is-logged-in="isLoggedIn"
+              :search-query="searchQuery"
+              @update:search-query="(val: string) => (searchQuery = val)"
+              @open-command-palette="emit('openCommandPalette')"
+              @open-app="(v: string, payload?: Record<string, any>) => emit('openApp', v, payload)"
+              @open-login="(v: string) => emit('openLogin', v)"
+              @update-config="(patch: Record<string, any>) => pluginStore.updateWidgetConfig(w.id, patch)"
+            />
           </div>
 
           <!-- 仅在编辑模式下显示右下角可视化缩放手柄 -->
@@ -953,18 +938,16 @@ onUnmounted(() => {
           </DialogDescription>
         </DialogHeader>
         <div v-if="activeUtilityWidget" class="h-72 pt-1 tabular-nums">
-          <Suspense>
-            <component
-              :is="resolveWidgetComponent(activeUtilityWidget.pluginId)"
-              size="2x2"
-              :in-modal="true"
-              :config="activeUtilityWidget.config"
-              :is-logged-in="isLoggedIn"
-              @open-app="(v: string) => { utilityModalOpen = false; emit('openApp', v); }"
-              @open-login="(v: string) => { utilityModalOpen = false; emit('openLogin', v); }"
-              @update-config="(patch: Record<string, any>) => activeUtilityWidget && pluginStore.updateWidgetConfig(activeUtilityWidget.id, patch)"
-            />
-          </Suspense>
+          <component
+            :is="resolveWidgetComponent(activeUtilityWidget.pluginId)"
+            size="2x2"
+            :in-modal="true"
+            :config="activeUtilityWidget.config"
+            :is-logged-in="isLoggedIn"
+            @open-app="(v: string) => { utilityModalOpen = false; emit('openApp', v); }"
+            @open-login="(v: string) => { utilityModalOpen = false; emit('openLogin', v); }"
+            @update-config="(patch: Record<string, any>) => activeUtilityWidget && pluginStore.updateWidgetConfig(activeUtilityWidget.id, patch)"
+          />
         </div>
       </DialogContent>
     </Dialog>
