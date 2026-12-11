@@ -1,16 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import {
   Home,
   Image as ImageIcon,
   Blocks,
   Loader2,
   FolderOpen,
+  FolderPlus,
   Settings,
   LogIn,
   BookmarkPlus,
   Shuffle,
-  Plus,
   SlidersHorizontal,
   Check,
   Sparkles,
@@ -58,8 +58,9 @@ const siteStore = useSiteStore();
 const pluginStore = usePluginStore();
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
+const projectLogoSrc = computed(() => siteStore.siteLogo || '/favicon.svg');
 
-// ===== 每日一言（右上角清爽呈现，点击可切换） =====
+// ===== 每日一言（主页左上角清爽呈现，点击可切换） =====
 const HITOKOTO_QUOTES = [
   '山高路远，看世界，也找自己。',
   '凡是过往，皆为序章；凡是未来，皆有可期。',
@@ -84,6 +85,13 @@ function nextQuote() {
 const activeNav = ref<'home' | number>('home');
 const activeSubId = ref<number | null>(null);
 const scrollContainerRef = ref<HTMLElement | null>(null);
+const railNavRef = ref<HTMLElement | null>(null);
+const bookmarksViewRef = ref<InstanceType<typeof DesktopBookmarks> | null>(null);
+
+const navSequence = computed<Array<'home' | number>>(() => [
+  'home',
+  ...props.topCategories.map((c) => c.id),
+]);
 
 const subCategoriesByParent = computed(() => {
   const map = new Map<number, CategoryItem[]>();
@@ -103,6 +111,11 @@ const subCategoriesByParent = computed(() => {
 const currentSubCategories = computed(() => {
   if (typeof activeNav.value !== 'number') return [];
   return subCategoriesByParent.value.get(activeNav.value) || [];
+});
+
+const bookmarkScopeKey = computed(() => {
+  if (typeof activeNav.value !== 'number') return 'search';
+  return activeSubId.value ? `cat-${activeNav.value}-sub-${activeSubId.value}` : `cat-${activeNav.value}`;
 });
 
 watch(
@@ -157,6 +170,13 @@ const activeGroupBookmarks = computed(() => {
   return props.bookmarks.filter((b) => b.category_id != null && ids.has(b.category_id));
 });
 
+function scrollActiveRailIntoView() {
+  nextTick(() => {
+    const activeBtn = railNavRef.value?.querySelector('[data-nav-active="true"]') as HTMLElement | null;
+    activeBtn?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  });
+}
+
 function selectNav(target: 'home' | number, ev?: Event) {
   activeNav.value = target;
   searchQuery.value = '';
@@ -167,7 +187,21 @@ function selectNav(target: 'home' | number, ev?: Event) {
     scrollContainerRef.value.scrollTop = 0;
   }
   const btn = ev?.currentTarget as HTMLElement | undefined;
-  btn?.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' });
+  if (btn) {
+    btn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  } else {
+    scrollActiveRailIntoView();
+  }
+}
+
+function stepNav(delta: 1 | -1) {
+  const seq = navSequence.value;
+  if (seq.length <= 1) return false;
+  const idx = seq.indexOf(activeNav.value);
+  const nextIdx = idx + delta;
+  if (nextIdx < 0 || nextIdx >= seq.length) return false;
+  selectNav(seq[nextIdx]);
+  return true;
 }
 
 watch(activeSubId, () => {
@@ -176,6 +210,116 @@ watch(activeSubId, () => {
   }
 });
 
+// ===== Wheel & Touch Swipe Category Switching =====
+let switchLockUntil = 0;
+let wheelAccum = 0;
+let wheelResetTimer: ReturnType<typeof setTimeout> | null = null;
+
+function isInsideInnerScrollable(target: HTMLElement | null, deltaY: number, mainEl: HTMLElement | null): boolean {
+  if (target?.closest('aside')) return true;
+  let el = target;
+  while (el && el !== mainEl && el !== document.body) {
+    if (el.scrollHeight > el.clientHeight + 2) {
+      const style = window.getComputedStyle(el);
+      if (style.overflowY === 'auto' || style.overflowY === 'scroll') {
+        if (deltaY > 0 && el.scrollTop + el.clientHeight < el.scrollHeight - 2) return true;
+        if (deltaY < 0 && el.scrollTop > 2) return true;
+      }
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
+function onCanvasWheel(e: WheelEvent) {
+  if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
+  if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.deltaY === 0) return;
+  if (document.querySelector('[role="dialog"]')) return;
+
+  const now = Date.now();
+  if (now < switchLockUntil) {
+    e.preventDefault();
+    return;
+  }
+
+  const mainEl = scrollContainerRef.value;
+  if (!mainEl) return;
+  if (isInsideInnerScrollable(e.target as HTMLElement | null, e.deltaY, mainEl)) {
+    wheelAccum = 0;
+    return;
+  }
+
+  const wantsNext = e.deltaY > 0;
+  const wantsPrev = e.deltaY < 0;
+  const atBoundary = wantsNext
+    ? mainEl.scrollTop + mainEl.clientHeight >= mainEl.scrollHeight - 6
+    : mainEl.scrollTop <= 6;
+
+  if (!atBoundary) {
+    wheelAccum = 0;
+    return;
+  }
+
+  const seq = navSequence.value;
+  const curIdx = seq.indexOf(activeNav.value);
+  if ((wantsNext && curIdx >= seq.length - 1) || (wantsPrev && curIdx <= 0)) {
+    wheelAccum = 0;
+    return;
+  }
+
+  e.preventDefault();
+  wheelAccum += e.deltaY;
+  if (wheelResetTimer) clearTimeout(wheelResetTimer);
+  wheelResetTimer = setTimeout(() => {
+    wheelAccum = 0;
+  }, 200);
+
+  if (wantsNext && wheelAccum >= 32) {
+    wheelAccum = 0;
+    switchLockUntil = now + 460;
+    stepNav(1);
+  } else if (wantsPrev && wheelAccum <= -32) {
+    wheelAccum = 0;
+    switchLockUntil = now + 460;
+    stepNav(-1);
+  }
+}
+
+let swipeStartY = 0;
+let swipeStartX = 0;
+let swipeBoundary: 'top' | 'bottom' | 'both' | null = null;
+
+function onSwipeTouchStart(e: TouchEvent) {
+  if (e.touches.length !== 1 || props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) {
+    swipeBoundary = null;
+    return;
+  }
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('aside, [role="dialog"]')) {
+    swipeBoundary = null;
+    return;
+  }
+  const mainEl = scrollContainerRef.value;
+  if (!mainEl) return;
+  swipeStartY = e.touches[0].clientY;
+  swipeStartX = e.touches[0].clientX;
+  const atTop = mainEl.scrollTop <= 8;
+  const atBottom = mainEl.scrollTop + mainEl.clientHeight >= mainEl.scrollHeight - 8;
+  swipeBoundary = atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
+}
+
+function onSwipeTouchEnd(e: TouchEvent) {
+  if (!swipeBoundary || e.changedTouches.length !== 1) return;
+  const dy = e.changedTouches[0].clientY - swipeStartY;
+  const dx = e.changedTouches[0].clientX - swipeStartX;
+  if (Math.abs(dy) < 56 || Math.abs(dy) < Math.abs(dx) * 1.25) return;
+  if (dy < -56 && (swipeBoundary === 'bottom' || swipeBoundary === 'both')) {
+    stepNav(1);
+  } else if (dy > 56 && (swipeBoundary === 'top' || swipeBoundary === 'both')) {
+    stepNav(-1);
+  }
+}
+
 // ===== Desktop Canvas Right-Click & Mobile Long-Press Menu =====
 const {
   isOpen: desktopMenuOpen,
@@ -183,7 +327,7 @@ const {
   y: desktopMenuY,
   openAt: openDesktopMenuAt,
   close: closeDesktopMenu,
-} = useContextMenu({ width: 204, height: 290 });
+} = useContextMenu({ width: 204, height: 320 });
 
 function openDesktopMenu(e: MouseEvent) {
   const target = e.target as HTMLElement | null;
@@ -204,27 +348,47 @@ const bgLongPress = useLongPress({
   onLongPress: (x, y) => openDesktopMenuAt(x, y),
 });
 const clearBgLp = bgLongPress.cancel;
-const onDesktopTouchStart = (e: TouchEvent) => bgLongPress.onTouchStart(e, undefined);
+const onDesktopTouchStart = (e: TouchEvent) => {
+  bgLongPress.onTouchStart(e, undefined);
+  onSwipeTouchStart(e);
+};
 const onDesktopTouchMove = bgLongPress.onTouchMove;
+const onDesktopTouchEnd = (e: TouchEvent) => {
+  clearBgLp();
+  onSwipeTouchEnd(e);
+};
 
 function runDesktopAction(fn: () => void) {
   closeDesktopMenu();
   fn();
 }
 
+function createPluginFolder() {
+  pluginStore.addWidget('plugin-folder', '1x1', {
+    title: '文件夹',
+    items: [],
+  });
+}
+
+function createBookmarkFolder() {
+  bookmarksViewRef.value?.createEmptyFolder();
+}
+
 function onDesktopKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && pluginStore.editMode) {
     pluginStore.setEditMode(false);
+    return;
   }
-}
-
-function handleQuickAdd() {
-  if (activeNav.value === 'home') {
-    emit('openPluginStore');
-  } else if (props.isLoggedIn) {
-    emit('addBookmark');
-  } else {
-    emit('openLogin', 'admin');
+  if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
+  if (document.querySelector('[role="dialog"]')) return;
+  const active = document.activeElement as HTMLElement | null;
+  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+  if (e.key === 'PageDown') {
+    e.preventDefault();
+    stepNav(1);
+  } else if (e.key === 'PageUp') {
+    e.preventDefault();
+    stepNav(-1);
   }
 }
 
@@ -236,6 +400,7 @@ onMounted(() => {
 onUnmounted(() => {
   closeDesktopMenu();
   clearBgLp();
+  if (wheelResetTimer) clearTimeout(wheelResetTimer);
   window.removeEventListener('keydown', onDesktopKeydown);
 });
 </script>
@@ -244,18 +409,19 @@ onUnmounted(() => {
   <div
     class="fixed inset-0 h-screen h-dvh w-full overflow-hidden flex"
     @contextmenu="openDesktopMenu"
+    @wheel="onCanvasWheel"
     @touchstart.passive="onDesktopTouchStart"
     @touchmove.passive="onDesktopTouchMove"
-    @touchend="clearBgLp"
+    @touchend="onDesktopTouchEnd"
     @touchcancel="clearBgLp"
   >
-    <!-- Full-Bleed Immersive Wallpaper (Shared seamlessly by Home & All Category Views) -->
+    <!-- Full-Bleed Immersive Wallpaper -->
     <WallpaperLayer />
 
-    <!-- ==================== DESKTOP SLIM GLASS LEFT RAIL (sm+) ==================== -->
+    <!-- ==================== SLIM GLASS LEFT RAIL (Desktop & Mobile, NO Add/Settings buttons) ==================== -->
     <aside
       v-if="!wallpaperStore.cleanMode"
-      class="hidden sm:flex relative z-20 w-[62px] shrink-0 h-full flex-col items-center py-3.5 justify-between select-none backdrop-blur-2xl border-r transition-colors duration-300"
+      class="flex relative z-20 w-[50px] sm:w-[62px] shrink-0 h-full flex-col items-center py-3 sm:py-3.5 select-none backdrop-blur-2xl border-r transition-colors duration-300"
       :class="
         isLight
           ? 'bg-white/55 border-black/[0.08] text-zinc-800 shadow-[1px_0_16px_rgba(15,23,42,0.06)]'
@@ -263,37 +429,32 @@ onUnmounted(() => {
       "
       aria-label="一级分类侧边栏"
     >
-      <!-- Top Brand Logo -->
+      <!-- Top Project Icon -->
       <button
         type="button"
-        class="size-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer border-0"
-        :class="
-          siteStore.siteLogo
-            ? 'bg-white/20 p-1 shadow-xs'
-            : 'bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-md font-bold text-sm'
-        "
+        class="size-8 sm:size-9 rounded-xl flex items-center justify-center shrink-0 transition-transform duration-150 hover:scale-105 active:scale-95 cursor-pointer border-0 bg-transparent p-0 overflow-hidden shadow-xs"
         :title="siteStore.siteName"
         @click="selectNav('home')"
       >
         <img
-          v-if="siteStore.siteLogo"
-          :src="siteStore.siteLogo"
+          :src="projectLogoSrc"
           :alt="siteStore.siteName"
-          class="size-7 object-contain rounded-lg"
+          class="size-8 sm:size-9 object-cover rounded-xl"
         />
-        <span v-else>{{ (siteStore.siteName || 'Z').slice(0, 1) }}</span>
       </button>
 
-      <!-- Middle Scrollable Nav: 首页 + 一级分类 -->
+      <!-- Scrollable Nav: 首页 + 一级分类 -->
       <nav
-        class="flex-1 min-h-0 w-full flex flex-col items-center gap-1 px-1.5 my-3 overflow-y-auto scrollbar-none"
+        ref="railNavRef"
+        class="flex-1 min-h-0 w-full flex flex-col items-center gap-1 px-1 sm:px-1.5 mt-3 overflow-y-auto scrollbar-none"
         aria-label="桌面与书签分类"
       >
         <div class="my-auto w-full flex flex-col items-center gap-1 py-1">
           <!-- 首页（插件桌面） -->
           <button
             type="button"
-            class="w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
+            :data-nav-active="activeNav === 'home' ? 'true' : undefined"
+            class="w-full py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
             :class="
               activeNav === 'home'
                 ? isLight
@@ -306,13 +467,13 @@ onUnmounted(() => {
             title="首页 · 插件桌面"
             @click="selectNav('home', $event)"
           >
-            <Home class="size-[17px] shrink-0" />
-            <span class="text-[10px] leading-none truncate max-w-full">首页</span>
+            <Home class="size-4 sm:size-[17px] shrink-0" />
+            <span class="text-[9.5px] sm:text-[10px] leading-none truncate max-w-full">首页</span>
           </button>
 
           <div
             v-if="topCategories.length > 0"
-            class="w-6 h-px my-0.5 shrink-0"
+            class="w-5 sm:w-6 h-px my-0.5 shrink-0"
             :class="isLight ? 'bg-black/[0.08]' : 'bg-white/[0.14]'"
           />
 
@@ -321,7 +482,8 @@ onUnmounted(() => {
             v-for="cat in topCategories"
             :key="cat.id"
             type="button"
-            class="w-full py-2 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
+            :data-nav-active="activeNav === cat.id ? 'true' : undefined"
+            class="w-full py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
             :class="
               activeNav === cat.id
                 ? isLight
@@ -334,83 +496,41 @@ onUnmounted(() => {
             :title="cat.name"
             @click="selectNav(cat.id, $event)"
           >
-            <CategorySolidIcon :icon="cat.icon" class="size-[17px] shrink-0" />
-            <span class="text-[10px] leading-none truncate max-w-[48px]">{{ cat.name }}</span>
+            <CategorySolidIcon :icon="cat.icon" class="size-4 sm:size-[17px] shrink-0" />
+            <span class="text-[9.5px] sm:text-[10px] leading-none truncate max-w-[42px] sm:max-w-[48px]">{{ cat.name }}</span>
           </button>
         </div>
       </nav>
-
-      <!-- Bottom Quick Actions: + / Settings -->
-      <div class="flex flex-col items-center gap-1.5 shrink-0">
-        <button
-          type="button"
-          class="size-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer border-0"
-          :class="
-            isLight
-              ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-900/[0.08]'
-              : 'text-white/75 hover:text-white hover:bg-white/[0.14]'
-          "
-          :title="activeNav === 'home' ? '插件中心' : '新增书签'"
-          @click="handleQuickAdd"
-        >
-          <Plus class="size-[17px]" />
-        </button>
-
-        <button
-          type="button"
-          class="size-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer border-0"
-          :class="
-            isLight
-              ? 'text-zinc-600 hover:text-zinc-950 hover:bg-zinc-900/[0.08]'
-              : 'text-white/75 hover:text-white hover:bg-white/[0.14]'
-          "
-          :title="isLoggedIn ? '系统设置' : '管理员登录'"
-          @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
-        >
-          <Settings v-if="isLoggedIn" class="size-[17px]" />
-          <LogIn v-else class="size-[17px]" />
-        </button>
-      </div>
     </aside>
 
-    <!-- ==================== MAIN OS CANVAS ==================== -->
+    <!-- ==================== MAIN FULL-WIDTH OS CANVAS ==================== -->
     <div
       class="relative z-10 flex-1 min-w-0 h-full flex flex-col transition-[transform,opacity] duration-300 ease-out origin-center"
       :class="windowOpen ? 'scale-[0.986] opacity-90 pointer-events-none select-none' : 'opacity-100'"
     >
-      <!-- Top Minimal Floating Bar (Home desktop only; hidden on bookmark category pages) -->
+      <!-- Top Minimal Floating Bar (Home only: Left = Daily Quote, Right = Edit Done / Settings Icon) -->
       <header
         v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
-        class="relative z-20 flex items-center justify-between gap-2 px-4 sm:px-7 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
+        class="relative z-20 flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
       >
-        <!-- Mobile Brand Title -->
+        <!-- Left: 每日一言（无网站名称） -->
         <button
           type="button"
-          class="flex sm:hidden items-center gap-1.5 bg-transparent border-0 p-0.5 text-sm font-semibold tracking-tight cursor-pointer shrink-0"
-          :class="isLight ? 'text-zinc-900' : 'text-white [text-shadow:0_1px_4px_rgba(0,0,0,0.45)]'"
-          @click="selectNav('home')"
+          class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[78%]"
+          :class="
+            isLight
+              ? 'text-zinc-800/85 hover:text-zinc-950'
+              : 'text-white/85 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'
+          "
+          title="每日一言 · 点击切换下一句"
+          @click="nextQuote"
         >
-          <img
-            v-if="siteStore.siteLogo"
-            :src="siteStore.siteLogo"
-            :alt="siteStore.siteName"
-            class="size-5 object-contain rounded"
-          />
-          <span class="truncate max-w-[8rem]">{{ siteStore.siteName }}</span>
+          <Sparkles class="size-3.5 shrink-0 opacity-80" />
+          <span class="truncate">{{ currentQuote }}</span>
         </button>
 
-        <!-- Desktop Subtle Site Name -->
-        <button
-          type="button"
-          class="hidden sm:inline-flex items-center gap-1.5 bg-transparent border-0 p-0.5 text-xs font-medium tracking-tight opacity-85 hover:opacity-100 transition-opacity cursor-pointer shrink-0"
-          :class="isLight ? 'text-zinc-900' : 'text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'"
-          @click="selectNav('home')"
-        >
-          <span>{{ siteStore.siteName }}</span>
-        </button>
-
-        <!-- Right: Edit Done OR Daily Quote -->
-        <div class="flex items-center gap-2 min-w-0 max-w-[65%] sm:max-w-[55%]">
+        <!-- Right: Edit Done OR Settings Icon -->
+        <div class="flex items-center gap-2 shrink-0">
           <button
             v-if="pluginStore.editMode"
             type="button"
@@ -422,36 +542,36 @@ onUnmounted(() => {
           </button>
 
           <button
-            v-else
             type="button"
-            class="inline-flex items-center gap-1.5 bg-transparent border-0 px-2 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0"
+            class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
             :class="
               isLight
-                ? 'text-zinc-800/80 hover:text-zinc-950'
-                : 'text-white/80 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'
+                ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
+                : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
             "
-            title="每日一言 · 点击切换下一句"
-            @click="nextQuote"
+            :title="isLoggedIn ? '系统设置' : '管理员登录'"
+            :aria-label="isLoggedIn ? '系统设置' : '管理员登录'"
+            @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
           >
-            <Sparkles class="size-3 shrink-0 opacity-75" />
-            <span class="truncate">{{ currentQuote }}</span>
+            <Settings v-if="isLoggedIn" class="size-[18px]" />
+            <LogIn v-else class="size-[18px]" />
           </button>
         </div>
       </header>
 
-      <!-- Scrollable Workspace Content -->
+      <!-- Scrollable Full-Width Workspace Content -->
       <main
         ref="scrollContainerRef"
         class="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col"
       >
         <div
-          class="w-full max-w-[72rem] mx-auto px-4 sm:px-6 lg:px-8 flex-1 flex flex-col"
+          class="w-full px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"
           :class="
             wallpaperStore.cleanMode
               ? 'justify-center py-12'
               : activeNav === 'home'
-                ? 'pt-2 sm:pt-6 pb-20 sm:pb-12 sm:justify-center'
-                : 'pt-5 sm:pt-7 pb-24 sm:pb-12'
+                ? 'pt-2 sm:pt-5 pb-10 sm:pb-12 sm:justify-center'
+                : 'pt-4 sm:pt-6 pb-12'
           "
         >
           <!-- Clean Wallpaper Mode: Only Clock -->
@@ -459,7 +579,7 @@ onUnmounted(() => {
             <DesktopClockWidget v-if="wallpaperStore.config.clockEnabled" size="full" />
           </div>
 
-          <!-- ==================== VIEW A: 首页插件桌面 ==================== -->
+          <!-- ==================== VIEW A: 全宽首页插件桌面 ==================== -->
           <div v-else-if="activeNav === 'home'" class="w-full flex flex-col">
             <WidgetGrid
               v-if="wallpaperStore.config.showWidgets"
@@ -492,6 +612,7 @@ onUnmounted(() => {
                 v-if="filteredSearchBookmarks.length > 0"
                 :bookmarks="filteredSearchBookmarks"
                 :is-logged-in="isLoggedIn"
+                scope-key="search"
                 @copy="(bm) => emit('copyBookmark', bm)"
                 @edit="(bm) => emit('editBookmark', bm)"
                 @delete="(bm) => emit('deleteBookmark', bm)"
@@ -506,7 +627,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- ==================== VIEW B: 一级分类 · 纯净 iOS 图标书签页 ==================== -->
+          <!-- ==================== VIEW B: 全宽纯净 iOS 图标书签页 ==================== -->
           <div v-else class="w-full flex flex-col space-y-5 sm:space-y-6">
             <!-- Subcategory Frosted Pills -->
             <div
@@ -533,7 +654,7 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <!-- Bookmarks iOS Icon Grid -->
+            <!-- Bookmarks iOS Icon Grid (with Folder Support) -->
             <div v-if="loading" class="py-16 flex flex-col items-center justify-center gap-2">
               <Loader2 class="size-6 animate-spin" :class="isLight ? 'text-zinc-600' : 'text-white/75'" />
               <span class="text-xs" :class="isLight ? 'text-zinc-600' : 'text-white/75'">正在加载书签...</span>
@@ -541,8 +662,10 @@ onUnmounted(() => {
 
             <DesktopBookmarks
               v-else
+              ref="bookmarksViewRef"
               :bookmarks="activeGroupBookmarks"
               :is-logged-in="isLoggedIn"
+              :scope-key="bookmarkScopeKey"
               :show-add-tile="isLoggedIn"
               @copy="(bm) => emit('copyBookmark', bm)"
               @edit="(bm) => emit('editBookmark', bm)"
@@ -554,57 +677,6 @@ onUnmounted(() => {
         </div>
       </main>
     </div>
-
-    <!-- ==================== MOBILE FROSTED BOTTOM NAVIGATION BAR (< sm) ==================== -->
-    <nav
-      v-if="!wallpaperStore.cleanMode"
-      class="sm:hidden fixed bottom-0 inset-x-0 z-20 backdrop-blur-2xl border-t px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] flex items-center gap-1 overflow-x-auto touch-pan-x scrollbar-none select-none transition-opacity"
-      :class="[
-        windowOpen ? 'opacity-0 pointer-events-none' : 'opacity-100',
-        isLight
-          ? 'bg-white/78 border-black/[0.08] text-zinc-800'
-          : 'bg-slate-950/62 border-white/[0.14] text-white',
-      ]"
-      aria-label="移动端底部导航"
-    >
-      <button
-        type="button"
-        class="shrink-0 min-w-[54px] py-1 px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors border-0 cursor-pointer"
-        :class="
-          activeNav === 'home'
-            ? isLight
-              ? 'bg-zinc-900/12 text-zinc-950 font-semibold'
-              : 'bg-white/22 text-white font-semibold'
-            : isLight
-              ? 'bg-transparent text-zinc-600'
-              : 'bg-transparent text-white/70'
-        "
-        @click="selectNav('home', $event)"
-      >
-        <Home class="size-4" />
-        <span class="text-[10px] leading-tight">首页</span>
-      </button>
-
-      <button
-        v-for="cat in topCategories"
-        :key="cat.id"
-        type="button"
-        class="shrink-0 min-w-[54px] py-1 px-2 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-colors border-0 cursor-pointer"
-        :class="
-          activeNav === cat.id
-            ? isLight
-              ? 'bg-zinc-900/12 text-zinc-950 font-semibold'
-              : 'bg-white/22 text-white font-semibold'
-            : isLight
-              ? 'bg-transparent text-zinc-600'
-              : 'bg-transparent text-white/70'
-        "
-        @click="selectNav(cat.id, $event)"
-      >
-        <CategorySolidIcon :icon="cat.icon" class="size-4" />
-        <span class="text-[10px] leading-tight truncate max-w-[52px]">{{ cat.name }}</span>
-      </button>
-    </nav>
 
     <!-- Desktop Empty-Space Right-Click / Mobile Long-Press Context Menu -->
     <Teleport to="body">
@@ -626,6 +698,15 @@ onUnmounted(() => {
               <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑桌面布局' }}</span>
             </button>
 
+            <button
+              type="button"
+              class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+              @click="runDesktopAction(createPluginFolder)"
+            >
+              <FolderPlus class="size-3.5 text-muted-foreground" />
+              <span>新建插件文件夹</span>
+            </button>
+
             <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
 
             <button
@@ -644,6 +725,17 @@ onUnmounted(() => {
             >
               <ImageIcon class="size-3.5 text-muted-foreground" />
               <span>壁纸中心</span>
+            </button>
+          </template>
+
+          <template v-else>
+            <button
+              type="button"
+              class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+              @click="runDesktopAction(createBookmarkFolder)"
+            >
+              <FolderPlus class="size-3.5 text-muted-foreground" />
+              <span>新建书签文件夹</span>
             </button>
           </template>
 

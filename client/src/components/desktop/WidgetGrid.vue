@@ -7,6 +7,8 @@ import {
   Pencil,
   CopyPlus,
   Minus,
+  FolderPlus,
+  FolderOpen,
 } from 'lucide-vue-next';
 import {
   Dialog,
@@ -348,6 +350,46 @@ const {
 } = useContextMenu<DesktopWidgetInstance>({ width: 224, height: 268 });
 
 const ctxPlugin = computed(() => (ctxWidget.value ? getPlugin(ctxWidget.value.pluginId) : undefined));
+const desktopPluginFolders = computed(() =>
+  pluginStore.activeWidgets.filter((w) => w.pluginId === 'plugin-folder')
+);
+const NON_FOLDERABLE_PLUGINS = new Set(['plugin-folder', 'desktop-clock', 'desktop-search']);
+const canCtxMoveToFolder = computed(
+  () => Boolean(ctxWidget.value && !NON_FOLDERABLE_PLUGINS.has(ctxWidget.value.pluginId))
+);
+
+function handleCtxMoveToNewFolder() {
+  const target = ctxWidget.value;
+  closeCtxMenu();
+  if (!target) return;
+  const idx = desktopPluginFolders.value.length + 1;
+  pluginStore.addWidget('plugin-folder', '1x1', {
+    title: `文件夹 ${idx}`,
+    items: [target.pluginId],
+  });
+  pluginStore.removeWidget(target.id);
+  toast.success(`已创建文件夹 ${idx}`);
+}
+
+function handleCtxMoveToFolder(folderId: string) {
+  const target = ctxWidget.value;
+  closeCtxMenu();
+  if (!target) return;
+  const folder = desktopPluginFolders.value.find((f) => f.id === folderId);
+  if (!folder) return;
+  const existing = Array.isArray(folder.config?.items) ? (folder.config.items as string[]) : [];
+  if (!existing.includes(target.pluginId)) {
+    pluginStore.updateWidgetConfig(folder.id, { items: [...existing, target.pluginId] });
+  }
+  pluginStore.removeWidget(target.id);
+  toast.success(`已移入「${folder.config?.title || '文件夹'}」`);
+}
+
+function getFolderItemIds(w: DesktopWidgetInstance): string[] {
+  return Array.isArray(w.config?.items)
+    ? w.config.items.filter((x: any): x is string => typeof x === 'string')
+    : [];
+}
 
 function openPluginMenu(e: MouseEvent, w: DesktopWidgetInstance) {
   e.preventDefault();
@@ -642,6 +684,27 @@ onUnmounted(() => {
               </span>
             </div>
 
+            <!-- 特殊 iOS 2x2 桌面插件文件夹图标 -->
+            <div
+              v-else-if="w.pluginId === 'plugin-folder'"
+              class="zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 group-hover:-translate-y-1 group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+              :class="isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.2] border-white/[0.25]'"
+            >
+              <div
+                v-for="pid in getFolderItemIds(w).slice(0, 4)"
+                :key="pid"
+                class="w-full h-full rounded-[5px] overflow-hidden flex items-center justify-center"
+              >
+                <IosAppIcon :plugin-id="pid" size="sm" class="!size-full !rounded-[5px]" />
+              </div>
+              <div
+                v-if="getFolderItemIds(w).length === 0"
+                class="col-span-2 row-span-2 flex items-center justify-center opacity-70"
+              >
+                <FolderOpen class="size-5 text-white" />
+              </div>
+            </div>
+
             <!-- 专属精绘 iOS Squircle 图标 -->
             <div
               v-else
@@ -651,12 +714,7 @@ onUnmounted(() => {
             </div>
 
             <span
-              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased"
-              :class="
-                isLight
-                  ? 'text-zinc-900'
-                  : 'text-white [text-shadow:0_1px_2px_rgba(0,0,0,0.55)]'
-              "
+              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
             </span>
@@ -833,6 +891,28 @@ onUnmounted(() => {
           <CopyPlus class="size-3.5 text-muted-foreground" />
           <span>再添加一个实例</span>
         </button>
+
+        <template v-if="canCtxMoveToFolder">
+          <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
+          <button
+            type="button"
+            class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] active:scale-[0.98] transition-all cursor-pointer text-left"
+            @click="handleCtxMoveToNewFolder"
+          >
+            <FolderPlus class="size-3.5 text-muted-foreground" />
+            <span>移入新建文件夹</span>
+          </button>
+          <button
+            v-for="folder in desktopPluginFolders"
+            :key="folder.id"
+            type="button"
+            class="w-full flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-foreground/[0.07] active:scale-[0.98] transition-all cursor-pointer text-left"
+            @click="handleCtxMoveToFolder(folder.id)"
+          >
+            <FolderOpen class="size-3.5 text-muted-foreground shrink-0" />
+            <span class="truncate">移入「{{ folder.config?.title || '文件夹' }}」</span>
+          </button>
+        </template>
 
         <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
 
