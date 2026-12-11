@@ -846,7 +846,9 @@ onUnmounted(() => {
           :class="[
             w.pluginId === 'desktop-clock' ? 'min-h-[5.5rem] sm:min-h-[6.25rem]' : 'min-h-[3.5rem] mb-1 sm:mb-2',
             resizingId === w.id ? 'opacity-45' : '',
-            pluginStore.editMode ? 'ring-2 ring-primary/60 cursor-grab active:cursor-grabbing bg-black/5 dark:bg-white/5 px-2' : '',
+            pluginStore.editMode
+              ? 'ring-2 ring-primary/60 cursor-grab active:cursor-grabbing bg-black/5 dark:bg-white/5 px-2'
+              : 'pointer-events-none',
           ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"

@@ -99,8 +99,9 @@ const digitClasses = computed(() => {
 
 <template>
   <div
-    class="w-full h-full flex select-none cursor-pointer transition-all"
+    class="h-full flex select-none cursor-pointer transition-all pointer-events-auto"
     :class="[
+      isFullBanner ? 'w-fit mx-auto' : 'w-full',
       styleMode === 'split'
         ? 'flex-row items-center justify-center gap-4'
         : 'flex-col items-center justify-center text-center',

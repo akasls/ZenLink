@@ -36,10 +36,11 @@ watch(
 </script>
 
 <template>
-  <div class="w-full h-full flex items-center justify-center" :class="size === 'full' ? 'py-0.5' : ''">
+  <div class="w-full h-full flex items-center justify-center" :class="size === 'full' ? 'py-0.5 pointer-events-none' : ''">
     <DesktopSearch
       :model-value="searchQuery || ''"
       :borderless="Boolean(config?.borderless)"
+      class="pointer-events-auto"
       :class="size !== 'full' ? '!max-w-full' : ''"
       @update:model-value="(v) => emit('update:searchQuery', v)"
       @open-command-palette="emit('openCommandPalette')"
