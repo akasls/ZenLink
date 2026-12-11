@@ -378,9 +378,9 @@ onUnmounted(() => {
       class="relative z-10 flex-1 min-w-0 h-full flex flex-col transition-[transform,opacity] duration-300 ease-out origin-center"
       :class="windowOpen ? 'scale-[0.986] opacity-90 pointer-events-none select-none' : 'opacity-100'"
     >
-      <!-- Top Minimal Floating Bar -->
+      <!-- Top Minimal Floating Bar (Home desktop only; hidden on bookmark category pages) -->
       <header
-        v-if="!wallpaperStore.cleanMode"
+        v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
         class="relative z-20 flex items-center justify-between gap-2 px-4 sm:px-7 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
       >
         <!-- Mobile Brand Title -->
@@ -451,7 +451,7 @@ onUnmounted(() => {
               ? 'justify-center py-12'
               : activeNav === 'home'
                 ? 'pt-2 sm:pt-6 pb-20 sm:pb-12 sm:justify-center'
-                : 'pt-3 sm:pt-6 pb-24 sm:pb-12'
+                : 'pt-5 sm:pt-7 pb-24 sm:pb-12'
           "
         >
           <!-- Clean Wallpaper Mode: Only Clock -->

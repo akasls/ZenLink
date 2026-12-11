@@ -51,6 +51,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return Buffer.from(svg, 'utf-8');
   }
 
+  function isGeneratedFallbackSvg(buf: Buffer, contentType: string): boolean {
+    if (!contentType.includes('svg') || buf.length > 1024) return false;
+    const head = buf.subarray(0, 120).toString('utf-8');
+    return head.startsWith(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="'
+    );
+  }
+
   function getFaviconKey(url?: string, domain?: string, icon?: string): string {
     const str = (domain || url || icon || 'default').toLowerCase().trim();
     return crypto.createHash('md5').update(str).digest('hex');
@@ -293,7 +301,6 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         fallbackUrls.push(`https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://${domain}&size=128`);
         fallbackUrls.push(`https://api.iowen.cn/favicon/${domain}.png`);
         fallbackUrls.push(`https://favicon.pub/v1/${domain}`);
-        fallbackUrls.push(`https://icon.horse/icon/${domain}`);
         fallbackUrls.push(`https://icons.duckduckgo.com/ip3/${domain}.ico`);
       }
 
@@ -395,6 +402,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   // 静态直读本地公开图标缓存文件（严格校验仅属于当前有效公开书签，已删除或私有书签立即 404）
   fastify.get('/api/favicon/:filename', async (request, reply) => {
     const { filename } = request.params as { filename: string };
+    const strict = (request.query as { strict?: string }).strict === '1';
     const safeName = basename(filename);
     if (WINDOWS_RESERVED.test(safeName) || safeName.includes('..') || !safeName.trim()) {
       return reply.status(404).send({ error: 'Favicon not found' });
@@ -418,6 +426,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       : 'public, max-age=86400, must-revalidate';
 
     if (memHit && memHit.filename === safeName) {
+      if (strict && isGeneratedFallbackSvg(memHit.buffer, memHit.contentType)) {
+        return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
+      }
       reply.header('ETag', memHit.etag).header('Cache-Control', cacheCtrl);
       if (request.headers['if-none-match'] === memHit.etag) {
         return reply.status(304).send();
@@ -436,6 +447,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       const etag = computeFaviconEtag(buffer);
       setMemFavicon(memKey, { buffer, contentType, filename: safeName });
 
+      if (strict && isGeneratedFallbackSvg(buffer, contentType)) {
+        return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
+      }
       reply.header('ETag', etag).header('Cache-Control', cacheCtrl);
       if (request.headers['if-none-match'] === etag) {
         return reply.status(304).send();
@@ -451,7 +465,13 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // 主 Favicon 获取接口：严格隔离公开/私有书签域，匿名仅放行精确匹配的公开书签主机名并禁止注入任意外部 icon URL
   fastify.get('/api/favicon', async (request, reply) => {
-    const { url, icon, title } = request.query as { url?: string; icon?: string; title?: string };
+    const { url, icon, title, strict: strictParam } = request.query as {
+      url?: string;
+      icon?: string;
+      title?: string;
+      strict?: string;
+    };
+    const strict = strictParam === '1';
     const targetUrl = url || '';
     const rawCustomIcon = (icon || '').trim();
     const siteTitle = title || '';
@@ -472,6 +492,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     // 1. 匿名请求严格校验：仅允许精确匹配的公开书签主机名；禁止探测私有书签或触发任意公网抓取
     if (!authedUser && !isPublicHost) {
+      if (strict) {
+        return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
+      }
       const char = siteTitle || domain || targetUrl || 'Z';
       const svgBuffer = getAvatarSvg(char, domain || siteTitle || targetUrl);
       return reply
@@ -494,6 +517,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     // 3. 优先从对应隔离域内存/磁盘缓存读取（O(1) 命中 + ETag 304 协商，0 外部请求，不计入频控）
     const diskCached = await getDiskFavicon(key, isPrivateScope);
     if (diskCached) {
+      if (strict && isGeneratedFallbackSvg(diskCached.buffer, diskCached.contentType)) {
+        return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
+      }
       reply
         .header('ETag', diskCached.etag)
         .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate');
@@ -527,6 +553,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     // 5. 拉取并落盘到对应隔离域
     const result = await fetchAndPersistFavicon(targetUrl, effectiveCustomIcon, siteTitle, key, domain, isPrivateScope);
+    if (strict && isGeneratedFallbackSvg(result.buffer, result.contentType)) {
+      return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
+    }
     return reply
       .header('Content-Type', result.contentType)
       .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate')

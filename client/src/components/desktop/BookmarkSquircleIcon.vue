@@ -24,20 +24,30 @@ watch(
 
 const parsedMonogram = computed(() => parseMonogramFavicon(props.bookmark.favicon));
 
+function appendStrictParam(apiPath: string): string {
+  if (apiPath.includes('strict=')) return apiPath;
+  return apiPath.includes('?') ? `${apiPath}&strict=1` : `${apiPath}?strict=1`;
+}
+
 const faviconSrc = computed(() => {
   if (parsedMonogram.value) return '';
   const fav = (props.bookmark.favicon || '').trim();
-  if (
-    fav &&
-    (fav.startsWith('/api/') ||
-      /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(fav))
-  ) {
-    return fav;
+  if (fav) {
+    if (fav.startsWith('/api/favicon')) {
+      return appendStrictParam(fav);
+    }
+    if (
+      fav.startsWith('/api/') ||
+      /^data:image\/(png|jpeg|jpg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,/i.test(fav)
+    ) {
+      return fav;
+    }
   }
   const params = new URLSearchParams();
   if (props.bookmark.url) params.set('url', props.bookmark.url);
   if (fav && /^https?:\/\//i.test(fav)) params.set('icon', fav);
   if (props.bookmark.title) params.set('title', props.bookmark.title);
+  params.set('strict', '1');
   return `/api/favicon?${params.toString()}`;
 });
 
@@ -58,9 +68,51 @@ const monogram = computed(
   () => parsedMonogram.value?.text || getMonogram(props.bookmark.title, props.bookmark.url)
 );
 
+// Detect cached monochrome light-gray letter placeholder PNGs (e.g. old icon.horse fallbacks)
+let probeCanvas: HTMLCanvasElement | null = null;
+function isGrayPlaceholderIcon(img: HTMLImageElement): boolean {
+  try {
+    if (!probeCanvas) {
+      probeCanvas = document.createElement('canvas');
+      probeCanvas.width = 8;
+      probeCanvas.height = 8;
+    }
+    const ctx = probeCanvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx) return false;
+    ctx.clearRect(0, 0, 8, 8);
+    ctx.drawImage(img, 0, 0, 8, 8);
+    const data = ctx.getImageData(0, 0, 8, 8).data;
+    // Check 4 inner-corner pixels are opaque light-gray (210..246)
+    const corners = [
+      (1 * 8 + 1) * 4,
+      (1 * 8 + 6) * 4,
+      (6 * 8 + 1) * 4,
+      (6 * 8 + 6) * 4,
+    ];
+    for (const idx of corners) {
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+      const a = data[idx + 3];
+      if (a < 230) return false;
+      if (r < 210 || r > 246 || Math.abs(r - g) > 8 || Math.abs(g - b) > 8) return false;
+    }
+    // Check entire 8x8 sample is strictly grayscale (zero color saturation)
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] < 40) continue;
+      if (Math.abs(data[i] - data[i + 1]) > 10 || Math.abs(data[i + 1] - data[i + 2]) > 10) {
+        return false;
+      }
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement | null;
-  if (!img || img.naturalWidth < 16 || img.naturalHeight < 16) {
+  if (!img || img.naturalWidth < 16 || img.naturalHeight < 16 || isGrayPlaceholderIcon(img)) {
     imgFailed.value = true;
   }
 }
