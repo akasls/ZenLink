@@ -5,11 +5,6 @@ import {
   Sparkles,
   Palette,
   SlidersHorizontal,
-  Clock3,
-  LayoutGrid,
-  Grid3x3,
-  List,
-  Square,
   Upload,
   Check,
   RotateCcw,
@@ -25,40 +20,70 @@ import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
-import { usePluginStore } from '@/stores/plugins';
 import {
   useWallpaperStore,
   WALLPAPER_PRESETS,
-  type HomeBookmarkStyle,
   type RotationMode,
   type RotationSource,
-  type ClockStyle,
-  type ClockSize,
-  type SearchStyle,
-  type SearchWidth,
 } from '@/stores/wallpaper';
 
 const authStore = useAuthStore();
 const wallpaperStore = useWallpaperStore();
-const pluginStore = usePluginStore();
 
-const activeTab = ref<'bing' | 'presets' | 'custom' | 'effects' | 'widgets'>('bing');
+const activeTab = ref<'presets' | 'thirdparty' | 'custom' | 'effects'>('presets');
 const presetMoodFilter = ref<'all' | 'light' | 'dark'>('all');
 const urlInput = ref(wallpaperStore.config.customUrl || '');
 const uploading = ref(false);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
+// Curated public HD landscape gallery (Lorem Picsum public CDN — zero API key, 100% free)
+const PICSUM_POOLS: ReadonlyArray<ReadonlyArray<{ id: number; title: string }>> = [
+  [
+    { id: 10, title: '松林河谷' },
+    { id: 11, title: '山间碧湖' },
+    { id: 13, title: '海岸礁石' },
+    { id: 15, title: '林间瀑布' },
+    { id: 16, title: '远洋迷雾' },
+    { id: 28, title: '秋林山径' },
+  ],
+  [
+    { id: 29, title: '雪峰云海' },
+    { id: 37, title: '晨光海岸' },
+    { id: 49, title: '地中海白城' },
+    { id: 54, title: '高山草甸' },
+    { id: 58, title: '灯塔黄昏' },
+    { id: 76, title: '湖畔暮色' },
+  ],
+  [
+    { id: 83, title: '枫叶山谷' },
+    { id: 103, title: '林荫小道' },
+    { id: 110, title: '草原日落' },
+    { id: 116, title: '田野金光' },
+    { id: 120, title: '夜空星轨' },
+    { id: 128, title: '静谧湖光' },
+  ],
+];
+const picsumBatchIdx = ref(0);
+const currentPicsumList = computed(() =>
+  PICSUM_POOLS[picsumBatchIdx.value % PICSUM_POOLS.length].map((item) => ({
+    ...item,
+    thumb: `https://picsum.photos/id/${item.id}/640/360`,
+    full: `https://picsum.photos/id/${item.id}/1920/1080`,
+  }))
+);
+
+function nextPicsumBatch() {
+  picsumBatchIdx.value = (picsumBatchIdx.value + 1) % PICSUM_POOLS.length;
+}
+
+function selectPublicWallpaper(fullUrl: string, title: string) {
+  wallpaperStore.updateConfig({ mode: 'custom_url', customUrl: fullUrl });
+  toast.success(`已应用公开壁纸「${title}」`);
+}
+
 const filteredPresets = computed(() => {
   if (presetMoodFilter.value === 'all') return WALLPAPER_PRESETS;
   return WALLPAPER_PRESETS.filter((p) => p.mood === presetMoodFilter.value);
-});
-
-const activeModeBadge = computed(() => {
-  const m = wallpaperStore.config.mode;
-  if (m === 'bing') return 'Bing 每日';
-  if (m === 'preset') return '质感库';
-  if (m === 'solid') return '纯色画布';
-  return '自定义壁纸';
 });
 
 watch(
@@ -73,11 +98,10 @@ onMounted(() => {
 });
 
 const NAV_ITEMS = [
-  { id: 'bing', label: 'Bing 每日壁纸', icon: ImageIcon },
-  { id: 'presets', label: '精选质感库', icon: Sparkles },
-  { id: 'custom', label: '纯色与上传', icon: Palette },
-  { id: 'effects', label: '轮换与自适应', icon: SlidersHorizontal },
-  { id: 'widgets', label: '时钟与导航样式', icon: Clock3 },
+  { id: 'presets', label: '默认壁纸', icon: Sparkles },
+  { id: 'thirdparty', label: '第三方壁纸', icon: ImageIcon },
+  { id: 'custom', label: '上传与纯色', icon: Palette },
+  { id: 'effects', label: '轮换与效果', icon: SlidersHorizontal },
 ] as const;
 
 const SOLID_SWATCHES = [
@@ -89,13 +113,6 @@ const SOLID_SWATCHES = [
   '#f4f1ea',
   '#e7ecef',
   '#f0f4f8',
-];
-
-const BOOKMARK_STYLES: Array<{ id: HomeBookmarkStyle; label: string; icon: any }> = [
-  { id: 'icons', label: '图标瓷砖', icon: LayoutGrid },
-  { id: 'cards', label: '毛玻璃卡', icon: Square },
-  { id: 'compact', label: '紧凑网格', icon: Grid3x3 },
-  { id: 'list', label: '极简列表', icon: List },
 ];
 
 const ROTATION_MODES: Array<{ id: RotationMode; label: string }> = [
@@ -115,50 +132,8 @@ const ROTATION_INTERVALS = [
 const ROTATION_SOURCES: Array<{ id: RotationSource; label: string }> = [
   { id: 'all', label: '全部壁纸库' },
   { id: 'bing', label: '仅 Bing 每日' },
-  { id: 'presets', label: '仅质感预设' },
+  { id: 'presets', label: '仅默认壁纸' },
 ];
-
-const CLOCK_STYLES: Array<{ id: ClockStyle; label: string; desc: string }> = [
-  { id: 'classic', label: '极简细体', desc: '轻盈瑞士风' },
-  { id: 'editorial', label: '现代粗体', desc: '紧凑视觉重心' },
-  { id: 'mono', label: '极客等宽', desc: '机械数字感' },
-  { id: 'split', label: '横向分栏', desc: '时间日期并排' },
-];
-
-const CLOCK_SIZES: Array<{ id: ClockSize; label: string }> = [
-  { id: 'sm', label: '小' },
-  { id: 'md', label: '中' },
-  { id: 'lg', label: '大' },
-];
-
-const SEARCH_STYLES: Array<{ id: SearchStyle; label: string }> = [
-  { id: 'pill', label: '胶囊流线' },
-  { id: 'rounded', label: '现代圆角' },
-  { id: 'minimal', label: '极简线条' },
-];
-
-const SEARCH_WIDTHS: Array<{ id: SearchWidth; label: string }> = [
-  { id: 'compact', label: '紧凑' },
-  { id: 'normal', label: '标准' },
-  { id: 'wide', label: '宽屏' },
-];
-
-const clockWidget = computed(() => pluginStore.widgets.find((w) => w.pluginId === 'desktop-clock'));
-const searchWidget = computed(() => pluginStore.widgets.find((w) => w.pluginId === 'desktop-search'));
-
-function updateClockStyle(patch: Record<string, any>) {
-  wallpaperStore.updateConfig(patch);
-  if (clockWidget.value) {
-    pluginStore.updateWidgetConfig(clockWidget.value.id, patch);
-  }
-}
-
-function updateSearchStyle(patch: Record<string, any>) {
-  wallpaperStore.updateConfig(patch);
-  if (searchWidget.value) {
-    pluginStore.updateWidgetConfig(searchWidget.value.id, patch);
-  }
-}
 
 function selectPreset(id: string) {
   wallpaperStore.updateConfig({ mode: 'preset', presetId: id });
@@ -291,52 +266,28 @@ onUnmounted(() => {
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <!-- Live Adaptive Palette Status Pill + Mobile Quick Actions -->
-      <div class="p-2.5 md:p-3.5 md:pb-2 flex md:block items-center justify-between gap-2 shrink-0">
-        <div
-          class="rounded-xl border px-2.5 py-1.5 md:p-2.5 flex items-center gap-2 md:gap-2.5 min-w-0 flex-1"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      <!-- Navigation Strip -->
+      <div class="flex md:hidden items-center justify-end gap-1.5 px-2.5 pt-2 shrink-0">
+        <button
+          type="button"
+          class="size-8 rounded-xl bg-primary text-primary-foreground inline-flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer"
+          title="随机换一张"
+          @click="handleRotateNow"
         >
-          <span
-            class="size-6 md:size-7 rounded-lg shrink-0 border border-white/25 shadow-sm"
-            :style="{ backgroundColor: wallpaperStore.activePalette.accentHex }"
-          />
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <span class="text-[11px] font-semibold text-foreground truncate">
-                {{ wallpaperStore.isLightWallpaper ? '浅色自适应' : '深色自适应' }}
-              </span>
-              <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-primary/12 text-primary font-medium shrink-0">
-                {{ activeModeBadge }}
-              </span>
-            </div>
-            <div class="text-[10px] text-muted-foreground font-mono tabular-nums truncate">
-              色相 {{ wallpaperStore.activePalette.hue }}° · {{ wallpaperStore.activePalette.accentHex }}
-            </div>
-          </div>
-        </div>
-        <div class="flex md:hidden items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            class="size-8 rounded-xl bg-primary text-primary-foreground inline-flex items-center justify-center hover:opacity-90 transition-opacity cursor-pointer"
-            title="随机换一张"
-            @click="handleRotateNow"
-          >
-            <Shuffle class="size-3.5" />
-          </button>
-          <button
-            type="button"
-            class="size-8 rounded-xl border text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center justify-center transition-colors cursor-pointer"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
-            title="恢复默认"
-            @click="resetAll"
-          >
-            <RotateCcw class="size-3.5" />
-          </button>
-        </div>
+          <Shuffle class="size-3.5" />
+        </button>
+        <button
+          type="button"
+          class="size-8 rounded-xl border text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center justify-center transition-colors cursor-pointer"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+          title="恢复默认"
+          @click="resetAll"
+        >
+          <RotateCcw class="size-3.5" />
+        </button>
       </div>
 
-      <nav class="flex md:flex-col items-center md:items-stretch gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto px-2.5 md:px-2 pb-2.5 md:py-1 scrollbar-none md:flex-1">
+      <nav class="flex md:flex-col items-center md:items-stretch gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto px-2.5 md:px-2 py-2 md:py-3 scrollbar-none md:flex-1">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.id"
@@ -380,12 +331,12 @@ onUnmounted(() => {
 
     <!-- Right Gallery & Controls Workspace -->
     <section class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6 space-y-5">
-      <!-- TAB 1: Bing 每日壁纸 -->
-      <template v-if="activeTab === 'bing'">
+      <!-- TAB 2: 第三方壁纸库（Bing 每日 + Picsum 公开高清风景图库） -->
+      <template v-if="activeTab === 'thirdparty'">
         <div class="flex items-center justify-between gap-2">
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">Bing 每日高清壁纸</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">切换壁纸后，全站主题色与组件玻璃会自动重新取色适配</p>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">来自必应官方每日精选，切换后自动适配界面色彩</p>
           </div>
           <Button
             size="sm"
@@ -439,14 +390,65 @@ onUnmounted(() => {
             </span>
           </button>
         </div>
+        <!-- Picsum 公开高清图库 -->
+        <div class="pt-3 border-t space-y-3" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-semibold text-foreground m-0">Picsum 公开高清图库</h3>
+              <p class="text-xs text-muted-foreground m-0 mt-0.5">免登录直连公开摄影壁纸库，点击即可设为桌面背景</p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
+              @click="nextPicsumBatch"
+            >
+              <Shuffle class="size-3" />
+              <span>换一批</span>
+            </Button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            <button
+              v-for="item in currentPicsumList"
+              :key="item.id"
+              type="button"
+              class="group relative aspect-video rounded-2xl overflow-hidden border text-left transition-all cursor-pointer bg-muted/40"
+              :class="
+                wallpaperStore.config.mode === 'custom_url' && wallpaperStore.config.customUrl === item.full
+                  ? 'border-primary ring-2 ring-primary/35'
+                  : 'border-border/70 hover:border-foreground/40'
+              "
+              @click="selectPublicWallpaper(item.full, item.title)"
+            >
+              <img
+                :src="item.thumb"
+                :alt="item.title"
+                loading="lazy"
+                decoding="async"
+                class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              />
+              <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+              <div class="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between gap-2">
+                <div class="text-xs font-semibold text-white truncate">{{ item.title }}</div>
+                <span
+                  v-if="wallpaperStore.config.mode === 'custom_url' && wallpaperStore.config.customUrl === item.full"
+                  class="size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0 shadow"
+                >
+                  <Check class="size-3" />
+                </span>
+              </div>
+            </button>
+          </div>
+        </div>
       </template>
 
-      <!-- TAB 2: 精选质感壁纸库 -->
+      <!-- TAB 1: 默认壁纸 -->
       <template v-else-if="activeTab === 'presets'">
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div>
-            <h3 class="text-sm font-semibold text-foreground m-0">精选低饱和质感壁纸</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">包含浅色纸感与深色沉浸多套方案，组件自动匹配浅/深色系与强调色</p>
+            <h3 class="text-sm font-semibold text-foreground m-0">默认高清壁纸库</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">内置 6 张 16:9 高清自然风光与极简质感壁纸，零外链即点即用</p>
           </div>
           <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0">
             <button
@@ -611,8 +613,8 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- TAB 4: 轮换与画面自适应 -->
-      <template v-else-if="activeTab === 'effects'">
+      <!-- TAB 4: 轮换与效果 -->
+      <template v-else>
         <div
           class="rounded-2xl border p-4 space-y-4"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
@@ -747,133 +749,6 @@ onUnmounted(() => {
               @input="(e) => onSliderPreview('overlayOpacity', (e.target as HTMLInputElement).value)"
               @change="(e) => onSliderCommit('overlayOpacity', (e.target as HTMLInputElement).value)"
             />
-          </div>
-        </div>
-      </template>
-
-      <!-- TAB 5: 时钟、搜索与导航样式 -->
-      <template v-else>
-        <div
-          class="rounded-2xl border p-4 space-y-4"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <div class="text-xs font-semibold text-foreground">时钟插件样式</div>
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              v-for="cs in CLOCK_STYLES"
-              :key="cs.id"
-              type="button"
-              class="p-2.5 rounded-xl border text-left transition-colors cursor-pointer"
-              :class="
-                wallpaperStore.config.clockStyle === cs.id
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
-              "
-              @click="updateClockStyle({ clockStyle: cs.id })"
-            >
-              <div class="text-xs font-semibold">{{ cs.label }}</div>
-              <div class="text-[10px] opacity-75 mt-0.5">{{ cs.desc }}</div>
-            </button>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="sz in CLOCK_SIZES"
-              :key="sz.id"
-              type="button"
-              class="h-8 rounded-xl text-xs font-medium border transition-colors cursor-pointer"
-              :class="
-                wallpaperStore.config.clockSize === sz.id
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
-              "
-              @click="updateClockStyle({ clockSize: sz.id })"
-            >
-              字号 · {{ sz.label }}
-            </button>
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-muted-foreground">时钟无边框悬浮</span>
-              <Switch
-                :checked="clockWidget ? clockWidget.config?.borderless !== false : true"
-                @update:checked="(v: boolean) => clockWidget && pluginStore.updateWidgetConfig(clockWidget.id, { borderless: v })"
-              />
-            </div>
-            <div class="flex items-center justify-between text-xs">
-              <span class="text-muted-foreground">显示秒数</span>
-              <Switch
-                :checked="wallpaperStore.config.clockShowSeconds"
-                @update:checked="(v: boolean) => updateClockStyle({ clockShowSeconds: v })"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div
-          class="rounded-2xl border p-4 space-y-4"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <div class="text-xs font-semibold text-foreground">搜索插件与第 2 页书签样式</div>
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="ss in SEARCH_STYLES"
-              :key="ss.id"
-              type="button"
-              class="h-8 rounded-xl text-xs font-medium border transition-colors cursor-pointer"
-              :class="
-                wallpaperStore.config.searchStyle === ss.id
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
-              "
-              @click="updateSearchStyle({ searchStyle: ss.id })"
-            >
-              {{ ss.label }}
-            </button>
-          </div>
-
-          <div class="grid grid-cols-3 gap-2">
-            <button
-              v-for="sw in SEARCH_WIDTHS"
-              :key="sw.id"
-              type="button"
-              class="h-8 rounded-xl text-xs font-medium border transition-colors cursor-pointer"
-              :class="
-                wallpaperStore.config.searchWidth === sw.id
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
-              "
-              @click="updateSearchStyle({ searchWidth: sw.id })"
-            >
-              宽度 · {{ sw.label }}
-            </button>
-          </div>
-
-          <div class="flex items-center justify-between text-xs">
-            <span class="text-muted-foreground">搜索框无边框悬浮</span>
-            <Switch
-              :checked="Boolean(searchWidget?.config?.borderless)"
-              @update:checked="(v: boolean) => searchWidget && pluginStore.updateWidgetConfig(searchWidget.id, { borderless: v })"
-            />
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-            <button
-              v-for="item in BOOKMARK_STYLES"
-              :key="item.id"
-              type="button"
-              class="flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl border text-xs font-medium transition-colors cursor-pointer"
-              :class="
-                wallpaperStore.config.homeBookmarkStyle === item.id
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
-              "
-              @click="wallpaperStore.updateConfig({ homeBookmarkStyle: item.id })"
-            >
-              <component :is="item.icon" class="size-3.5 shrink-0" />
-              <span>{{ item.label }}</span>
-            </button>
           </div>
         </div>
       </template>

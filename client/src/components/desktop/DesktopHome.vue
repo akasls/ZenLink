@@ -10,7 +10,7 @@ import {
   Settings,
   LogIn,
   BookmarkPlus,
-  Shuffle,
+  Plus,
   SlidersHorizontal,
   Check,
   Sparkles,
@@ -363,13 +363,6 @@ function runDesktopAction(fn: () => void) {
   fn();
 }
 
-function createPluginFolder() {
-  pluginStore.addWidget('plugin-folder', '1x1', {
-    title: '文件夹',
-    items: [],
-  });
-}
-
 function createBookmarkFolder() {
   bookmarksViewRef.value?.createEmptyFolder();
 }
@@ -629,28 +622,46 @@ onUnmounted(() => {
 
           <!-- ==================== VIEW B: 全宽纯净 iOS 图标书签页 ==================== -->
           <div v-else class="w-full flex flex-col space-y-5 sm:space-y-6">
-            <!-- Subcategory Frosted Pills -->
-            <div
-              v-if="currentSubCategories.length > 0"
-              class="flex items-center gap-1.5 overflow-x-auto touch-pan-x scrollbar-none py-0.5"
-            >
-              <button
-                v-for="sub in currentSubCategories"
-                :key="sub.id"
-                type="button"
-                class="h-7 px-3.5 rounded-full text-xs font-medium transition-all duration-150 cursor-pointer shrink-0 border backdrop-blur-md"
-                :class="
-                  activeSubId === sub.id
-                    ? isLight
-                      ? 'bg-zinc-900 text-white border-zinc-900 font-semibold shadow-sm'
-                      : 'bg-white text-zinc-900 border-white font-semibold shadow-sm'
-                    : isLight
-                      ? 'bg-white/60 hover:bg-white/85 text-zinc-700 border-black/[0.08]'
-                      : 'bg-white/[0.12] hover:bg-white/[0.22] text-white/85 border-white/[0.16]'
-                "
-                @click="activeSubId = sub.id"
+            <!-- Subcategory Frosted Pills + Right-Aligned Add Bookmark Icon on Same Row -->
+            <div class="flex items-center justify-between gap-2">
+              <div
+                v-if="currentSubCategories.length > 0"
+                class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto touch-pan-x scrollbar-none py-0.5"
               >
-                {{ sub.name }}
+                <button
+                  v-for="sub in currentSubCategories"
+                  :key="sub.id"
+                  type="button"
+                  class="h-7 px-3.5 rounded-full text-xs font-medium transition-all duration-150 cursor-pointer shrink-0 border backdrop-blur-md"
+                  :class="
+                    activeSubId === sub.id
+                      ? isLight
+                        ? 'bg-zinc-900 text-white border-zinc-900 font-semibold shadow-sm'
+                        : 'bg-white text-zinc-900 border-white font-semibold shadow-sm'
+                      : isLight
+                        ? 'bg-white/60 hover:bg-white/85 text-zinc-700 border-black/[0.08]'
+                        : 'bg-white/[0.12] hover:bg-white/[0.22] text-white/85 border-white/[0.16]'
+                  "
+                  @click="activeSubId = sub.id"
+                >
+                  {{ sub.name }}
+                </button>
+              </div>
+              <div v-else class="flex-1" />
+
+              <button
+                type="button"
+                class="size-7 rounded-full backdrop-blur-md border flex items-center justify-center shrink-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+                :class="
+                  isLight
+                    ? 'bg-white/65 hover:bg-white/90 text-zinc-800 border-black/[0.08]'
+                    : 'bg-white/[0.14] hover:bg-white/[0.25] text-white border-white/[0.18]'
+                "
+                title="添加书签"
+                aria-label="添加书签"
+                @click="isLoggedIn ? emit('addBookmark') : emit('openLogin', 'admin')"
+              >
+                <Plus class="size-3.5" />
               </button>
             </div>
 
@@ -695,16 +706,7 @@ onUnmounted(() => {
               @click="runDesktopAction(() => pluginStore.toggleEditMode())"
             >
               <SlidersHorizontal class="size-3.5 text-muted-foreground" />
-              <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑桌面布局' }}</span>
-            </button>
-
-            <button
-              type="button"
-              class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-              @click="runDesktopAction(createPluginFolder)"
-            >
-              <FolderPlus class="size-3.5 text-muted-foreground" />
-              <span>新建插件文件夹</span>
+              <span>{{ pluginStore.editMode ? '退出编辑模式' : '编辑模式' }}</span>
             </button>
 
             <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
@@ -724,7 +726,7 @@ onUnmounted(() => {
               @click="runDesktopAction(() => emit('openWallpaperStudio'))"
             >
               <ImageIcon class="size-3.5 text-muted-foreground" />
-              <span>壁纸中心</span>
+              <span>主题样式</span>
             </button>
           </template>
 
@@ -739,15 +741,6 @@ onUnmounted(() => {
             </button>
           </template>
 
-          <button
-            type="button"
-            class="w-full flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-            @click="runDesktopAction(() => wallpaperStore.rotateWallpaper(true))"
-          >
-            <Shuffle class="size-3.5 text-muted-foreground" />
-            <span>随机换一张壁纸</span>
-          </button>
-
           <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
 
           <button
@@ -756,22 +749,7 @@ onUnmounted(() => {
             @click="runDesktopAction(() => (isLoggedIn ? emit('addBookmark') : emit('openLogin', 'admin')))"
           >
             <BookmarkPlus class="size-3.5 text-muted-foreground" />
-            <span>添加网址书签</span>
-          </button>
-
-          <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
-
-          <button
-            type="button"
-            class="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
-            @click="runDesktopAction(() => (isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')))"
-          >
-            <span class="flex items-center gap-2">
-              <Settings v-if="isLoggedIn" class="size-3.5 text-muted-foreground" />
-              <LogIn v-else class="size-3.5 text-muted-foreground" />
-              <span>{{ isLoggedIn ? '系统设置' : '管理员登录' }}</span>
-            </span>
-            <kbd v-if="isLoggedIn" class="text-[10px] font-mono text-muted-foreground/75">⌘,</kbd>
+            <span>添加书签</span>
           </button>
         </div>
       </Transition>

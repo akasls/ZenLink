@@ -384,6 +384,36 @@ function handleCtxMoveToFolder(folderId: string) {
   toast.success(`已移入「${folder.config?.title || '文件夹'}」`);
 }
 
+const renamingFolderId = ref<string | null>(null);
+const renameFolderDraft = ref('');
+const folderRenameInputRef = ref<HTMLInputElement | null>(null);
+
+function startInlineRenamePluginFolder(w: DesktopWidgetInstance) {
+  renamingFolderId.value = w.id;
+  renameFolderDraft.value = String(w.config?.title || '文件夹');
+  nextTick(() => {
+    folderRenameInputRef.value?.focus();
+    folderRenameInputRef.value?.select();
+  });
+}
+
+function commitInlineRenamePluginFolder(w: DesktopWidgetInstance) {
+  if (renamingFolderId.value !== w.id) return;
+  renamingFolderId.value = null;
+  const clean = renameFolderDraft.value.trim() || '文件夹';
+  pluginStore.updateWidgetConfig(w.id, { title: clean });
+}
+
+function handleModalFolderRename(val: string) {
+  if (!activeUtilityWidget.value) return;
+  const clean = val.trim() || '文件夹';
+  pluginStore.updateWidgetConfig(activeUtilityWidget.value.id, { title: clean });
+  activeUtilityWidget.value = {
+    ...activeUtilityWidget.value,
+    config: { ...activeUtilityWidget.value.config, title: clean },
+  };
+}
+
 function getFolderItemIds(w: DesktopWidgetInstance): string[] {
   return Array.isArray(w.config?.items)
     ? w.config.items.filter((x: any): x is string => typeof x === 'string')
@@ -473,12 +503,83 @@ function handleSaveConfig(payload: {
   toast.success('已保存插件配置');
 }
 
-// ===== Drag-and-Drop Reordering (Lazy-loaded only when entering editMode to save 46KB on initial load) =====
+// ===== Drag-and-Drop Reordering + Edit-Mode Drag-to-Merge into Folder =====
 const gridRef = ref<HTMLElement | null>(null);
+const mergeTargetWidgetId = ref<string | null>(null);
+let draggingWidgetId: string | null = null;
 let sortable: Sortable | null = null;
 let sortableInitSeq = 0;
 let isUnmounted = false;
 let dragEndTimer: ReturnType<typeof setTimeout> | null = null;
+
+function findMergeCandidateAt(clientX: number, clientY: number): string | null {
+  if (!draggingWidgetId || !gridRef.value) return null;
+  const srcWidget = pluginStore.activeWidgets.find((w) => w.id === draggingWidgetId);
+  if (!srcWidget || srcWidget.size !== '1x1' || NON_FOLDERABLE_PLUGINS.has(srcWidget.pluginId)) return null;
+  const nodes = gridRef.value.querySelectorAll<HTMLElement>('[data-widget-id][data-mergeable="true"]');
+  for (const node of nodes) {
+    const wid = node.dataset.widgetId;
+    if (!wid || wid === draggingWidgetId) continue;
+    const rect = node.getBoundingClientRect();
+    const padX = rect.width * 0.16;
+    const padY = rect.height * 0.16;
+    if (
+      clientX >= rect.left + padX &&
+      clientX <= rect.right - padX &&
+      clientY >= rect.top + padY &&
+      clientY <= rect.bottom - padY
+    ) {
+      return wid;
+    }
+  }
+  return null;
+}
+
+function onEditDragPointerMove(ev: PointerEvent) {
+  mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
+}
+
+function onEditDragOver(ev: DragEvent) {
+  mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
+}
+
+function mergeWidgetsIntoFolder(srcId: string, targetId: string) {
+  const list = [...pluginStore.activeWidgets];
+  const src = list.find((w) => w.id === srcId);
+  const target = list.find((w) => w.id === targetId);
+  if (!src || !target || NON_FOLDERABLE_PLUGINS.has(src.pluginId)) return false;
+
+  if (target.pluginId === 'plugin-folder') {
+    const existing = Array.isArray(target.config?.items) ? (target.config.items as string[]) : [];
+    const nextItems = existing.includes(src.pluginId) ? existing : [...existing, src.pluginId];
+    pluginStore.updateWidgetConfig(target.id, { items: nextItems });
+    pluginStore.removeWidget(src.id);
+    toast.success(`已移入「${target.config?.title || '文件夹'}」`);
+    return true;
+  }
+
+  if (NON_FOLDERABLE_PLUGINS.has(target.pluginId)) return false;
+  const idx = desktopPluginFolders.value.length + 1;
+  const folderId = `w-plugin-folder-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+  const items = Array.from(new Set([target.pluginId, src.pluginId]));
+  const nextList: DesktopWidgetInstance[] = [];
+  for (const w of list) {
+    if (w.id === src.id) continue;
+    if (w.id === target.id) {
+      nextList.push({
+        id: folderId,
+        pluginId: 'plugin-folder',
+        size: '1x1',
+        config: { title: `文件夹 ${idx}`, items },
+      });
+    } else {
+      nextList.push(w);
+    }
+  }
+  pluginStore.reorderWidgets(nextList);
+  toast.success(`已合并为「文件夹 ${idx}」`);
+  return true;
+}
 
 async function initSortable() {
   const seq = ++sortableInitSeq;
@@ -497,17 +598,33 @@ async function initSortable() {
     delay: 220,
     delayOnTouchOnly: true,
     touchStartThreshold: 6,
-    onStart: () => {
+    onStart: (evt) => {
       isDragging = true;
+      draggingWidgetId = (evt.item as HTMLElement)?.dataset?.widgetId || null;
+      mergeTargetWidgetId.value = null;
+      window.addEventListener('pointermove', onEditDragPointerMove, { passive: true });
+      window.addEventListener('dragover', onEditDragOver, { passive: true });
       clearLongPress();
       closeCtxMenu();
     },
     onEnd: (evt) => {
+      window.removeEventListener('pointermove', onEditDragPointerMove);
+      window.removeEventListener('dragover', onEditDragOver);
+      const srcId = draggingWidgetId;
+      const targetId = mergeTargetWidgetId.value;
+      draggingWidgetId = null;
+      mergeTargetWidgetId.value = null;
+
       if (dragEndTimer) clearTimeout(dragEndTimer);
       dragEndTimer = setTimeout(() => {
         dragEndTimer = null;
         isDragging = false;
       }, 150);
+
+      if (srcId && targetId && srcId !== targetId && mergeWidgetsIntoFolder(srcId, targetId)) {
+        return;
+      }
+
       if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return;
       const list = [...pluginStore.activeWidgets];
       const [moved] = list.splice(evt.oldIndex, 1);
@@ -622,10 +739,13 @@ onUnmounted(() => {
         <!-- 形态 A：多彩 iOS 风格纯图标模式 (1x1) -->
         <div
           v-else-if="w.size === '1x1'"
+          :data-widget-id="w.id"
+          :data-mergeable="w.pluginId === 'plugin-folder' || !NON_FOLDERABLE_PLUGINS.has(w.pluginId) ? 'true' : undefined"
           class="widget-card-item group relative col-span-1 row-span-1 flex flex-col items-center justify-center select-none transition-all rounded-2xl"
           :class="[
             resizingId === w.id ? 'opacity-45' : '',
-            pluginStore.editMode ? 'ring-2 ring-primary/50 cursor-grab active:cursor-grabbing bg-white/10' : '',
+            mergeTargetWidgetId === w.id ? 'scale-110 ring-2 ring-white bg-white/20 z-20' : '',
+            pluginStore.editMode && mergeTargetWidgetId !== w.id ? 'ring-2 ring-primary/50 cursor-grab active:cursor-grabbing bg-white/10' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"
@@ -705,7 +825,30 @@ onUnmounted(() => {
               <IosAppIcon :plugin-id="w.pluginId" size="lg" />
             </div>
 
+            <input
+              v-if="w.pluginId === 'plugin-folder' && renamingFolderId === w.id"
+              ref="folderRenameInputRef"
+              v-model="renameFolderDraft"
+              type="text"
+              maxlength="20"
+              data-no-drag
+              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium bg-black/60 text-white rounded px-1 py-0.5 outline-none border border-white/40"
+              @click.stop
+              @blur="commitInlineRenamePluginFolder(w)"
+              @keydown.enter.prevent="commitInlineRenamePluginFolder(w)"
+              @keydown.escape.prevent="renamingFolderId = null"
+            />
             <span
+              v-else-if="w.pluginId === 'plugin-folder'"
+              data-no-drag
+              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)] cursor-text hover:underline"
+              title="点击修改文件夹名称"
+              @click.stop="startInlineRenamePluginFolder(w)"
+            >
+              {{ w.config?.title || getPlugin(w.pluginId)?.name }}
+            </span>
+            <span
+              v-else
               class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
@@ -918,8 +1061,18 @@ onUnmounted(() => {
       <DialogContent class="zen-os-surface sm:max-w-sm rounded-2xl border shadow-2xl">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2 text-sm">
-            <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs" />
-            <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
+            <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs shrink-0" />
+            <input
+              v-if="activeUtilityWidget?.pluginId === 'plugin-folder'"
+              :value="activeUtilityWidget.config?.title || '文件夹'"
+              type="text"
+              maxlength="20"
+              placeholder="输入文件夹名称"
+              class="flex-1 min-w-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] focus:bg-foreground/[0.12] border border-transparent focus:border-primary/40 rounded-lg outline-none text-sm font-semibold text-foreground px-2 py-0.5 transition-colors mr-5"
+              @change="handleModalFolderRename(($event.target as HTMLInputElement).value)"
+              @keydown.enter="($event.target as HTMLInputElement).blur()"
+            />
+            <span v-else>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
           </DialogTitle>
           <DialogDescription class="text-xs flex items-center justify-between gap-2">
             <span>右键图标可随时切换尺寸</span>

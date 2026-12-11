@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted, watch } from 'vue';
-import type Sortable from 'sortablejs';
+import { ref, computed, onUnmounted, watch, nextTick } from 'vue';
 import {
   Copy,
   Pencil,
@@ -12,6 +11,7 @@ import {
   FolderOutput,
   X,
 } from 'lucide-vue-next';
+import { toast } from '@/components/ui/sonner';
 import BookmarkSquircleIcon from './BookmarkSquircleIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useLongPress } from '@/composables/useLongPress';
@@ -49,6 +49,7 @@ const emit = defineEmits<{
 
 const wallpaperStore = useWallpaperStore();
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
+const canUseFolders = computed(() => Boolean(props.scopeKey && props.scopeKey !== 'search'));
 
 // ===== Local Persistent iOS Bookmark Folders =====
 function loadAllFolders(): Record<string, BookmarkFolder[]> {
@@ -65,6 +66,9 @@ function loadAllFolders(): Record<string, BookmarkFolder[]> {
 const allFolders = ref<Record<string, BookmarkFolder[]>>(loadAllFolders());
 const activeFolderId = ref<string | null>(null);
 const pickingForFolder = ref(false);
+const renamingFolderId = ref<string | null>(null);
+const renameFolderDraft = ref('');
+const renameInputRef = ref<HTMLInputElement | null>(null);
 
 function persistFolders() {
   try {
@@ -73,7 +77,7 @@ function persistFolders() {
 }
 
 const currentFolders = computed<BookmarkFolder[]>(() => {
-  if (!props.scopeKey || props.scopeKey === 'search') return [];
+  if (!canUseFolders.value || !props.scopeKey) return [];
   return allFolders.value[props.scopeKey] || [];
 });
 
@@ -113,14 +117,14 @@ const activeFolder = computed(() =>
 );
 
 function updateScopeFolders(updater: (list: BookmarkFolder[]) => BookmarkFolder[]) {
-  if (!props.scopeKey || props.scopeKey === 'search') return;
+  if (!canUseFolders.value || !props.scopeKey) return;
   const next = updater([...(allFolders.value[props.scopeKey] || [])]);
   allFolders.value = { ...allFolders.value, [props.scopeKey]: next };
   persistFolders();
 }
 
 function createEmptyFolder() {
-  if (!props.scopeKey || props.scopeKey === 'search') return;
+  if (!canUseFolders.value) return;
   const id = `bmf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   const idx = currentFolders.value.length + 1;
   updateScopeFolders((list) => [...list, { id, name: `文件夹 ${idx}`, bookmarkIds: [] }]);
@@ -128,19 +132,25 @@ function createEmptyFolder() {
   pickingForFolder.value = true;
 }
 
-function createFolderWithBookmark(bm: Bookmark) {
-  if (!props.scopeKey || props.scopeKey === 'search') return;
+function createFolderWithBookmarks(ids: number[], openModal = true) {
+  if (!canUseFolders.value || ids.length === 0) return;
+  const uniqueIds = Array.from(new Set(ids));
+  const idSet = new Set(uniqueIds);
   const id = `bmf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
   const idx = currentFolders.value.length + 1;
   updateScopeFolders((list) => [
-    ...list.map((f) => ({ ...f, bookmarkIds: f.bookmarkIds.filter((bid) => bid !== bm.id) })),
-    { id, name: `文件夹 ${idx}`, bookmarkIds: [bm.id] },
+    ...list.map((f) => ({ ...f, bookmarkIds: f.bookmarkIds.filter((bid) => !idSet.has(bid)) })),
+    { id, name: `文件夹 ${idx}`, bookmarkIds: uniqueIds },
   ]);
-  activeFolderId.value = id;
-  pickingForFolder.value = false;
+  if (openModal) {
+    activeFolderId.value = id;
+    pickingForFolder.value = false;
+  }
+  toast.success(`已合并为「文件夹 ${idx}」`);
 }
 
 function moveBookmarkToFolder(bmId: number, folderId: string) {
+  const targetFolder = currentFolders.value.find((f) => f.id === folderId);
   updateScopeFolders((list) =>
     list.map((f) => {
       const cleaned = f.bookmarkIds.filter((id) => id !== bmId);
@@ -150,6 +160,9 @@ function moveBookmarkToFolder(bmId: number, folderId: string) {
       return { ...f, bookmarkIds: cleaned };
     })
   );
+  if (targetFolder) {
+    toast.success(`已移入「${targetFolder.name}」`);
+  }
 }
 
 function removeBookmarkFromFolder(bmId: number, folderId: string) {
@@ -161,6 +174,21 @@ function removeBookmarkFromFolder(bmId: number, folderId: string) {
 function renameFolder(folderId: string, name: string) {
   const clean = name.trim() || '文件夹';
   updateScopeFolders((list) => list.map((f) => (f.id === folderId ? { ...f, name: clean } : f)));
+}
+
+function startInlineRenameFolder(folder: BookmarkFolder) {
+  renamingFolderId.value = folder.id;
+  renameFolderDraft.value = folder.name;
+  nextTick(() => {
+    renameInputRef.value?.focus();
+    renameInputRef.value?.select();
+  });
+}
+
+function commitInlineRenameFolder(folderId: string) {
+  if (renamingFolderId.value !== folderId) return;
+  renamingFolderId.value = null;
+  renameFolder(folderId, renameFolderDraft.value);
 }
 
 function dissolveFolder(folderId: string) {
@@ -176,10 +204,94 @@ watch(
   () => {
     activeFolderId.value = null;
     pickingForFolder.value = false;
+    renamingFolderId.value = null;
   }
 );
 
 defineExpose({ createEmptyFolder });
+
+// ===== Drag-to-Merge into Folder & Drag-to-Reorder =====
+const draggingBmId = ref<number | null>(null);
+const dragOverBmId = ref<number | null>(null);
+const dragOverFolderId = ref<string | null>(null);
+let isDragging = false;
+let suppressNextBmClick = false;
+
+function onBmDragStart(e: DragEvent, bm: Bookmark) {
+  isDragging = true;
+  draggingBmId.value = bm.id;
+  closeMenu();
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', String(bm.id));
+  }
+}
+
+function onBmDragOver(e: DragEvent, targetBm: Bookmark) {
+  if (draggingBmId.value === null || draggingBmId.value === targetBm.id) return;
+  if (!canUseFolders.value && !props.isLoggedIn) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOverFolderId.value = null;
+  dragOverBmId.value = targetBm.id;
+}
+
+function onBmDragLeave(targetBm: Bookmark) {
+  if (dragOverBmId.value === targetBm.id) {
+    dragOverBmId.value = null;
+  }
+}
+
+function onBmDrop(e: DragEvent, targetBm: Bookmark) {
+  e.preventDefault();
+  const srcId = draggingBmId.value;
+  clearDragState();
+  if (srcId === null || srcId === targetBm.id) return;
+  if (canUseFolders.value) {
+    createFolderWithBookmarks([targetBm.id, srcId], false);
+  } else if (props.isLoggedIn) {
+    const outer = [...visibleOuterBookmarks.value];
+    const oldIdx = outer.findIndex((b) => b.id === srcId);
+    const newIdx = outer.findIndex((b) => b.id === targetBm.id);
+    if (oldIdx >= 0 && newIdx >= 0 && oldIdx !== newIdx) {
+      const [moved] = outer.splice(oldIdx, 1);
+      outer.splice(newIdx, 0, moved);
+      const foldered = props.bookmarks.filter((b) => folderedBookmarkIds.value.has(b.id));
+      emit('reorder', [...foldered, ...outer]);
+    }
+  }
+}
+
+function onFolderDragOver(e: DragEvent, folder: BookmarkFolder) {
+  if (draggingBmId.value === null || !canUseFolders.value) return;
+  e.preventDefault();
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+  dragOverBmId.value = null;
+  dragOverFolderId.value = folder.id;
+}
+
+function onFolderDragLeave(folder: BookmarkFolder) {
+  if (dragOverFolderId.value === folder.id) {
+    dragOverFolderId.value = null;
+  }
+}
+
+function onFolderDrop(e: DragEvent, folder: BookmarkFolder) {
+  e.preventDefault();
+  const srcId = draggingBmId.value;
+  clearDragState();
+  if (srcId === null || !canUseFolders.value) return;
+  moveBookmarkToFolder(srcId, folder.id);
+}
+
+function clearDragState() {
+  draggingBmId.value = null;
+  dragOverBmId.value = null;
+  dragOverFolderId.value = null;
+  setTimeout(() => {
+    isDragging = false;
+  }, 120);
+}
 
 function isSafeProtocol(url: string): boolean {
   return /^https?:\/\//i.test((url || '').trim());
@@ -192,13 +304,6 @@ function formatHost(url: string): string {
     return url;
   }
 }
-
-// Drag-and-drop sorting
-const gridRef = ref<HTMLElement | null>(null);
-let sortable: Sortable | null = null;
-let isDragging = false;
-let sortSeq = 0;
-let suppressNextBmClick = false;
 
 function openUrl(bm: Bookmark, newTab = true) {
   if (isDragging || suppressNextBmClick || !isSafeProtocol(bm.url)) {
@@ -251,7 +356,7 @@ function handleAction(action: 'current' | 'copy' | 'edit' | 'delete' | 'new-fold
   else if (action === 'copy') emit('copy', target);
   else if (action === 'edit') emit('edit', target);
   else if (action === 'delete') emit('delete', target);
-  else if (action === 'new-folder') createFolderWithBookmark(target);
+  else if (action === 'new-folder') createFolderWithBookmarks([target.id], true);
   else if (action === 'remove-from-folder' && activeFolderId.value) {
     removeBookmarkFromFolder(target.id, activeFolderId.value);
   }
@@ -264,55 +369,7 @@ function handleMoveToExistingFolder(folderId: string) {
   moveBookmarkToFolder(target.id, folderId);
 }
 
-async function ensureSortable() {
-  if (sortable || !gridRef.value || !props.isLoggedIn) return;
-  const seq = ++sortSeq;
-  const { default: SortableLib } = await import('sortablejs');
-  if (seq !== sortSeq || sortable || !gridRef.value || !props.isLoggedIn) return;
-  sortable = SortableLib.create(gridRef.value, {
-    animation: 180,
-    draggable: '.bm-draggable-item',
-    ghostClass: 'opacity-40',
-    delay: 120,
-    delayOnTouchOnly: true,
-    onStart: () => {
-      isDragging = true;
-      closeMenu();
-    },
-    onEnd: (evt) => {
-      setTimeout(() => {
-        isDragging = false;
-      }, 150);
-      if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return;
-      const offset = currentFolders.value.length;
-      const oldIdx = evt.oldIndex - offset;
-      const newIdx = evt.newIndex - offset;
-      if (oldIdx < 0 || newIdx < 0) return;
-      const outer = [...visibleOuterBookmarks.value];
-      const [moved] = outer.splice(oldIdx, 1);
-      if (!moved) return;
-      outer.splice(newIdx, 0, moved);
-      const foldered = props.bookmarks.filter((b) => folderedBookmarkIds.value.has(b.id));
-      emit('reorder', [...foldered, ...outer]);
-    },
-  });
-}
-
-function destroySortable() {
-  sortSeq++;
-  sortable?.destroy();
-  sortable = null;
-}
-
-watch(
-  () => props.isLoggedIn,
-  () => {
-    destroySortable();
-  }
-);
-
 onUnmounted(() => {
-  destroySortable();
   clearBmLongPress();
   closeMenu();
 });
@@ -327,30 +384,31 @@ onUnmounted(() => {
     <p class="text-xs m-0" :class="isLight ? 'text-zinc-700' : 'text-white/70'">当前分组暂无书签</p>
   </div>
 
-  <!-- Full-Width Unified iOS Squircle Icon Grid (Folders + Bookmarks) -->
+  <!-- Full-Width Flush-Left Aligned iOS Squircle Icon Grid (Folders + Drag-to-Merge Bookmarks) -->
   <div
     v-else
-    ref="gridRef"
-    class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-11 2xl:grid-cols-12 gap-x-2.5 gap-y-4 sm:gap-x-4 sm:gap-y-6"
-    @pointerenter="ensureSortable"
-    @touchstart.passive="ensureSortable"
+    class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-11 2xl:grid-cols-12 justify-items-start gap-x-2.5 gap-y-4 sm:gap-x-5 sm:gap-y-6"
   >
     <!-- iOS 2x2 Mini-Icon Bookmark Folders -->
-    <button
+    <div
       v-for="folder in currentFolders"
       :key="folder.id"
-      type="button"
-      class="group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-2xl"
-      :title="`${folder.name} (${getFolderBookmarks(folder).length})`"
-      @click="activeFolderId = folder.id; pickingForFolder = false"
+      class="w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 sm:gap-2 select-none rounded-2xl transition-all"
+      :class="dragOverFolderId === folder.id ? 'scale-110 ring-2 ring-white bg-white/15 p-0.5' : ''"
+      @dragover="onFolderDragOver($event, folder)"
+      @dragleave="onFolderDragLeave(folder)"
+      @drop="onFolderDrop($event, folder)"
     >
-      <div
-        class="size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+      <button
+        type="button"
+        class="size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)] cursor-pointer outline-none"
         :class="
           isLight
             ? 'bg-white/45 border-black/[0.08]'
             : 'bg-white/[0.2] border-white/[0.25]'
         "
+        :title="`${folder.name} (${getFolderBookmarks(folder).length}) · 拖入书签即可收纳`"
+        @click="activeFolderId = folder.id; pickingForFolder = false"
       >
         <div
           v-for="mini in getFolderBookmarks(folder).slice(0, 4)"
@@ -365,25 +423,50 @@ onUnmounted(() => {
         >
           <FolderOpen class="size-5 text-white" />
         </div>
-      </div>
+      </button>
 
+      <input
+        v-if="renamingFolderId === folder.id"
+        ref="renameInputRef"
+        v-model="renameFolderDraft"
+        type="text"
+        maxlength="20"
+        class="w-full text-center text-[11px] sm:text-xs font-medium bg-black/55 text-white rounded px-1 py-0.5 outline-none border border-white/40"
+        @click.stop
+        @blur="commitInlineRenameFolder(folder.id)"
+        @keydown.enter.prevent="commitInlineRenameFolder(folder.id)"
+        @keydown.escape.prevent="renamingFolderId = null"
+      />
       <span
-        class="w-full max-w-[4.5rem] sm:max-w-[5.25rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
+        v-else
+        class="w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)] cursor-text hover:underline"
+        title="点击修改文件夹名称"
+        @click.stop="startInlineRenameFolder(folder)"
       >
         {{ folder.name }}
       </span>
-    </button>
+    </div>
 
-    <!-- Ungrouped Bookmarks -->
+    <!-- Ungrouped Bookmarks (Drag one onto another to merge into an iOS folder!) -->
     <button
       v-for="bm in visibleOuterBookmarks"
       :key="bm.id"
       type="button"
-      class="bm-draggable-item group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-2xl [contain:layout_style]"
+      :draggable="canUseFolders || isLoggedIn"
+      class="bm-draggable-item w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none focus-visible:ring-2 focus-visible:ring-white/60 rounded-2xl transition-all [contain:layout_style]"
+      :class="[
+        draggingBmId === bm.id ? 'opacity-45 scale-95' : '',
+        dragOverBmId === bm.id ? 'scale-110 ring-2 ring-white bg-white/15 p-0.5' : '',
+      ]"
       :title="bm.description ? `${bm.title} — ${bm.description}` : `${bm.title} (${formatHost(bm.url)})`"
       @click="openUrl(bm, true)"
       @auxclick.middle.prevent="openUrl(bm, true)"
       @contextmenu="openMenu($event, bm)"
+      @dragstart="onBmDragStart($event, bm)"
+      @dragover="onBmDragOver($event, bm)"
+      @dragleave="onBmDragLeave(bm)"
+      @drop="onBmDrop($event, bm)"
+      @dragend="clearDragState"
       @touchstart.passive="onBmTouchStart($event, bm)"
       @touchmove.passive="onBmTouchMove"
       @touchend="clearBmLongPress"
@@ -392,7 +475,7 @@ onUnmounted(() => {
       <BookmarkSquircleIcon :bookmark="bm" />
 
       <span
-        class="w-full max-w-[4.5rem] sm:max-w-[5.25rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
+        class="w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
       >
         {{ bm.title }}
       </span>
@@ -402,7 +485,7 @@ onUnmounted(() => {
     <button
       v-if="isLoggedIn && showAddTile"
       type="button"
-      class="group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none"
+      class="w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none"
       title="添加书签"
       @click="emit('addBookmark')"
     >
@@ -442,8 +525,10 @@ onUnmounted(() => {
             :value="activeFolder.name"
             type="text"
             maxlength="20"
-            class="flex-1 min-w-0 bg-transparent border-0 border-b border-transparent focus:border-white/40 outline-none text-base font-semibold text-white px-1 py-0.5"
+            placeholder="输入文件夹名称"
+            class="flex-1 min-w-0 bg-white/[0.08] hover:bg-white/[0.12] focus:bg-white/[0.16] border border-transparent focus:border-white/35 rounded-xl outline-none text-base font-semibold text-white px-2.5 py-1 transition-colors"
             @change="renameFolder(activeFolder.id, ($event.target as HTMLInputElement).value)"
+            @keydown.enter="($event.target as HTMLInputElement).blur()"
           />
           <button
             type="button"
@@ -576,7 +661,7 @@ onUnmounted(() => {
         </button>
 
         <!-- Folder Grouping Actions -->
-        <template v-if="scopeKey && scopeKey !== 'search'">
+        <template v-if="canUseFolders">
           <div class="my-1 h-px" :style="{ backgroundColor: 'var(--zen-glass-border)' }" />
           <button
             v-if="activeFolderId"

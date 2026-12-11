@@ -284,7 +284,7 @@ const quickActions = computed<CommandItem[]>(() => {
     {
       id: 'act-wallpaper',
       group: 'actions',
-      title: '壁纸中心',
+      title: '主题样式',
       subtitle: 'Bing 每日壁纸、轮换策略、自适应配色与时钟搜索样式',
       badge: 'OS',
       run: () => {

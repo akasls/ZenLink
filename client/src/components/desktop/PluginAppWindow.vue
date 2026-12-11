@@ -233,7 +233,7 @@ const windowTitle = computed(() => {
   if (props.activeView === 'countdown') return '倒数日';
   if (props.activeView === 'weather') return '天气';
   if (props.activeView === 'plugins') return '插件中心';
-  if (props.activeView === 'wallpapers') return '壁纸中心';
+  if (props.activeView === 'wallpapers') return '主题样式';
   return activePlugin.value?.name || '应用';
 });
 
