@@ -588,6 +588,8 @@ function handleSaveConfig(payload: {
 const gridRef = ref<HTMLElement | null>(null);
 const mergeTargetWidgetId = ref<string | null>(null);
 let draggingWidgetId: string | null = null;
+let lastPointerX = 0;
+let lastPointerY = 0;
 let sortable: Sortable | null = null;
 let sortableInitSeq = 0;
 let isUnmounted = false;
@@ -602,13 +604,11 @@ function findMergeCandidateAt(clientX: number, clientY: number): string | null {
     const wid = node.dataset.widgetId;
     if (!wid || wid === draggingWidgetId) continue;
     const rect = node.getBoundingClientRect();
-    const padX = rect.width * 0.14;
-    const padY = rect.height * 0.14;
     if (
-      clientX >= rect.left + padX &&
-      clientX <= rect.right - padX &&
-      clientY >= rect.top + padY &&
-      clientY <= rect.bottom - padY
+      clientX >= rect.left &&
+      clientX <= rect.right &&
+      clientY >= rect.top &&
+      clientY <= rect.bottom
     ) {
       return wid;
     }
@@ -617,12 +617,16 @@ function findMergeCandidateAt(clientX: number, clientY: number): string | null {
 }
 
 function onEditDragPointerMove(ev: PointerEvent | MouseEvent) {
+  lastPointerX = ev.clientX;
+  lastPointerY = ev.clientY;
   mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
 }
 
 function onEditDragTouchMove(ev: TouchEvent) {
   const t = ev.touches?.[0];
   if (t) {
+    lastPointerX = t.clientX;
+    lastPointerY = t.clientY;
     mergeTargetWidgetId.value = findMergeCandidateAt(t.clientX, t.clientY);
   }
 }
@@ -696,31 +700,23 @@ async function initSortable() {
       closeCtxMenu();
     },
     onMove: (evt, originalEvent) => {
-      const srcId = draggingWidgetId;
+      const srcId = draggingWidgetId || (evt.dragged as HTMLElement)?.dataset?.widgetId || null;
       const relatedEl = evt.related as HTMLElement | null;
       const relatedId = relatedEl?.dataset?.widgetId || null;
       if (srcId && relatedId && relatedId !== srcId && relatedEl?.dataset?.mergeable === 'true') {
         const srcWidget = pluginStore.activeWidgets.find((w) => w.id === srcId);
         if (srcWidget && srcWidget.size === '1x1' && !NON_FOLDERABLE_PLUGINS.has(srcWidget.pluginId)) {
           const ev = originalEvent as MouseEvent | TouchEvent | undefined;
-          let cx: number | null = null;
-          let cy: number | null = null;
-          if (ev && 'clientX' in ev && typeof ev.clientX === 'number') {
-            cx = ev.clientX;
-            cy = ev.clientY;
+          if (ev && 'clientX' in ev && typeof ev.clientX === 'number' && (ev.clientX !== 0 || ev.clientY !== 0)) {
+            lastPointerX = ev.clientX;
+            lastPointerY = ev.clientY;
           } else if (ev && 'touches' in ev && ev.touches?.[0]) {
-            cx = ev.touches[0].clientX;
-            cy = ev.touches[0].clientY;
+            lastPointerX = ev.touches[0].clientX;
+            lastPointerY = ev.touches[0].clientY;
           }
-          if (cx !== null && cy !== null) {
-            const rect = relatedEl.getBoundingClientRect();
-            const padX = rect.width * 0.14;
-            const padY = rect.height * 0.14;
-            if (cx >= rect.left + padX && cx <= rect.right - padX && cy >= rect.top + padY && cy <= rect.bottom - padY) {
-              mergeTargetWidgetId.value = relatedId;
-              return false;
-            }
-          }
+          // Unconditionally freeze 1x1 target icon in place so it never dodges away during merge
+          mergeTargetWidgetId.value = relatedId;
+          return false;
         }
       }
       mergeTargetWidgetId.value = null;
@@ -731,7 +727,7 @@ async function initSortable() {
       window.removeEventListener('mousemove', onEditDragPointerMove);
       window.removeEventListener('touchmove', onEditDragTouchMove);
       const srcId = draggingWidgetId;
-      const targetId = mergeTargetWidgetId.value;
+      const targetId = mergeTargetWidgetId.value || findMergeCandidateAt(lastPointerX, lastPointerY);
       draggingWidgetId = null;
       mergeTargetWidgetId.value = null;
 
