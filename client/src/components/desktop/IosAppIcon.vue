@@ -798,6 +798,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="13" y="23" width="28" height="28" rx="8" fill="white" fill-opacity="0.72" stroke="white" stroke-width="2" />
     </svg>
 
+    <!-- 47. 日期推算: Coral Red Calendar Range -->
+    <svg v-else-if="normalizedId === 'date-calc'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-datec`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f87171" />
+          <stop offset="100%" stop-color="#b91c1c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-datec)`" />
+      <rect x="13" y="16" width="38" height="34" rx="6" fill="white" fill-opacity="0.94" />
+      <path d="M13 22C13 18.7 15.7 16 19 16H45C48.3 16 51 18.7 51 22V25H13V22Z" fill="#dc2626" />
+      <path d="M22 36H42M42 36L36 30M42 36L36 42" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
