@@ -12,9 +12,13 @@ import {
   Droplets,
   Contrast,
   Clock,
+  Headphones,
+  Play,
+  Pause,
 } from 'lucide-vue-next';
 import { useWallpaperStore, type AppearanceMode } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
+import { useAmbienceStore } from '@/stores/ambience';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { Slider } from '@/components/ui/slider';
 import IosAppIcon from './IosAppIcon.vue';
@@ -35,6 +39,12 @@ const emit = defineEmits<{
 
 const wallpaperStore = useWallpaperStore();
 const pluginStore = usePluginStore();
+const ambienceStore = useAmbienceStore();
+
+const ambienceLabel = computed(() => {
+  if (ambienceStore.activeTracks.length === 0) return '点击开启自然白噪音';
+  return ambienceStore.activeTracks.map((t) => t.name.slice(0, 2)).join(' · ');
+});
 
 const isDark = computed(() => !wallpaperStore.isLightWallpaper);
 
@@ -295,6 +305,47 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             </div>
             <Slider v-model="overlayModel" :min="0" :max="70" :step="5" />
           </div>
+        </div>
+
+        <!-- Row 3.5: iOS Now Playing / Ambient Sound Mini Bar -->
+        <div
+          class="rounded-[18px] px-3 py-2.5 flex items-center justify-between gap-2.5 mb-2.5"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
+        >
+          <button
+            type="button"
+            class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            @click="emit('close'); emit('openApp', 'ambience')"
+          >
+            <span
+              class="size-8 rounded-xl flex items-center justify-center shrink-0 text-white"
+              style="background: linear-gradient(135deg, #38bdf8 0%, #6366f1 100%)"
+            >
+              <Headphones class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12px] font-semibold leading-tight truncate">专注白噪</div>
+              <div class="text-[10.5px] opacity-65 truncate">
+                {{ ambienceStore.playing ? `播放中 · ${ambienceLabel}` : ambienceLabel }}
+              </div>
+            </div>
+          </button>
+          <button
+            type="button"
+            class="size-8 rounded-full flex items-center justify-center shrink-0 transition-transform active:scale-95 cursor-pointer"
+            :class="
+              ambienceStore.playing
+                ? 'bg-[#007aff] text-white'
+                : isDark
+                  ? 'bg-white/[0.14] text-white'
+                  : 'bg-white text-zinc-900 shadow-xs'
+            "
+            :title="ambienceStore.playing ? '暂停白噪音' : '播放白噪音'"
+            @click="ambienceStore.togglePlay()"
+          >
+            <Pause v-if="ambienceStore.playing" class="size-3.5 fill-current" />
+            <Play v-else class="size-3.5 fill-current ml-0.5" />
+          </button>
         </div>
 
         <!-- Row 4: Accent Color Quick Dots -->

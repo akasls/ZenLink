@@ -36,7 +36,12 @@ function getFormatters(tz: string): { timeFmt: Intl.DateTimeFormat; dayFmt: Intl
     }
     let dayFmt = dayFormatCache.get(tz);
     if (!dayFmt) {
-      dayFmt = new Intl.DateTimeFormat('en-US', { timeZone: tz, day: 'numeric' });
+      dayFmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      });
       dayFormatCache.set(tz, dayFmt);
     }
     return { timeFmt, dayFmt };
@@ -56,7 +61,7 @@ const zones = computed<string[]>(() => {
 
 const items = computed(() => {
   const current = now.value;
-  const localDay = current.getDate();
+  const localDateKey = `${current.getFullYear()}-${String(current.getMonth() + 1).padStart(2, '0')}-${String(current.getDate()).padStart(2, '0')}`;
   return zones.value.map((tz) => {
     let time = '--:--';
     let dayNote = '';
@@ -64,9 +69,9 @@ const items = computed(() => {
     if (fmts) {
       try {
         time = fmts.timeFmt.format(current);
-        const tzDay = Number(fmts.dayFmt.format(current));
-        if (tzDay !== localDay) {
-          dayNote = tzDay > localDay ? '+1d' : '-1d';
+        const tzDateKey = fmts.dayFmt.format(current);
+        if (tzDateKey !== localDateKey) {
+          dayNote = tzDateKey > localDateKey ? '+1d' : '-1d';
         }
       } catch {}
     }
