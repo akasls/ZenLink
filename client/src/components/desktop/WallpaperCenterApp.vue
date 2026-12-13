@@ -630,7 +630,7 @@ onUnmounted(() => {
         <div class="flex items-center justify-between gap-3 flex-wrap">
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">默认高清壁纸库</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">内置 6 张 16:9 高清自然风光与极简质感壁纸，零外链即点即用</p>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">内置 {{ WALLPAPER_PRESETS.length }} 张 16:9 高清自然风光与极简质感壁纸，零外链即点即用</p>
           </div>
           <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0">
             <button
