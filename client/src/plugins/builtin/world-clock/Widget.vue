@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useClockTick } from '@/composables/useClockTick';
+import { useWorldClockStore, WORLD_CITY_DIRECTORY } from '@/stores/worldclock';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -51,10 +52,12 @@ function getFormatters(tz: string): { timeFmt: Intl.DateTimeFormat; dayFmt: Intl
 }
 
 const { now } = useClockTick(false);
+const worldClockStore = useWorldClockStore();
 
 const zones = computed<string[]>(() => {
-  const raw = props.config?.zones;
   const maxItems = props.size === '2x1' ? 2 : 4;
+  if (worldClockStore.pinnedZones.length > 0) return worldClockStore.pinnedZones.slice(0, maxItems);
+  const raw = props.config?.zones;
   if (Array.isArray(raw) && raw.length > 0) return raw.slice(0, maxItems);
   return ['Asia/Shanghai', 'Asia/Tokyo', 'Europe/London', 'America/New_York'].slice(0, maxItems);
 });
@@ -77,7 +80,7 @@ const items = computed(() => {
     }
     return {
       tz,
-      city: CITY_MAP[tz] || tz.split('/').pop() || tz,
+      city: CITY_MAP[tz] || WORLD_CITY_DIRECTORY.find((c) => c.tz === tz)?.city.split(' / ')[0] || tz.split('/').pop() || tz,
       time,
       dayNote,
     };

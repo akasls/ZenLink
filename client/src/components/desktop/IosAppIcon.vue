@@ -1072,6 +1072,34 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M32 21L34.8 29.2L43 32L34.8 34.8L32 43L29.2 34.8L21 32L29.2 29.2L32 21Z" fill="white" />
     </svg>
 
+    <!-- 67. 传输速度估算: Cyan Speedometer Dial -->
+    <svg v-else-if="normalizedId === 'bandwidth-calc'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-bw`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#22d3ee" />
+          <stop offset="100%" stop-color="#0369a1" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-bw)`" />
+      <path d="M14 42A19 19 0 1 1 50 42" stroke="white" stroke-width="4" stroke-linecap="round" />
+      <path d="M32 38L43 24" stroke="#fde047" stroke-width="3.6" stroke-linecap="round" />
+      <circle cx="32" cy="38" r="3.5" fill="white" />
+    </svg>
+
+    <!-- 68. SQL 美化器: Royal Blue Database Cylinders -->
+    <svg v-else-if="normalizedId === 'sql-format'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-sql`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#60a5fa" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-sql)`" />
+      <ellipse cx="32" cy="20" rx="16" ry="6" fill="white" fill-opacity="0.95" />
+      <path d="M16 20V32C16 35.3 23.2 38 32 38C40.8 38 48 35.3 48 32V20" stroke="white" stroke-width="3" />
+      <path d="M16 32V44C16 47.3 23.2 50 32 50C40.8 50 48 47.3 48 44V32" stroke="white" stroke-width="3" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
