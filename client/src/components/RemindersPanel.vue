@@ -29,14 +29,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-  DialogFooter,
-} from '@/components/ui/dialog';
-import {
   CheckCircle2,
   Circle,
   Bell,
@@ -324,6 +316,7 @@ const icsResetting = ref(false);
 const icsUrl = ref('');
 
 async function openIcsDialog() {
+  showDialog.value = false;
   showIcsDialog.value = true;
   icsLoading.value = true;
   try {
@@ -563,6 +556,7 @@ function openCreate(defaultType?: ReminderType) {
   form.auto_renew = true;
   form.notify_tg = true;
   form.notify_bark = true;
+  showIcsDialog.value = false;
   showDialog.value = true;
 }
 
@@ -580,6 +574,7 @@ function openEdit(item: ReminderItem) {
   form.auto_renew = item.auto_renew !== false;
   form.notify_tg = item.notify_channels.includes('telegram');
   form.notify_bark = item.notify_channels.includes('bark');
+  showIcsDialog.value = false;
   showDialog.value = true;
 }
 
@@ -681,12 +676,15 @@ async function handleDelete(item: ReminderItem) {
 
 function selectFilter(filter: string) {
   showIcsDialog.value = false;
+  showDialog.value = false;
   activeFilter.value = filter;
   emitState();
   loadReminders();
 }
 
 function setSearchQuery(q: string) {
+  showIcsDialog.value = false;
+  showDialog.value = false;
   searchQuery.value = q;
 }
 
@@ -761,6 +759,147 @@ onMounted(loadReminders);
               </Button>
             </div>
           </template>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右侧内嵌：新建 / 编辑待办或订阅视图（替代弹窗） -->
+    <div v-else-if="showDialog" class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <div class="max-w-2xl space-y-4">
+        <PluginSubViewHeader :title="dialogTitleText">
+          <template #actions>
+            <Button variant="outline" size="sm" class="h-7 px-3 text-xs cursor-pointer" @click="showDialog = false">取消</Button>
+            <Button size="sm" class="h-7 px-3.5 text-xs cursor-pointer" :disabled="saving" @click="handleSave">
+              {{ editingId ? '保存修改' : '确认创建' }}
+            </Button>
+          </template>
+        </PluginSubViewHeader>
+
+        <div class="space-y-3.5">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground/80">类型</label>
+              <Select v-model="typeModel">
+                <SelectTrigger class="w-full h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="todo">待办提醒 (Todo)</SelectItem>
+                  <SelectItem value="subscription">订阅续费 (Subscription)</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground/80">优先级</label>
+              <Select v-model="priorityModel">
+                <SelectTrigger class="w-full h-9 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">低</SelectItem>
+                  <SelectItem value="medium">普通</SelectItem>
+                  <SelectItem value="high">重要 / 紧急</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground/80">事项标题 <span class="text-destructive">*</span></label>
+            <Input
+              v-model="form.title"
+              :placeholder="form.type === 'subscription' ? '如：Cloudflare 域名 / VPS / Apple Music' : '如：下午 3 点产品评审会议'"
+              class="h-9 text-xs"
+              @keyup.enter="handleSave"
+            />
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground/80">
+                {{ form.type === 'subscription' ? '下次到期时间' : '截止 / 提醒时间' }}
+              </label>
+              <DateTimePicker v-model="form.dueLocal" placeholder="选择日期与时间" />
+            </div>
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground/80">提前几天推送通知</label>
+              <Input v-model.number="form.advance_days" type="number" min="0" max="365" placeholder="0" class="h-9 text-xs font-mono" />
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] text-muted-foreground">快捷时间：</span>
+            <button
+              v-for="preset in DUE_QUICK_PRESETS"
+              :key="preset.label"
+              type="button"
+              class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-[11px] text-foreground/85 transition-all cursor-pointer"
+              @click="applyDueQuickPreset(preset.offsetDays, preset.hour)"
+            >
+              {{ preset.label }}
+            </button>
+          </div>
+
+          <template v-if="form.type === 'subscription'">
+            <div class="grid grid-cols-3 gap-3">
+              <div class="space-y-1.5">
+                <label class="text-xs font-medium text-foreground/80">计费周期</label>
+                <Select v-model="cycleModel">
+                  <SelectTrigger class="w-full h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="weekly">每周</SelectItem>
+                    <SelectItem value="monthly">每月</SelectItem>
+                    <SelectItem value="quarterly">每季</SelectItem>
+                    <SelectItem value="yearly">每年</SelectItem>
+                    <SelectItem value="once">一次性</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-xs font-medium text-foreground/80">费用金额</label>
+                <Input v-model="form.price" type="number" step="0.01" min="0" placeholder="0.00" class="h-9 text-xs font-mono" />
+              </div>
+              <div class="space-y-1.5">
+                <label class="text-xs font-medium text-foreground/80">币种</label>
+                <Select v-model="currencyModel">
+                  <SelectTrigger class="w-full h-9 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent class="max-h-60">
+                    <SelectItem v-for="c in currencyOptions" :key="c.code" :value="c.code" class="text-xs">
+                      {{ c.label }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between rounded-xl border border-border/60 bg-card/70 px-3 py-2.5">
+              <div class="space-y-0.5 pr-3">
+                <div class="text-xs font-medium text-foreground">到期自动顺延至下个周期</div>
+                <div class="text-[0.6875rem] text-muted-foreground">关闭后仅提醒一次，需手动点击「已续费」才会推进周期</div>
+              </div>
+              <Switch :checked="form.auto_renew" @update:checked="form.auto_renew = $event" />
+            </div>
+          </template>
+
+          <div class="space-y-1.5">
+            <label class="text-xs font-medium text-foreground/80">备注说明（可选）</label>
+            <Textarea v-model="form.notes" :rows="3" placeholder="账号、续费入口或补充事项..." class="text-xs resize-none" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="flex items-center justify-between rounded-xl border border-border/60 bg-card/70 px-3 py-2.5">
+              <span class="text-xs font-medium text-foreground">Telegram 通知</span>
+              <Switch :checked="form.notify_tg" @update:checked="form.notify_tg = $event" />
+            </div>
+            <div class="flex items-center justify-between rounded-xl border border-border/60 bg-card/70 px-3 py-2.5">
+              <span class="text-xs font-medium text-foreground">Bark 通知</span>
+              <Switch :checked="form.notify_bark" @update:checked="form.notify_bark = $event" />
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1223,149 +1362,5 @@ onMounted(loadReminders);
       </div>
     </div>
 
-    <!-- 新建 / 编辑待办或订阅弹窗 -->
-    <Dialog v-model:open="showDialog">
-      <DialogContent class="sm:max-w-[32.5rem]">
-        <DialogHeader>
-          <DialogTitle>{{ dialogTitleText }}</DialogTitle>
-          <DialogDescription class="sr-only">创建或编辑待办与订阅提醒</DialogDescription>
-        </DialogHeader>
-
-        <div class="space-y-3.5 py-1">
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground/80">类型</label>
-              <Select v-model="typeModel">
-                <SelectTrigger class="w-full h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="todo">待办提醒 (Todo)</SelectItem>
-                  <SelectItem value="subscription">订阅续费 (Subscription)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground/80">优先级</label>
-              <Select v-model="priorityModel">
-                <SelectTrigger class="w-full h-9 text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="low">低</SelectItem>
-                  <SelectItem value="medium">普通</SelectItem>
-                  <SelectItem value="high">重要 / 紧急</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground/80">事项标题 <span class="text-destructive">*</span></label>
-            <Input
-              v-model="form.title"
-              :placeholder="form.type === 'subscription' ? '如：Cloudflare 域名 / VPS / Apple Music' : '如：下午 3 点产品评审会议'"
-              class="h-9 text-xs"
-              @keyup.enter="handleSave"
-            />
-          </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground/80">
-                {{ form.type === 'subscription' ? '下次到期时间' : '截止 / 提醒时间' }}
-              </label>
-              <DateTimePicker v-model="form.dueLocal" placeholder="选择日期与时间" />
-            </div>
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground/80">提前几天推送通知</label>
-              <Input v-model.number="form.advance_days" type="number" min="0" max="365" placeholder="0" class="h-9 text-xs font-mono" />
-            </div>
-          </div>
-
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[11px] text-muted-foreground">快捷时间：</span>
-            <button
-              v-for="preset in DUE_QUICK_PRESETS"
-              :key="preset.label"
-              type="button"
-              class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-[11px] text-foreground/85 transition-all cursor-pointer"
-              @click="applyDueQuickPreset(preset.offsetDays, preset.hour)"
-            >
-              {{ preset.label }}
-            </button>
-          </div>
-
-          <!-- 订阅专属字段 -->
-          <template v-if="form.type === 'subscription'">
-            <div class="grid grid-cols-3 gap-3">
-              <div class="space-y-1.5">
-                <label class="text-xs font-medium text-foreground/80">计费周期</label>
-                <Select v-model="cycleModel">
-                  <SelectTrigger class="w-full h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="weekly">每周</SelectItem>
-                    <SelectItem value="monthly">每月</SelectItem>
-                    <SelectItem value="quarterly">每季</SelectItem>
-                    <SelectItem value="yearly">每年</SelectItem>
-                    <SelectItem value="once">一次性</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div class="space-y-1.5">
-                <label class="text-xs font-medium text-foreground/80">费用金额</label>
-                <Input v-model="form.price" type="number" step="0.01" min="0" placeholder="0.00" class="h-9 text-xs font-mono" />
-              </div>
-              <div class="space-y-1.5">
-                <label class="text-xs font-medium text-foreground/80">币种</label>
-                <Select v-model="currencyModel">
-                  <SelectTrigger class="w-full h-9 text-xs">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent class="max-h-60">
-                    <SelectItem v-for="c in currencyOptions" :key="c.code" :value="c.code" class="text-xs">
-                      {{ c.label }}
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
-              <div class="space-y-0.5 pr-3">
-                <div class="text-xs font-medium text-foreground">到期自动顺延至下个周期</div>
-                <div class="text-[0.6875rem] text-muted-foreground">关闭后仅提醒一次，需手动点击「已续费」才会推进周期</div>
-              </div>
-              <Switch :checked="form.auto_renew" @update:checked="form.auto_renew = $event" />
-            </div>
-          </template>
-
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground/80">备注说明（可选）</label>
-            <Textarea v-model="form.notes" :rows="2" placeholder="账号、续费入口或补充事项..." class="text-xs resize-none" />
-          </div>
-
-          <div class="grid grid-cols-2 gap-3">
-            <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
-              <span class="text-xs font-medium text-foreground">Telegram 通知</span>
-              <Switch :checked="form.notify_tg" @update:checked="form.notify_tg = $event" />
-            </div>
-            <div class="flex items-center justify-between rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
-              <span class="text-xs font-medium text-foreground">Bark 通知</span>
-              <Switch :checked="form.notify_bark" @update:checked="form.notify_bark = $event" />
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter class="gap-2">
-          <Button variant="outline" size="sm" class="cursor-pointer" @click="showDialog = false">取消</Button>
-          <Button size="sm" class="cursor-pointer" :disabled="saving" @click="handleSave">
-            {{ editingId ? '保存修改' : '确认创建' }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
   </div>
 </template>

@@ -202,6 +202,8 @@ function openCreateEditor() {
   draftTtlMinutes.value = 0;
   draftCustomExpireAt.value = '';
   showTtlPopover.value = false;
+  showTrashDialog.value = false;
+  showShareManagerDialog.value = false;
   showEditorDialog.value = true;
 }
 
@@ -220,6 +222,8 @@ function openEditEditor(item: ClipboardItem) {
   }
   showTtlPopover.value = false;
   previewItem.value = null;
+  showTrashDialog.value = false;
+  showShareManagerDialog.value = false;
   showEditorDialog.value = true;
 }
 
@@ -633,6 +637,7 @@ function openShareManagerDialog() {
   shareDraftPasswords.value = pwdMap;
   shareDraftExpiries.value = expMap;
   showTrashDialog.value = false;
+  showEditorDialog.value = false;
   showShareManagerDialog.value = true;
 }
 
@@ -708,6 +713,7 @@ async function handleManagerDeleteItem(item: ClipboardItem) {
 // 回收站管理（委托异步组件 ClipboardTrashDialog）
 function openTrashDialog() {
   showShareManagerDialog.value = false;
+  showEditorDialog.value = false;
   showTrashDialog.value = true;
 }
 
@@ -787,11 +793,13 @@ function getCardFileCount(item: ClipboardItem): number {
 function setTypeFilter(_t: 'all' | 'text' | 'image' | 'file') {
   showTrashDialog.value = false;
   showShareManagerDialog.value = false;
+  showEditorDialog.value = false;
 }
 
 function setSearchQuery(q: string) {
   showTrashDialog.value = false;
   showShareManagerDialog.value = false;
+  showEditorDialog.value = false;
   searchQuery.value = q;
 }
 
@@ -960,6 +968,164 @@ defineExpose({
         inline
         @restored="handleTrashRestored"
       />
+
+      <!-- 内嵌新建 / 编辑闪传视图（直接在右侧编辑，替代弹窗） -->
+      <div v-else-if="showEditorDialog" class="space-y-4 max-w-4xl">
+        <PluginSubViewHeader :title="editingItemId ? '编辑闪传' : '添加闪传'">
+          <template #actions>
+            <div class="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+              <span v-if="draftContent.length > 0">
+                {{ draftContent.split(/\r?\n/).length }} 行 · {{ draftContent.length }} 字
+              </span>
+              <button
+                v-if="draftContent.length > 0"
+                type="button"
+                class="text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+                @click="draftContent = ''"
+              >
+                清空
+              </button>
+            </div>
+          </template>
+        </PluginSubViewHeader>
+
+        <div class="space-y-3">
+          <div v-if="draftAttachments.length > 0" class="flex flex-wrap gap-2">
+            <div
+              v-for="(att, idx) in draftAttachments"
+              :key="att.storageKey"
+              class="relative group rounded-lg border border-border bg-muted/30 overflow-hidden flex items-center"
+              :class="att.isImage ? 'size-16' : 'h-9 px-2.5 gap-1.5 max-w-[13.75rem]'"
+            >
+              <img v-if="att.isImage" :src="att.url" :alt="att.filename" class="size-full object-cover" />
+              <template v-else>
+                <FileIcon class="size-3.5 text-muted-foreground shrink-0" />
+                <span class="text-[0.6875rem] truncate">{{ att.filename }}</span>
+              </template>
+              <button
+                type="button"
+                class="absolute top-0.5 right-0.5 size-4 rounded-full bg-background/90 text-foreground hover:text-destructive flex items-center justify-center border border-border/60 cursor-pointer"
+                title="移除"
+                @click="removeDraftAttachment(idx)"
+              >
+                <X class="size-2.5" />
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            v-model="draftContent"
+            rows="12"
+            autofocus
+            placeholder="输入内容（支持 Markdown 语法，可直接 Ctrl+V 粘贴截图或拖拽文件）... Ctrl+Enter 发送"
+            class="w-full px-3.5 py-3 text-xs sm:text-sm rounded-xl border border-border bg-card/80 focus:bg-background focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60 outline-none resize-y leading-relaxed min-h-[260px] sm:min-h-[340px]"
+            @keydown.ctrl.enter.prevent="handleSaveEditor"
+            @keydown.meta.enter.prevent="handleSaveEditor"
+          />
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex items-center gap-1 min-w-0 max-w-full">
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="上传图片或文件"
+                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer shrink-0"
+                    :disabled="uploadingAsset"
+                    @click="fileInputRef?.click()"
+                  >
+                    <Loader2 v-if="uploadingAsset" class="size-4 animate-spin" />
+                    <Paperclip v-else class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">上传图片或文件</TooltipContent>
+              </Tooltip>
+
+              <Tooltip>
+                <TooltipTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    aria-label="AI 智能整理"
+                    class="size-8 rounded-lg text-muted-foreground hover:text-primary active:scale-95 transition-all cursor-pointer shrink-0"
+                    :disabled="organizing || !draftContent.trim()"
+                    @click="handleAiOrganize"
+                  >
+                    <Loader2 v-if="organizing" class="size-4 animate-spin text-primary" />
+                    <Sparkles v-else class="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">AI 智能整理为清晰 Markdown</TooltipContent>
+              </Tooltip>
+
+              <Popover v-model:open="showTtlPopover">
+                <PopoverTrigger as-child>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1.5 min-w-0 max-w-[11.25rem] sm:max-w-none"
+                    :class="{ 'text-amber-600 dark:text-amber-400': draftExpireMode !== 'never' }"
+                    title="设置有效期（默认永不过期）"
+                  >
+                    <Clock class="size-3.5 shrink-0" />
+                    <span class="truncate">{{ editorExpireLabel }}</span>
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent align="start" side="top" class="w-64 p-2.5 space-y-2">
+                  <div class="text-[0.6875rem] font-medium text-muted-foreground px-1">快捷有效期</div>
+                  <div class="grid grid-cols-3 gap-1">
+                    <button
+                      v-for="opt in TTL_OPTIONS"
+                      :key="opt.minutes"
+                      type="button"
+                      class="px-2 py-1.5 rounded-md text-xs transition-colors cursor-pointer text-center"
+                      :class="
+                        (opt.minutes === 0 && draftExpireMode === 'never') ||
+                        (draftExpireMode === 'preset' && draftTtlMinutes === opt.minutes)
+                          ? 'bg-primary text-primary-foreground font-medium'
+                          : 'bg-muted/60 text-foreground hover:bg-muted'
+                      "
+                      @click="selectEditorPresetTtl(opt.minutes)"
+                    >
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                  <div class="pt-1.5 border-t border-border/60 space-y-1.5">
+                    <label class="block text-[0.6875rem] text-muted-foreground">自定义到期时间</label>
+                    <input
+                      v-model="draftCustomExpireAt"
+                      type="datetime-local"
+                      class="w-full h-8 px-2 text-xs rounded-md border border-input bg-background text-foreground"
+                      @change="draftExpireMode = draftCustomExpireAt ? 'custom' : 'never'"
+                    />
+                  </div>
+                </PopoverContent>
+              </Popover>
+            </div>
+
+            <div class="flex items-center gap-2 ml-auto shrink-0">
+              <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showEditorDialog = false">
+                取消
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                class="h-8 px-3.5 text-xs gap-1.5 cursor-pointer"
+                :disabled="saving || uploadingAsset || (!draftContent.trim() && draftAttachments.length === 0)"
+                @click="handleSaveEditor"
+              >
+                <Loader2 v-if="saving" class="size-3.5 animate-spin" />
+                <Send v-else class="size-3.5" />
+                <span>{{ editingItemId ? '保存修改' : '发送闪传' }}</span>
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
 
       <div v-else-if="showShareManagerDialog" class="space-y-3">
         <PluginSubViewHeader title="公开分享管理" :count="sharedItems.length" />
@@ -1332,176 +1498,6 @@ defineExpose({
         </article>
       </div>
     </div>
-
-    <!-- 新建 / 编辑闪传编辑器弹窗（点击第一个方块自动展开，无标题，宽大舒适编辑区 + 移动端自适应换行） -->
-    <Dialog :open="showEditorDialog" @update:open="showEditorDialog = $event">
-      <DialogContent class="w-[calc(100%-1.5rem)] sm:max-w-[48.75rem] p-0 gap-0 overflow-hidden">
-        <DialogHeader class="px-5 pt-4 pb-3 border-b border-border/60">
-          <div class="flex items-center justify-between gap-2 pr-7">
-            <DialogTitle class="text-sm font-semibold">
-              {{ editingItemId ? '编辑闪传' : '添加闪传' }}
-            </DialogTitle>
-            <div class="flex items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
-              <span v-if="draftContent.length > 0">
-                {{ draftContent.split(/\r?\n/).length }} 行 · {{ draftContent.length }} 字
-              </span>
-              <button
-                v-if="draftContent.length > 0"
-                type="button"
-                class="text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
-                @click="draftContent = ''"
-              >
-                清空
-              </button>
-            </div>
-          </div>
-          <DialogDescription class="sr-only">输入 Markdown 文本、粘贴截图或添加文件</DialogDescription>
-        </DialogHeader>
-
-        <div class="p-4 sm:p-5 space-y-3">
-          <!-- 待发送的图文附件预览区 -->
-          <div v-if="draftAttachments.length > 0" class="flex flex-wrap gap-2">
-            <div
-              v-for="(att, idx) in draftAttachments"
-              :key="att.storageKey"
-              class="relative group rounded-lg border border-border bg-muted/30 overflow-hidden flex items-center"
-              :class="att.isImage ? 'size-16' : 'h-9 px-2.5 gap-1.5 max-w-[13.75rem]'"
-            >
-              <img v-if="att.isImage" :src="att.url" :alt="att.filename" class="size-full object-cover" />
-              <template v-else>
-                <FileIcon class="size-3.5 text-muted-foreground shrink-0" />
-                <span class="text-[0.6875rem] truncate">{{ att.filename }}</span>
-              </template>
-              <button
-                type="button"
-                class="absolute top-0.5 right-0.5 size-4 rounded-full bg-background/90 text-foreground hover:text-destructive flex items-center justify-center border border-border/60 cursor-pointer"
-                title="移除"
-                @click="removeDraftAttachment(idx)"
-              >
-                <X class="size-2.5" />
-              </button>
-            </div>
-          </div>
-
-          <!-- Markdown 文本输入区（加大高度方便编辑长文本） -->
-          <textarea
-            v-model="draftContent"
-            rows="11"
-            autofocus
-            placeholder="输入内容（支持 Markdown 语法，可直接 Ctrl+V 粘贴截图或拖拽文件）... Ctrl+Enter 发送"
-            class="w-full px-3.5 py-3 text-xs sm:text-sm rounded-lg border border-border bg-muted/20 focus:bg-background focus:border-primary/60 text-foreground placeholder:text-muted-foreground/60 outline-none resize-y leading-relaxed min-h-[240px] sm:min-h-[300px] max-h-[58vh]"
-            @keydown.ctrl.enter.prevent="handleSaveEditor"
-            @keydown.meta.enter.prevent="handleSaveEditor"
-          />
-
-          <!-- 底部工具栏：移动端允许安全换行，避免日期文案将右侧按钮挤出弹窗 -->
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <div class="flex items-center gap-1 min-w-0 max-w-full">
-              <!-- 上传图片/文件纯图标 -->
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="上传图片或文件"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer shrink-0"
-                    :disabled="uploadingAsset"
-                    @click="fileInputRef?.click()"
-                  >
-                    <Loader2 v-if="uploadingAsset" class="size-4 animate-spin" />
-                    <Paperclip v-else class="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">上传图片或文件</TooltipContent>
-              </Tooltip>
-
-              <!-- AI 智能整理纯图标 -->
-              <Tooltip>
-                <TooltipTrigger as-child>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="AI 智能整理"
-                    class="size-8 rounded-lg text-muted-foreground hover:text-primary active:scale-95 transition-all cursor-pointer shrink-0"
-                    :disabled="organizing || !draftContent.trim()"
-                    @click="handleAiOrganize"
-                  >
-                    <Loader2 v-if="organizing" class="size-4 animate-spin text-primary" />
-                    <Sparkles v-else class="size-4" />
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent side="top">AI 智能整理为清晰 Markdown</TooltipContent>
-              </Tooltip>
-
-              <!-- 有效期设置（默认永不过期，支持自定义日期时间） -->
-              <Popover v-model:open="showTtlPopover">
-                <PopoverTrigger as-child>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    class="h-8 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground cursor-pointer gap-1.5 min-w-0 max-w-[11.25rem] sm:max-w-none"
-                    :class="{ 'text-amber-600 dark:text-amber-400': draftExpireMode !== 'never' }"
-                    title="设置有效期（默认永不过期）"
-                  >
-                    <Clock class="size-3.5 shrink-0" />
-                    <span class="truncate">{{ editorExpireLabel }}</span>
-                  </Button>
-                </PopoverTrigger>
-                <PopoverContent align="start" side="top" class="w-64 p-2.5 space-y-2">
-                  <div class="text-[0.6875rem] font-medium text-muted-foreground px-1">快捷有效期</div>
-                  <div class="grid grid-cols-3 gap-1">
-                    <button
-                      v-for="opt in TTL_OPTIONS"
-                      :key="opt.minutes"
-                      type="button"
-                      class="px-2 py-1.5 rounded-md text-xs transition-colors cursor-pointer text-center"
-                      :class="
-                        (opt.minutes === 0 && draftExpireMode === 'never') ||
-                        (draftExpireMode === 'preset' && draftTtlMinutes === opt.minutes)
-                          ? 'bg-primary text-primary-foreground font-medium'
-                          : 'bg-muted/60 text-foreground hover:bg-muted'
-                      "
-                      @click="selectEditorPresetTtl(opt.minutes)"
-                    >
-                      {{ opt.label }}
-                    </button>
-                  </div>
-                  <div class="pt-1.5 border-t border-border/60 space-y-1.5">
-                    <label class="block text-[0.6875rem] text-muted-foreground">自定义到期时间</label>
-                    <input
-                      v-model="draftCustomExpireAt"
-                      type="datetime-local"
-                      class="w-full h-8 px-2 text-xs rounded-md border border-input bg-background text-foreground"
-                      @change="draftExpireMode = draftCustomExpireAt ? 'custom' : 'never'"
-                    />
-                  </div>
-                </PopoverContent>
-              </Popover>
-            </div>
-
-            <div class="flex items-center gap-2 ml-auto shrink-0">
-              <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showEditorDialog = false">
-                取消
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                class="h-8 px-3.5 text-xs gap-1.5 cursor-pointer"
-                :disabled="saving || uploadingAsset || (!draftContent.trim() && draftAttachments.length === 0)"
-                @click="handleSaveEditor"
-              >
-                <Loader2 v-if="saving" class="size-3.5 animate-spin" />
-                <Send v-else class="size-3.5" />
-                <span>{{ editingItemId ? '保存修改' : '发送闪传' }}</span>
-              </Button>
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
 
     <!-- 闪传详情预览弹窗 -->
     <Dialog :open="Boolean(previewItem)" @update:open="!$event && (previewItem = null)">
