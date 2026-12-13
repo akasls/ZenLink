@@ -724,6 +724,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M12 24H52M12 34H52M26 24V50M39 24V50" stroke="white" stroke-width="2.2" />
     </svg>
 
+    <!-- 42. 加密与哈希: Titanium Vault Padlock -->
+    <svg v-else-if="normalizedId === 'crypto-vault'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-cryptov`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-cryptov)`" />
+      <path d="M22 29V23C22 17.5 26.5 13 32 13C37.5 13 42 17.5 42 23V29" stroke="white" stroke-width="3.4" stroke-linecap="round" />
+      <rect x="16" y="28" width="32" height="23" rx="6" fill="white" fill-opacity="0.92" />
+      <circle cx="32" cy="38" r="3" fill="#0f172a" />
+      <path d="M32 40V45" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

@@ -59,6 +59,20 @@ const ambienceLabel = computed(() => {
   return ambienceStore.activeTracks.map((t) => t.name.slice(0, 2)).join(' · ');
 });
 
+const focusModeActive = computed(() => ambienceStore.playing && eyeCareStore.reminderActive);
+
+function toggleFocusMode() {
+  if (focusModeActive.value) {
+    if (ambienceStore.playing) ambienceStore.togglePlay();
+    if (eyeCareStore.reminderActive) eyeCareStore.toggleReminder();
+    toast.success('已退出专注模式');
+  } else {
+    if (!ambienceStore.playing) ambienceStore.togglePlay();
+    if (!eyeCareStore.reminderActive) eyeCareStore.toggleReminder();
+    toast.success('已开启专注模式（白噪音 + 20-20-20 护眼）');
+  }
+}
+
 const isDark = computed(() => !wallpaperStore.isLightWallpaper);
 
 const APPEARANCE_OPTIONS: Array<{ value: AppearanceMode; label: string; icon: any }> = [
@@ -351,6 +365,38 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             <Slider v-model="overlayModel" :min="0" :max="70" :step="5" />
           </div>
         </div>
+
+        <!-- Row 3.4: iOS Focus Mode One-Tap Pill -->
+        <button
+          type="button"
+          class="w-full rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 mb-2.5 transition-all active:scale-[0.98] cursor-pointer text-left"
+          :class="
+            focusModeActive
+              ? 'bg-indigo-500 text-white shadow-sm'
+              : isDark
+                ? 'bg-white/[0.08] hover:bg-white/[0.13] text-white'
+                : 'bg-black/[0.045] hover:bg-black/[0.08] text-zinc-900'
+          "
+          @click="toggleFocusMode"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span
+              class="size-8 rounded-full flex items-center justify-center shrink-0"
+              :class="focusModeActive ? 'bg-white/25 text-white' : 'bg-indigo-500/20 text-indigo-500'"
+            >
+              <Moon class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12px] font-semibold leading-tight">专注模式 (Focus)</div>
+              <div class="text-[10.5px] opacity-70 truncate">
+                {{ focusModeActive ? '白噪音 + 护眼提醒运行中' : '一键联动白噪音与 20-20-20 护眼' }}
+              </div>
+            </div>
+          </div>
+          <span class="text-[11px] font-semibold shrink-0 opacity-85">
+            {{ focusModeActive ? '开启' : '关闭' }}
+          </span>
+        </button>
 
         <!-- Row 3.5: iOS Now Playing / Ambient Sound Mini Bar -->
         <div
