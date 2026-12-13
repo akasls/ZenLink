@@ -683,6 +683,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="21" y="39" width="22" height="3.5" rx="1.75" fill="white" fill-opacity="0.85" />
     </svg>
 
+    <!-- 39. 秒表计时: Apple Clock Orange Precision Stopwatch -->
+    <svg v-else-if="normalizedId === 'stopwatch-timer'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-swtimer`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb923c" />
+          <stop offset="100%" stop-color="#c2410c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-swtimer)`" />
+      <circle cx="32" cy="34" r="18" stroke="white" stroke-width="3" fill="white" fill-opacity="0.14" />
+      <path d="M27 11H37M32 11V16M45 20L49 16" stroke="white" stroke-width="3" stroke-linecap="round" />
+      <path d="M32 34L40 24" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" />
+      <circle cx="32" cy="34" r="2.6" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
