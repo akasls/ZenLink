@@ -58,6 +58,16 @@ const stepRemaining = ref(4);
 const completedCycles = ref(0);
 const sessionSeconds = ref(0);
 const mobileSidebarOpen = ref(false);
+let audioCtx: AudioContext | null = null;
+let timer: ReturnType<typeof setInterval> | null = null;
+
+function stopSession() {
+  running.value = false;
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
 
 const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
   'zenWindowMobileSidebar',
@@ -119,7 +129,6 @@ function addMindfulSecond() {
   } catch {}
 }
 
-let audioCtx: AudioContext | null = null;
 function playSoftChime(freq = 396) {
   if (!soundEnabled.value || typeof window === 'undefined') return;
   try {
@@ -139,16 +148,6 @@ function playSoftChime(freq = 396) {
     osc.start();
     osc.stop(audioCtx.currentTime + 0.8);
   } catch {}
-}
-
-let timer: ReturnType<typeof setInterval> | null = null;
-
-function stopSession() {
-  running.value = false;
-  if (timer) {
-    clearInterval(timer);
-    timer = null;
-  }
 }
 
 function resetSession() {

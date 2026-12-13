@@ -264,7 +264,7 @@ onUnmounted(() => {
             v-for="c in COLORS"
             :key="c"
             type="button"
-            class="size-5 rounded-full border border-black/15 transition-transform hover:scale-110 cursor-pointer"
+            class="size-5 rounded-full border border-black/20 dark:border-white/30 transition-transform hover:scale-110 cursor-pointer"
             :style="{ backgroundColor: c }"
             :class="color === c && tool !== 'eraser' ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : ''"
             @click="color = c; if (tool === 'eraser') tool = 'pen'"

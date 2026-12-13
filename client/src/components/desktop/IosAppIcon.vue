@@ -27,6 +27,7 @@ const normalizedId = computed(() => {
   return map[props.pluginId] || props.pluginId;
 });
 const customPluginMeta = computed(() => getPluginById(props.pluginId));
+const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
 </script>
 
 <template>
@@ -43,18 +44,18 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 1. AI 助手: Deep Royal Indigo Orb + Glowing 4-Point AI Sparkle -->
     <svg v-if="normalizedId === 'ai'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-ai-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-ai-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#6366f1" />
           <stop offset="52%" stop-color="#3b82f6" />
           <stop offset="100%" stop-color="#1d4ed8" />
         </linearGradient>
-        <radialGradient id="ios-ai-glow" cx="50%" cy="42%" r="48%">
+        <radialGradient :id="`${iconUid}-ios-ai-glow`" cx="50%" cy="42%" r="48%">
           <stop offset="0%" stop-color="#a5f3fc" stop-opacity="0.7" />
           <stop offset="100%" stop-color="#3b82f6" stop-opacity="0" />
         </radialGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-ai-bg)" />
-      <circle cx="32" cy="30" r="24" fill="url(#ios-ai-glow)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-ai-bg)`" />
+      <circle cx="32" cy="30" r="24" :fill="`url(#${iconUid}-ios-ai-glow)`" />
       <!-- Frosted glass ring -->
       <circle cx="32" cy="32" r="19" fill="white" fill-opacity="0.14" stroke="white" stroke-opacity="0.32" stroke-width="1.2" />
       <!-- Primary 4-point star -->
@@ -73,23 +74,23 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 2. 云盘文件 (OpenList): iCloud-Style Sky Gradient + Layered 3D Cloud & Drive -->
     <svg v-else-if="normalizedId === 'openlist'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-drive-bg" x1="8" y1="2" x2="54" y2="62" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-drive-bg`" x1="8" y1="2" x2="54" y2="62" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#38bdf8" />
           <stop offset="55%" stop-color="#0ea5e9" />
           <stop offset="100%" stop-color="#0369a1" />
         </linearGradient>
-        <linearGradient id="ios-drive-cloud" x1="32" y1="16" x2="32" y2="47" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-drive-cloud`" x1="32" y1="16" x2="32" y2="47" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#ffffff" />
           <stop offset="100%" stop-color="#e0f2fe" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-drive-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-drive-bg)`" />
       <!-- Soft back folder hint -->
       <rect x="14" y="18" width="36" height="24" rx="7" fill="white" fill-opacity="0.22" />
       <!-- Layered 3D Cloud -->
       <path
         d="M21 46H44.5C49.75 46 54 41.75 54 36.5C54 31.65 50.35 27.65 45.65 27.07C44.2 21.3 38.98 17 32.75 17C25.55 17 19.7 22.7 19.45 29.85C15.25 30.65 12 34.35 12 38.8C12 42.8 15.2 46 19.2 46H21Z"
-        fill="url(#ios-drive-cloud)"
+        :fill="`url(#${iconUid}-ios-drive-cloud)`"
       />
       <!-- Subtle drive indicator bar -->
       <rect x="25" y="38.5" width="14" height="3" rx="1.5" fill="#0ea5e9" fill-opacity="0.45" />
@@ -113,13 +114,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 4. 云剪贴板: Fresh Mint-Teal Gradient + Layered Clipboard Sheet & Metallic Clip -->
     <svg v-else-if="normalizedId === 'clipboard'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-clip-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-clip-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#2dd4bf" />
           <stop offset="55%" stop-color="#14b8a6" />
           <stop offset="100%" stop-color="#0f766e" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-clip-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-clip-bg)`" />
       <!-- Back sheet -->
       <rect x="16" y="16" width="32" height="38" rx="7" fill="white" fill-opacity="0.96" />
       <!-- Top metallic clip -->
@@ -134,12 +135,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 5. 代码片段: Authentic macOS Terminal Obsidian Card + Traffic Lights + Emerald Prompt -->
     <svg v-else-if="normalizedId === 'snippets'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-term-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-term-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#334155" />
           <stop offset="100%" stop-color="#0f172a" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-term-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-term-bg)`" />
       <!-- Inner window frame -->
       <rect x="9" y="11" width="46" height="42" rx="8" fill="#0b1120" stroke="white" stroke-opacity="0.14" stroke-width="1.2" />
       <!-- macOS traffic lights -->
@@ -171,19 +172,19 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 7. 系统设置: Authentic iOS Brushed Metallic Silver Gear -->
     <svg v-else-if="normalizedId === 'settings'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-set-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-set-bg`" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#e5e7eb" />
           <stop offset="50%" stop-color="#cbd5e1" />
           <stop offset="100%" stop-color="#94a3b8" />
         </linearGradient>
-        <linearGradient id="ios-set-ring" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-set-ring`" x1="16" y1="16" x2="48" y2="48" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#475569" />
           <stop offset="100%" stop-color="#1e293b" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-set-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-set-bg)`" />
       <!-- Precision gear teeth -->
-      <g fill="url(#ios-set-ring)">
+      <g :fill="`url(#${iconUid}-ios-set-ring)`">
         <rect x="29" y="8" width="6" height="48" rx="2.5" />
         <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(30 32 32)" />
         <rect x="29" y="8" width="6" height="48" rx="2.5" transform="rotate(60 32 32)" />
@@ -200,18 +201,18 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 8. 天气: Authentic iOS Weather Sky Blue + Glowing Golden Sun + Frosted Cloud -->
     <svg v-else-if="normalizedId === 'weather'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-wea-bg" x1="12" y1="0" x2="52" y2="64" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-wea-bg`" x1="12" y1="0" x2="52" y2="64" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#38bdf8" />
           <stop offset="55%" stop-color="#2563eb" />
           <stop offset="100%" stop-color="#1d4ed8" />
         </linearGradient>
-        <linearGradient id="ios-wea-sun" x1="22" y1="12" x2="40" y2="34" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-wea-sun`" x1="22" y1="12" x2="40" y2="34" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#fde047" />
           <stop offset="100%" stop-color="#f59e0b" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-wea-bg)" />
-      <circle cx="39" cy="24" r="11" fill="url(#ios-wea-sun)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-wea-bg)`" />
+      <circle cx="39" cy="24" r="11" :fill="`url(#${iconUid}-ios-wea-sun)`" />
       <path
         d="M19.5 47H45C49.4 47 53 43.4 53 39C53 34.9 49.9 31.5 45.9 31.05C44.5 26.2 40 22.6 34.7 22.6C28.4 22.6 23.3 27.6 23.1 33.8C19.6 34.5 17 37.6 17 41.3C17 44.5 18.2 47 19.5 47Z"
         fill="white"
@@ -223,12 +224,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <svg v-else-if="normalizedId === 'quick-memo'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <rect width="64" height="64" fill="#ffffff" />
       <defs>
-        <linearGradient id="ios-memo-top" x1="0" y1="0" x2="64" y2="18" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-memo-top`" x1="0" y1="0" x2="64" y2="18" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#fbbf24" />
           <stop offset="100%" stop-color="#f59e0b" />
         </linearGradient>
       </defs>
-      <rect width="64" height="19" fill="url(#ios-memo-top)" />
+      <rect width="64" height="19" :fill="`url(#${iconUid}-ios-memo-top)`" />
       <line x1="0" y1="19.5" x2="64" y2="19.5" stroke="#d97706" stroke-opacity="0.25" stroke-width="1" />
       <line x1="10" y1="31" x2="54" y2="31" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round" />
       <line x1="10" y1="42" x2="54" y2="42" stroke="#cbd5e1" stroke-width="2.2" stroke-linecap="round" />
@@ -258,13 +259,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 11. 倒数日: Royal Starry Blue + Sleek Countdown Calendar Badge -->
     <svg v-else-if="normalizedId === 'countdown'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-cd-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-cd-bg`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#3b82f6" />
           <stop offset="55%" stop-color="#2563eb" />
           <stop offset="100%" stop-color="#1e3a8a" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-cd-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-cd-bg)`" />
       <rect x="13" y="15" width="38" height="36" rx="9" fill="white" fill-opacity="0.96" />
       <path d="M13 24C13 19.03 17.03 15 22 15H42C46.97 15 51 19.03 51 24V26H13V24Z" fill="#60a5fa" />
       <rect x="21" y="10" width="4.5" height="9" rx="2.25" fill="#e0f2fe" />
@@ -276,13 +277,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 12. 在线笔记: Lush Emerald Gradient + Layered Book & Bookmark Ribbon -->
     <svg v-else-if="normalizedId === 'notes'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-notes-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-notes-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#34d399" />
           <stop offset="55%" stop-color="#10b981" />
           <stop offset="100%" stop-color="#047857" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-notes-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-notes-bg)`" />
       <rect x="15" y="12" width="34" height="40" rx="7" fill="white" fill-opacity="0.96" />
       <path d="M37 12H43V24L40 21.5L37 24V12Z" fill="#f59e0b" />
       <rect x="21" y="24" width="13" height="3.2" rx="1.6" fill="#059669" />
@@ -304,13 +305,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 14. 番茄专注: Vibrant Coral-Red Gradient + Sculpted Tomato Timer -->
     <svg v-else-if="normalizedId === 'pomodoro'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-pomo-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-pomo-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#fb7185" />
           <stop offset="55%" stop-color="#f43f5e" />
           <stop offset="100%" stop-color="#be123c" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-pomo-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-pomo-bg)`" />
       <circle cx="32" cy="35" r="16" fill="white" fill-opacity="0.96" />
       <path d="M32 16C35 12 40 12 41 15C38 17 34 17.5 32 19C30 17.5 26 17 23 15C24 12 29 12 32 16Z" fill="#4ade80" />
       <path d="M32 25V35L39 39" stroke="#e11d48" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
@@ -333,13 +334,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 16. 插件中心: App Store Indigo-Violet Gradient + Layered Blocks -->
     <svg v-else-if="normalizedId === 'plugins'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-plug-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-plug-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#818cf8" />
           <stop offset="55%" stop-color="#6366f1" />
           <stop offset="100%" stop-color="#4338ca" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-plug-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-plug-bg)`" />
       <rect x="13" y="13" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.96" />
       <rect x="35" y="13" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.55" />
       <rect x="13" y="35" width="16" height="16" rx="4.5" fill="white" fill-opacity="0.72" />
@@ -349,13 +350,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 17. 壁纸中心: Lush Sunset Violet Gradient + Crisp Landscape -->
     <svg v-else-if="normalizedId === 'wallpapers'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-wall-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-wall-bg`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#f472b6" />
           <stop offset="52%" stop-color="#c084fc" />
           <stop offset="100%" stop-color="#4f46e5" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-wall-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-wall-bg)`" />
       <circle cx="43" cy="21" r="7" fill="#fef08a" />
       <path d="M0 49L21 28L37 44L47 34L64 51V64H0V49Z" fill="white" fill-opacity="0.92" />
     </svg>
@@ -363,12 +364,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 18. 桌面时钟: Sleek Dark Indigo Digital Time Badge -->
     <svg v-else-if="normalizedId === 'desktop-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-dclock-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-dclock-bg`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#334155" />
           <stop offset="100%" stop-color="#0f172a" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-dclock-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-dclock-bg)`" />
       <rect x="9" y="17" width="46" height="30" rx="8" fill="white" fill-opacity="0.1" stroke="white" stroke-opacity="0.22" stroke-width="1.2" />
       <text x="32" y="37" text-anchor="middle" fill="white" font-size="16" font-weight="700" font-family="ui-monospace, SFMono-Regular, Menlo, monospace">09:41</text>
     </svg>
@@ -376,13 +377,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 19. 聚合搜索: Apple Spotlight Sky-Blue Magnifying Glass -->
     <svg v-else-if="normalizedId === 'desktop-search'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-dsearch-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-ios-dsearch-bg`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#60a5fa" />
           <stop offset="55%" stop-color="#3b82f6" />
           <stop offset="100%" stop-color="#1d4ed8" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-dsearch-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ios-dsearch-bg)`" />
       <circle cx="29" cy="29" r="13" fill="white" fill-opacity="0.18" stroke="white" stroke-width="4.2" />
       <path d="M39 39L49 49" stroke="white" stroke-width="4.6" stroke-linecap="round" />
     </svg>
@@ -390,12 +391,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 20. 习惯打卡: Apple Fitness Inspired Concentric Rings -->
     <svg v-else-if="normalizedId === 'habits'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-habits-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-habits`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#0f172a" />
           <stop offset="100%" stop-color="#020617" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-habits-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-habits)`" />
       <circle cx="32" cy="32" r="21" stroke="#10b981" stroke-opacity="0.22" stroke-width="5.5" />
       <path d="M32 11 A21 21 0 1 1 13.8 42.5" stroke="#34d399" stroke-width="5.5" stroke-linecap="round" />
       <circle cx="32" cy="32" r="13.5" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="5" />
@@ -406,13 +407,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 21. 专注白噪: Acoustic Wave Indigo-Sky Orb -->
     <svg v-else-if="normalizedId === 'ambience'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-amb-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-amb`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#38bdf8" />
           <stop offset="52%" stop-color="#6366f1" />
           <stop offset="100%" stop-color="#312e81" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-amb-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-amb)`" />
       <rect x="14" y="27" width="4.5" height="10" rx="2.25" fill="white" fill-opacity="0.8" />
       <rect x="22" y="20" width="4.5" height="24" rx="2.25" fill="white" />
       <rect x="30" y="14" width="4.5" height="36" rx="2.25" fill="white" />
@@ -423,13 +424,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 22. 单位汇率: Warm Amber Bidirectional Exchange -->
     <svg v-else-if="normalizedId === 'converter'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-conv-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-conv`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#fbbf24" />
           <stop offset="55%" stop-color="#f97316" />
           <stop offset="100%" stop-color="#c2410c" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-conv-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-conv)`" />
       <path d="M18 24H44M44 24L37 17M44 24L37 31" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M46 40H20M20 40L27 33M20 40L27 47" stroke="white" stroke-opacity="0.92" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
@@ -437,13 +438,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 23. 开发工具箱: Crisp Indigo Code Braces -->
     <svg v-else-if="normalizedId === 'devtools'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-dev-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-dev`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#6366f1" />
           <stop offset="55%" stop-color="#4f46e5" />
           <stop offset="100%" stop-color="#1e1b4b" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-dev-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-dev)`" />
       <path d="M23 19C19.5 19 18 21 18 24.5V28C18 30.2 16.5 32 14.5 32C16.5 32 18 33.8 18 36V39.5C18 43 19.5 45 23 45" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
       <path d="M41 19C44.5 19 46 21 46 24.5V28C46 30.2 47.5 32 49.5 32C47.5 32 46 33.8 46 36V39.5C46 43 44.5 45 41 45" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
       <circle cx="27.5" cy="32" r="2.2" fill="#a5f3fc" />
@@ -453,13 +454,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 24. 极简记账: Apple Wallet Layered Cards -->
     <svg v-else-if="normalizedId === 'ledger'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-led-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-led`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#f472b6" />
           <stop offset="55%" stop-color="#ec4899" />
           <stop offset="100%" stop-color="#be185d" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-led-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-led)`" />
       <rect x="13" y="16" width="38" height="24" rx="6" fill="#38bdf8" />
       <rect x="13" y="22" width="38" height="24" rx="6" fill="#fbbf24" />
       <rect x="11" y="28" width="42" height="22" rx="7" fill="white" />
@@ -469,12 +470,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 25. 世界时钟: Midnight Globe -->
     <svg v-else-if="normalizedId === 'world-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-wc-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-wc`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#3b82f6" />
           <stop offset="100%" stop-color="#1e3a8a" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-wc-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-wc)`" />
       <circle cx="32" cy="32" r="18" stroke="white" stroke-width="2.6" fill="white" fill-opacity="0.12" />
       <ellipse cx="32" cy="32" rx="9" ry="18" stroke="white" stroke-width="2" />
       <path d="M15 26H49M15 38H49" stroke="white" stroke-width="2" />
@@ -483,12 +484,12 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 26. 正念呼吸: Apple Watch Breathe Lotus Petals -->
     <svg v-else-if="normalizedId === 'breathe'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-breathe-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-breathe`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#0f766e" />
           <stop offset="100%" stop-color="#0f172a" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-breathe-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-breathe)`" />
       <g transform="translate(32 32)">
         <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" />
         <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(60)" />
@@ -502,13 +503,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 27. 时光进度: Violet Hourglass & Progress Ring -->
     <svg v-else-if="normalizedId === 'life-progress'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-life-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-life`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#a78bfa" />
           <stop offset="55%" stop-color="#7c3aed" />
           <stop offset="100%" stop-color="#4c1d95" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-life-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-life)`" />
       <path d="M20 15H44M20 49H44" stroke="white" stroke-width="3.6" stroke-linecap="round" />
       <path d="M23 15V22C23 27 32 30 32 32C32 34 23 37 23 42V49H41V42C41 37 32 34 32 32C32 30 41 27 41 22V15" stroke="white" stroke-width="2.8" stroke-linejoin="round" fill="white" fill-opacity="0.16" />
       <path d="M26 45H38L32 38Z" fill="#fde047" />
@@ -517,13 +518,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 28. 文本工坊: Crisp Sky Diff Columns -->
     <svg v-else-if="normalizedId === 'text-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-text-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-text`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#38bdf8" />
           <stop offset="55%" stop-color="#0284c7" />
           <stop offset="100%" stop-color="#075985" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-text-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-text)`" />
       <rect x="13" y="15" width="38" height="34" rx="7" fill="white" fill-opacity="0.16" stroke="white" stroke-opacity="0.3" stroke-width="1.4" />
       <rect x="19" y="22" width="18" height="4" rx="2" fill="white" />
       <rect x="19" y="30" width="26" height="4" rx="2" fill="#86efac" />
@@ -533,13 +534,13 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
     <!-- 29. 灵感画板: Freeform Warm Orange Fluid Stroke -->
     <svg v-else-if="normalizedId === 'sketchpad'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient id="ios-sketch-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+        <linearGradient :id="`${iconUid}-sketch`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
           <stop offset="0%" stop-color="#fb923c" />
           <stop offset="55%" stop-color="#f97316" />
           <stop offset="100%" stop-color="#c2410c" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" fill="url(#ios-sketch-bg)" />
+      <rect width="64" height="64" :fill="`url(#${iconUid}-sketch)`" />
       <path d="M16 44C20 26 28 20 33 30C38 40 44 26 48 18" stroke="white" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
       <circle cx="48" cy="18" r="3.5" fill="#fef08a" />
     </svg>
