@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'kanban',
-  name: '极简看板',
-  description: 'iOS 风格三栏轻量任务看板（待处理 / 进行中 / 已完成），优先级标签与一键流转',
+  name: '效率工作台',
+  description: '集成三栏极简看板、艾森豪威尔四象限矩阵与工作日报助手',
   category: 'productivity',
   version: '1.0.0',
   icon: Columns3,

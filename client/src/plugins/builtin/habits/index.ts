@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'habits',
-  name: '习惯打卡',
-  description: 'Apple Fitness 风格每日习惯追踪与 28 天热力图，桌面一键打卡、离线可用',
+  name: '健康与习惯',
+  description: '集成每日习惯打卡、饮水健康追踪、正念呼吸、护眼夜览与睡眠周期建议',
   category: 'productivity',
   version: '1.0.0',
   icon: CheckCircle2,

@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'speed-reader',
-  name: '专注速读',
-  description: 'RSVP 视觉焦点速读训练，支持中英文分词、ORP 锚点高亮与无极调速',
+  name: '阅读与学习',
+  description: '集成 RSVP 专注速读、演说提词器、浏览器语音朗读与间隔重复闪卡记忆',
   category: 'productivity',
   version: '1.0.0',
   icon: BookOpen,

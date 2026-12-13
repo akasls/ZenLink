@@ -28,6 +28,7 @@ export {
 
 export { usePluginStorage } from './usePluginStorage';
 export { default as PluginAppShell, type PluginSidebarNavItem } from './PluginAppShell.vue';
+export { default as PluginSuiteShell, type SuiteToolItem } from './PluginSuiteShell.vue';
 export { default as PluginSubViewHeader } from './PluginSubViewHeader.vue';
 export { default as PluginEmptyState } from './PluginEmptyState.vue';
 

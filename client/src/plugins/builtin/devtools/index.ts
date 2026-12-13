@@ -4,7 +4,7 @@ import { definePlugin } from '../../types';
 export default definePlugin({
   id: 'devtools',
   name: '开发工具箱',
-  description: 'JSON 格式化、Base64/URL 编解码、时间戳、UUID/强密码、正则测试、色值转换一站式离线工具',
+  description: '一站式离线开发者套件：聚合 JSON/SQL/JWT/格式互转、加密哈希、cURL/Cron/子网/Linux 与文本测试数据等 20+ 工具',
   category: 'utility',
   version: '1.0.0',
   icon: Wrench,

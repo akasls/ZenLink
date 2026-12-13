@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'calculator',
-  name: '轻量计算器',
-  description: '零依赖桌面计算器，支持四则运算与百分比',
+  name: '全能计算器',
+  description: '集成标准计算器、单位汇率换算、日期推算、理财房贷、薪资个税与 AA 分账',
   category: 'utility',
   version: '1.0.0',
   icon: Calculator,

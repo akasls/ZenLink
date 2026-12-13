@@ -40,6 +40,8 @@ import {
   CheckSquare,
   Layers,
   Settings,
+  PenTool,
+  ListTree,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -87,6 +89,8 @@ const emit = defineEmits<{
   openNoteShares: [];
   openNoteTrash: [];
   openNoteSettings: [];
+  openNoteSketchpad: [];
+  openNoteOutliner: [];
   newAiChat: [];
   selectAiChat: [id: string];
   deleteAiChat: [id: string];
@@ -618,6 +622,32 @@ onUnmounted(() => {
               >
                 <Network class="size-3.5 opacity-80" />
                 <span>知识图谱</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-sketchpad'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-sketchpad'; emit('openNoteSketchpad'); mobileListOpen = false"
+              >
+                <PenTool class="size-3.5 opacity-80" />
+                <span>手写画板</span>
+              </button>
+              <button
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-outliner'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-outliner'; emit('openNoteOutliner'); mobileListOpen = false"
+              >
+                <ListTree class="size-3.5 opacity-80" />
+                <span>大纲笔记</span>
               </button>
               <button
                 type="button"

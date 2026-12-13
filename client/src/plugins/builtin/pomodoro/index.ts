@@ -4,7 +4,7 @@ import { definePlugin } from '../../types';
 export default definePlugin({
   id: 'pomodoro',
   name: '番茄专注',
-  description: '轻量专注计时器，支持 25 / 5 / 15 分钟节奏切换',
+  description: '集成番茄专注计时、环境白噪音混音与 HIIT 间歇训练节奏器',
   category: 'productivity',
   version: '1.0.0',
   icon: Timer,

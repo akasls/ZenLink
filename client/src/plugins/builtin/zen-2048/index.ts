@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'zen-2048',
-  name: '极简 2048',
-  description: 'iOS 风格离线益智数字合成小游戏，支持方向键/WASD 与触屏滑动、最高分自动保存',
+  name: '休闲娱乐',
+  description: '集成极简 2048、幸运决策转盘、键速打字测试与节拍器钢琴',
   category: 'utility',
   version: '1.0.0',
   icon: Grid2x2,

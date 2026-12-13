@@ -111,6 +111,8 @@ export interface NotesPanelHandle {
   openAllNoteSharesDialog: () => void;
   openNoteTrash: () => void;
   openSettings: () => void;
+  openSketchpad: () => void;
+  openOutliner: () => void;
   loadCategories: () => void;
   loadNotes: () => void;
 }

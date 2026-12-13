@@ -3,15 +3,21 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'desktop-clock',
-  name: '桌面时钟',
-  description: '可自由调整尺寸与 4 种排版风格的桌面数字时钟，支持秒数、24 小时制与日期定制',
+  name: '时钟与计时',
+  description: '桌面数字时钟，内置世界时钟、秒表倒计时、下班倒计时与时光进度',
   category: 'utility',
-  version: '1.0.0',
+  version: '2.0.0',
   icon: Clock3,
   accentColor: '#0ea5e9',
   iconBg: 'linear-gradient(155deg, #38bdf8 0%, #0284c7 100%)',
   order: 5,
   capabilities: {
+    app: {
+      viewId: 'desktop-clock',
+      component: () => import('./App.vue'),
+      requiresAuth: false,
+      canGuestAccess: () => true,
+    },
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['2x1', '4x1', '2x2', '4x2', 'full'],

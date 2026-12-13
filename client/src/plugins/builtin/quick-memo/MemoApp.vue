@@ -1,16 +1,19 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks } from 'lucide-vue-next';
+import { ref, computed, nextTick, inject, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
+import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic, BookHeart } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
 
+const VoiceMemoView = defineAsyncComponent(() => import('@/plugins/modules/voice-memo.vue'));
+const JournalView = defineAsyncComponent(() => import('@/plugins/modules/journal.vue'));
+
 const memoStore = useMemoStore();
 const searchQuery = ref('');
 const mobileListOpen = ref(false);
-const trashOpen = ref(false);
+const activeSubView = ref<'memo' | 'voice' | 'journal' | 'trash'>('memo');
 const titleInputRef = ref<HTMLInputElement | null>(null);
 const contentTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const copiedMemo = ref(false);
@@ -60,7 +63,7 @@ function handleSearchNavigate(delta: number) {
   if (list.length === 0) return;
   const idx = list.findIndex((m) => m.id === currentMemo.value?.id);
   const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
-  trashOpen.value = false;
+  activeSubView.value = 'memo';
   memoStore.selectMemo(list[nextIdx].id);
 }
 
@@ -122,7 +125,7 @@ function formatListDate(ts: string): string {
 }
 
 function handleCreate() {
-  trashOpen.value = false;
+  activeSubView.value = 'memo';
   memoStore.createMemo({ title: '', content: '' });
   mobileListOpen.value = false;
   nextTick(() => titleInputRef.value?.focus());
@@ -180,6 +183,7 @@ function onContentInput(e: Event) {
 
 defineExpose({
   selectMemo: (id: string) => {
+    activeSubView.value = 'memo';
     memoStore.selectMemo(id);
     mobileListOpen.value = false;
   },
@@ -246,11 +250,11 @@ defineExpose({
           :key="m.id"
           class="group relative rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
           :class="
-            !trashOpen && currentMemo?.id === m.id
+            activeSubView === 'memo' && currentMemo?.id === m.id
               ? 'bg-primary text-primary-foreground shadow-sm'
               : 'text-foreground/85 hover:bg-foreground/[0.05]'
           "
-          @click="trashOpen = false; memoStore.selectMemo(m.id); mobileListOpen = false"
+          @click="activeSubView = 'memo'; memoStore.selectMemo(m.id); mobileListOpen = false"
         >
           <div class="flex items-center justify-between gap-1.5">
             <span class="text-xs font-semibold truncate">
@@ -260,7 +264,7 @@ defineExpose({
               type="button"
               class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer"
               :class="
-                !trashOpen && currentMemo?.id === m.id
+                activeSubView === 'memo' && currentMemo?.id === m.id
                   ? 'text-primary-foreground/85 hover:text-primary-foreground hover:bg-black/15'
                   : 'text-muted-foreground hover:text-destructive hover:bg-destructive/15'
               "
@@ -273,13 +277,13 @@ defineExpose({
           <div
             v-if="getMemoSnippet(m.content)"
             class="text-[11px] mt-0.5 truncate"
-            :class="!trashOpen && currentMemo?.id === m.id ? 'opacity-85' : 'text-muted-foreground'"
+            :class="activeSubView === 'memo' && currentMemo?.id === m.id ? 'opacity-85' : 'text-muted-foreground'"
           >
             {{ getMemoSnippet(m.content) }}
           </div>
           <div
             class="text-[10px] tabular-nums mt-0.5 truncate"
-            :class="!trashOpen && currentMemo?.id === m.id ? 'opacity-70' : 'text-muted-foreground/70'"
+            :class="activeSubView === 'memo' && currentMemo?.id === m.id ? 'opacity-70' : 'text-muted-foreground/70'"
           >
             {{ formatListDate(m.updatedAt) }}
           </div>
@@ -298,17 +302,43 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Bottom-Left Trash Entry -->
-      <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+      <!-- Bottom-Left Sub-Views: Voice Memo, Journal, Trash -->
+      <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+          :class="
+            activeSubView === 'voice'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+              : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+          "
+          @click="activeSubView = 'voice'; mobileListOpen = false"
+        >
+          <Mic class="size-3.5 opacity-80" />
+          <span>语音备忘</span>
+        </button>
+        <button
+          type="button"
+          class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+          :class="
+            activeSubView === 'journal'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+              : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+          "
+          @click="activeSubView = 'journal'; mobileListOpen = false"
+        >
+          <BookHeart class="size-3.5 opacity-80" />
+          <span>手记日记</span>
+        </button>
         <button
           type="button"
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
           :class="
-            trashOpen
+            activeSubView === 'trash'
               ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
           "
-          @click="trashOpen = true; mobileListOpen = false"
+          @click="activeSubView = 'trash'; mobileListOpen = false"
         >
           <span class="flex items-center gap-2">
             <Recycle class="size-3.5 opacity-80" />
@@ -321,10 +351,13 @@ defineExpose({
       </div>
     </aside>
 
-    <!-- Right Column: Inline Trash View OR Pure Clean Writing Canvas -->
+    <!-- Right Column: Voice Memo / Journal / Inline Trash / Pure Clean Writing Canvas -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
+      <VoiceMemoView v-if="activeSubView === 'voice'" class="flex-1 min-h-0" />
+      <JournalView v-else-if="activeSubView === 'journal'" class="flex-1 min-h-0" />
+
       <!-- Inline Trash View (no nested modal dialog, no back button, no title icon) -->
-      <div v-if="trashOpen" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">
+      <div v-else-if="activeSubView === 'trash'" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">
         <PluginSubViewHeader title="备忘录回收站" :count="memoStore.trashedMemos.length">
           <template #actions>
             <Button

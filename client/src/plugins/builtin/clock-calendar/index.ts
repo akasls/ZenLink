@@ -15,6 +15,8 @@ export default definePlugin({
     app: {
       viewId: 'reminders',
       route: '/reminders',
+      shortcut: '5',
+      enableSettingKey: 'enableReminders',
       requiresAuth: false,
       canGuestAccess: () => true,
     },

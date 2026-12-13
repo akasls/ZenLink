@@ -1,0 +1,253 @@
+<script setup lang="ts">
+import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
+import { Play, Pause, RotateCcw, Flame, Coffee, Sparkles, Volume2, VolumeX, Trash2, CheckCircle2 } from 'lucide-vue-next';
+import { usePomodoroStore } from '@/stores/pomodoro';
+import { useAmbienceStore } from '@/stores/ambience';
+
+const props = defineProps<{ active?: boolean }>();
+const pomoStore = usePomodoroStore();
+const ambienceStore = useAmbienceStore();
+const mobileSidebarOpen = ref(false);
+
+const ringCircumference = 2 * Math.PI * 108;
+const ringOffset = computed(() => ringCircumference * (1 - pomoStore.progress));
+
+const last7Days = computed(() => {
+  const days: Array<{ key: string; label: string; minutes: number }> = [];
+  const now = new Date();
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(now);
+    d.setDate(now.getDate() - i);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const minutes = pomoStore.sessions.filter((s) => s.dateKey === key).reduce((a, b) => a + b.minutes, 0);
+    days.push({
+      key,
+      label: i === 0 ? '今天' : `${d.getDate()}日`,
+      minutes,
+    });
+  }
+  return days;
+});
+
+const maxDayMinutes = computed(() => Math.max(25, ...last7Days.value.map((d) => d.minutes)));
+
+const phaseAccent = computed(() => {
+  if (pomoStore.phase === 'focus') return { stroke: '#f43f5e', pill: 'bg-rose-500 text-white' };
+  if (pomoStore.phase === 'short') return { stroke: '#10b981', pill: 'bg-emerald-500 text-white' };
+  return { stroke: '#0ea5e9', pill: 'bg-sky-500 text-white' };
+});
+
+const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>('zenWindowMobileSidebar', null);
+function syncMobileSidebar() {
+  if (props.active === false) return;
+  windowMobileSidebar?.register(() => {
+    mobileSidebarOpen.value = !mobileSidebarOpen.value;
+  });
+}
+watch(() => props.active, (val) => {
+  if (val !== false) syncMobileSidebar();
+});
+onMounted(syncMobileSidebar);
+onUnmounted(() => {
+  // Keep Pomodoro running seamlessly in background via Dynamic Island!
+  if (props.active !== false) windowMobileSidebar?.register(null);
+});
+</script>
+
+<template>
+  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
+    <div
+      v-if="mobileSidebarOpen"
+      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
+      aria-hidden="true"
+      @click="mobileSidebarOpen = false"
+    />
+
+    <!-- Left Sidebar: Today Stats & History -->
+    <aside
+      class="w-64 border-r flex-col shrink-0 overflow-hidden z-20"
+      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
+      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
+    >
+      <div class="p-3.5 space-y-3 shrink-0 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="grid grid-cols-2 gap-2">
+          <div class="rounded-xl bg-foreground/[0.05] p-2.5">
+            <div class="text-[10px] text-muted-foreground">今日专注</div>
+            <div class="text-lg font-bold tabular-nums text-foreground mt-0.5">
+              {{ pomoStore.todaySessions.length }} <span class="text-[10px] font-normal text-muted-foreground">次</span>
+            </div>
+          </div>
+          <div class="rounded-xl bg-foreground/[0.05] p-2.5">
+            <div class="text-[10px] text-muted-foreground">累计时长</div>
+            <div class="text-lg font-bold tabular-nums text-foreground mt-0.5">
+              {{ pomoStore.todayTotalMinutes }} <span class="text-[10px] font-normal text-muted-foreground">分</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7-Day Mini Bar Chart -->
+        <div class="rounded-xl bg-foreground/[0.04] p-2.5">
+          <div class="text-[10px] text-muted-foreground mb-2">近 7 天专注趋势</div>
+          <div class="flex items-end justify-between gap-1.5 h-14">
+            <div v-for="d in last7Days" :key="d.key" class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
+              <div class="w-full rounded-t-md bg-rose-500/80 transition-all" :style="{ height: `${Math.max(4, Math.round((d.minutes / maxDayMinutes) * 38))}px` }" :title="`${d.label}: ${d.minutes} 分钟`" />
+              <span class="text-[9px] text-muted-foreground tabular-nums">{{ d.label }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recent Focus Log -->
+      <div class="flex-1 overflow-y-auto px-2.5 py-2.5 space-y-1.5">
+        <div v-if="pomoStore.sessions.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+          完成首个番茄钟后记录将显示在这里
+        </div>
+        <div
+          v-for="s in pomoStore.sessions.slice(0, 30)"
+          :key="s.id"
+          class="group flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.07] transition-colors"
+        >
+          <div class="min-w-0">
+            <div class="text-xs font-medium text-foreground truncate flex items-center gap-1.5">
+              <CheckCircle2 class="size-3 text-rose-500 shrink-0" />
+              <span class="truncate">{{ s.task }}</span>
+            </div>
+            <div class="text-[10px] text-muted-foreground tabular-nums mt-0.5">
+              {{ s.dateKey }} {{ s.finishedAt }} · {{ s.minutes }} 分钟
+            </div>
+          </div>
+          <button
+            type="button"
+            class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer shrink-0"
+            title="删除记录"
+            @click="pomoStore.removeSession(s.id)"
+          >
+            <Trash2 class="size-3" />
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Stage: Apple Focus Ring -->
+    <section class="flex-1 min-w-0 flex flex-col items-center justify-center p-6 overflow-y-auto">
+      <div class="w-full max-w-md flex flex-col items-center gap-5">
+        <div class="inline-flex items-center p-1 rounded-full bg-foreground/[0.06] gap-1">
+          <button
+            type="button"
+            class="px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
+            :class="pomoStore.phase === 'focus' ? phaseAccent.pill : 'text-muted-foreground hover:text-foreground'"
+            @click="pomoStore.selectPhase('focus')"
+          >
+            <Flame class="size-3.5" />
+            <span>专注</span>
+          </button>
+          <button
+            type="button"
+            class="px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
+            :class="pomoStore.phase === 'short' ? phaseAccent.pill : 'text-muted-foreground hover:text-foreground'"
+            @click="pomoStore.selectPhase('short')"
+          >
+            <Coffee class="size-3.5" />
+            <span>短休 {{ pomoStore.shortMin }}m</span>
+          </button>
+          <button
+            type="button"
+            class="px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
+            :class="pomoStore.phase === 'long' ? phaseAccent.pill : 'text-muted-foreground hover:text-foreground'"
+            @click="pomoStore.selectPhase('long')"
+          >
+            <Sparkles class="size-3.5" />
+            <span>长休 {{ pomoStore.longMin }}m</span>
+          </button>
+        </div>
+
+        <input
+          v-model="pomoStore.taskLabel"
+          type="text"
+          maxlength="40"
+          placeholder="输入当前专注目标（关闭窗口后将在灵动岛持续计时）..."
+          class="w-full max-w-sm h-9 px-4 rounded-full bg-foreground/[0.05] text-center text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.09] transition-all"
+        />
+
+        <!-- Circular Progress Ring -->
+        <div class="relative size-60 sm:size-64 flex items-center justify-center">
+          <svg viewBox="0 0 240 240" class="size-full -rotate-90">
+            <circle cx="120" cy="120" r="108" fill="none" stroke="currentColor" class="text-foreground/[0.08]" stroke-width="10" />
+            <circle
+              cx="120"
+              cy="120"
+              r="108"
+              fill="none"
+              :stroke="phaseAccent.stroke"
+              stroke-width="10"
+              stroke-linecap="round"
+              :stroke-dasharray="ringCircumference"
+              :stroke-dashoffset="ringOffset"
+              class="transition-[stroke-dashoffset] duration-700 ease-out"
+            />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center">
+            <div class="text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-foreground">
+              {{ pomoStore.formattedTime }}
+            </div>
+            <div class="mt-2 text-xs text-muted-foreground">
+              {{ pomoStore.running ? (pomoStore.phase === 'focus' ? '保持专注中...' : '放松休息中...') : '准备就绪' }}
+            </div>
+          </div>
+        </div>
+
+        <!-- Preset Focus Duration Chips -->
+        <div v-if="pomoStore.phase === 'focus'" class="flex items-center gap-2">
+          <button
+            v-for="m in [15, 25, 45, 60]"
+            :key="m"
+            type="button"
+            class="px-3 py-1 rounded-full text-xs font-medium tabular-nums transition-all cursor-pointer"
+            :class="
+              pomoStore.focusMin === m
+                ? 'bg-rose-500/15 text-rose-500 ring-1 ring-rose-500/35'
+                : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'
+            "
+            @click="pomoStore.applyFocusPreset(m)"
+          >
+            {{ m }} 分钟
+          </button>
+        </div>
+
+        <!-- Main Controls + Integrated White Noise Button -->
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            class="size-11 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground flex items-center justify-center transition-all cursor-pointer active:scale-95"
+            title="重置计时"
+            @click="pomoStore.resetCurrent()"
+          >
+            <RotateCcw class="size-4" />
+          </button>
+
+          <button
+            type="button"
+            class="h-12 px-8 rounded-full text-sm font-semibold shadow-md inline-flex items-center gap-2 transition-all cursor-pointer active:scale-95"
+            :class="phaseAccent.pill"
+            @click="pomoStore.toggleRun()"
+          >
+            <Pause v-if="pomoStore.running" class="size-4" />
+            <Play v-else class="size-4" />
+            <span>{{ pomoStore.running ? '暂停' : '开始专注' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="size-11 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95"
+            :class="ambienceStore.playing ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground'"
+            :title="ambienceStore.playing ? '暂停白噪音' : '伴随自然白噪音专注'"
+            @click="ambienceStore.togglePlay()"
+          >
+            <Volume2 v-if="ambienceStore.playing" class="size-4" />
+            <VolumeX v-else class="size-4" />
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+</template>

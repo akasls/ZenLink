@@ -670,6 +670,8 @@ onUnmounted(() => {
     @open-note-shares="notesPanelRef?.openAllNoteSharesDialog()"
     @open-note-trash="notesPanelRef?.openNoteTrash()"
     @open-note-settings="notesPanelRef?.openSettings()"
+    @open-note-sketchpad="notesPanelRef?.openSketchpad()"
+    @open-note-outliner="notesPanelRef?.openOutliner()"
     @new-ai-chat="aiChatPanelRef?.createNewConversation()"
     @select-ai-chat="(id) => aiChatPanelRef?.selectConversation(id)"
     @delete-ai-chat="(id) => aiChatPanelRef?.deleteConversation(id)"

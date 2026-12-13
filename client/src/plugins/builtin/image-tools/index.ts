@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'image-tools',
-  name: '本地图片工坊',
-  description: '100% 浏览器离线图片压缩、WebP/JPG/PNG 格式转换、等比缩放、EXIF 隐私清除与 Base64 导出',
+  name: '设计与图片工坊',
+  description: '聚合本地图片压缩转换、调色工坊、CSS 毛玻璃与阴影、图标/SVG 波浪生成与屏幕检测',
   category: 'media',
   version: '1.0.0',
   icon: ImageDown,
