@@ -19,12 +19,14 @@ import {
   Keyboard,
   CheckCircle2,
   Wallet,
+  SunMoon,
 } from 'lucide-vue-next';
 import { useWallpaperStore, type AppearanceMode } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useHabitsStore } from '@/stores/habits';
 import { useLedgerStore } from '@/stores/ledger';
+import { useEyeCareStore } from '@/stores/eyecare';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { Slider } from '@/components/ui/slider';
 import IosAppIcon from './IosAppIcon.vue';
@@ -50,6 +52,7 @@ const pluginStore = usePluginStore();
 const ambienceStore = useAmbienceStore();
 const habitsStore = useHabitsStore();
 const ledgerStore = useLedgerStore();
+const eyeCareStore = useEyeCareStore();
 
 const ambienceLabel = computed(() => {
   if (ambienceStore.activeTracks.length === 0) return '点击开启自然白噪音';
@@ -237,6 +240,38 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             type="button"
             class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
             :class="
+              eyeCareStore.nightShiftEnabled
+                ? 'bg-amber-500 text-white shadow-sm'
+                : isDark
+                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            @click="eyeCareStore.toggleNightShift()"
+          >
+            <span
+              class="size-8 rounded-full flex items-center justify-center shrink-0"
+              :class="
+                eyeCareStore.nightShiftEnabled
+                  ? 'bg-white/25 text-white'
+                  : isDark
+                    ? 'bg-amber-500/25 text-amber-300'
+                    : 'bg-amber-500/15 text-amber-600'
+              "
+            >
+              <SunMoon class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold leading-tight truncate">夜览护眼</div>
+              <div class="text-[10.5px] opacity-70 truncate">
+                {{ eyeCareStore.nightShiftEnabled ? `已开启 ${eyeCareStore.nightShiftWarmth}%` : '暖屏降蓝光' }}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            :class="
               isDark
                 ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
                 : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
@@ -245,7 +280,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           >
             <span
               class="size-8 rounded-full flex items-center justify-center shrink-0"
-              :class="isDark ? 'bg-amber-500/25 text-amber-300' : 'bg-amber-500/15 text-amber-600'"
+              :class="isDark ? 'bg-sky-500/25 text-sky-300' : 'bg-sky-500/15 text-sky-600'"
             >
               <Lock class="size-4" />
             </span>
@@ -254,37 +289,37 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               <div class="text-[10.5px] opacity-65 truncate">Alt + L</div>
             </div>
           </button>
+        </div>
 
-          <div class="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              class="h-14 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] cursor-pointer"
-              :class="
-                isDark
-                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
-                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
-              "
-              title="主题样式"
-              @click="emit('close'); emit('openWallpaperStudio')"
-            >
-              <Palette class="size-4 opacity-85" />
-              <span class="text-[10.5px] font-medium opacity-80">主题</span>
-            </button>
-            <button
-              type="button"
-              class="h-14 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] cursor-pointer"
-              :class="
-                isDark
-                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
-                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
-              "
-              title="插件中心"
-              @click="emit('close'); emit('openPluginStore')"
-            >
-              <Blocks class="size-4 opacity-85" />
-              <span class="text-[10.5px] font-medium opacity-80">插件</span>
-            </button>
-          </div>
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <button
+            type="button"
+            class="h-9 rounded-[14px] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer"
+            :class="
+              isDark
+                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            title="主题样式"
+            @click="emit('close'); emit('openWallpaperStudio')"
+          >
+            <Palette class="size-3.5 opacity-85" />
+            <span class="text-[11.5px] font-medium">主题样式</span>
+          </button>
+          <button
+            type="button"
+            class="h-9 rounded-[14px] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer"
+            :class="
+              isDark
+                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            title="插件中心"
+            @click="emit('close'); emit('openPluginStore')"
+          >
+            <Blocks class="size-3.5 opacity-85" />
+            <span class="text-[11.5px] font-medium">插件中心</span>
+          </button>
         </div>
 
         <!-- Row 3: Wallpaper Blur & Dim Sliders -->

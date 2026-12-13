@@ -607,6 +607,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M32 34V24M32 34L40 38" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 34. 护眼夜览: Warm Sunset Night Shift Eye -->
+    <svg v-else-if="normalizedId === 'eye-care'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-eyecare`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="55%" stop-color="#f97316" />
+          <stop offset="100%" stop-color="#b45309" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-eyecare)`" />
+      <path d="M12 32C16.5 23 23.5 19 32 19C40.5 19 47.5 23 52 32C47.5 41 40.5 45 32 45C23.5 45 16.5 41 12 32Z" stroke="white" stroke-width="3.2" fill="white" fill-opacity="0.16" />
+      <circle cx="32" cy="32" r="7" fill="white" />
+      <circle cx="34.5" cy="30" r="2.2" fill="#f97316" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
