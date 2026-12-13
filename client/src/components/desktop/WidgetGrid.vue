@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue';
+import { ref, computed, defineAsyncComponent, h, watch, nextTick, onMounted, onUnmounted, type Component } from 'vue';
 import type Sortable from 'sortablejs';
 import {
   Trash2,
@@ -102,6 +102,24 @@ const pluginMap = computed(() => {
 
 const componentCache = new Map<string, Component>();
 
+const WidgetLoadingFallback = {
+  render: () =>
+    h(
+      'div',
+      { class: 'h-full w-full flex items-center justify-center p-3 animate-pulse opacity-60' },
+      h('span', { class: 'text-xs text-muted-foreground' }, '加载中...')
+    ),
+};
+
+const WidgetErrorFallback = {
+  render: () =>
+    h(
+      'div',
+      { class: 'h-full w-full flex items-center justify-center p-3 text-xs text-muted-foreground' },
+      '模块加载失败'
+    ),
+};
+
 function resolveWidgetComponent(pluginId: string): Component | null {
   const cached = componentCache.get(pluginId);
   if (cached) return cached;
@@ -109,12 +127,8 @@ function resolveWidgetComponent(pluginId: string): Component | null {
   if (!plugin?.capabilities.widget) return null;
   const asyncComp = defineAsyncComponent({
     loader: plugin.capabilities.widget.component,
-    loadingComponent: {
-      template: '<div class="h-full flex items-center justify-center opacity-50"><span class="text-xs">加载中...</span></div>',
-    },
-    errorComponent: {
-      template: '<div class="h-full flex items-center justify-center text-xs text-muted-foreground">模块加载失败</div>',
-    },
+    loadingComponent: WidgetLoadingFallback,
+    errorComponent: WidgetErrorFallback,
     delay: 120,
   });
   componentCache.set(pluginId, asyncComp);

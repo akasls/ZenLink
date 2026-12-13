@@ -1,4 +1,4 @@
-import { shallowReactive, defineAsyncComponent, type Component } from 'vue';
+import { shallowReactive, defineAsyncComponent, h, type Component } from 'vue';
 import type { ZenPluginManifest } from './types';
 
 const pluginMap = shallowReactive(new Map<string, ZenPluginManifest>());
@@ -77,12 +77,35 @@ export function getDynamicAppPlugins(): ZenPluginManifest[] {
   return getAppPlugins().filter((p) => typeof p.capabilities.app?.component === 'function');
 }
 
+const AppLoadingFallback = {
+  render: () =>
+    h(
+      'div',
+      { class: 'flex-1 h-full w-full flex items-center justify-center p-8 text-xs text-muted-foreground animate-pulse' },
+      '正在加载应用...'
+    ),
+};
+
+const AppErrorFallback = {
+  render: () =>
+    h(
+      'div',
+      { class: 'flex-1 h-full w-full flex items-center justify-center p-8 text-xs text-destructive' },
+      '应用加载失败，请刷新重试'
+    ),
+};
+
 export function resolvePluginAppComponent(viewId: string): Component | null {
   const cached = dynamicAppComponentCache.get(viewId);
   if (cached) return cached;
   const loader = getAppPluginByViewId(viewId)?.capabilities.app?.component;
   if (!loader) return null;
-  const asyncComp = defineAsyncComponent(loader);
+  const asyncComp = defineAsyncComponent({
+    loader,
+    loadingComponent: AppLoadingFallback,
+    errorComponent: AppErrorFallback,
+    delay: 120,
+  });
   dynamicAppComponentCache.set(viewId, asyncComp);
   return asyncComp;
 }
