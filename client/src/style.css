@@ -73,6 +73,15 @@
   }
   html {
     font-size: 16px;
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  html.dark select option,
+  html.dark select optgroup {
+    background-color: hsl(var(--popover));
+    color: hsl(var(--popover-foreground));
   }
   html, body {
     @apply bg-background text-foreground;

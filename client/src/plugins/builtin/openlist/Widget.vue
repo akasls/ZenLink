@@ -62,7 +62,7 @@ useWindowCloseRefresh('openlist', () => load(true));
 
 <template>
   <div
-    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    class="h-full flex flex-col bg-card text-foreground select-none overflow-hidden cursor-pointer"
     @click="openDrive()"
   >
     <!-- Sky-Blue iOS Drive Header -->
@@ -82,15 +82,15 @@ useWindowCloseRefresh('openlist', () => load(true));
           v-for="d in drives.slice(0, size === '2x1' ? 1 : 4)"
           :key="d.id"
           type="button"
-          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sky-50/90 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
+          class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-sky-500/10 text-left transition-colors cursor-pointer border-b border-border/50 last:border-b-0"
           @click.stop="openDrive(d.mount_path)"
         >
-          <Folder class="size-3.5 text-sky-500 shrink-0" />
-          <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ d.name }}</span>
-          <span class="text-[10px] text-zinc-400 shrink-0">{{ d.driver_label || d.driver }}</span>
+          <Folder class="size-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
+          <span class="text-xs font-medium text-foreground truncate flex-1">{{ d.name }}</span>
+          <span class="text-[10px] text-muted-foreground/75 shrink-0">{{ d.driver_label || d.driver }}</span>
         </button>
       </div>
-      <div v-else class="h-full flex items-center justify-center text-[11px] text-zinc-400 cursor-pointer">
+      <div v-else class="h-full flex items-center justify-center text-[11px] text-muted-foreground cursor-pointer">
         点击进入云盘文件与分享
       </div>
     </div>

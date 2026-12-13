@@ -62,7 +62,7 @@ useWindowCloseRefresh('imgbed', () => load(true));
 
 <template>
   <div
-    class="h-full flex flex-col bg-white text-zinc-900 select-none overflow-hidden cursor-pointer"
+    class="h-full flex flex-col bg-card text-foreground select-none overflow-hidden cursor-pointer"
     @click="openImgbed"
   >
     <!-- Rose-Magenta iOS Photos/Imgbed Header -->
@@ -81,7 +81,7 @@ useWindowCloseRefresh('imgbed', () => load(true));
         <div
           v-for="img in recent.slice(0, 4)"
           :key="img.id"
-          class="rounded-xl overflow-hidden bg-zinc-100 cursor-pointer flex items-center justify-center"
+          class="rounded-xl overflow-hidden bg-muted cursor-pointer flex items-center justify-center"
         >
           <img
             v-if="!failedThumbIds[img.id]"
@@ -91,10 +91,10 @@ useWindowCloseRefresh('imgbed', () => load(true));
             loading="lazy"
             @error="failedThumbIds[img.id] = true"
           />
-          <ImageIcon v-else class="size-4 text-zinc-400" />
+          <ImageIcon v-else class="size-4 text-muted-foreground/75" />
         </div>
       </div>
-      <div v-else class="text-center text-[11px] text-zinc-500 cursor-pointer">
+      <div v-else class="text-center text-[11px] text-muted-foreground cursor-pointer">
         {{ isLoggedIn ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
       </div>
     </div>

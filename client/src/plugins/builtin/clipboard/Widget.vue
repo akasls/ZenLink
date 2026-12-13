@@ -61,11 +61,11 @@ useWindowCloseRefresh('clipboard', () => load(true));
 
 <template>
   <div
-    class="h-full flex flex-col text-zinc-900 select-none min-h-0 cursor-pointer"
+    class="h-full flex flex-col bg-card text-foreground select-none min-h-0 cursor-pointer"
     @click="isLoggedIn ? emit('openApp', 'clipboard') : emit('openLogin', 'clipboard')"
   >
     <!-- Clean Unified iOS Card Header -->
-    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
       <div class="flex items-center gap-1.5 min-w-0">
         <span
           class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
@@ -73,29 +73,29 @@ useWindowCloseRefresh('clipboard', () => load(true));
         >
           <Clipboard class="size-3 stroke-[2.2]" />
         </span>
-        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || '云剪贴板' }}</span>
+        <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '云剪贴板' }}</span>
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 bg-white flex flex-col items-center justify-center text-center gap-1 p-3">
-      <Lock v-if="size !== '2x1'" class="size-4 text-zinc-400" />
-      <p class="text-[11px] text-zinc-500 m-0">登录后同步跨设备剪贴板</p>
+    <div v-if="!isLoggedIn" class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-1 p-3">
+      <Lock v-if="size !== '2x1'" class="size-4 text-muted-foreground/75" />
+      <p class="text-[11px] text-muted-foreground m-0">登录后同步跨设备剪贴板</p>
     </div>
 
     <div
       v-else
-      class="flex-1 bg-white overflow-y-auto px-2.5 min-h-0"
+      class="flex-1 bg-card overflow-y-auto px-2.5 min-h-0"
       :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
       <div
         v-for="item in items.slice(0, size === '2x1' ? 1 : 4)"
         :key="item.id"
-        class="group w-full flex items-center justify-between gap-1.5 px-2 rounded-xl hover:bg-teal-50/80 transition-colors border-b border-zinc-100 last:border-b-0"
+        class="group w-full flex items-center justify-between gap-1.5 px-2 rounded-xl hover:bg-teal-500/10 transition-colors border-b border-border/50 last:border-b-0"
         :class="size === '2x1' ? 'py-1' : 'py-1.5'"
       >
         <button
           type="button"
-          class="text-xs font-medium text-zinc-800 truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
+          class="text-xs font-medium text-foreground truncate flex-1 text-left bg-transparent border-0 p-0 cursor-pointer"
           title="在云剪贴板中打开"
           @click.stop="emit('openApp', 'clipboard', { query: item.title || item.filename || '' })"
         >
@@ -104,14 +104,14 @@ useWindowCloseRefresh('clipboard', () => load(true));
         <button
           v-if="item.type === 'text'"
           type="button"
-          class="size-5 rounded hover:bg-teal-100 text-teal-600 flex items-center justify-center shrink-0 cursor-pointer"
+          class="size-5 rounded hover:bg-teal-500/15 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 cursor-pointer"
           title="直接复制"
           @click.stop="copyText(item)"
         >
           <Copy class="size-3" />
         </button>
       </div>
-      <div v-if="items.length === 0" class="h-full flex items-center justify-center text-[11px] text-zinc-400 py-3">
+      <div v-if="items.length === 0" class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-3">
         暂无剪贴板记录
       </div>
     </div>

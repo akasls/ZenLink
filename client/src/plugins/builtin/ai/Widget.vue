@@ -56,11 +56,11 @@ function openAi(payload?: Record<string, any>) {
 
 <template>
   <div
-    class="h-full flex flex-col text-zinc-900 select-none cursor-pointer"
+    class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
     @click="openAi()"
   >
     <!-- Clean Unified iOS Card Header -->
-    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-white border-b border-zinc-100">
+    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
       <div class="flex items-center gap-1.5 min-w-0">
         <span
           class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
@@ -68,13 +68,13 @@ function openAi(payload?: Record<string, any>) {
         >
           <Bot class="size-3 stroke-[2.2]" />
         </span>
-        <span class="text-xs font-semibold text-zinc-800 truncate">{{ config?.title || 'AI 助手' }}</span>
+        <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || 'AI 助手' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           v-if="isLoggedIn"
           type="button"
-          class="size-5 rounded-full bg-zinc-100 hover:bg-indigo-50 text-zinc-600 hover:text-indigo-600 flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-muted hover:bg-indigo-500/15 text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center justify-center transition-colors cursor-pointer"
           title="开启新对话"
           @click="openAi({ createNew: true })"
         >
@@ -85,29 +85,29 @@ function openAi(payload?: Record<string, any>) {
 
     <div
       v-if="isLoggedIn && conversations.length > 0"
-      class="flex-1 bg-white overflow-y-auto px-2.5 min-h-0"
+      class="flex-1 bg-card overflow-y-auto px-2.5 min-h-0"
       :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
       <button
         v-for="c in conversations.slice(0, size === '2x1' ? 1 : 4)"
         :key="c.id"
         type="button"
-        class="w-full flex items-center gap-2 px-2 rounded-xl hover:bg-indigo-50/80 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
+        class="w-full flex items-center gap-2 px-2 rounded-xl hover:bg-indigo-500/10 text-left transition-colors cursor-pointer border-b border-border/50 last:border-b-0"
         :class="size === '2x1' ? 'py-1' : 'py-1.5'"
         @click.stop="openAi({ conversationId: c.id })"
       >
-        <MessageSquare class="size-3.5 text-indigo-500 shrink-0" />
-        <span class="text-xs font-medium text-zinc-800 truncate flex-1">{{ c.title || '新对话' }}</span>
+        <MessageSquare class="size-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
+        <span class="text-xs font-medium text-foreground truncate flex-1">{{ c.title || '新对话' }}</span>
       </button>
     </div>
 
-    <div v-else class="flex-1 bg-white flex flex-col items-center justify-center text-center gap-2 p-3">
-      <p class="text-[11px] text-zinc-500 leading-relaxed m-0">
+    <div v-else class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-2 p-3">
+      <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
         {{ isLoggedIn ? '暂无历史对话，点击 + 开始对话' : '多模型对话与站内笔记上下文引用' }}
       </p>
       <button
         type="button"
-        class="px-3 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium transition-colors cursor-pointer"
+        class="px-3 py-1 rounded-full bg-indigo-500/12 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium transition-colors cursor-pointer"
         @click.stop="openAi()"
       >
         {{ isLoggedIn ? '进入对话' : '登录后使用' }}

@@ -37,7 +37,7 @@ function createAndOpen() {
 
 <template>
   <div
-    class="h-full flex flex-col text-zinc-900 select-none cursor-pointer"
+    class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
     @click="emit('openApp', 'memo')"
   >
     <!-- Iconic iOS Notes Warm Amber Header -->
@@ -68,30 +68,30 @@ function createAndOpen() {
     </div>
 
     <!-- Crisp Paper Body: Multi-Memo List -->
-    <div class="flex-1 bg-white overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
+    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
       <button
         v-for="m in visibleMemos"
         :key="m.id"
         type="button"
-        class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-amber-50/90 text-left transition-colors cursor-pointer border-b border-zinc-100 last:border-b-0"
+        class="w-full flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl hover:bg-amber-500/10 text-left transition-colors cursor-pointer border-b border-border/50 last:border-b-0"
         @click.stop="openMemoItem(m.id)"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-xs font-semibold text-zinc-800 truncate">
+          <div class="text-xs font-semibold text-foreground truncate">
             {{ m.title.trim() || '无标题备忘录' }}
           </div>
-          <div v-if="size !== '2x1' && m.content.trim()" class="text-[11px] text-zinc-500 truncate mt-0.5">
+          <div v-if="size !== '2x1' && m.content.trim()" class="text-[11px] text-muted-foreground truncate mt-0.5">
             {{ m.content.slice(0, 120).trim().replace(/\s+/g, ' ') }}
           </div>
         </div>
-        <span class="text-[10px] text-zinc-400 tabular-nums shrink-0">
+        <span class="text-[10px] text-muted-foreground/75 tabular-nums shrink-0">
           {{ m.updatedAt.slice(5, 10) }}
         </span>
       </button>
 
       <div
         v-if="visibleMemos.length === 0"
-        class="h-full flex items-center justify-center text-[11px] text-zinc-400 py-2"
+        class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-2"
       >
         点击 + 新建第一条备忘录
       </div>

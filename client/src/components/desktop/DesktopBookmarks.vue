@@ -728,8 +728,8 @@ onUnmounted(() => {
 
         <!-- Translucent Frosted Glass Rounded Box -->
         <div
-          class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 backdrop-blur-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6 transition-all"
-          :class="dragOutOverBackdrop ? 'border-white/80 scale-[0.985]' : 'border-white/45'"
+          class="w-full max-w-[38rem] min-h-[13.5rem] max-h-[65vh] overflow-y-auto scrollbar-none rounded-[32px] bg-white/55 dark:bg-zinc-900/75 backdrop-blur-2xl border shadow-[0_24px_60px_rgba(0,0,0,0.32)] px-6 sm:px-8 py-6 transition-all"
+          :class="dragOutOverBackdrop ? 'border-white/80 dark:border-white/40 scale-[0.985]' : 'border-white/45 dark:border-white/15'"
           @click.stop
           @dragover.stop="dragOutOverBackdrop = false"
           @drop.stop="onFolderItemDragEnd"
@@ -754,7 +754,7 @@ onUnmounted(() => {
                 @contextmenu="openMenu($event, bm)"
               >
                 <BookmarkSquircleIcon :bookmark="bm" />
-                <span class="w-full text-center text-[11px] sm:text-xs font-medium truncate text-zinc-900/90">
+                <span class="w-full text-center text-[11px] sm:text-xs font-medium truncate text-zinc-900/90 dark:text-zinc-100">
                   {{ bm.title }}
                 </span>
               </button>
@@ -769,7 +769,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else class="h-36 flex items-center justify-center text-xs text-zinc-700/80">
+          <div v-else class="h-36 flex items-center justify-center text-xs text-zinc-700/80 dark:text-zinc-400">
             文件夹为空，可将书签拖拽至此文件夹图标上收纳
           </div>
         </div>
