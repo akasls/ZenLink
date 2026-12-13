@@ -961,6 +961,34 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M26 48H38M32 42V48" stroke="white" stroke-width="3" stroke-linecap="round" />
     </svg>
 
+    <!-- 59. 格式互转桥: Emerald Dual Swap Arrows -->
+    <svg v-else-if="normalizedId === 'format-bridge'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-fb`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-fb)`" />
+      <path d="M16 24H46M39 17L46 24L39 31" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M48 40H18M25 33L18 40L25 47" stroke="#fef08a" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 60. AA 分账: Rose Pink Receipt Split -->
+    <svg v-else-if="normalizedId === 'split-bill'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-sb`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f472b6" />
+          <stop offset="100%" stop-color="#be185d" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-sb)`" />
+      <path d="M18 14H46V50L41 46L36 50L32 46L28 50L23 46L18 50V14Z" fill="white" fill-opacity="0.95" />
+      <rect x="24" y="22" width="16" height="3.2" rx="1.6" fill="#ec4899" />
+      <rect x="24" y="29" width="11" height="3.2" rx="1.6" fill="#f472b6" />
+      <rect x="24" y="36" width="16" height="3.2" rx="1.6" fill="#be185d" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
