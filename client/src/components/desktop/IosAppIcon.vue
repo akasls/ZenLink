@@ -826,6 +826,36 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <circle cx="41.5" cy="39.5" r="5" fill="white" />
     </svg>
 
+    <!-- 49. 进制与位运算: Binary Matrix Badge -->
+    <svg v-else-if="normalizedId === 'base-bitwise'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-bitw`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#1e40af" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-bitw)`" />
+      <text x="20" y="29" text-anchor="middle" fill="white" font-size="16" font-weight="800" font-family="ui-monospace, monospace">01</text>
+      <text x="44" y="29" text-anchor="middle" fill="#a5f3fc" font-size="16" font-weight="800" font-family="ui-monospace, monospace">10</text>
+      <text x="20" y="48" text-anchor="middle" fill="#a5f3fc" font-size="16" font-weight="800" font-family="ui-monospace, monospace">11</text>
+      <text x="44" y="48" text-anchor="middle" fill="white" font-size="16" font-weight="800" font-family="ui-monospace, monospace">0x</text>
+    </svg>
+
+    <!-- 50. 符号与表情: Warm Golden Star & Smile -->
+    <svg v-else-if="normalizedId === 'symbol-picker'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-symp`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fde047" />
+          <stop offset="100%" stop-color="#ea580c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-symp)`" />
+      <circle cx="32" cy="32" r="18" fill="white" fill-opacity="0.22" stroke="white" stroke-width="2.6" />
+      <circle cx="25.5" cy="28" r="2.6" fill="white" />
+      <circle cx="38.5" cy="28" r="2.6" fill="white" />
+      <path d="M24 36.5C26 40.5 38 40.5 40 36.5" stroke="white" stroke-width="3" stroke-linecap="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
