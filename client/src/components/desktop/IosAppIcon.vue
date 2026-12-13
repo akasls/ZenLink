@@ -769,6 +769,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="38" y="41" width="14" height="10" rx="3.5" fill="#a5f3fc" />
     </svg>
 
+    <!-- 45. 理财与房贷: Amber Gold Growth Chart -->
+    <svg v-else-if="normalizedId === 'finance-calc'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-finance`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#facc15" />
+          <stop offset="100%" stop-color="#b45309" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-finance)`" />
+      <rect x="14" y="37" width="7" height="14" rx="3" fill="white" fill-opacity="0.7" />
+      <rect x="25" y="29" width="7" height="22" rx="3" fill="white" fill-opacity="0.85" />
+      <rect x="36" y="22" width="7" height="29" rx="3" fill="white" />
+      <path d="M15 26L27 19L35 23L49 13M49 13H42M49 13V20" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
