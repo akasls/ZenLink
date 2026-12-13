@@ -622,6 +622,19 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <circle cx="34.5" cy="30" r="2.2" fill="#f97316" />
     </svg>
 
+    <!-- 35. 密码安全实验室: Emerald Security Shield & Keyhole -->
+    <svg v-else-if="normalizedId === 'pass-audit'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-passaudit`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-passaudit)`" />
+      <path d="M32 13L48 19V31C48 41.5 41 48.5 32 52C23 48.5 16 41.5 16 31V19L32 13Z" stroke="white" stroke-width="3" fill="white" fill-opacity="0.18" stroke-linejoin="round" />
+      <path d="M25.5 32.5L30 37L39 27.5" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
