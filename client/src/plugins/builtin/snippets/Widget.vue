@@ -65,7 +65,7 @@ useWindowCloseRefresh('snippets', () => load(true));
     @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
   >
     <!-- Clean Unified iOS Card Header -->
-    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
+    <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="size-5 rounded-[6px] bg-zinc-800 dark:bg-zinc-700 text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
           <Terminal class="size-3 stroke-[2.2]" />

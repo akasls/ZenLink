@@ -19,6 +19,9 @@ export type ClockStyle = 'classic' | 'editorial' | 'mono' | 'split';
 export type ClockSize = 'sm' | 'md' | 'lg';
 export type SearchStyle = 'pill' | 'rounded' | 'minimal';
 export type SearchWidth = 'compact' | 'normal' | 'wide';
+export type AppearanceMode = 'auto' | 'light' | 'dark';
+export type WidgetRadiusMode = 'compact' | 'standard' | 'soft';
+export type FontScaleMode = 'sm' | 'md' | 'lg';
 
 export interface WallpaperPreset {
   id: string;
@@ -46,6 +49,11 @@ export interface WallpaperConfig {
   rotationIntervalMinutes: number;
   rotationSource: RotationSource;
   adaptiveColor: boolean;
+  appearanceMode: AppearanceMode;
+  accentColor: string;
+  widgetRadius: WidgetRadiusMode;
+  glassOpacity: number;
+  fontScale: FontScaleMode;
   clockEnabled: boolean;
   clockShowSeconds: boolean;
   clock24h: boolean;
@@ -161,6 +169,11 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   rotationIntervalMinutes: 30,
   rotationSource: 'all',
   adaptiveColor: true,
+  appearanceMode: 'auto',
+  accentColor: '',
+  widgetRadius: 'standard',
+  glassOpacity: 94,
+  fontScale: 'md',
   clockEnabled: true,
   clockShowSeconds: false,
   clock24h: true,
@@ -236,6 +249,21 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
   const homeBookmarkStyle: HomeBookmarkStyle = ['icons', 'cards', 'compact', 'list'].includes(obj.homeBookmarkStyle)
     ? obj.homeBookmarkStyle
     : DEFAULT_WALLPAPER_CONFIG.homeBookmarkStyle;
+  const appearanceMode: AppearanceMode = ['auto', 'light', 'dark'].includes(obj.appearanceMode)
+    ? obj.appearanceMode
+    : DEFAULT_WALLPAPER_CONFIG.appearanceMode;
+  const accentColor = typeof obj.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.accentColor)
+    ? obj.accentColor
+    : '';
+  const widgetRadius: WidgetRadiusMode = ['compact', 'standard', 'soft'].includes(obj.widgetRadius)
+    ? obj.widgetRadius
+    : DEFAULT_WALLPAPER_CONFIG.widgetRadius;
+  const glassOpacity = Number.isFinite(Number(obj.glassOpacity))
+    ? Math.min(100, Math.max(60, Math.round(Number(obj.glassOpacity))))
+    : DEFAULT_WALLPAPER_CONFIG.glassOpacity;
+  const fontScale: FontScaleMode = ['sm', 'md', 'lg'].includes(obj.fontScale)
+    ? obj.fontScale
+    : DEFAULT_WALLPAPER_CONFIG.fontScale;
 
   return {
     mode,
@@ -249,6 +277,11 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
     rotationIntervalMinutes,
     rotationSource,
     adaptiveColor: obj.adaptiveColor !== false,
+    appearanceMode,
+    accentColor,
+    widgetRadius,
+    glassOpacity,
+    fontScale,
     clockEnabled: obj.clockEnabled !== false,
     clockShowSeconds: Boolean(obj.clockShowSeconds),
     clock24h: obj.clock24h !== false,
@@ -299,6 +332,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   });
 
   const isLightWallpaper = computed(() => {
+    if (config.value.appearanceMode === 'light') return true;
+    if (config.value.appearanceMode === 'dark') return false;
     const dimFactor = 1 - config.value.overlayOpacity / 100;
     if (config.value.mode === 'preset') {
       return activePreset.value.mood === 'light' && config.value.overlayOpacity < 50;
@@ -325,7 +360,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   });
 
   function syncAdaptiveCss() {
-    applyAdaptiveCssVars(activePalette.value, !isLightWallpaper.value, config.value.adaptiveColor);
+    applyAdaptiveCssVars(activePalette.value, !isLightWallpaper.value, config.value.adaptiveColor, {
+      accentColor: config.value.accentColor,
+      glassOpacity: config.value.glassOpacity,
+      widgetRadius: config.value.widgetRadius,
+      fontScale: config.value.fontScale,
+    });
   }
 
   function applyImageAdaptivePalette(imgEl: HTMLImageElement) {
@@ -344,7 +384,16 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   });
 
   watch(
-    [activePalette, isLightWallpaper, () => config.value.adaptiveColor],
+    [
+      activePalette,
+      isLightWallpaper,
+      () => config.value.adaptiveColor,
+      () => config.value.appearanceMode,
+      () => config.value.accentColor,
+      () => config.value.widgetRadius,
+      () => config.value.glassOpacity,
+      () => config.value.fontScale,
+    ],
     () => {
       syncAdaptiveCss();
       try {

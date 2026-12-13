@@ -125,6 +125,44 @@ function getPlugin(pluginId: string): ZenPluginManifest | undefined {
   return pluginMap.value.get(pluginId) || getPluginById(pluginId);
 }
 
+function getWidgetCardStyle(w: DesktopWidgetInstance): Record<string, string> {
+  const style: Record<string, string> = {};
+  const cfg = w.config || {};
+  if (cfg.customRadius && /^\d+$/.test(String(cfg.customRadius))) {
+    style.borderRadius = `${cfg.customRadius}px`;
+  } else {
+    style.borderRadius = 'var(--zen-widget-radius, 17px)';
+  }
+  const op = Number(cfg.cardOpacity);
+  if (Number.isFinite(op) && op >= 40 && op < 100) {
+    style.opacity = String(op / 100);
+  }
+  if (typeof cfg.headerBg === 'string' && cfg.headerBg.trim()) {
+    style['--zen-widget-header-bg'] = cfg.headerBg.trim();
+  }
+  if (typeof cfg.cardBg === 'string' && cfg.cardBg.trim()) {
+    style['--zen-widget-card-bg'] = cfg.cardBg.trim();
+  }
+  return style;
+}
+
+function getWidgetCustomClasses(w: DesktopWidgetInstance): string[] {
+  const cfg = w.config || {};
+  const cls: string[] = [];
+  if (typeof cfg.headerBg === 'string' && cfg.headerBg.trim()) {
+    cls.push('zen-has-custom-header');
+  }
+  if (typeof cfg.cardBg === 'string' && cfg.cardBg.trim()) {
+    cls.push('zen-custom-card-bg');
+  }
+  if (cfg.textColor === 'light') {
+    cls.push('zen-custom-text-light');
+  } else if (cfg.textColor === 'dark') {
+    cls.push('zen-custom-text-dark');
+  }
+  return cls;
+}
+
 function isBorderlessWidget(w: DesktopWidgetInstance): boolean {
   if (w.pluginId === 'desktop-clock') {
     return w.config?.borderless !== false;
@@ -1048,7 +1086,8 @@ onUnmounted(() => {
           </button>
 
           <div
-            class="flex-1 min-h-0 h-full w-full rounded-[17px] flex flex-col"
+            class="flex-1 min-h-0 h-full w-full flex flex-col"
+            :style="getWidgetCardStyle(w)"
             :class="[
               isBorderlessWidget(w)
                 ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
@@ -1057,6 +1096,7 @@ onUnmounted(() => {
                   : 'zen-widget-card p-0 overflow-hidden',
               useDarkGlass ? 'dark text-foreground' : 'text-foreground',
               pluginStore.editMode ? 'ring-2 ring-primary/65 pointer-events-none select-none' : '',
+              ...getWidgetCustomClasses(w),
             ]"
           >
             <component

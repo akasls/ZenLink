@@ -67,7 +67,7 @@ useWindowCloseRefresh('openlist', () => load(true));
   >
     <!-- Sky-Blue iOS Drive Header -->
     <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      class="zen-widget-header px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">

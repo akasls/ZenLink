@@ -42,7 +42,7 @@ function createAndOpen() {
   >
     <!-- Iconic iOS Notes Warm Amber Header -->
     <div
-      class="px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
+      class="zen-widget-header px-3.5 py-2 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f59e0b 0%, #fbbf24 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">

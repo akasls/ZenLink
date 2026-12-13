@@ -26,6 +26,9 @@ import {
   WALLPAPER_PRESETS,
   type RotationMode,
   type RotationSource,
+  type AppearanceMode,
+  type WidgetRadiusMode,
+  type FontScaleMode,
 } from '@/stores/wallpaper';
 
 const authStore = useAuthStore();
@@ -136,6 +139,34 @@ const ROTATION_SOURCES: Array<{ id: RotationSource; label: string }> = [
   { id: 'presets', label: '仅默认壁纸' },
 ];
 
+const APPEARANCE_MODES: Array<{ id: AppearanceMode; label: string }> = [
+  { id: 'auto', label: '跟随壁纸' },
+  { id: 'light', label: '浅色模式' },
+  { id: 'dark', label: '深色模式' },
+];
+
+const WIDGET_RADIUS_OPTIONS: Array<{ id: WidgetRadiusMode; label: string }> = [
+  { id: 'compact', label: '紧凑 (12px)' },
+  { id: 'standard', label: '标准 (17px)' },
+  { id: 'soft', label: '柔和 (22px)' },
+];
+
+const FONT_SCALE_OPTIONS: Array<{ id: FontScaleMode; label: string }> = [
+  { id: 'sm', label: '紧凑' },
+  { id: 'md', label: '标准' },
+  { id: 'lg', label: '舒展' },
+];
+
+const ACCENT_PRESETS = [
+  { hex: '', label: '自适应' },
+  { hex: '#3b82f6', label: '海蓝' },
+  { hex: '#10b981', label: '翠绿' },
+  { hex: '#f59e0b', label: '琥珀' },
+  { hex: '#f43f5e', label: '珊瑚红' },
+  { hex: '#8b5cf6', label: '紫罗兰' },
+  { hex: '#06b6d4', label: '青黛' },
+];
+
 function selectPreset(id: string) {
   wallpaperStore.updateConfig({ mode: 'preset', presetId: id });
 }
@@ -226,9 +257,9 @@ function resetAll() {
 }
 
 let sliderRafId = 0;
-let pendingSliderPatch: Partial<{ blur: number; overlayOpacity: number }> = {};
+let pendingSliderPatch: Partial<{ blur: number; overlayOpacity: number; glassOpacity: number }> = {};
 
-function onSliderPreview(key: 'blur' | 'overlayOpacity', raw: string) {
+function onSliderPreview(key: 'blur' | 'overlayOpacity' | 'glassOpacity', raw: string) {
   pendingSliderPatch[key] = Number(raw);
   if (!sliderRafId) {
     sliderRafId = requestAnimationFrame(() => {
@@ -240,7 +271,7 @@ function onSliderPreview(key: 'blur' | 'overlayOpacity', raw: string) {
   }
 }
 
-function onSliderCommit(key: 'blur' | 'overlayOpacity', raw: string) {
+function onSliderCommit(key: 'blur' | 'overlayOpacity' | 'glassOpacity', raw: string) {
   if (sliderRafId) {
     cancelAnimationFrame(sliderRafId);
     sliderRafId = 0;
@@ -614,13 +645,115 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- TAB 4: 轮换与效果 -->
+      <!-- TAB 4: 外观与效果 -->
       <template v-else>
+        <!-- 外观明暗、强调色、圆角与字号 -->
         <div
           class="rounded-2xl border p-4 space-y-4"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="flex items-center justify-between">
+          <div class="space-y-2">
+            <div class="text-xs font-semibold text-foreground">外观明暗模式</div>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="am in APPEARANCE_MODES"
+                :key="am.id"
+                type="button"
+                class="h-8 rounded-xl text-xs font-medium border transition-colors cursor-pointer"
+                :class="
+                  wallpaperStore.config.appearanceMode === am.id
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
+                "
+                @click="wallpaperStore.updateConfig({ appearanceMode: am.id })"
+              >
+                {{ am.label }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-semibold text-foreground">主题强调色</span>
+              <span class="text-[11px] text-muted-foreground">
+                {{ wallpaperStore.config.accentColor ? wallpaperStore.config.accentColor : '跟随壁纸自动提取' }}
+              </span>
+            </div>
+            <div class="flex items-center flex-wrap gap-2 p-1">
+              <button
+                v-for="ap in ACCENT_PRESETS"
+                :key="ap.label"
+                type="button"
+                class="h-7 px-2.5 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5 border transition-all cursor-pointer"
+                :class="
+                  wallpaperStore.config.accentColor === ap.hex
+                    ? 'border-primary bg-primary/15 text-primary'
+                    : 'border-border/70 bg-foreground/[0.04] text-foreground/85 hover:bg-foreground/[0.08]'
+                "
+                @click="wallpaperStore.updateConfig({ accentColor: ap.hex })"
+              >
+                <span
+                  v-if="ap.hex"
+                  class="size-3 rounded-full shrink-0 border border-white/25"
+                  :style="{ backgroundColor: ap.hex }"
+                />
+                <span>{{ ap.label }}</span>
+              </button>
+              <label class="h-7 px-2.5 rounded-full border border-border/70 bg-foreground/[0.04] hover:bg-foreground/[0.08] inline-flex items-center gap-1.5 text-[11px] text-muted-foreground cursor-pointer transition-colors">
+                <input
+                  type="color"
+                  :value="wallpaperStore.config.accentColor || '#3b82f6'"
+                  class="size-3.5 border-0 bg-transparent p-0 cursor-pointer"
+                  @input="(e) => wallpaperStore.updateConfig({ accentColor: (e.target as HTMLInputElement).value })"
+                />
+                <span>自定义</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-foreground">组件圆角风格</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="rd in WIDGET_RADIUS_OPTIONS"
+                  :key="rd.id"
+                  type="button"
+                  class="h-8 px-1.5 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer truncate"
+                  :class="
+                    wallpaperStore.config.widgetRadius === rd.id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
+                  "
+                  @click="wallpaperStore.updateConfig({ widgetRadius: rd.id })"
+                >
+                  {{ rd.label.split(' ')[0] }}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-foreground">全局字体缩放</div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="fs in FONT_SCALE_OPTIONS"
+                  :key="fs.id"
+                  type="button"
+                  class="h-8 px-1.5 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    wallpaperStore.config.fontScale === fs.id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
+                  "
+                  @click="wallpaperStore.updateConfig({ fontScale: fs.id })"
+                >
+                  {{ fs.label }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div>
               <div class="text-xs font-semibold text-foreground">组件与窗口跟随壁纸自适应配色</div>
               <div class="text-[11px] text-muted-foreground mt-0.5">实时提取壁纸主色相与明暗，全站自动协调换肤</div>
@@ -747,6 +880,32 @@ onUnmounted(() => {
               class="py-1 cursor-pointer"
               @update:model-value="(v) => v && onSliderPreview('overlayOpacity', String(v[0]))"
               @value-commit="(v) => v && onSliderCommit('overlayOpacity', String(v[0]))"
+            />
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span class="text-muted-foreground">窗口与组件不透明度（调低可增强毛玻璃通透感）</span>
+              <div class="flex items-center gap-2">
+                <button
+                  v-if="wallpaperStore.config.glassOpacity !== 94"
+                  type="button"
+                  class="text-[10px] text-primary hover:underline cursor-pointer"
+                  @click="onSliderCommit('glassOpacity', '94')"
+                >
+                  默认
+                </button>
+                <span class="font-mono tabular-nums text-foreground">{{ wallpaperStore.config.glassOpacity }}%</span>
+              </div>
+            </div>
+            <Slider
+              :model-value="[wallpaperStore.config.glassOpacity]"
+              :min="60"
+              :max="100"
+              :step="1"
+              class="py-1 cursor-pointer"
+              @update:model-value="(v) => v && onSliderPreview('glassOpacity', String(v[0]))"
+              @value-commit="(v) => v && onSliderCommit('glassOpacity', String(v[0]))"
             />
           </div>
         </div>

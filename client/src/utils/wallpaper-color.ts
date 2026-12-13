@@ -211,35 +211,56 @@ export function extractPaletteFromImage(img: HTMLImageElement): AdaptivePalette 
  */
 let lastAppliedCssSignature = '';
 
+export interface AdaptiveStyleOverrides {
+  accentColor?: string;
+  glassOpacity?: number;
+  widgetRadius?: 'compact' | 'standard' | 'soft';
+  fontScale?: 'sm' | 'md' | 'lg';
+}
+
 export function applyAdaptiveCssVars(
   palette: AdaptivePalette | null,
   useDarkGlass: boolean,
-  enabled: boolean
+  enabled: boolean,
+  overrides?: AdaptiveStyleOverrides
 ): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
+  const radiusMap = { compact: '12px', standard: '17px', soft: '22px' } as const;
+  const fontMap = { sm: '15px', md: '16px', lg: '17px' } as const;
+  root.style.setProperty('--zen-widget-radius', radiusMap[overrides?.widgetRadius || 'standard']);
+  root.style.fontSize = fontMap[overrides?.fontScale || 'md'];
+
+  const glassAlpha = clamp((overrides?.glassOpacity ?? 94) / 100, 0.55, 1);
+  const windowAlpha = clamp(glassAlpha + 0.04, 0.65, 0.99);
 
   const h = enabled && palette ? palette.hue : 211;
   const rawS = enabled && palette ? palette.sat : 78;
   // Subtle micro-tint for clean Apple-grade neutral surfaces (never muddy colored soup)
   const microSat = enabled && palette ? clamp(Math.round(rawS * 0.22), 4, 12) : 6;
-  // Crisp, vibrant wallpaper-adaptive accent color for primary controls, switches, focus rings & active pills
-  const accentH = enabled && palette ? rgbToHsl(...hexToRgb(palette.accentHex))[0] : 211;
-  const accentSat = enabled && palette ? clamp(Math.round(Math.max(rawS * 1.05, 62)), 62, 86) : 84;
+  // Crisp, vibrant accent color (custom override or wallpaper-adaptive)
+  const customHex = overrides?.accentColor && /^#[0-9a-fA-F]{6}$/.test(overrides.accentColor) ? overrides.accentColor : '';
+  let accentH = enabled && palette ? rgbToHsl(...hexToRgb(palette.accentHex))[0] : 211;
+  let accentSat = enabled && palette ? clamp(Math.round(Math.max(rawS * 1.05, 62)), 62, 86) : 84;
+  if (customHex) {
+    const [ah, as] = rgbToHsl(...hexToRgb(customHex));
+    accentH = Math.round(ah);
+    accentSat = clamp(Math.round(as), 36, 92);
+  }
 
-  const signature = `${useDarkGlass ? 'd' : 'l'}:${h}:${microSat}:${accentH}:${accentSat}`;
+  const signature = `${useDarkGlass ? 'd' : 'l'}:${h}:${microSat}:${accentH}:${accentSat}:${glassAlpha.toFixed(2)}:${overrides?.widgetRadius || 'standard'}:${overrides?.fontScale || 'md'}`;
   if (signature === lastAppliedCssSignature) return;
   lastAppliedCssSignature = signature;
 
   if (useDarkGlass) {
     // Modern Apple-grade dark obsidian surfaces with subtle wallpaper warmth/coolness
-    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${microSat}%, 12%, 0.92)`);
-    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${microSat}%, 16%, 0.96)`);
+    root.style.setProperty('--zen-glass-bg', `hsla(${h}, ${microSat}%, 12%, ${glassAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-glass-hover', `hsla(${h}, ${microSat}%, 16%, ${Math.min(1, glassAlpha + 0.04).toFixed(2)})`);
     root.style.setProperty('--zen-glass-border', `rgba(255, 255, 255, 0.10)`);
     root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.10)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 9%, 0.98)`);
-    root.style.setProperty('--zen-window-header', `hsla(${h}, ${microSat}%, 12%, 0.98)`);
-    root.style.setProperty('--zen-window-card', `hsla(${h}, ${microSat}%, 15%, 0.96)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 9%, ${windowAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-window-header', `hsla(${h}, ${microSat}%, 12%, ${windowAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-window-card', `hsla(${h}, ${microSat}%, 15%, ${Math.min(0.98, glassAlpha + 0.02).toFixed(2)})`);
     root.style.setProperty('--zen-menu-bg', `hsla(${h}, ${microSat}%, 13%, 0.97)`);
     root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.07)`);
     root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 60%)`);
@@ -264,13 +285,13 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--ring', `${accentH} ${accentSat}% 60%`);
   } else {
     // Ultra-clean Apple iOS/macOS luminous light surfaces + vibrant wallpaper-adapted primary accent
-    root.style.setProperty('--zen-glass-bg', `rgba(255, 255, 255, 0.94)`);
-    root.style.setProperty('--zen-glass-hover', `rgba(255, 255, 255, 0.99)`);
+    root.style.setProperty('--zen-glass-bg', `rgba(255, 255, 255, ${glassAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-glass-hover', `rgba(255, 255, 255, ${Math.min(1, glassAlpha + 0.05).toFixed(2)})`);
     root.style.setProperty('--zen-glass-border', `rgba(15, 23, 42, 0.08)`);
     root.style.setProperty('--zen-glass-highlight', `rgba(255, 255, 255, 0.96)`);
-    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 96.5%, 0.99)`);
-    root.style.setProperty('--zen-window-header', `rgba(255, 255, 255, 0.99)`);
-    root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, 0.99)`);
+    root.style.setProperty('--zen-window-bg', `hsla(${h}, ${microSat}%, 96.5%, ${windowAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-window-header', `rgba(255, 255, 255, ${windowAlpha.toFixed(2)})`);
+    root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, ${Math.min(0.99, glassAlpha + 0.04).toFixed(2)})`);
     root.style.setProperty('--zen-menu-bg', `rgba(255, 255, 255, 0.97)`);
     root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.96)`);
     root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 48%)`);

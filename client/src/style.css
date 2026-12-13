@@ -535,6 +535,39 @@ body::-webkit-scrollbar,
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
+/* 自定义插件卡片外观（标题栏背景色、卡片背景色、文字色覆写） */
+.zen-custom-card-bg,
+.zen-custom-card-bg > div,
+.zen-custom-card-bg .bg-card {
+  background: var(--zen-widget-card-bg) !important;
+}
+
+.zen-custom-text-light {
+  --foreground: 0 0% 98%;
+  --card-foreground: 0 0% 98%;
+  --muted-foreground: 0 0% 80%;
+  --border: 0 0% 100%;
+  color: hsl(0 0% 98%) !important;
+}
+
+.zen-custom-text-dark {
+  --foreground: 222 24% 12%;
+  --card-foreground: 222 24% 12%;
+  --muted-foreground: 220 10% 42%;
+  color: hsl(222 24% 12%) !important;
+}
+
+.zen-has-custom-header .zen-widget-header {
+  background: var(--zen-widget-header-bg) !important;
+  color: #ffffff !important;
+  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.zen-has-custom-header .zen-widget-header .text-foreground,
+.zen-has-custom-header .zen-widget-header .text-muted-foreground {
+  color: rgba(255, 255, 255, 0.94) !important;
+}
+
 /* 尊重系统减弱动效偏好（无障碍优化） */
 @media (prefers-reduced-motion: reduce) {
   .zen-window-enter-active,

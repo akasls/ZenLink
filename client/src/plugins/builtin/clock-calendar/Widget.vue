@@ -249,7 +249,7 @@ function openReminderDetail(item?: any) {
   >
     <!-- Top Red iOS Calendar Bar -->
     <div
-      class="px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
+      class="zen-widget-header px-3.5 py-1.5 flex items-center justify-between gap-2 shrink-0 text-white"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
       <div class="flex items-center gap-1.5 min-w-0">
@@ -385,7 +385,7 @@ function openReminderDetail(item?: any) {
     @click="openReminderDetail()"
   >
     <div
-      class="py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
+      class="zen-widget-header py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
       {{ year }}年{{ month }}月

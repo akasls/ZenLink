@@ -55,7 +55,7 @@ useWindowCloseRefresh('notes', () => load(true));
     @click="isLoggedIn ? emit('openApp', 'notes') : emit('openLogin', 'notes')"
   >
     <!-- Clean Unified iOS Card Header -->
-    <div class="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
+    <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
       <div class="flex items-center gap-1.5 min-w-0">
         <span
           class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
