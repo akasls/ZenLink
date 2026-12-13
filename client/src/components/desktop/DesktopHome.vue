@@ -22,6 +22,7 @@ import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import IosControlCenter from './IosControlCenter.vue';
 import IosStandByOverlay from './IosStandByOverlay.vue';
+import IosDynamicIsland from './IosDynamicIsland.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
@@ -539,7 +540,7 @@ onUnmounted(() => {
           <!-- Left: 每日一言（无网站名称） -->
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[78%]"
+            class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[55%] sm:max-w-[42%]"
             :class="
               isLight
                 ? 'text-zinc-800/85 hover:text-zinc-950'
@@ -551,6 +552,11 @@ onUnmounted(() => {
             <Sparkles class="size-3.5 shrink-0 opacity-80" />
             <span class="truncate">{{ currentQuote }}</span>
           </button>
+
+          <!-- Center: iOS Dynamic Island Live Activity (only visible when ambience / eye-care / timer is running) -->
+          <div class="hidden sm:flex items-center justify-center shrink-0">
+            <IosDynamicIsland @open-app="(viewId) => emit('openApp', viewId)" />
+          </div>
 
           <!-- Right: Edit Done OR Settings Icon -->
           <div class="flex items-center gap-2 shrink-0">
