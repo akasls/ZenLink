@@ -931,6 +931,36 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M32 32C36 21 49 17 49 27C49 34 41 36 32 34C40 38 45 45 39 48C34 50 32 42 32 36Z" fill="white" fill-opacity="0.78" />
     </svg>
 
+    <!-- 57. cURL 解析器: Sky Blue API Terminal Chevron -->
+    <svg v-else-if="normalizedId === 'curl-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-curl`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#0369a1" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-curl)`" />
+      <rect x="11" y="14" width="42" height="36" rx="8" fill="white" fill-opacity="0.16" stroke="white" stroke-width="2.6" />
+      <path d="M20 26L27 32L20 38" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M31 38H44" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" />
+    </svg>
+
+    <!-- 58. 屏幕检测: Teal RGB Color Calibration Monitor -->
+    <svg v-else-if="normalizedId === 'display-test'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-disp`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2dd4bf" />
+          <stop offset="100%" stop-color="#0f766e" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-disp)`" />
+      <rect x="12" y="15" width="40" height="27" rx="5" fill="#0f172a" stroke="white" stroke-width="2.6" />
+      <rect x="16" y="19" width="10" height="19" rx="2" fill="#ef4444" />
+      <rect x="27" y="19" width="10" height="19" rx="2" fill="#22c55e" />
+      <rect x="38" y="19" width="10" height="19" rx="2" fill="#3b82f6" />
+      <path d="M26 48H38M32 42V48" stroke="white" stroke-width="3" stroke-linecap="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
