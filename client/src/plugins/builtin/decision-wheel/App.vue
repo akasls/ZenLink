@@ -269,7 +269,7 @@ function rollDice() {
         <!-- Center Spin Trigger -->
         <button
           type="button"
-          class="absolute z-20 size-16 rounded-full bg-background text-foreground shadow-xl ring-4 ring-white/80 dark:ring-zinc-800 flex items-center justify-center font-bold text-xs hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+          class="absolute z-20 size-16 rounded-full bg-white text-zinc-900 dark:bg-zinc-900 dark:text-white shadow-xl ring-4 ring-white/85 dark:ring-zinc-700 flex items-center justify-center font-bold text-xs hover:scale-105 active:scale-95 transition-transform cursor-pointer"
           :disabled="spinning"
           @click="spinWheel"
         >

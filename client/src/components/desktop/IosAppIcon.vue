@@ -635,6 +635,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M25.5 32.5L30 37L39 27.5" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 36. 本地图片工坊: Sky Photo Frame & Compress Arrow -->
+    <svg v-else-if="normalizedId === 'image-tools'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-imgtools`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-imgtools)`" />
+      <rect x="13" y="15" width="38" height="34" rx="7" stroke="white" stroke-width="2.8" fill="white" fill-opacity="0.14" />
+      <circle cx="24" cy="25" r="3.5" fill="#fde047" />
+      <path d="M16 44L27 33L35 41L41 35L49 44" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
