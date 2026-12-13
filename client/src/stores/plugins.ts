@@ -234,12 +234,35 @@ export const usePluginStore = defineStore('plugins', () => {
   const widgetPlugins = computed<ZenPluginManifest[]>(() => getWidgetPlugins());
   const appPlugins = computed<ZenPluginManifest[]>(() => getAppPlugins());
 
+  // 桌面已展示的插件集合（包含直接放置在桌面的组件 + 收纳在桌面插件文件夹内的插件）
+  const onDesktopPluginIds = computed<Set<string>>(() => {
+    const ids = new Set<string>();
+    for (const w of widgets.value) {
+      ids.add(w.pluginId);
+      if (w.pluginId === 'plugin-folder' && Array.isArray(w.config?.items)) {
+        for (const itemId of w.config.items) {
+          if (typeof itemId === 'string' && itemId) ids.add(itemId);
+        }
+      }
+    }
+    return ids;
+  });
+
+  function isPluginOnDesktop(pluginId: string): boolean {
+    return onDesktopPluginIds.value.has(pluginId);
+  }
+
   function isPluginEnabled(pluginId: string): boolean {
+    if (pluginId === 'plugin-folder') return true;
     const plugin = getPluginById(pluginId);
     if (!plugin) return false;
     const settingKey = plugin.capabilities.app?.enableSettingKey;
     if (settingKey && siteStore[settingKey] === false) {
       return false;
+    }
+    // 拥有桌面组件能力的插件：在桌面即开启，未在桌面即关闭（彻底统一状态）
+    if (plugin.capabilities.widget) {
+      return onDesktopPluginIds.value.has(pluginId);
     }
     if (Object.prototype.hasOwnProperty.call(enabledOverrides.value, pluginId)) {
       return Boolean(enabledOverrides.value[pluginId]);
@@ -319,11 +342,9 @@ export const usePluginStore = defineStore('plugins', () => {
     }
   );
 
-  function setPluginEnabled(pluginId: string, enabled: boolean) {
+  function syncPluginEnabledFlags(pluginId: string, enabled: boolean) {
     enabledOverrides.value = { ...enabledOverrides.value, [pluginId]: enabled };
     const plugin = getPluginById(pluginId);
-    const siteStore = useSiteStore();
-    const authStore = useAuthStore();
     const settingKey = plugin?.capabilities.app?.enableSettingKey;
     if (settingKey && authStore.isLoggedIn) {
       const apiKeyMap: Record<string, string> = {
@@ -341,6 +362,52 @@ export const usePluginStore = defineStore('plugins', () => {
       } catch {}
       settingsApi.save({ [apiKeyMap[settingKey]]: enabled }).catch(() => {});
     }
+  }
+
+  function createWidgetInstance(
+    plugin: ZenPluginManifest,
+    size?: WidgetSize,
+    config?: Record<string, any>
+  ): DesktopWidgetInstance {
+    return {
+      id: `w-${plugin.id}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      pluginId: plugin.id,
+      size: size || plugin.capabilities.widget!.defaultSize,
+      config: {
+        ...(plugin.capabilities.widget!.defaultConfig || {}),
+        ...(config || {}),
+      },
+    };
+  }
+
+  function setPluginEnabled(pluginId: string, enabled: boolean) {
+    syncPluginEnabledFlags(pluginId, enabled);
+    const plugin = getPluginById(pluginId);
+
+    if (enabled) {
+      // 开启插件时，若具有桌面组件能力且尚未在桌面（含文件夹内），自动添加到桌面
+      if (plugin?.capabilities.widget && pluginId !== 'plugin-folder' && !onDesktopPluginIds.value.has(pluginId)) {
+        widgets.value = [...widgets.value, createWidgetInstance(plugin)];
+      }
+    } else {
+      // 关闭插件时，从桌面及所有插件文件夹中移除
+      const nextWidgets: DesktopWidgetInstance[] = [];
+      for (const w of widgets.value) {
+        if (w.pluginId === pluginId) continue;
+        if (w.pluginId === 'plugin-folder' && Array.isArray(w.config?.items)) {
+          const filteredItems = w.config.items.filter((itemId: unknown) => itemId !== pluginId);
+          if (filteredItems.length === 0) continue;
+          nextWidgets.push({
+            ...w,
+            config: { ...w.config, items: filteredItems },
+          });
+        } else {
+          nextWidgets.push(w);
+        }
+      }
+      widgets.value = nextWidgets;
+    }
+
     persistLocal();
     scheduleRemoteSync();
   }
@@ -348,22 +415,17 @@ export const usePluginStore = defineStore('plugins', () => {
   function addWidget(pluginId: string, size?: WidgetSize, config?: Record<string, any>): DesktopWidgetInstance | null {
     const plugin = getPluginById(pluginId);
     if (!plugin?.capabilities.widget) return null;
-    if (!isPluginEnabled(pluginId)) {
-      setPluginEnabled(pluginId, true);
-    }
+    syncPluginEnabledFlags(pluginId, true);
     if (!plugin.capabilities.widget.allowMultiple) {
       const existing = widgets.value.find((w) => w.pluginId === pluginId);
-      if (existing) return existing;
+      if (existing) {
+        if (size && existing.size !== size && plugin.capabilities.widget.sizes.includes(size)) {
+          resizeWidget(existing.id, size);
+        }
+        return existing;
+      }
     }
-    const instance: DesktopWidgetInstance = {
-      id: `w-${pluginId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      pluginId,
-      size: size || plugin.capabilities.widget.defaultSize,
-      config: {
-        ...(plugin.capabilities.widget.defaultConfig || {}),
-        ...(config || {}),
-      },
-    };
+    const instance = createWidgetInstance(plugin, size, config);
     widgets.value = [...widgets.value, instance];
     persistLocal();
     scheduleRemoteSync();
@@ -371,7 +433,11 @@ export const usePluginStore = defineStore('plugins', () => {
   }
 
   function removeWidget(instanceId: string) {
+    const target = widgets.value.find((w) => w.id === instanceId);
     widgets.value = widgets.value.filter((w) => w.id !== instanceId);
+    if (target && target.pluginId !== 'plugin-folder' && !onDesktopPluginIds.value.has(target.pluginId)) {
+      syncPluginEnabledFlags(target.pluginId, false);
+    }
     persistLocal();
     scheduleRemoteSync();
   }
@@ -476,6 +542,7 @@ export const usePluginStore = defineStore('plugins', () => {
     widgetPlugins,
     appPlugins,
     enabledAppPlugins,
+    isPluginOnDesktop,
     isPluginEnabled,
     setPluginEnabled,
     addWidget,

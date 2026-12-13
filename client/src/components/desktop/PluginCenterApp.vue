@@ -49,7 +49,7 @@ const pluginStore = usePluginStore();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const query = ref('');
-const activeCategory = ref<'all' | 'desktop' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
+const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
 const showPlayground = ref(false);
 const playgroundPackage = ref<Record<string, any> | null>(null);
 const pendingInstallPkg = ref<Record<string, any> | null>(null);
@@ -69,8 +69,7 @@ const PERMISSION_LABELS: Record<string, string> = {
 
 const NAV_ITEMS = [
   { id: 'all', label: '全部插件', icon: LayoutGrid },
-  { id: 'desktop', label: '已在桌面', icon: Check },
-  { id: 'enabled', label: '已启用', icon: CheckCircle2 },
+  { id: 'enabled', label: '已开启', icon: CheckCircle2 },
   { id: 'custom', label: '第三方插件', icon: Puzzle },
   { id: 'workspace', label: '工作台应用', icon: Briefcase },
   { id: 'productivity', label: '效率工具', icon: Zap },
@@ -97,8 +96,9 @@ const SIZE_BADGE: Record<WidgetSize, string> = {
 };
 
 const availablePlugins = computed(() => {
-  if (authStore.isLoggedIn) return pluginStore.allPlugins;
-  return pluginStore.allPlugins.filter((p) => {
+  const list = pluginStore.allPlugins.filter((p) => p.id !== 'plugin-folder');
+  if (authStore.isLoggedIn) return list;
+  return list.filter((p) => {
     const app = p.capabilities.app;
     if (app) {
       if (app.canGuestAccess) return Boolean(app.canGuestAccess(siteStore));
@@ -112,7 +112,6 @@ const availablePlugins = computed(() => {
 const navCounts = computed<Record<string, number>>(() => {
   const counts: Record<string, number> = {
     all: availablePlugins.value.length,
-    desktop: 0,
     enabled: 0,
     custom: 0,
     workspace: 0,
@@ -121,7 +120,6 @@ const navCounts = computed<Record<string, number>>(() => {
     media: 0,
   };
   for (const p of availablePlugins.value) {
-    if (desktopPluginIds.value.has(p.id)) counts.desktop++;
     if (pluginStore.isPluginEnabled(p.id)) counts.enabled++;
     if (p.sandboxed || p.builtin === false) counts.custom++;
     if (p.category in counts) counts[p.category]++;
@@ -136,12 +134,10 @@ function countForNav(id: string): number {
 const filteredPlugins = computed(() => {
   const q = query.value.trim().toLowerCase();
   return availablePlugins.value.filter((p) => {
-    if (activeCategory.value === 'desktop' && !desktopPluginIds.value.has(p.id)) return false;
     if (activeCategory.value === 'enabled' && !pluginStore.isPluginEnabled(p.id)) return false;
     if (activeCategory.value === 'custom' && !(p.sandboxed || p.builtin === false)) return false;
     if (
       activeCategory.value !== 'all' &&
-      activeCategory.value !== 'desktop' &&
       activeCategory.value !== 'enabled' &&
       activeCategory.value !== 'custom' &&
       p.category !== activeCategory.value
@@ -157,29 +153,29 @@ const filteredPlugins = computed(() => {
   });
 });
 
-const desktopPluginIds = computed(() => new Set(pluginStore.widgets.map((w) => w.pluginId)));
-
 function isOnDesktop(pluginId: string): boolean {
-  return desktopPluginIds.value.has(pluginId);
+  return pluginStore.isPluginOnDesktop(pluginId);
 }
 
 function handleToggle(plugin: ZenPluginManifest, enabled: boolean) {
   pluginStore.setPluginEnabled(plugin.id, enabled);
-  toast.success(enabled ? `已启用「${plugin.name}」` : `已关闭「${plugin.name}」`);
+  toast.success(
+    enabled
+      ? `已开启「${plugin.name}」并显示到桌面`
+      : `已关闭「${plugin.name}」并从桌面移出`
+  );
 }
 
 function handleAddWidget(plugin: ZenPluginManifest, size?: WidgetSize) {
   const added = pluginStore.addWidget(plugin.id, size);
   if (added) {
-    toast.success(`已将「${plugin.name}」添加到桌面`);
+    toast.success(`已开启「${plugin.name}」并添加到桌面`);
   }
 }
 
 function handleRemoveFromDesktop(plugin: ZenPluginManifest) {
-  const target = pluginStore.widgets.find((w) => w.pluginId === plugin.id);
-  if (!target) return;
-  pluginStore.removeWidget(target.id);
-  toast.success(`已将「${plugin.name}」从桌面移出`);
+  pluginStore.setPluginEnabled(plugin.id, false);
+  toast.success(`已关闭「${plugin.name}」并从桌面移出`);
 }
 
 function handleResetLayout() {
