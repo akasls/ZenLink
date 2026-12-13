@@ -1157,6 +1157,37 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="14" y="41" width="32" height="4" rx="2" fill="white" fill-opacity="0.7" />
     </svg>
 
+    <!-- 73. JSON 结构对比: Teal Dual Diff Panels -->
+    <svg v-else-if="normalizedId === 'json-diff'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-jd`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2dd4bf" />
+          <stop offset="100%" stop-color="#0f766e" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-jd)`" />
+      <rect x="11" y="15" width="18" height="34" rx="5" fill="white" fill-opacity="0.92" />
+      <rect x="35" y="15" width="18" height="34" rx="5" fill="white" fill-opacity="0.92" />
+      <rect x="15" y="23" width="10" height="3.5" rx="1.75" fill="#f43f5e" />
+      <rect x="39" y="23" width="10" height="3.5" rx="1.75" fill="#10b981" />
+      <rect x="15" y="32" width="10" height="3.5" rx="1.75" fill="#94a3b8" />
+      <rect x="39" y="32" width="10" height="3.5" rx="1.75" fill="#f59e0b" />
+    </svg>
+
+    <!-- 74. 命名风格转换: Indigo Aa Typography Badge -->
+    <svg v-else-if="normalizedId === 'case-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-cs`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#818cf8" />
+          <stop offset="100%" stop-color="#4338ca" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-cs)`" />
+      <path d="M16 44L25 20H29L38 44H33.5L31.4 38H22.6L20.5 44H16ZM23.8 34.2H30.2L27 24.8L23.8 34.2Z" fill="white" />
+      <circle cx="45.5" cy="37.5" r="6.5" stroke="#fde047" stroke-width="3.2" />
+      <path d="M52 31V44" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
