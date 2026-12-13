@@ -593,6 +593,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M32 9L28 16H36L32 9Z" fill="white" />
     </svg>
 
+    <!-- 33. Cron 与状态码: Teal Precision Cron Dial -->
+    <svg v-else-if="normalizedId === 'cron-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-cron`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#2dd4bf" />
+          <stop offset="100%" stop-color="#0f766e" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-cron)`" />
+      <circle cx="32" cy="34" r="18" stroke="white" stroke-width="3" fill="white" fill-opacity="0.14" />
+      <path d="M26 12H38M32 12V16" stroke="white" stroke-width="3" stroke-linecap="round" />
+      <path d="M32 34V24M32 34L40 38" stroke="white" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
