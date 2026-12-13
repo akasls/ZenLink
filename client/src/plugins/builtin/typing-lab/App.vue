@@ -286,7 +286,9 @@ onUnmounted(() => {
                   ? 'flex-[5]'
                   : code.includes('Shift') || code === 'Backspace' || code === 'Enter' || code === 'CapsLock' || code === 'Tab'
                     ? 'flex-[1.6]'
-                    : 'flex-1',
+                    : code === 'Escape'
+                      ? 'flex-[1.35]'
+                      : 'flex-1',
                 activeKeys.has(code)
                   ? 'bg-primary text-primary-foreground border-primary scale-95 shadow-md'
                   : testedKeys.has(code)

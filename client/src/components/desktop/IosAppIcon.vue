@@ -754,6 +754,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="20" y="36" width="14" height="3.5" rx="1.75" fill="#c4b5fd" />
     </svg>
 
+    <!-- 44. 网络与子网: Ocean Blue Network Nodes -->
+    <svg v-else-if="normalizedId === 'ip-subnet'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-subnet`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#075985" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-subnet)`" />
+      <path d="M32 22V32M32 32H19V42M32 32H45V42" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="25" y="13" width="14" height="10" rx="3.5" fill="white" />
+      <rect x="12" y="41" width="14" height="10" rx="3.5" fill="#a5f3fc" />
+      <rect x="38" y="41" width="14" height="10" rx="3.5" fill="#a5f3fc" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
