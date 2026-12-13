@@ -13,6 +13,11 @@ export default definePlugin({
   order: 60,
   defaultEnabled: true,
   capabilities: {
+    app: {
+      viewId: 'calculator',
+      component: () => import('./App.vue'),
+      requiresAuth: false,
+    },
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['1x1', '2x1', '2x2', '4x2'],

@@ -12,6 +12,11 @@ export default definePlugin({
   iconBg: 'linear-gradient(155deg, #fb7185 0%, #e11d48 100%)',
   order: 30,
   capabilities: {
+    app: {
+      viewId: 'pomodoro',
+      component: () => import('./App.vue'),
+      requiresAuth: false,
+    },
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['1x1', '2x1', '2x2', '4x2'],
