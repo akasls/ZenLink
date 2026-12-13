@@ -707,6 +707,7 @@ async function handleDelete(item: ReminderItem) {
 }
 
 function selectFilter(filter: string) {
+  showIcsDialog.value = false;
   activeFilter.value = filter;
   emitState();
   loadReminders();
@@ -742,7 +743,57 @@ onMounted(loadReminders);
 
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
-    <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+    <!-- 右侧内嵌：iCalendar (.ics) 日历订阅视图（无弹窗、无返回按钮，点击左侧菜单自由切换） -->
+    <div v-if="showIcsDialog" class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-5 pb-10 box-border">
+      <div class="max-w-xl space-y-5">
+        <div>
+          <h2 class="text-base font-semibold text-foreground m-0">iCalendar (.ics) 日历订阅</h2>
+          <p class="text-xs text-muted-foreground mt-1 m-0">
+            将此私密只读链接添加到系统日历，自动同步你的待办与订阅到期提醒
+          </p>
+        </div>
+
+        <div class="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 space-y-4 shadow-xs">
+          <div v-if="icsLoading" class="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
+            <Loader2 class="h-4 w-4 animate-spin" />
+            <span>正在生成私密订阅地址...</span>
+          </div>
+          <template v-else>
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-foreground/80">订阅地址 (URL)</label>
+              <div class="flex items-center gap-2">
+                <Input :model-value="icsUrl" readonly class="h-9 text-xs font-mono flex-1" />
+                <Button size="sm" class="h-9 px-3.5 text-xs gap-1.5 cursor-pointer shrink-0" @click="copyIcsUrl">
+                  <Copy class="h-3.5 w-3.5" />
+                  <span>复制</span>
+                </Button>
+              </div>
+            </div>
+
+            <div class="rounded-xl bg-muted/40 border border-border/50 p-3 text-xs text-muted-foreground leading-relaxed space-y-1">
+              <div>• iPhone / Mac：打开「日历 → 添加订阅日历」，粘贴上述 URL 即可。</div>
+              <div>• 该链接包含私密访问令牌，请勿公开分享；如怀疑泄漏可随时重置。</div>
+            </div>
+
+            <div class="pt-1 flex items-center justify-between">
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-8 text-xs gap-1.5 text-destructive hover:text-destructive cursor-pointer"
+                :disabled="icsResetting || icsLoading"
+                @click="handleResetIcsToken"
+              >
+                <Loader2 v-if="icsResetting" class="h-3.5 w-3.5 animate-spin" />
+                <RefreshCw v-else class="h-3.5 w-3.5" />
+                <span>重置私密链接</span>
+              </Button>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+
+    <div v-else class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
       <!-- 交互式 iOS 月历视图（日历视图模式下常驻顶部，点选日期可筛选当日待办） -->
       <section
         v-if="activeFilter === 'calendar'"
@@ -1366,55 +1417,6 @@ onMounted(loadReminders);
           <Button variant="outline" size="sm" class="cursor-pointer" @click="showDialog = false">取消</Button>
           <Button size="sm" class="cursor-pointer" :disabled="saving" @click="handleSave">
             {{ editingId ? '保存修改' : '确认创建' }}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- iCalendar (.ics) 日历订阅弹窗 -->
-    <Dialog :open="showIcsDialog" @update:open="showIcsDialog = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-[27.5rem]">
-        <DialogHeader>
-          <DialogTitle>iCalendar (.ics) 日历订阅</DialogTitle>
-          <DialogDescription class="sr-only">
-            将此私密只读链接添加到系统日历以同步待办与订阅到期日
-          </DialogDescription>
-        </DialogHeader>
-
-        <div class="space-y-3 py-1">
-          <div v-if="icsLoading" class="py-6 flex items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 class="h-4 w-4 animate-spin" />
-            <span>正在生成私密订阅地址...</span>
-          </div>
-          <template v-else>
-            <div class="flex items-center gap-2">
-              <Input :model-value="icsUrl" readonly class="h-8 text-xs font-mono flex-1" />
-              <Button size="sm" class="h-8 px-3 text-xs gap-1 cursor-pointer shrink-0" @click="copyIcsUrl">
-                <Copy class="h-3.5 w-3.5" />
-                <span>复制</span>
-              </Button>
-            </div>
-            <p class="text-[0.6875rem] text-muted-foreground leading-relaxed m-0">
-              • iPhone / Mac：打开「日历 → 添加订阅日历」粘贴上述 URL 即可。<br />
-              • 该链接包含私密访问令牌，请勿公开分享；如怀疑泄漏可随时重置。
-            </p>
-          </template>
-        </div>
-
-        <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-8 text-xs gap-1 text-destructive hover:text-destructive cursor-pointer"
-            :disabled="icsResetting || icsLoading"
-            @click="handleResetIcsToken"
-          >
-            <Loader2 v-if="icsResetting" class="h-3.5 w-3.5 animate-spin" />
-            <RefreshCw v-else class="h-3.5 w-3.5" />
-            <span>重置链接</span>
-          </Button>
-          <Button size="sm" variant="secondary" class="h-8 text-xs cursor-pointer" @click="showIcsDialog = false">
-            关闭
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -168,8 +168,9 @@ const previewTextTruncated = ref(false);
 const previewTextError = ref('');
 const previewMarkdownRaw = ref(false);
 
-// 文件 / 文件夹分享弹窗
+// 文件 / 文件夹分享弹窗（创建单文件分享用弹窗；侧边栏分享管理在右侧内嵌展示）
 const showShareDialog = ref(false);
+const showShareManagerView = ref(false);
 const shareTarget = ref<{ path: string; name: string; isDir: boolean } | null>(null);
 const sharePassword = ref('');
 const shareExpiresHours = ref<number>(0);
@@ -195,7 +196,13 @@ function openShareDialogFor(target: { path: string; name: string; isDir: boolean
   sharePassword.value = '';
   shareExpiresHours.value = 0;
   createdShare.value = null;
-  showShareDialog.value = true;
+  if (!target) {
+    showShareDialog.value = false;
+    showShareManagerView.value = true;
+  } else {
+    showShareManagerView.value = false;
+    showShareDialog.value = true;
+  }
   loadDriveShares();
 }
 
@@ -472,6 +479,7 @@ async function submitFolderPassword() {
 }
 
 function navigateTo(path: string) {
+  showShareManagerView.value = false;
   typeFilter.value = 'all';
   loadDirectory(path, 1, false);
 }
@@ -780,6 +788,7 @@ function onDrop(e: DragEvent) {
 }
 
 function setTypeFilter(filter: DriveTypeFilter) {
+  showShareManagerView.value = false;
   typeFilter.value = filter;
   emitSidebarState();
 }
@@ -825,6 +834,7 @@ async function autoRefreshCurrent(minIntervalMs = 5000) {
 
 let driveSearchTimer: ReturnType<typeof setTimeout> | null = null;
 function setSearchQuery(q: string) {
+  showShareManagerView.value = false;
   searchInput.value = q;
   if (driveSearchTimer) clearTimeout(driveSearchTimer);
   const trimmed = q.trim();
@@ -1063,9 +1073,77 @@ onUnmounted(() => {
 
     <!-- 主内容区（与全站统一 px-3.5 sm:px-6 pt-2 pb-10） -->
     <main class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4">
+      <!-- 分享管理内嵌视图（避免在插件窗口内二次弹窗） -->
+      <section v-if="showShareManagerView" class="space-y-3">
+        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center gap-2 min-w-0">
+            <Share2 class="size-4 text-primary shrink-0" />
+            <span class="text-sm font-semibold text-foreground truncate">分享管理</span>
+            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ driveShares.length }}</Badge>
+          </div>
+          <Loader2 v-if="loadingShares" class="size-3.5 animate-spin text-muted-foreground shrink-0" />
+        </div>
+
+        <div v-if="!loadingShares && driveShares.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+          <Share2 class="size-8 mx-auto mb-2 opacity-35" />
+          <p class="font-medium text-foreground/80 m-0">暂无分享记录</p>
+          <p class="text-[0.6875rem] m-0 mt-1">在文件或文件夹操作菜单中点击分享即可生成链接</p>
+        </div>
+
+        <div v-else class="space-y-2">
+          <div
+            v-for="s in driveShares"
+            :key="s.id"
+            class="flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-border/70 bg-card"
+          >
+            <div class="flex items-center gap-2.5 min-w-0 flex-1">
+              <Folder v-if="s.is_dir" class="size-4 text-amber-500 shrink-0" />
+              <File v-else class="size-4 text-muted-foreground shrink-0" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-xs font-medium text-foreground truncate">{{ s.target_name }}</span>
+                  <Lock v-if="s.has_password" class="size-3 text-amber-500 shrink-0" title="已设密码" />
+                </div>
+                <div class="text-[0.6875rem] font-mono text-muted-foreground truncate">{{ s.share_path }}</div>
+              </div>
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="复制分享页"
+                @click="copyText(toFullShareUrl(s.share_path), '分享链接')"
+              >
+                <Share2 class="size-3.5" />
+              </Button>
+              <Button
+                v-if="s.direct_path"
+                size="icon-xs"
+                variant="ghost"
+                class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="复制文件直链"
+                @click="copyText(toFullShareUrl(s.direct_path), '文件直链')"
+              >
+                <Link2 class="size-3.5" />
+              </Button>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+                title="取消分享"
+                @click="handleDeleteShare(s)"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 未配置状态（极简无框居中，与其他页面风格统一） -->
       <div
-        v-if="!configured && !loading"
+        v-else-if="!configured && !loading"
         class="py-24 flex flex-col items-center justify-center text-center space-y-3"
       >
         <HardDrive class="size-10 stroke-[1.5] text-muted-foreground/50" />

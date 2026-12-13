@@ -631,6 +631,7 @@ function openShareManagerDialog() {
   }
   shareDraftPasswords.value = pwdMap;
   shareDraftExpiries.value = expMap;
+  showTrashDialog.value = false;
   showShareManagerDialog.value = true;
 }
 
@@ -705,6 +706,7 @@ async function handleManagerDeleteItem(item: ClipboardItem) {
 
 // 回收站管理（委托异步组件 ClipboardTrashDialog）
 function openTrashDialog() {
+  showShareManagerDialog.value = false;
   showTrashDialog.value = true;
 }
 
@@ -782,10 +784,13 @@ function getCardFileCount(item: ClipboardItem): number {
 }
 
 function setTypeFilter(_t: 'all' | 'text' | 'image' | 'file') {
-  // 闪传已取消侧边栏分类，保留方法以兼容父组件引用
+  showTrashDialog.value = false;
+  showShareManagerDialog.value = false;
 }
 
 function setSearchQuery(q: string) {
+  showTrashDialog.value = false;
+  showShareManagerDialog.value = false;
   searchQuery.value = q;
 }
 
@@ -958,10 +963,6 @@ defineExpose({
       <div v-else-if="showShareManagerDialog" class="space-y-3">
         <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <div class="flex items-center gap-2 min-w-0">
-            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showShareManagerDialog = false">
-              <X class="size-3.5" />
-              <span>返回剪贴板</span>
-            </Button>
             <span class="text-sm font-semibold text-foreground truncate">公开分享管理</span>
             <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ sharedItems.length }}</Badge>
           </div>

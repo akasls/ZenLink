@@ -317,6 +317,8 @@ const allNoteShares = ref<
 >([]);
 
 async function openAllNoteSharesDialog() {
+  showGraphDialog.value = false;
+  showNoteTrashDialog.value = false;
   showAllSharesDialog.value = true;
   loadingAllShares.value = true;
   try {
@@ -480,6 +482,9 @@ async function handleDeleteCategory(id: number) {
 }
 
 function filterByCategory(catId: number | null) {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
+  showNoteTrashDialog.value = false;
   selectedCategoryId.value = catId;
   selectedNote.value = null;
   loadNotes();
@@ -531,6 +536,9 @@ async function loadNotes() {
 }
 
 function filterByTag(tag: string | null) {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
+  showNoteTrashDialog.value = false;
   selectedTag.value = tag;
   selectedNote.value = null; // 切换标签回到列表卡片视图
   loadNotes();
@@ -677,6 +685,9 @@ function handleGraphSelectNote(noteId: number) {
 }
 
 function selectNote(note: Note) {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
+  showNoteTrashDialog.value = false;
   if (selectedNote.value && autoSaveTimer.value) {
     clearTimeout(autoSaveTimer.value);
     saveNote();
@@ -724,6 +735,9 @@ function removeTag(tag: string) {
 
 // 点击新建：如果存在没有内容的笔记就直接定位，不重复创建空白笔记
 async function createNote() {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
+  showNoteTrashDialog.value = false;
   const existingEmptyNote = notes.value.find(n => {
     const hasNoContent = !n.content || !n.content.trim();
     const isDefaultOrEmptyTitle = !n.title || n.title.trim() === '未命名笔记' || !n.title.trim();
@@ -1700,6 +1714,8 @@ defineExpose({
   filterByCategory,
   openManageCategories,
   openGraphDialog: () => {
+    showAllSharesDialog.value = false;
+    showNoteTrashDialog.value = false;
     refreshAllNotesIndex();
     showGraphDialog.value = true;
   },
@@ -2051,6 +2067,8 @@ function handleExternalNotesUpdated() {
 }
 
 function openNoteTrash() {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
   showNoteTrashDialog.value = true;
 }
 
@@ -2150,7 +2168,7 @@ watch(
 <template>
   <div
     class="relative flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
-    :class="selectedNote ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
+    :class="selectedNote || showGraphDialog || showAllSharesDialog || showNoteTrashDialog ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
       <!-- 1. 顶部控制栏（仅在阅读/编辑具体笔记时显示，列表态零顶栏） -->
       <div
@@ -3404,75 +3422,72 @@ watch(
       @restored="handleRevisionRestored"
     />
 
-    <!-- 全部笔记公开分享总览弹窗 -->
-    <Dialog :open="showAllSharesDialog" @update:open="showAllSharesDialog = $event">
-      <DialogContent class="sm:max-w-[33.75rem] max-h-[82vh] flex flex-col p-0 overflow-hidden">
-        <DialogHeader class="px-5 pt-5 pb-3 border-b border-border shrink-0">
-          <DialogTitle class="flex items-center gap-2">
-            <Share2 class="size-4" />
-            <span>笔记公开分享管理</span>
-          </DialogTitle>
-          <DialogDescription class="sr-only">
-            查看与管理生效中的笔记公开外链
-          </DialogDescription>
-        </DialogHeader>
+    <!-- 全部笔记公开分享管理（内嵌右侧内容区，避免二次弹窗） -->
+    <div
+      v-if="showAllSharesDialog"
+      class="absolute inset-0 z-20 bg-background overflow-y-auto px-4 sm:px-6 py-4 space-y-3"
+    >
+      <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="flex items-center gap-2 min-w-0">
+          <Share2 class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-semibold text-foreground truncate">笔记公开分享管理</span>
+          <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+            {{ allNoteShares.length }}
+          </span>
+        </div>
+      </div>
 
-        <div class="flex-1 overflow-y-auto px-5 py-4 space-y-2.5 text-xs">
-          <div v-if="loadingAllShares" class="py-12 flex flex-col items-center justify-center text-muted-foreground">
-            <Loader2 class="size-5 animate-spin mb-2" />
-            <span>正在加载生效中的分享...</span>
-          </div>
-
-          <div v-else-if="allNoteShares.length === 0" class="py-12 text-center text-muted-foreground">
-            <Share2 class="size-8 mx-auto mb-2 opacity-35" />
-            <p class="font-medium text-foreground/80 m-0">暂无生效中的笔记公开分享</p>
-            <p class="text-[0.6875rem] m-0 mt-1">打开任意笔记点击右上角分享按钮即可生成外链</p>
-          </div>
-
-          <div
-            v-for="sh in allNoteShares"
-            :key="sh.id"
-            class="rounded-lg border border-border bg-card p-3 flex items-center justify-between gap-3"
-          >
-            <div class="min-w-0 flex-1 space-y-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="font-medium text-foreground truncate">{{ sh.note_title }}</span>
-                <Badge v-if="sh.has_password" variant="secondary" class="text-[0.625rem] px-1.5 py-0">加密</Badge>
-                <Badge v-if="sh.burn_after_reading" variant="destructive" class="text-[0.625rem] px-1.5 py-0">阅后即焚</Badge>
-              </div>
-              <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-2 flex-wrap font-mono">
-                <span>/s/{{ sh.id }}</span>
-                <span>· 访问 {{ sh.views_count }} 次</span>
-                <span>· {{ sh.expires_at ? `到期 ${formatDate(sh.expires_at)}` : '永久有效' }}</span>
-              </div>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-7 px-2 text-[0.6875rem] cursor-pointer"
-                @click="copyNoteShareUrl(sh.id)"
-              >
-                复制链接
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                title="撤销分享"
-                @click="revokeFromAllShares(sh.id, sh.note_title)"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
-          </div>
+      <div class="space-y-2.5 text-xs">
+        <div v-if="loadingAllShares" class="py-16 flex flex-col items-center justify-center text-muted-foreground">
+          <Loader2 class="size-5 animate-spin mb-2" />
+          <span>正在加载生效中的分享...</span>
         </div>
 
-        <DialogFooter class="px-5 py-3 border-t border-border shrink-0">
-          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showAllSharesDialog = false">关闭</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        <div v-else-if="allNoteShares.length === 0" class="py-16 text-center text-muted-foreground">
+          <Share2 class="size-8 mx-auto mb-2 opacity-35" />
+          <p class="font-medium text-foreground/80 m-0">暂无生效中的笔记公开分享</p>
+          <p class="text-[0.6875rem] m-0 mt-1">打开任意笔记点击右上角分享按钮即可生成外链</p>
+        </div>
+
+        <div
+          v-for="sh in allNoteShares"
+          :key="sh.id"
+          class="rounded-xl border border-border bg-card p-3 flex items-center justify-between gap-3"
+        >
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="font-medium text-foreground truncate">{{ sh.note_title }}</span>
+              <Badge v-if="sh.has_password" variant="secondary" class="text-[0.625rem] px-1.5 py-0">加密</Badge>
+              <Badge v-if="sh.burn_after_reading" variant="destructive" class="text-[0.625rem] px-1.5 py-0">阅后即焚</Badge>
+            </div>
+            <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-2 flex-wrap font-mono">
+              <span>/s/{{ sh.id }}</span>
+              <span>· 访问 {{ sh.views_count }} 次</span>
+              <span>· {{ sh.expires_at ? `到期 ${formatDate(sh.expires_at)}` : '永久有效' }}</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              class="h-7 px-2 text-[0.6875rem] cursor-pointer"
+              @click="copyNoteShareUrl(sh.id)"
+            >
+              复制链接
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
+              title="撤销分享"
+              @click="revokeFromAllShares(sh.id, sh.note_title)"
+            >
+              <Trash2 class="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      </div>
+    </div>
 
     <!-- 笔记模板弹窗（按需异步加载，编辑时直接套用填充当前笔记） -->
     <NotesTemplatesDialog
@@ -3484,10 +3499,11 @@ watch(
       @apply="handleApplyTemplateToEditor"
     />
 
-    <!-- 笔记双链知识图谱弹窗（按需异步加载） -->
+    <!-- 笔记双链知识图谱（内嵌右侧内容区，避免二次弹窗） -->
     <NotesGraphDialog
       v-if="showGraphDialog"
       v-model:open="showGraphDialog"
+      inline
       :notes="allNotesIndex.length ? allNotesIndex : notes"
       @select-note="handleGraphSelectNote"
     />

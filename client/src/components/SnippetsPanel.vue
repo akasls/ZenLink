@@ -41,7 +41,6 @@ import {
   Wand2,
   ExternalLink,
   ChevronDown,
-  X,
 } from 'lucide-vue-next';
 
 export type SnippetCategoryFilter = 'all' | SnippetItem['category'];
@@ -649,10 +648,6 @@ onMounted(() => {
       <div v-if="showTrashDialog" class="space-y-3">
         <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <div class="flex items-center gap-2 min-w-0">
-            <Button size="sm" variant="ghost" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showTrashDialog = false">
-              <X class="size-3.5" />
-              <span>返回列表</span>
-            </Button>
             <span class="text-sm font-semibold text-foreground truncate">
               片段回收站（保留 {{ trashRetentionDays }} 天）
             </span>

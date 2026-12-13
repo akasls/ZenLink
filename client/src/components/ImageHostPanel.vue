@@ -602,6 +602,7 @@ async function handleMoveItemCategory(item: ImgbedItem, rawVal: string) {
 // ==================== 供侧边栏调用的操作 ====================
 
 function selectCategory(catId: string | number) {
+  showTrashDialog.value = false;
   selectedCategoryId.value = catId;
   exitSelectionMode();
   emitSidebarState();
@@ -609,6 +610,7 @@ function selectCategory(catId: string | number) {
 }
 
 function setSearchQuery(q: string) {
+  showTrashDialog.value = false;
   searchQuery.value = q;
 }
 
@@ -910,10 +912,6 @@ onUnmounted(() => {
       <div v-if="showTrashDialog" class="space-y-3">
         <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <div class="flex items-center gap-2 min-w-0">
-            <Button variant="ghost" size="sm" class="h-7 px-2 text-xs gap-1 cursor-pointer" @click="showTrashDialog = false">
-              <X class="size-3.5" />
-              <span>返回图床</span>
-            </Button>
             <span class="text-sm font-semibold text-foreground truncate">
               图床回收站（保留 {{ trashRetentionDays }} 天）
             </span>
