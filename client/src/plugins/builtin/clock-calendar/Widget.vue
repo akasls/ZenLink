@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { Circle, CheckCircle2, Plus, Lock } from 'lucide-vue-next';
+import { Circle, CheckCircle2, Plus } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
@@ -51,13 +51,7 @@ function extractItemDateKey(item: any): string | null {
 let inFlight = false;
 
 async function loadReminders(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
-      reminders.value = [];
-      hasLoaded.value = false;
-    }
-    return;
-  }
+  if (props.size === '1x1') return;
   if ((!force && hasLoaded.value) || inFlight) return;
   inFlight = true;
   try {
@@ -79,13 +73,8 @@ useWindowCloseRefresh('reminders', () => loadReminders(true));
 
 watch(
   () => props.isLoggedIn,
-  (logged) => {
-    if (!logged) {
-      reminders.value = [];
-      hasLoaded.value = false;
-    } else {
-      loadReminders(true);
-    }
+  () => {
+    loadReminders(true);
   }
 );
 
@@ -190,10 +179,6 @@ async function handleQuickAdd() {
 }
 
 function openReminderDetail(item?: any) {
-  if (!props.isLoggedIn) {
-    emit('openLogin', 'reminders');
-    return;
-  }
   if (item) {
     emit('openApp', 'reminders', { reminderId: item.id, query: item.title });
   } else {
@@ -223,20 +208,13 @@ function openReminderDetail(item?: any) {
           {{ weekdayFull }}<span v-if="todayLunar.shortText"> · {{ todayLunar.shortText }}</span>
         </span>
         <span
-          v-if="isLoggedIn"
           class="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded-full bg-rose-500/12 text-rose-600 dark:text-rose-400 shrink-0 leading-none"
         >
           {{ reminders.length }}
         </span>
       </div>
       <div class="text-xs font-semibold text-foreground truncate leading-snug">
-        {{
-          !isLoggedIn
-            ? '登录后同步待办'
-            : reminders[0]
-              ? reminders[0].title
-              : '今日暂无待办'
-        }}
+        {{ reminders[0] ? reminders[0].title : '今日暂无待办' }}
       </div>
     </div>
   </div>
@@ -259,7 +237,7 @@ function openReminderDetail(item?: any) {
       </div>
       <span class="text-[11px] font-medium text-white/95 truncate shrink-0">
         {{ selectedDay === day ? '今日待办' : `${month}月${selectedDay}日待办` }}
-        <span v-if="isLoggedIn" class="ml-0.5 font-mono opacity-90">({{ selectedDayReminders.length }})</span>
+        <span class="ml-0.5 font-mono opacity-90">({{ selectedDayReminders.length }})</span>
       </span>
     </div>
 
@@ -305,19 +283,6 @@ function openReminderDetail(item?: any) {
 
       <!-- Right: Linked Todo Panel for Selected Date -->
       <div class="col-span-6 flex flex-col justify-between min-h-0">
-        <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1.5">
-          <Lock class="size-4 text-muted-foreground/75" />
-          <span class="text-[11px] text-muted-foreground">登录后与日历联动待办</span>
-          <button
-            type="button"
-            class="px-2.5 py-1 rounded-full text-[11px] font-medium bg-muted hover:bg-muted/80 text-foreground cursor-pointer transition-colors"
-            @click.stop="emit('openLogin', 'reminders')"
-          >
-            立即登录
-          </button>
-        </div>
-
-        <template v-else>
           <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
             <div
               v-for="item in selectedDayReminders.slice(0, 5)"
@@ -373,7 +338,6 @@ function openReminderDetail(item?: any) {
               <Plus class="size-3.5" />
             </button>
           </form>
-        </template>
       </div>
     </div>
   </div>
@@ -401,7 +365,6 @@ function openReminderDetail(item?: any) {
         农历{{ todayLunar.fullText }}
       </div>
       <div
-        v-if="isLoggedIn"
         class="mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-medium bg-rose-500/12 text-rose-600 dark:text-rose-400"
       >
         {{ reminders.length }} 项待办

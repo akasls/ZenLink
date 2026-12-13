@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Terminal, Copy, Lock } from 'lucide-vue-next';
+import { Terminal, Copy } from 'lucide-vue-next';
 import { snippetsApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
@@ -22,13 +22,7 @@ let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
-      items.value = [];
-      hasLoaded = false;
-    }
-    return;
-  }
+  if (props.size === '1x1') return;
   if ((!force && hasLoaded) || inFlight) return;
   inFlight = true;
   try {
@@ -54,7 +48,7 @@ function copySnippet(item: any) {
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+  if (sz !== '1x1' && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('snippets', () => load(true));
 </script>
@@ -62,7 +56,7 @@ useWindowCloseRefresh('snippets', () => load(true));
 <template>
   <div
     class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
-    @click="isLoggedIn ? emit('openApp', 'snippets') : emit('openLogin', 'snippets')"
+    @click="emit('openApp', 'snippets')"
   >
     <!-- Clean Unified iOS Card Header -->
     <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
@@ -74,12 +68,7 @@ useWindowCloseRefresh('snippets', () => load(true));
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-2 p-3">
-      <Lock class="size-4 text-muted-foreground/75" />
-      <p class="text-[11px] text-muted-foreground m-0">登录后快速复制常用片段</p>
-    </div>
-
-    <div v-else class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
+    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
       <div
         v-for="item in items.slice(0, size === '2x1' ? 2 : 4)"
         :key="item.id"

@@ -30,6 +30,7 @@ import { PluginSubViewHeader } from '@/plugins/sdk';
 import IosAppIcon from './IosAppIcon.vue';
 import { usePluginStore } from '@/stores/plugins';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { pluginsApi } from '@/api';
 import {
   registerRemoteCustomPlugin,
@@ -46,6 +47,7 @@ const emit = defineEmits<{
 
 const pluginStore = usePluginStore();
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 const query = ref('');
 const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
 const showPlayground = ref(false);
@@ -93,9 +95,22 @@ const SIZE_BADGE: Record<WidgetSize, string> = {
   full: '通栏居中',
 };
 
+const availablePlugins = computed(() => {
+  if (authStore.isLoggedIn) return pluginStore.allPlugins;
+  return pluginStore.allPlugins.filter((p) => {
+    const app = p.capabilities.app;
+    if (app) {
+      if (app.canGuestAccess) return Boolean(app.canGuestAccess(siteStore));
+      if (app.requiresAuth) return false;
+    }
+    if (p.capabilities.widget?.requiresAuth) return false;
+    return true;
+  });
+});
+
 const navCounts = computed<Record<string, number>>(() => {
   const counts: Record<string, number> = {
-    all: pluginStore.allPlugins.length,
+    all: availablePlugins.value.length,
     enabled: 0,
     custom: 0,
     workspace: 0,
@@ -103,7 +118,7 @@ const navCounts = computed<Record<string, number>>(() => {
     utility: 0,
     media: 0,
   };
-  for (const p of pluginStore.allPlugins) {
+  for (const p of availablePlugins.value) {
     if (pluginStore.isPluginEnabled(p.id)) counts.enabled++;
     if (p.sandboxed || p.builtin === false) counts.custom++;
     if (p.category in counts) counts[p.category]++;
@@ -117,7 +132,7 @@ function countForNav(id: string): number {
 
 const filteredPlugins = computed(() => {
   const q = query.value.trim().toLowerCase();
-  return pluginStore.allPlugins.filter((p) => {
+  return availablePlugins.value.filter((p) => {
     if (activeCategory.value === 'enabled' && !pluginStore.isPluginEnabled(p.id)) return false;
     if (activeCategory.value === 'custom' && !(p.sandboxed || p.builtin === false)) return false;
     if (

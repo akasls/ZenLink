@@ -15,7 +15,8 @@ export default definePlugin({
     app: {
       viewId: 'reminders',
       route: '/reminders',
-      requiresAuth: true,
+      requiresAuth: false,
+      canGuestAccess: () => true,
     },
     widget: {
       component: () => import('./Widget.vue'),

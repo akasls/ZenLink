@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue';
-import { CheckSquare, Circle, CheckCircle2, Plus, Lock, CalendarDays, ListTodo } from 'lucide-vue-next';
+import { CheckSquare, Circle, CheckCircle2, Plus, CalendarDays, ListTodo } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
@@ -87,11 +87,6 @@ const displayedItems = computed(() => {
 });
 
 async function load(force = false) {
-  if (!props.isLoggedIn) {
-    items.value = [];
-    hasLoaded = false;
-    return;
-  }
   if (!force && hasLoaded) return;
   loading.value = true;
   try {
@@ -141,7 +136,7 @@ useWindowCloseRefresh('reminders', () => load(true));
 <template>
   <div
     class="h-full flex flex-col bg-card text-foreground select-none overflow-hidden cursor-pointer"
-    @click="isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders')"
+    @click="emit('openApp', 'reminders')"
   >
     <!-- Clean Unified iOS Card Header -->
     <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
@@ -153,7 +148,7 @@ useWindowCloseRefresh('reminders', () => load(true));
           <CheckSquare class="size-3 stroke-[2.2]" />
         </span>
         <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '待办提醒' }}</span>
-        <span v-if="isLoggedIn" class="text-[10px] font-mono tabular-nums bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
+        <span class="text-[10px] font-mono tabular-nums bg-indigo-500/12 text-indigo-600 dark:text-indigo-400 px-1.5 py-0.5 rounded-full leading-none">{{ items.length }}</span>
       </div>
       <div class="flex items-center gap-0.5 shrink-0" @click.stop>
         <button
@@ -199,7 +194,7 @@ useWindowCloseRefresh('reminders', () => load(true));
                   : 'opacity-0 pointer-events-none'
           "
           @click.stop="cell.day && (selectedDay = cell.day)"
-          @dblclick.stop="cell.day && (isLoggedIn ? emit('openApp', 'reminders') : emit('openLogin', 'reminders'))"
+          @dblclick.stop="cell.day && emit('openApp', 'reminders')"
         >
           {{ cell.day ?? '' }}
           <span
@@ -248,18 +243,7 @@ useWindowCloseRefresh('reminders', () => load(true));
       </div>
 
       <div class="col-span-6 flex flex-col justify-between min-h-0">
-        <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-1.5">
-          <Lock class="size-4 text-muted-foreground/75" />
-          <button
-            type="button"
-            class="px-3 py-1 rounded-full text-[11px] font-medium bg-indigo-500/12 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 cursor-pointer"
-            @click="emit('openLogin', 'reminders')"
-          >
-            立即登录
-          </button>
-        </div>
-        <template v-else>
-          <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
+        <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
             <div
               v-for="item in displayedItems.slice(0, 5)"
               :key="item.id"
@@ -296,25 +280,11 @@ useWindowCloseRefresh('reminders', () => load(true));
               <Plus class="size-3.5" />
             </button>
           </form>
-        </template>
       </div>
     </div>
 
     <!-- 常规待办列表视图 -->
     <template v-else>
-      <div v-if="!isLoggedIn" class="flex-1 flex flex-col items-center justify-center text-center gap-2 py-2">
-        <Lock class="size-4 text-muted-foreground/75" />
-        <p class="text-[11px] text-muted-foreground m-0">登录后查看并勾选待办</p>
-        <button
-          type="button"
-          class="px-3 py-1 rounded-full text-[11px] font-medium bg-indigo-500/12 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 transition-colors cursor-pointer"
-          @click="emit('openLogin', 'reminders')"
-        >
-          立即登录
-        </button>
-      </div>
-
-      <template v-else>
         <div class="flex-1 overflow-y-auto space-y-1 min-h-0">
           <div
             v-for="item in items.slice(0, size === '2x1' ? 2 : 5)"
@@ -358,7 +328,6 @@ useWindowCloseRefresh('reminders', () => load(true));
             <Plus class="size-3.5" />
           </button>
         </form>
-      </template>
     </template>
     </div>
   </div>

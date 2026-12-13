@@ -240,16 +240,35 @@ function onPluginFolderBackdropDrop(e: DragEvent) {
   removePluginFromFolder(pid);
   toast.success('已移出文件夹');
 }
+function isPluginAvailableForGuest(plugin: ZenPluginManifest): boolean {
+  if (plugin.id === 'plugin-folder') return true;
+  const app = plugin.capabilities.app;
+  if (app) {
+    if (app.canGuestAccess) return Boolean(app.canGuestAccess(siteStore));
+    if (app.requiresAuth) return false;
+  }
+  if (plugin.capabilities.widget?.requiresAuth) return false;
+  return true;
+}
+
+const visibleDesktopWidgets = computed(() => {
+  if (props.isLoggedIn) return pluginStore.activeWidgets;
+  return pluginStore.activeWidgets.filter((w) => {
+    const p = getPlugin(w.pluginId);
+    return p ? isPluginAvailableForGuest(p) : false;
+  });
+});
+
 const activeFolderWidget = computed(() =>
   activeFolderWidgetId.value
-    ? pluginStore.activeWidgets.find((w) => w.id === activeFolderWidgetId.value && w.pluginId === 'plugin-folder') || null
+    ? visibleDesktopWidgets.value.find((w) => w.id === activeFolderWidgetId.value && w.pluginId === 'plugin-folder') || null
     : null
 );
 const activeFolderPlugins = computed<ZenPluginManifest[]>(() => {
   if (!activeFolderWidget.value) return [];
   return getFolderItemIds(activeFolderWidget.value)
     .map((id) => getPlugin(id))
-    .filter((p): p is ZenPluginManifest => Boolean(p));
+    .filter((p): p is ZenPluginManifest => Boolean(p) && (props.isLoggedIn || isPluginAvailableForGuest(p!)));
 });
 
 function launchPluginFromFolder(plugin: ZenPluginManifest) {
@@ -819,11 +838,18 @@ async function initSortable() {
       }
 
       if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return;
-      const list = [...pluginStore.activeWidgets];
-      const [moved] = list.splice(evt.oldIndex, 1);
-      if (!moved) return;
-      list.splice(evt.newIndex, 0, moved);
-      pluginStore.reorderWidgets(list);
+      const visible = [...visibleDesktopWidgets.value];
+      const moved = visible[evt.oldIndex];
+      const targetAtNew = visible[evt.newIndex];
+      if (!moved || !targetAtNew) return;
+      const fullList = [...pluginStore.activeWidgets];
+      const fromIdx = fullList.findIndex((w) => w.id === moved.id);
+      if (fromIdx < 0) return;
+      fullList.splice(fromIdx, 1);
+      const toIdx = fullList.findIndex((w) => w.id === targetAtNew.id);
+      const insertAt = toIdx < 0 ? fullList.length : evt.newIndex > evt.oldIndex ? toIdx + 1 : toIdx;
+      fullList.splice(insertAt, 0, moved);
+      pluginStore.reorderWidgets(fullList);
     },
   });
 }
@@ -890,12 +916,12 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <section v-if="pluginStore.activeWidgets.length > 0" class="w-full">
+  <section v-if="visibleDesktopWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
       class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] auto-rows-[5rem] sm:auto-rows-[5.5rem] grid-flow-dense"
     >
-      <template v-for="w in pluginStore.activeWidgets" :key="w.id">
+      <template v-for="w in visibleDesktopWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框通栏态） -->
         <div
           v-if="w.size === 'full'"

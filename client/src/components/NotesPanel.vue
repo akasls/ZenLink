@@ -397,7 +397,6 @@ function getCategoryIcon(catId?: number | null) {
 }
 
 async function loadCategories() {
-  if (!authStore.isLoggedIn) return;
   try {
     const { data } = await noteCategoryApi.getAll();
     noteCategories.value = data.categories || [];
@@ -428,7 +427,6 @@ function openManageCategories() {
 }
 
 async function loadTags() {
-  if (!authStore.isLoggedIn) return;
   try {
     const { data } = await noteApi.getTags();
     availableTags.value = data.tags || [];
@@ -438,7 +436,6 @@ async function loadTags() {
 }
 
 async function loadNotes() {
-  if (!authStore.isLoggedIn) return;
   loading.value = true;
   try {
     const params: any = {};
@@ -1683,7 +1680,6 @@ ${htmlBody}
 const allNotesIndex = ref<Note[]>([]);
 
 async function refreshAllNotesIndex() {
-  if (!authStore.isLoggedIn) return;
   try {
     const res = await noteApi.getAll({});
     allNotesIndex.value = res.data.notes || [];
@@ -1979,12 +1975,10 @@ function handleNoteShortcuts(e: KeyboardEvent) {
 }
 
 onMounted(() => {
-  if (authStore.isLoggedIn) {
-    loadCategories();
-    loadTags();
-    loadNotes();
-    refreshAllNotesIndex();
-  }
+  loadCategories();
+  loadTags();
+  loadNotes();
+  refreshAllNotesIndex();
   if (typeof window !== 'undefined') {
     window.addEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
     window.addEventListener('keydown', handleNoteShortcuts);
@@ -2005,7 +1999,7 @@ onUnmounted(() => {
 watch(
   () => props.active,
   (isActive) => {
-    if (isActive && authStore.isLoggedIn) {
+    if (isActive) {
       loadCategories();
       loadTags();
       loadNotes();
@@ -2015,16 +2009,12 @@ watch(
 
 watch(
   () => authStore.isLoggedIn,
-  (isLogged) => {
-    if (isLogged) {
-      loadCategories();
-      loadTags();
-      loadNotes();
-    } else {
-      notes.value = [];
-      noteCategories.value = [];
-      selectedNote.value = null;
-    }
+  () => {
+    selectedNote.value = null;
+    loadCategories();
+    loadTags();
+    loadNotes();
+    refreshAllNotesIndex();
   }
 );
 </script>

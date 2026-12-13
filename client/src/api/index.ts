@@ -1,4 +1,22 @@
 import axios from 'axios';
+import {
+  isGuestMode,
+  guestNoteApi,
+  guestNoteCategoryApi,
+  guestRemindersApi,
+  guestSnippetsApi,
+} from '@/utils/guest-storage';
+
+function withGuestFallback<T extends Record<string, any>>(remote: T, guest: Record<string, any>): T {
+  return new Proxy(remote, {
+    get(target, prop, receiver) {
+      if (isGuestMode() && typeof prop === 'string' && typeof guest[prop] === 'function') {
+        return (...args: any[]) => guest[prop](...args);
+      }
+      return Reflect.get(target, prop, receiver);
+    },
+  });
+}
 
 const api = axios.create({
   baseURL: '/api',
@@ -369,7 +387,7 @@ export const shareApi = {
 
 // ==================== Notes API ====================
 
-export const noteApi = {
+export const noteApi = withGuestFallback({
   uploadAttachment(file: File) {
     const formData = new FormData();
     formData.append('file', file);
@@ -444,9 +462,9 @@ export const noteApi = {
   deleteShare(code: string) {
     return api.delete(`/notes/shares/${code}`);
   },
-};
+}, guestNoteApi);
 
-export const noteCategoryApi = {
+export const noteCategoryApi = withGuestFallback({
   getAll() {
     return api.get('/note-categories');
   },
@@ -462,7 +480,7 @@ export const noteCategoryApi = {
   reorder(ids: number[]) {
     return api.put('/note-categories/reorder', { ids });
   },
-};
+}, guestNoteCategoryApi);
 
 // ==================== AI API ====================
 
@@ -967,7 +985,7 @@ export interface ReminderNotifySettings {
   has_bark_url?: boolean;
 }
 
-export const remindersApi = {
+export const remindersApi = withGuestFallback({
   getAll(params?: { filter?: string; type?: string; status?: string; search?: string }) {
     return api.get<{ reminders: ReminderItem[]; stats: ReminderStats }>('/reminders', { params });
   },
@@ -1074,7 +1092,7 @@ export const remindersApi = {
   resetIcsToken() {
     return api.post<{ token: string; path: string }>('/reminders/ics-token/reset');
   },
-};
+}, guestRemindersApi);
 
 export interface ClipboardAttachment {
   id: string;
@@ -1478,7 +1496,7 @@ export interface SnippetAiAssistResult {
   content: string;
 }
 
-export const snippetsApi = {
+export const snippetsApi = withGuestFallback({
   getAll(params?: { category?: string; search?: string; nextermKind?: string }) {
     return api.get<{ snippets: SnippetItem[]; trashCount?: number }>('/snippets', { params });
   },
@@ -1547,7 +1565,7 @@ export const snippetsApi = {
       data
     );
   },
-};
+}, guestSnippetsApi);
 
 // ==================== 多网盘直连挂载（Google Drive / OneDrive / Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / S3 / WebDAV / Local / OpenList） API ====================
 

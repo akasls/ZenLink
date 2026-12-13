@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { SquarePen, Lock, Plus } from 'lucide-vue-next';
+import { SquarePen, Plus } from 'lucide-vue-next';
 import { noteApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
@@ -21,13 +21,7 @@ let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
-      notes.value = [];
-      hasLoaded = false;
-    }
-    return;
-  }
+  if (props.size === '1x1') return;
   if ((!force && hasLoaded) || inFlight) return;
   inFlight = true;
   try {
@@ -44,7 +38,7 @@ async function load(force = false) {
 onMounted(() => load(true));
 watch(() => props.isLoggedIn, () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+  if (sz !== '1x1' && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('notes', () => load(true));
 </script>
@@ -52,7 +46,7 @@ useWindowCloseRefresh('notes', () => load(true));
 <template>
   <div
     class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
-    @click="isLoggedIn ? emit('openApp', 'notes') : emit('openLogin', 'notes')"
+    @click="emit('openApp', 'notes')"
   >
     <!-- Clean Unified iOS Card Header -->
     <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
@@ -67,7 +61,6 @@ useWindowCloseRefresh('notes', () => load(true));
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
-          v-if="isLoggedIn"
           type="button"
           class="size-5 rounded-full bg-muted hover:bg-emerald-500/15 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer"
           title="新建笔记"
@@ -78,19 +71,7 @@ useWindowCloseRefresh('notes', () => load(true));
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-2 p-3">
-      <Lock class="size-4 text-muted-foreground/75" />
-      <p class="text-[11px] text-muted-foreground m-0">登录后快速访问笔记</p>
-      <button
-        type="button"
-        class="px-3 py-1 rounded-full text-[11px] font-medium bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 transition-colors cursor-pointer"
-        @click.stop="emit('openLogin', 'notes')"
-      >
-        立即登录
-      </button>
-    </div>
-
-    <div v-else class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-0.5 min-h-0">
+    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-0.5 min-h-0">
       <button
         v-for="n in notes.slice(0, size === '2x1' ? 2 : 5)"
         :key="n.id"
