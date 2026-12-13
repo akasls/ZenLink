@@ -784,6 +784,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M15 26L27 19L35 23L49 13M49 13H42M49 13V20" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 46. 毛玻璃与阴影: Cyan Frosted Layered Glass Squares -->
+    <svg v-else-if="normalizedId === 'css-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-csslab`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#22d3ee" />
+          <stop offset="55%" stop-color="#3b82f6" />
+          <stop offset="100%" stop-color="#6366f1" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-csslab)`" />
+      <rect x="23" y="13" width="28" height="28" rx="8" fill="white" fill-opacity="0.32" />
+      <rect x="13" y="23" width="28" height="28" rx="8" fill="white" fill-opacity="0.72" stroke="white" stroke-width="2" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
