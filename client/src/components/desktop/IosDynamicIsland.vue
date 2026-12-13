@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Headphones, Pause, Play, Eye, Timer } from 'lucide-vue-next';
+import { Headphones, Pause, Play, Eye, Timer, X } from 'lucide-vue-next';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useEyeCareStore } from '@/stores/eyecare';
 import { useStopwatchStore } from '@/stores/stopwatch';
@@ -82,17 +82,27 @@ const hasActivity = computed(
       />
 
       <!-- 2. Eye-Care 20-20-20 Live Activity -->
-      <button
-        v-if="eyeCareStore.reminderActive"
-        type="button"
-        class="inline-flex items-center gap-1.5 text-[11px] font-medium hover:opacity-90 cursor-pointer transition-opacity tabular-nums"
-        :class="eyeCareStore.resting ? 'text-amber-300' : 'text-emerald-300'"
-        title="打开护眼夜览"
-        @click="emit('openApp', 'eye-care')"
-      >
-        <Eye class="size-3.5 shrink-0" />
-        <span class="font-mono font-semibold">{{ eyeCareStore.formattedRemaining }}</span>
-      </button>
+      <div v-if="eyeCareStore.reminderActive" class="inline-flex items-center gap-1">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 text-[11px] font-medium hover:opacity-90 cursor-pointer transition-opacity tabular-nums"
+          :class="eyeCareStore.resting ? 'text-amber-300' : 'text-emerald-300'"
+          title="打开护眼夜览"
+          @click="emit('openApp', 'eye-care')"
+        >
+          <Eye class="size-3.5 shrink-0" />
+          <span class="font-mono font-semibold">{{ eyeCareStore.formattedRemaining }}</span>
+        </button>
+        <button
+          type="button"
+          class="size-4 rounded-full bg-white/10 hover:bg-white/22 flex items-center justify-center text-white/75 hover:text-white cursor-pointer transition-colors shrink-0"
+          title="停止护眼提醒"
+          aria-label="停止护眼提醒"
+          @click="eyeCareStore.toggleReminder()"
+        >
+          <X class="size-2.5" />
+        </button>
+      </div>
 
       <!-- Divider -->
       <span

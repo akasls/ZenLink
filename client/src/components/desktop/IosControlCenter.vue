@@ -59,7 +59,7 @@ const ambienceLabel = computed(() => {
   return ambienceStore.activeTracks.map((t) => t.name.slice(0, 2)).join(' · ');
 });
 
-const focusModeActive = computed(() => ambienceStore.playing && eyeCareStore.reminderActive);
+const focusModeActive = computed(() => ambienceStore.playing || eyeCareStore.reminderActive);
 
 function toggleFocusMode() {
   if (focusModeActive.value) {
