@@ -341,7 +341,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
         <!-- Row 3: Wallpaper Blur & Dim Sliders -->
         <div
-          class="rounded-[18px] p-3 space-y-3 mb-2.5"
+          class="rounded-[16px] p-2.5 space-y-2 mb-2"
           :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
         >
           <div class="space-y-1.5">
@@ -372,7 +372,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         <!-- Row 3.4: iOS Focus Mode One-Tap Pill -->
         <button
           type="button"
-          class="w-full rounded-[18px] px-3.5 py-2.5 flex items-center justify-between gap-2.5 mb-2.5 transition-all active:scale-[0.98] cursor-pointer text-left"
+          class="w-full rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2 transition-all active:scale-[0.98] cursor-pointer text-left"
           :class="
             focusModeActive
               ? 'bg-indigo-500 text-white shadow-sm'
@@ -403,7 +403,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
         <!-- Row 3.5: iOS Now Playing / Ambient Sound Mini Bar -->
         <div
-          class="rounded-[18px] px-3 py-2.5 flex items-center justify-between gap-2.5 mb-2.5"
+          class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2"
           :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
         >
           <button

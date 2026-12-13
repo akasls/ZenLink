@@ -5,6 +5,9 @@ import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
 import { useWallpaperStore } from '@/stores/wallpaper';
+import { useEyeCareStore } from '@/stores/eyecare';
+import { useAmbienceStore } from '@/stores/ambience';
+import IosAppIcon from '@/components/desktop/IosAppIcon.vue';
 import { toast } from '@/components/ui/sonner';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import {
@@ -35,7 +38,9 @@ interface CommandItem {
   group: 'quick_create' | 'apps' | 'actions' | 'bookmarks' | 'notes' | 'reminders' | 'clipboard' | 'imgbed';
   title: string;
   subtitle?: string;
+  keywords?: string;
   badge?: string;
+  pluginId?: string;
   icon?: any;
   iconBg?: string;
   run: () => void | Promise<void>;
@@ -65,6 +70,8 @@ const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const pluginStore = usePluginStore();
 const wallpaperStore = useWallpaperStore();
+const eyeCareStore = useEyeCareStore();
+const ambienceStore = useAmbienceStore();
 
 const query = ref('');
 const activeIndex = ref(0);
@@ -258,7 +265,9 @@ const quickActions = computed<CommandItem[]>(() => {
       group: 'apps',
       title: p.name,
       subtitle: p.description,
+      keywords: `${p.id} ${p.category}`,
       badge: app.shortcut ? `⌘${app.shortcut}` : app.viewId === 'admin' ? '⌘,' : '应用',
+      pluginId: p.id,
       icon: p.icon,
       iconBg: p.iconBg || p.accentColor,
       run: () => {
@@ -300,6 +309,45 @@ const quickActions = computed<CommandItem[]>(() => {
       run: () => {
         wallpaperStore.rotateWallpaper(false);
         toast.success('已切换壁纸');
+        close();
+      },
+    },
+    {
+      id: 'act-night-shift',
+      group: 'actions',
+      title: eyeCareStore.nightShiftEnabled ? '关闭夜览护眼 (Night Shift)' : '开启夜览护眼 (Night Shift)',
+      subtitle: '全局暖色降蓝光护眼滤镜',
+      keywords: 'night shift eyecare 护眼 暖屏',
+      badge: 'OS',
+      run: () => {
+        eyeCareStore.toggleNightShift();
+        toast.success(eyeCareStore.nightShiftEnabled ? '已开启夜览护眼' : '已关闭夜览护眼');
+        close();
+      },
+    },
+    {
+      id: 'act-ambience-toggle',
+      group: 'actions',
+      title: ambienceStore.playing ? '暂停专注白噪音' : '播放专注白噪音',
+      subtitle: '纯 Web Audio 离线自然声景混音',
+      keywords: 'ambience noise rain 白噪音 专注',
+      badge: 'OS',
+      run: () => {
+        ambienceStore.togglePlay();
+        toast.success(ambienceStore.playing ? '白噪音已开始播放' : '白噪音已暂停');
+        close();
+      },
+    },
+    {
+      id: 'act-auto-arrange',
+      group: 'actions',
+      title: '一键整理桌面组件',
+      subtitle: '按尺寸紧凑重排主页所有插件卡片与图标',
+      keywords: 'arrange layout sort 整理 排版 桌面',
+      badge: 'OS',
+      run: () => {
+        pluginStore.autoArrangeWidgets();
+        toast.success('已自动整理桌面组件');
         close();
       },
     },
@@ -657,9 +705,13 @@ const results = computed<CommandItem[]>(() => {
     }
   }
 
-  // 5. 快捷指令匹配
+  // 5. 快捷指令与插件应用匹配（支持名称、描述与英文 ID 搜索）
   const actMatches = quickActions.value.filter(
-    (a) => !q || a.title.toLowerCase().includes(q) || String(a.subtitle || '').toLowerCase().includes(q)
+    (a) =>
+      !q ||
+      a.title.toLowerCase().includes(q) ||
+      String(a.subtitle || '').toLowerCase().includes(q) ||
+      String(a.keywords || '').toLowerCase().includes(q)
   );
   out.push(...actMatches);
 
@@ -786,8 +838,14 @@ function handleKeydown(e: KeyboardEvent) {
           @click="item.run()"
         >
           <div class="flex items-center gap-2.5 min-w-0">
+            <IosAppIcon
+              v-if="item.pluginId"
+              :plugin-id="item.pluginId"
+              size="sm"
+              class="!size-7 !rounded-[8px] shrink-0 shadow-xs"
+            />
             <span
-              v-if="item.icon && item.iconBg"
+              v-else-if="item.icon && item.iconBg"
               class="zen-os-squircle size-7 rounded-[8px] flex items-center justify-center text-white shrink-0"
               :style="{ background: item.iconBg }"
             >
