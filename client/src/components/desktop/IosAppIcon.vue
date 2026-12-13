@@ -903,6 +903,34 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="31" y="14" width="2" height="36" rx="1" fill="#ef4444" />
     </svg>
 
+    <!-- 55. 下班倒计时: Golden Sunset Briefcase & Spark -->
+    <svg v-else-if="normalizedId === 'offwork-timer'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-ow`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="100%" stop-color="#ea580c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ow)`" />
+      <circle cx="32" cy="34" r="16" stroke="white" stroke-width="3.5" fill="white" fill-opacity="0.16" />
+      <path d="M32 24V34L39 38" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M25 14H39" stroke="white" stroke-width="3.5" stroke-linecap="round" />
+    </svg>
+
+    <!-- 56. 手记日记: Apple iOS 18 Journal Butterfly Bookmark -->
+    <svg v-else-if="normalizedId === 'journal'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-jrn`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#c084fc" />
+          <stop offset="55%" stop-color="#6366f1" />
+          <stop offset="100%" stop-color="#3b82f6" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-jrn)`" />
+      <path d="M32 32C28 21 15 17 15 27C15 34 23 36 32 34C24 38 19 45 25 48C30 50 32 42 32 36Z" fill="white" fill-opacity="0.95" />
+      <path d="M32 32C36 21 49 17 49 27C49 34 41 36 32 34C40 38 45 45 39 48C34 50 32 42 32 36Z" fill="white" fill-opacity="0.78" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
