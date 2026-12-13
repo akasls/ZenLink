@@ -26,7 +26,7 @@ onMounted(async () => {
 <template>
   <TooltipProvider :delay-duration="200">
     <router-view />
-    <Toaster richColors position="top-center" />
+    <Toaster richColors position="bottom-center" />
     <ConfirmDialog />
     <!-- Global iOS Night Shift Warm Eye-Care Filter -->
     <div
