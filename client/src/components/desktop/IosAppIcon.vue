@@ -387,6 +387,99 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
       <path d="M39 39L49 49" stroke="white" stroke-width="4.6" stroke-linecap="round" />
     </svg>
 
+    <!-- 20. 习惯打卡: Apple Fitness Inspired Concentric Rings -->
+    <svg v-else-if="normalizedId === 'habits'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-habits-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#0f172a" />
+          <stop offset="100%" stop-color="#020617" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-habits-bg)" />
+      <circle cx="32" cy="32" r="21" stroke="#10b981" stroke-opacity="0.22" stroke-width="5.5" />
+      <path d="M32 11 A21 21 0 1 1 13.8 42.5" stroke="#34d399" stroke-width="5.5" stroke-linecap="round" />
+      <circle cx="32" cy="32" r="13.5" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="5" />
+      <path d="M32 18.5 A13.5 13.5 0 1 1 20.5 39" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" />
+      <path d="M26.5 32.5L30.2 36.2L37.8 28.4" stroke="#ffffff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 21. 专注白噪: Acoustic Wave Indigo-Sky Orb -->
+    <svg v-else-if="normalizedId === 'ambience'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-amb-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="52%" stop-color="#6366f1" />
+          <stop offset="100%" stop-color="#312e81" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-amb-bg)" />
+      <rect x="14" y="27" width="4.5" height="10" rx="2.25" fill="white" fill-opacity="0.8" />
+      <rect x="22" y="20" width="4.5" height="24" rx="2.25" fill="white" />
+      <rect x="30" y="14" width="4.5" height="36" rx="2.25" fill="white" />
+      <rect x="38" y="21" width="4.5" height="22" rx="2.25" fill="white" />
+      <rect x="46" y="26" width="4.5" height="12" rx="2.25" fill="white" fill-opacity="0.8" />
+    </svg>
+
+    <!-- 22. 单位汇率: Warm Amber Bidirectional Exchange -->
+    <svg v-else-if="normalizedId === 'converter'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-conv-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="55%" stop-color="#f97316" />
+          <stop offset="100%" stop-color="#c2410c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-conv-bg)" />
+      <path d="M18 24H44M44 24L37 17M44 24L37 31" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M46 40H20M20 40L27 33M20 40L27 47" stroke="white" stroke-opacity="0.92" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 23. 开发工具箱: Crisp Indigo Code Braces -->
+    <svg v-else-if="normalizedId === 'devtools'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-dev-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#6366f1" />
+          <stop offset="55%" stop-color="#4f46e5" />
+          <stop offset="100%" stop-color="#1e1b4b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-dev-bg)" />
+      <path d="M23 19C19.5 19 18 21 18 24.5V28C18 30.2 16.5 32 14.5 32C16.5 32 18 33.8 18 36V39.5C18 43 19.5 45 23 45" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M41 19C44.5 19 46 21 46 24.5V28C46 30.2 47.5 32 49.5 32C47.5 32 46 33.8 46 36V39.5C46 43 44.5 45 41 45" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="27.5" cy="32" r="2.2" fill="#a5f3fc" />
+      <circle cx="36.5" cy="32" r="2.2" fill="#a5f3fc" />
+    </svg>
+
+    <!-- 24. 极简记账: Apple Wallet Layered Cards -->
+    <svg v-else-if="normalizedId === 'ledger'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-led-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f472b6" />
+          <stop offset="55%" stop-color="#ec4899" />
+          <stop offset="100%" stop-color="#be185d" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-led-bg)" />
+      <rect x="13" y="16" width="38" height="24" rx="6" fill="#38bdf8" />
+      <rect x="13" y="22" width="38" height="24" rx="6" fill="#fbbf24" />
+      <rect x="11" y="28" width="42" height="22" rx="7" fill="white" />
+      <path d="M26 28C27.5 31.5 36.5 31.5 38 28" stroke="#ec4899" stroke-width="2.5" stroke-linecap="round" />
+    </svg>
+
+    <!-- 25. 世界时钟: Midnight Globe -->
+    <svg v-else-if="normalizedId === 'world-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-wc-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#3b82f6" />
+          <stop offset="100%" stop-color="#1e3a8a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-wc-bg)" />
+      <circle cx="32" cy="32" r="18" stroke="white" stroke-width="2.6" fill="white" fill-opacity="0.12" />
+      <ellipse cx="32" cy="32" rx="9" ry="18" stroke="white" stroke-width="2" />
+      <path d="M15 26H49M15 38H49" stroke="white" stroke-width="2" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

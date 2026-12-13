@@ -1,0 +1,153 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import { Braces, KeyRound, Clock, Binary, Copy, Regex, Palette } from 'lucide-vue-next';
+import { useClockTick } from '@/composables/useClockTick';
+import { toast } from '@/components/ui/sonner';
+import type { WidgetSize } from '../../types';
+
+defineProps<{
+  size: WidgetSize;
+  config?: Record<string, any>;
+}>();
+
+const emit = defineEmits<{
+  openApp: [viewId: string];
+}>();
+
+const { now } = useClockTick(true);
+const unixSec = computed(() => Math.floor(now.value.getTime() / 1000));
+
+function generateUuid(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function generatePassword(len = 16): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*';
+  const buf = new Uint32Array(len);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(buf);
+  } else {
+    for (let i = 0; i < len; i++) buf[i] = Math.floor(Math.random() * chars.length);
+  }
+  return Array.from(buf, (n) => chars[n % chars.length]).join('');
+}
+
+async function quickCopy(text: string, label: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`已复制 ${label}`);
+  } catch {
+    toast.error('复制失败');
+  }
+}
+
+const SHORTCUTS = [
+  { id: 'json', label: 'JSON', icon: Braces, color: 'text-indigo-500' },
+  { id: 'base64', label: 'Base64', icon: Binary, color: 'text-sky-500' },
+  { id: 'timestamp', label: '时间戳', icon: Clock, color: 'text-amber-500' },
+  { id: 'password', label: '强密码', icon: KeyRound, color: 'text-emerald-500' },
+  { id: 'regex', label: '正则', icon: Regex, color: 'text-rose-500' },
+  { id: 'color', label: '色值', icon: Palette, color: 'text-violet-500' },
+];
+</script>
+
+<template>
+  <!-- 2x1 实时时间戳 + 一键 UUID -->
+  <div
+    v-if="size === '2x1'"
+    class="h-full px-3.5 py-2.5 bg-card text-foreground flex items-center justify-between gap-2 select-none cursor-pointer"
+    @click="emit('openApp', 'devtools')"
+  >
+    <div class="min-w-0">
+      <div class="text-[10px] text-muted-foreground font-medium">Unix 时间戳</div>
+      <button
+        type="button"
+        class="text-sm font-bold font-mono tabular-nums mt-0.5 hover:text-primary transition-colors cursor-pointer"
+        title="点击复制时间戳"
+        @click.stop="quickCopy(String(unixSec), `时间戳 ${unixSec}`)"
+      >
+        {{ unixSec }}
+      </button>
+    </div>
+    <button
+      type="button"
+      class="h-7 px-2.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 hover:bg-indigo-500/25 active:scale-95 transition-all cursor-pointer"
+      @click.stop="quickCopy(generateUuid(), 'UUID')"
+    >
+      <Copy class="size-3" />
+      <span>UUID</span>
+    </button>
+  </div>
+
+  <!-- 2x2 快捷工具四宫格 -->
+  <div
+    v-else-if="size === '2x2'"
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
+    @click="emit('openApp', 'devtools')"
+  >
+    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between shrink-0">
+      <span class="text-xs font-semibold truncate">{{ config?.title || '开发工具箱' }}</span>
+      <span class="text-[10px] font-mono opacity-85 tabular-nums">{{ unixSec }}</span>
+    </div>
+
+    <div class="flex-1 p-2.5 grid grid-cols-2 gap-2">
+      <button
+        v-for="item in SHORTCUTS.slice(0, 4)"
+        :key="item.id"
+        type="button"
+        class="rounded-xl bg-muted/50 hover:bg-muted/80 p-2 flex flex-col items-start justify-between transition-colors cursor-pointer"
+        @click.stop="emit('openApp', 'devtools')"
+      >
+        <component :is="item.icon" class="size-4" :class="item.color" />
+        <span class="text-[11px] font-medium">{{ item.label }}</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- 4x2 完整快捷开发面板 -->
+  <div
+    v-else
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
+    @click="emit('openApp', 'devtools')"
+  >
+    <div class="zen-widget-header h-9 px-4 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between shrink-0">
+      <span class="text-xs font-semibold">{{ config?.title || '开发工具箱' }}</span>
+      <div class="flex items-center gap-1.5">
+        <button
+          type="button"
+          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium cursor-pointer"
+          @click.stop="quickCopy(generateUuid(), 'UUID')"
+        >
+          复制 UUID
+        </button>
+        <button
+          type="button"
+          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium cursor-pointer"
+          @click.stop="quickCopy(generatePassword(16), '16位强密码')"
+        >
+          生成密码
+        </button>
+      </div>
+    </div>
+
+    <div class="flex-1 p-3 grid grid-cols-3 gap-2">
+      <button
+        v-for="item in SHORTCUTS"
+        :key="item.id"
+        type="button"
+        class="rounded-xl bg-muted/45 hover:bg-muted/80 px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer text-left"
+        @click.stop="emit('openApp', 'devtools')"
+      >
+        <component :is="item.icon" class="size-4 shrink-0" :class="item.color" />
+        <span class="text-xs font-medium truncate">{{ item.label }}</span>
+      </button>
+    </div>
+  </div>
+</template>
