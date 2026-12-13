@@ -12,6 +12,11 @@ export default definePlugin({
   iconBg: 'linear-gradient(155deg, #818cf8 0%, #4f46e5 100%)',
   order: 50,
   capabilities: {
+    app: {
+      viewId: 'world-clock',
+      component: () => import('./App.vue'),
+      requiresAuth: false,
+    },
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['1x1', '2x1', '2x2', '4x2'],
