@@ -1128,6 +1128,35 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M33 22L26 33H33L31 42L39 30H32L33 22Z" fill="#fde047" />
     </svg>
 
+    <!-- 71. 测试数据工坊: Tangerine Orange Braces & Nodes -->
+    <svg v-else-if="normalizedId === 'mock-data'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-mock`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb923c" />
+          <stop offset="100%" stop-color="#c2410c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-mock)`" />
+      <path d="M23 17C19 17 18 19 18 22V27C18 30 16 32 13 32C16 32 18 34 18 37V42C18 45 19 47 23 47" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M41 17C45 17 46 19 46 22V27C46 30 48 32 51 32C48 32 46 34 46 37V42C46 45 45 47 41 47" stroke="white" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="27" cy="32" r="2.8" fill="#fef08a" />
+      <circle cx="37" cy="32" r="2.8" fill="#fef08a" />
+    </svg>
+
+    <!-- 72. 演说提词器: Studio Black & Gold Scrolling Prompt -->
+    <svg v-else-if="normalizedId === 'teleprompter'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-tp`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#27272a" />
+          <stop offset="100%" stop-color="#09090b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-tp)`" />
+      <rect x="14" y="18" width="28" height="4" rx="2" fill="white" fill-opacity="0.45" />
+      <rect x="14" y="29" width="36" height="5" rx="2.5" fill="#fbbf24" />
+      <rect x="14" y="41" width="32" height="4" rx="2" fill="white" fill-opacity="0.7" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
