@@ -5,6 +5,7 @@ import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Dialog,
@@ -116,25 +117,22 @@ async function emptyTrash() {
 <template>
   <!-- 内嵌页面模式（避免在插件弹窗内套娃弹窗） -->
   <div v-if="inline" class="space-y-3">
-    <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="text-sm font-semibold text-foreground truncate">
-          闪传回收站（保留 {{ trashRetentionDays }} 天）
-        </span>
-        <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
-          {{ trashItems.length }}
-        </span>
-      </div>
-      <Button
-        v-if="trashItems.length > 0"
-        variant="ghost"
-        size="sm"
-        class="h-7 px-2.5 text-xs text-destructive hover:text-destructive active:scale-95 transition-all cursor-pointer shrink-0"
-        @click="emptyTrash"
-      >
-        清空回收站
-      </Button>
-    </div>
+    <PluginSubViewHeader
+      :title="`闪传回收站（保留 ${trashRetentionDays} 天）`"
+      :count="trashItems.length"
+    >
+      <template #actions>
+        <Button
+          v-if="trashItems.length > 0"
+          variant="ghost"
+          size="sm"
+          class="h-7 px-2.5 text-xs text-destructive hover:text-destructive active:scale-95 transition-all cursor-pointer shrink-0"
+          @click="emptyTrash"
+        >
+          清空回收站
+        </Button>
+      </template>
+    </PluginSubViewHeader>
 
     <div v-if="trashLoading" class="py-16 text-center text-xs text-muted-foreground">
       <Loader2 class="size-5 animate-spin mx-auto mb-2" />

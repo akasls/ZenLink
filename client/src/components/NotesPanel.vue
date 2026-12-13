@@ -16,6 +16,7 @@ import {
 } from '@/utils/e2ee';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -3427,15 +3428,7 @@ watch(
       v-if="showAllSharesDialog"
       class="absolute inset-0 z-20 bg-background overflow-y-auto px-4 sm:px-6 py-4 space-y-3"
     >
-      <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="flex items-center gap-2 min-w-0">
-          <Share2 class="size-4 text-primary shrink-0" />
-          <span class="text-sm font-semibold text-foreground truncate">笔记公开分享管理</span>
-          <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
-            {{ allNoteShares.length }}
-          </span>
-        </div>
-      </div>
+      <PluginSubViewHeader title="笔记公开分享管理" :count="allNoteShares.length" />
 
       <div class="space-y-2.5 text-xs">
         <div v-if="loadingAllShares" class="py-16 flex flex-col items-center justify-center text-muted-foreground">

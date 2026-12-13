@@ -1,16 +1,22 @@
-import { shallowReactive } from 'vue';
+import { shallowReactive, defineAsyncComponent, type Component } from 'vue';
 import type { ZenPluginManifest } from './types';
 
 const pluginMap = shallowReactive(new Map<string, ZenPluginManifest>());
+const dynamicAppComponentCache = new Map<string, Component>();
 
 /**
  * Register a plugin into the ZenLink runtime registry.
- * Future features can register statically via `client/src/plugins/builtin/<id>/index.ts`
+ * Future features can register statically via `client/src/plugins/builtin/<id>/index.ts`,
+ * drop-in third-party plugins via `client/src/plugins/custom/<id>/index.ts`,
  * or dynamically at runtime via `registerPlugin()`.
  */
 export function registerPlugin(manifest: ZenPluginManifest): void {
   if (!manifest?.id) return;
   pluginMap.set(manifest.id, manifest);
+  const viewId = manifest.capabilities.app?.viewId;
+  if (viewId && dynamicAppComponentCache.has(viewId)) {
+    dynamicAppComponentCache.delete(viewId);
+  }
 }
 
 // Auto-discover all built-in plugins under ./builtin/*/index.ts
@@ -21,6 +27,17 @@ const builtinModules = import.meta.glob<{ default?: ZenPluginManifest }>('./buil
 for (const mod of Object.values(builtinModules)) {
   if (mod?.default?.id) {
     registerPlugin(mod.default);
+  }
+}
+
+// Auto-discover drop-in custom/third-party plugins under ./custom/*/index.ts
+const customModules = import.meta.glob<{ default?: ZenPluginManifest }>('./custom/*/index.ts', {
+  eager: true,
+});
+
+for (const mod of Object.values(customModules)) {
+  if (mod?.default?.id) {
+    registerPlugin({ builtin: false, ...mod.default });
   }
 }
 
@@ -42,4 +59,22 @@ export function getAppPlugins(): ZenPluginManifest[] {
 
 export function getAppPluginByViewId(viewId: string): ZenPluginManifest | undefined {
   return getAppPlugins().find((p) => p.capabilities.app?.viewId === viewId);
+}
+
+/**
+ * Plugins that declare their own `capabilities.app.component` loader and can be
+ * mounted dynamically inside `PluginAppWindow` without modifying MainLayout.
+ */
+export function getDynamicAppPlugins(): ZenPluginManifest[] {
+  return getAppPlugins().filter((p) => typeof p.capabilities.app?.component === 'function');
+}
+
+export function resolvePluginAppComponent(viewId: string): Component | null {
+  const cached = dynamicAppComponentCache.get(viewId);
+  if (cached) return cached;
+  const loader = getAppPluginByViewId(viewId)?.capabilities.app?.component;
+  if (!loader) return null;
+  const asyncComp = defineAsyncComponent(loader);
+  dynamicAppComponentCache.set(viewId, asyncComp);
+  return asyncComp;
 }

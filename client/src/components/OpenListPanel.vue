@@ -13,6 +13,7 @@ import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -1075,15 +1076,12 @@ onUnmounted(() => {
     <!-- 主内容区（与全站统一 px-3.5 sm:px-6 pt-2 pb-10） -->
     <main class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4">
       <!-- 分享管理内嵌视图（避免在插件窗口内二次弹窗） -->
-      <section v-if="showShareManagerView" class="space-y-3">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center gap-2 min-w-0">
-            <Share2 class="size-4 text-primary shrink-0" />
-            <span class="text-sm font-semibold text-foreground truncate">分享管理</span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ driveShares.length }}</Badge>
-          </div>
-          <Loader2 v-if="loadingShares" class="size-3.5 animate-spin text-muted-foreground shrink-0" />
-        </div>
+      <section v-if="showShareManagerView" class="space-y-3 pt-2">
+        <PluginSubViewHeader title="分享管理" :count="driveShares.length">
+          <template #actions>
+            <Loader2 v-if="loadingShares" class="size-3.5 animate-spin text-muted-foreground shrink-0" />
+          </template>
+        </PluginSubViewHeader>
 
         <div v-if="!loadingShares && driveShares.length === 0" class="py-16 text-center text-xs text-muted-foreground">
           <Share2 class="size-8 mx-auto mb-2 opacity-35" />

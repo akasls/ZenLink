@@ -5,6 +5,7 @@ import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 
 const memoStore = useMemoStore();
 const searchQuery = ref('');
@@ -322,26 +323,21 @@ defineExpose({
 
     <!-- Right Column: Inline Trash View OR Pure Clean Writing Canvas -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-      <!-- Inline Trash View (no nested modal dialog, no back button) -->
-      <div v-if="trashOpen" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4">
-        <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center gap-2 min-w-0">
-            <Recycle class="size-4 text-primary shrink-0" />
-            <span class="text-sm font-semibold text-foreground truncate">备忘录回收站</span>
-            <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
-              {{ memoStore.trashedMemos.length }}
-            </span>
-          </div>
-          <Button
-            v-if="memoStore.trashedMemos.length > 0"
-            variant="ghost"
-            size="xs"
-            class="text-destructive hover:text-destructive cursor-pointer"
-            @click="handleEmptyTrash"
-          >
-            清空回收站
-          </Button>
-        </div>
+      <!-- Inline Trash View (no nested modal dialog, no back button, no title icon) -->
+      <div v-if="trashOpen" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">
+        <PluginSubViewHeader title="备忘录回收站" :count="memoStore.trashedMemos.length">
+          <template #actions>
+            <Button
+              v-if="memoStore.trashedMemos.length > 0"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+              @click="handleEmptyTrash"
+            >
+              清空回收站
+            </Button>
+          </template>
+        </PluginSubViewHeader>
 
         <div v-if="memoStore.trashedMemos.length === 0" class="flex-1 flex flex-col items-center justify-center text-xs text-muted-foreground gap-2">
           <Recycle class="size-8 opacity-35" />

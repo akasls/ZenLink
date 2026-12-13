@@ -5,6 +5,7 @@ import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -646,23 +647,22 @@ onMounted(() => {
     <!-- 主内容区：回收站内嵌视图 OR 片段卡片网格（移动端搜索与分类统一收敛到左侧抽屉） -->
     <main class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0">
       <div v-if="showTrashDialog" class="space-y-3">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-sm font-semibold text-foreground truncate">
-              片段回收站（保留 {{ trashRetentionDays }} 天）
-            </span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono tabular-nums">{{ trashItems.length }}</Badge>
-          </div>
-          <Button
-            v-if="trashItems.length > 0"
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
-            @click="handleEmptyTrash"
-          >
-            清空回收站
-          </Button>
-        </div>
+        <PluginSubViewHeader
+          :title="`片段回收站（保留 ${trashRetentionDays} 天）`"
+          :count="trashItems.length"
+        >
+          <template #actions>
+            <Button
+              v-if="trashItems.length > 0"
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+              @click="handleEmptyTrash"
+            >
+              清空回收站
+            </Button>
+          </template>
+        </PluginSubViewHeader>
 
         <div v-if="loadingTrash" class="py-16 flex items-center justify-center gap-2 text-xs text-muted-foreground">
           <Loader2 class="size-4 animate-spin text-primary" />

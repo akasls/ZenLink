@@ -7,6 +7,7 @@ import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 
 const ClipboardTrashDialog = defineAsyncComponent(() => import('@/components/ClipboardTrashDialog.vue'));
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -961,12 +962,7 @@ defineExpose({
       />
 
       <div v-else-if="showShareManagerDialog" class="space-y-3">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-sm font-semibold text-foreground truncate">公开分享管理</span>
-            <Badge variant="secondary" class="text-[0.625rem] h-4 px-1.5 font-mono">{{ sharedItems.length }}</Badge>
-          </div>
-        </div>
+        <PluginSubViewHeader title="公开分享管理" :count="sharedItems.length" />
 
         <div v-if="sharedItems.length === 0" class="py-16 text-center text-xs text-muted-foreground">
           暂无正在公开分享的闪传记录

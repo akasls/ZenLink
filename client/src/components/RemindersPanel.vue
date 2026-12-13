@@ -12,6 +12,7 @@ import {
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
@@ -715,14 +716,9 @@ onMounted(loadReminders);
 
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
-    <!-- 右侧内嵌：iCalendar (.ics) 日历订阅视图（无弹窗、无返回按钮，点击左侧菜单自由切换） -->
+    <!-- 右侧内嵌：iCalendar (.ics) 日历订阅视图（无弹窗、无返回按钮、无标题图标，点击左侧菜单自由切换） -->
     <div v-if="showIcsDialog" class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
-      <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="flex items-center gap-2 min-w-0">
-          <CalendarClock class="size-4 text-primary shrink-0" />
-          <span class="text-sm font-semibold text-foreground truncate">iCalendar (.ics) 日历订阅</span>
-        </div>
-      </div>
+      <PluginSubViewHeader title="iCalendar (.ics) 日历订阅" />
 
       <div class="max-w-xl space-y-4">
         <p class="text-xs text-muted-foreground m-0">

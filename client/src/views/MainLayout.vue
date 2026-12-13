@@ -7,7 +7,7 @@ import { usePluginStore } from '@/stores/plugins';
 import { bookmarkApi, categoryApi, bootstrapApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
-import { getAppPlugins, getAppPluginByViewId } from '@/plugins/registry';
+import { getAppPlugins, getAppPluginByViewId, getDynamicAppPlugins, resolvePluginAppComponent } from '@/plugins/registry';
 import type { Bookmark, CategoryItem } from '@/types/bookmark';
 import type {
   PluginOpenPayload,
@@ -62,11 +62,26 @@ const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
 const pendingTargetView = ref<string>('');
 
-type AppViewId = 'home' | 'admin' | 'notes' | 'snippets' | 'ai' | 'imgbed' | 'openlist' | 'reminders' | 'clipboard' | 'memo' | 'countdown' | 'weather' | 'plugins' | 'wallpapers';
+type AppViewId =
+  | 'home'
+  | 'admin'
+  | 'notes'
+  | 'snippets'
+  | 'ai'
+  | 'imgbed'
+  | 'openlist'
+  | 'reminders'
+  | 'clipboard'
+  | 'memo'
+  | 'countdown'
+  | 'weather'
+  | 'plugins'
+  | 'wallpapers'
+  | (string & {});
 
 const currentView = ref<AppViewId>(((route.meta.view as AppViewId) || 'home'));
 
-const visitedViews = reactive<Record<Exclude<AppViewId, 'home' | 'admin'>, boolean>>({
+const visitedViews = reactive<Record<string, boolean>>({
   notes: currentView.value === 'notes',
   snippets: currentView.value === 'snippets',
   ai: currentView.value === 'ai',
@@ -81,17 +96,22 @@ const visitedViews = reactive<Record<Exclude<AppViewId, 'home' | 'admin'>, boole
   wallpapers: currentView.value === 'wallpapers',
 });
 
+const dynamicAppPlugins = computed(() => getDynamicAppPlugins());
+
 function markViewVisited(v: string) {
-  if (v in visitedViews) {
-    visitedViews[v as keyof typeof visitedViews] = true;
+  if (v && v !== 'home' && v !== 'admin') {
+    visitedViews[v] = true;
   }
 }
 
 function canGuestAccessView(v: string): boolean {
   if (v === 'home' || v === 'memo' || v === 'countdown' || v === 'weather' || v === 'plugins' || v === 'wallpapers') return true;
   const plugin = getAppPluginByViewId(v);
-  if (plugin?.capabilities.app?.canGuestAccess) {
-    return plugin.capabilities.app.canGuestAccess(siteStore);
+  if (plugin?.capabilities.app) {
+    if (plugin.capabilities.app.canGuestAccess) {
+      return plugin.capabilities.app.canGuestAccess(siteStore);
+    }
+    if (plugin.capabilities.app.requiresAuth === false) return true;
   }
   return false;
 }
@@ -194,7 +214,7 @@ const APP_VIEW_ROUTES: Record<string, string> = (() => {
     wallpapers: '/wallpapers',
   };
   for (const p of getAppPlugins()) {
-    if (p.capabilities.app) {
+    if (p.capabilities.app?.route) {
       routes[p.capabilities.app.viewId] = p.capabilities.app.route;
     }
   }
@@ -715,6 +735,15 @@ onUnmounted(() => {
       v-if="visitedViews.wallpapers"
       v-show="currentView === 'wallpapers'"
     />
+    <!-- 自动挂载第三方 / 自定义插件应用视图（声明 capabilities.app.component 即可零侵入接入） -->
+    <template v-for="dp in dynamicAppPlugins" :key="dp.id">
+      <component
+        :is="resolvePluginAppComponent(dp.capabilities.app!.viewId)"
+        v-if="visitedViews[dp.capabilities.app!.viewId]"
+        v-show="currentView === dp.capabilities.app!.viewId"
+        :active="currentView === dp.capabilities.app!.viewId"
+      />
+    </template>
     </PluginAppWindow>
   </Transition>
 

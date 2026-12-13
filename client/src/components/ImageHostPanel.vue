@@ -5,6 +5,7 @@ import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
 import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
 import {
@@ -910,16 +911,22 @@ onUnmounted(() => {
     <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
       <!-- 图床回收站内嵌视图（避免套娃弹窗） -->
       <div v-if="showTrashDialog" class="space-y-3">
-        <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center gap-2 min-w-0">
-            <span class="text-sm font-semibold text-foreground truncate">
-              图床回收站（保留 {{ trashRetentionDays }} 天）
-            </span>
-          </div>
-          <Button v-if="trashItems.length > 0" variant="ghost" size="sm" class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0" @click="emptyImgbedTrash">
-            清空回收站
-          </Button>
-        </div>
+        <PluginSubViewHeader
+          :title="`图床回收站（保留 ${trashRetentionDays} 天）`"
+          :count="trashItems.length"
+        >
+          <template #actions>
+            <Button
+              v-if="trashItems.length > 0"
+              variant="ghost"
+              size="sm"
+              class="h-7 px-2.5 text-xs text-destructive hover:text-destructive cursor-pointer shrink-0"
+              @click="emptyImgbedTrash"
+            >
+              清空回收站
+            </Button>
+          </template>
+        </PluginSubViewHeader>
 
         <div v-if="trashLoading" class="py-16 text-center text-xs text-muted-foreground">
           <Loader2 class="size-5 animate-spin mx-auto mb-2" />

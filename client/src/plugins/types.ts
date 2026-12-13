@@ -38,8 +38,10 @@ export interface PluginWidgetCapability {
 export interface PluginAppCapability {
   /** App view identifier used by MainLayout & router */
   viewId: string;
-  /** URL route path, e.g. '/notes' */
-  route: string;
+  /** URL route path, e.g. '/notes' (optional for drop-in custom plugins) */
+  route?: string;
+  /** Lazy component loader for drop-in plugin app windows (auto-mounted by MainLayout) */
+  component?: () => Promise<any>;
   /** Keyboard shortcut digit (Cmd/Ctrl + N) */
   shortcut?: string;
   /** Maps to legacy siteStore boolean flag for backward compatibility */
