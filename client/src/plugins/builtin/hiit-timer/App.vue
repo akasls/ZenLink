@@ -1,0 +1,190 @@
+<script setup lang="ts">
+import { ref, computed, onUnmounted } from 'vue';
+import { Play, Pause, RotateCcw, Flame, Coffee } from 'lucide-vue-next';
+import { toast } from '@/components/ui/sonner';
+
+defineProps<{ active?: boolean }>();
+
+const PRESETS = [
+  { name: 'Tabata 经典', work: 20, rest: 10, rounds: 8 },
+  { name: '7 分钟燃脂', work: 30, rest: 10, rounds: 10 },
+  { name: '办公肩颈拉伸', work: 40, rest: 15, rounds: 5 },
+];
+
+const workSec = ref(20);
+const restSec = ref(10);
+const totalRounds = ref(8);
+
+const phase = ref<'work' | 'rest'>('work');
+const currentRound = ref(1);
+const remaining = ref(20);
+const running = ref(false);
+let timer: ReturnType<typeof setInterval> | null = null;
+
+function beep(freq: number, dur = 0.14) {
+  try {
+    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + dur + 0.02);
+  } catch {}
+}
+
+function stopLoop() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+  running.value = false;
+}
+
+function resetWorkout() {
+  stopLoop();
+  phase.value = 'work';
+  currentRound.value = 1;
+  remaining.value = workSec.value;
+}
+
+function applyPreset(p: { work: number; rest: number; rounds: number }) {
+  workSec.value = p.work;
+  restSec.value = p.rest;
+  totalRounds.value = p.rounds;
+  resetWorkout();
+}
+
+function toggleRun() {
+  if (running.value) {
+    stopLoop();
+    return;
+  }
+  running.value = true;
+  beep(880, 0.16);
+  timer = setInterval(() => {
+    if (remaining.value > 1) {
+      remaining.value -= 1;
+      if (remaining.value <= 3) beep(520, 0.1);
+    } else if (phase.value === 'work') {
+      if (currentRound.value >= totalRounds.value) {
+        stopLoop();
+        remaining.value = 0;
+        beep(1046, 0.35);
+        toast.success(`太棒了！完成全部 ${totalRounds.value} 轮训练！`);
+      } else {
+        phase.value = 'rest';
+        remaining.value = restSec.value;
+        beep(660, 0.18);
+      }
+    } else {
+      phase.value = 'work';
+      currentRound.value += 1;
+      remaining.value = workSec.value;
+      beep(880, 0.22);
+    }
+  }, 1000);
+}
+
+const totalDurationLabel = computed(() => {
+  const total = workSec.value * totalRounds.value + restSec.value * Math.max(0, totalRounds.value - 1);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m} 分 ${s} 秒`;
+});
+
+const ringTotal = computed(() => (phase.value === 'work' ? Math.max(1, workSec.value) : Math.max(1, restSec.value)));
+const ringCircumference = 2 * Math.PI * 98;
+const ringOffset = computed(() => ringCircumference * (1 - remaining.value / ringTotal.value));
+
+onUnmounted(stopLoop);
+</script>
+
+<template>
+  <div class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-6 overflow-y-auto">
+    <div class="w-full max-w-lg flex flex-col items-center gap-5">
+      <!-- Preset Pills -->
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button
+          v-for="p in PRESETS"
+          :key="p.name"
+          type="button"
+          class="px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-all"
+          :class="workSec === p.work && restSec === p.rest && totalRounds === p.rounds ? 'bg-lime-500 text-zinc-950 font-semibold shadow-xs' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+          @click="applyPreset(p)"
+        >
+          {{ p.name }} ({{ p.work }}s/{{ p.rest }}s × {{ p.rounds }})
+        </button>
+      </div>
+
+      <!-- Apple Fitness Ring -->
+      <div class="relative size-56 flex items-center justify-center">
+        <svg viewBox="0 0 220 220" class="size-full -rotate-90">
+          <circle cx="110" cy="110" r="98" fill="none" stroke="currentColor" class="text-foreground/[0.08]" stroke-width="11" />
+          <circle
+            cx="110"
+            cy="110"
+            r="98"
+            fill="none"
+            :stroke="phase === 'work' ? '#84cc16' : '#38bdf8'"
+            stroke-width="11"
+            stroke-linecap="round"
+            :stroke-dasharray="ringCircumference"
+            :stroke-dashoffset="ringOffset"
+            class="transition-[stroke-dashoffset] duration-300"
+          />
+        </svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center">
+          <span
+            class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold inline-flex items-center gap-1"
+            :class="phase === 'work' ? 'bg-lime-500/15 text-lime-600 dark:text-lime-400' : 'bg-sky-500/15 text-sky-500'"
+          >
+            <Flame v-if="phase === 'work'" class="size-3" />
+            <Coffee v-else class="size-3" />
+            <span>{{ phase === 'work' ? '全力训练' : '间歇休息' }}</span>
+          </span>
+          <div class="text-5xl font-bold font-mono tabular-nums text-foreground mt-1.5">{{ remaining }}s</div>
+          <div class="text-xs text-muted-foreground mt-1 tabular-nums">第 {{ currentRound }} / {{ totalRounds }} 轮</div>
+        </div>
+      </div>
+
+      <!-- Controls -->
+      <div class="flex items-center gap-3">
+        <button type="button" class="size-11 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] flex items-center justify-center cursor-pointer active:scale-95 transition-all" title="重置" @click="resetWorkout">
+          <RotateCcw class="size-4" />
+        </button>
+        <button
+          type="button"
+          class="h-12 px-8 rounded-full bg-lime-500 hover:bg-lime-400 text-zinc-950 text-sm font-bold shadow-md inline-flex items-center gap-2 cursor-pointer active:scale-95 transition-all"
+          @click="toggleRun"
+        >
+          <Pause v-if="running" class="size-4" />
+          <Play v-else class="size-4" />
+          <span>{{ running ? '暂停训练' : '开始训练' }}</span>
+        </button>
+      </div>
+
+      <!-- Custom Interval Settings -->
+      <div class="w-full rounded-2xl border bg-card/85 p-4 grid grid-cols-3 gap-3 text-center" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <label class="space-y-1">
+          <span class="text-[11px] text-muted-foreground">训练 (秒)</span>
+          <input v-model.number="workSec" type="number" min="5" max="300" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
+        </label>
+        <label class="space-y-1">
+          <span class="text-[11px] text-muted-foreground">休息 (秒)</span>
+          <input v-model.number="restSec" type="number" min="5" max="180" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
+        </label>
+        <label class="space-y-1">
+          <span class="text-[11px] text-muted-foreground">总轮数 ({{ totalDurationLabel }})</span>
+          <input v-model.number="totalRounds" type="number" min="1" max="30" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
+        </label>
+      </div>
+    </div>
+  </div>
+</template>

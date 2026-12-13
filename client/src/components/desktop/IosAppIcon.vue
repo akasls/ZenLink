@@ -1100,6 +1100,34 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M16 32V44C16 47.3 23.2 50 32 50C40.8 50 48 47.3 48 44V32" stroke="white" stroke-width="3" />
     </svg>
 
+    <!-- 69. 语音朗读: Sky Blue Speaker & Sound Waves -->
+    <svg v-else-if="normalizedId === 'text-speech'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-tts`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#2563eb" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-tts)`" />
+      <path d="M16 26H24L35 17V47L24 38H16C14.3 38 13 36.7 13 35V29C13 27.3 14.3 26 16 26Z" fill="white" />
+      <path d="M41 24C44.5 27.5 44.5 36.5 41 40" stroke="white" stroke-width="3.2" stroke-linecap="round" />
+      <path d="M47 19C53 25 53 39 47 45" stroke="white" stroke-opacity="0.78" stroke-width="3.2" stroke-linecap="round" />
+    </svg>
+
+    <!-- 70. HIIT 间歇训练: Apple Fitness Neon Lime Activity Ring -->
+    <svg v-else-if="normalizedId === 'hiit-timer'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-hiit`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#18181b" />
+          <stop offset="100%" stop-color="#09090b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-hiit)`" />
+      <circle cx="32" cy="32" r="20" stroke="#84cc16" stroke-width="5.5" stroke-opacity="0.22" />
+      <path d="M32 12A20 20 0 1 1 15 43" stroke="#a3e635" stroke-width="5.5" stroke-linecap="round" />
+      <path d="M33 22L26 33H33L31 42L39 30H32L33 22Z" fill="#fde047" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
