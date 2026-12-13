@@ -480,6 +480,70 @@ const customPluginMeta = computed(() => getPluginById(props.pluginId));
       <path d="M15 26H49M15 38H49" stroke="white" stroke-width="2" />
     </svg>
 
+    <!-- 26. 正念呼吸: Apple Watch Breathe Lotus Petals -->
+    <svg v-else-if="normalizedId === 'breathe'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-breathe-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#0f766e" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-breathe-bg)" />
+      <g transform="translate(32 32)">
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" />
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(60)" />
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(120)" />
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(180)" />
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(240)" />
+        <circle cx="0" cy="-10" r="11" fill="#2dd4bf" fill-opacity="0.4" transform="rotate(300)" />
+      </g>
+    </svg>
+
+    <!-- 27. 时光进度: Violet Hourglass & Progress Ring -->
+    <svg v-else-if="normalizedId === 'life-progress'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-life-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#a78bfa" />
+          <stop offset="55%" stop-color="#7c3aed" />
+          <stop offset="100%" stop-color="#4c1d95" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-life-bg)" />
+      <path d="M20 15H44M20 49H44" stroke="white" stroke-width="3.6" stroke-linecap="round" />
+      <path d="M23 15V22C23 27 32 30 32 32C32 34 23 37 23 42V49H41V42C41 37 32 34 32 32C32 30 41 27 41 22V15" stroke="white" stroke-width="2.8" stroke-linejoin="round" fill="white" fill-opacity="0.16" />
+      <path d="M26 45H38L32 38Z" fill="#fde047" />
+    </svg>
+
+    <!-- 28. 文本工坊: Crisp Sky Diff Columns -->
+    <svg v-else-if="normalizedId === 'text-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-text-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="55%" stop-color="#0284c7" />
+          <stop offset="100%" stop-color="#075985" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-text-bg)" />
+      <rect x="13" y="15" width="38" height="34" rx="7" fill="white" fill-opacity="0.16" stroke="white" stroke-opacity="0.3" stroke-width="1.4" />
+      <rect x="19" y="22" width="18" height="4" rx="2" fill="white" />
+      <rect x="19" y="30" width="26" height="4" rx="2" fill="#86efac" />
+      <rect x="19" y="38" width="21" height="4" rx="2" fill="#fda4af" />
+    </svg>
+
+    <!-- 29. 灵感画板: Freeform Warm Orange Fluid Stroke -->
+    <svg v-else-if="normalizedId === 'sketchpad'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient id="ios-sketch-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb923c" />
+          <stop offset="55%" stop-color="#f97316" />
+          <stop offset="100%" stop-color="#c2410c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" fill="url(#ios-sketch-bg)" />
+      <path d="M16 44C20 26 28 20 33 30C38 40 44 26 48 18" stroke="white" stroke-width="4.8" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="48" cy="18" r="3.5" fill="#fef08a" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
