@@ -808,7 +808,7 @@ onMounted(() => {
               v-model="aiPrompt"
               type="text"
               placeholder="用自然语言描述脚本需求，回车让 AI 生成或优化..."
-              class="flex-1 h-8 px-3 rounded-full bg-background/80 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+              class="flex-1 h-8 px-3 rounded-full bg-background/80 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
               :disabled="Boolean(aiLoadingMode)"
               @keydown.enter.prevent="runAiAssist(editorForm.content.trim() ? 'optimize' : 'generate')"
             />
@@ -863,13 +863,13 @@ onMounted(() => {
             v-model="editorForm.description"
             type="text"
             placeholder="简短描述（选填）"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
           />
           <input
             v-model="editorForm.tagsText"
             type="text"
             placeholder="标签（逗号分隔，如 docker, linux）"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
           />
           <Select v-model="editorForm.nexterm_type">
             <SelectTrigger
@@ -889,7 +889,7 @@ onMounted(() => {
             v-model="editorForm.os_filter"
             type="text"
             placeholder="适用系统（可选，如 Ubuntu, Debian）"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
           />
         </div>
 

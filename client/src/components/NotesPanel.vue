@@ -108,6 +108,7 @@ import {
   LayoutTemplate,
   Lock,
   Unlock,
+  Save,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -2297,29 +2298,31 @@ watch(
         <!-- 场景 B2：编辑视图顶部导航 (极简纯图标、无文字) -->
         <template v-else>
           <div class="flex-1 min-w-0 flex items-center gap-1.5 sm:gap-2">
-            <!-- 左上角返回图标 (靠近左边缘) -->
+            <!-- 笔记标题编辑框（无返回按钮、无突兀高亮） + 右侧保存图标 -->
+            <Input
+              v-model="editTitle"
+              type="text"
+              class="flex-1 h-8 text-sm sm:text-base font-semibold px-2.5 rounded-lg border-0 bg-foreground/[0.05] hover:bg-foreground/[0.08] focus:bg-foreground/[0.08] transition-colors placeholder:text-muted-foreground/60 shadow-none"
+              placeholder="输入笔记标题..."
+              @blur="saveNote"
+            />
+
             <Tooltip>
               <TooltipTrigger as-child>
                 <Button
                   variant="ghost"
                   size="icon"
-                  class="size-8 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-                  @click="finishEditing"
+                  aria-label="保存笔记"
+                  :disabled="saveStatus === 'saving'"
+                  class="size-8 rounded-lg text-primary hover:text-primary hover:bg-primary/10 active:scale-95 transition-all cursor-pointer shrink-0"
+                  @click="saveNote().then(() => toast.success('笔记已保存'))"
                 >
-                  <ChevronLeft class="size-5" />
+                  <Loader2 v-if="saveStatus === 'saving'" class="size-4 animate-spin" />
+                  <Save v-else class="size-4" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">完成并返回预览</TooltipContent>
+              <TooltipContent side="bottom">保存笔记 (Ctrl+S)</TooltipContent>
             </Tooltip>
-
-            <!-- 笔记标题编辑框 (默认显示编辑框外观) -->
-            <Input
-              v-model="editTitle"
-              type="text"
-              class="flex-1 h-8 text-sm sm:text-base font-semibold px-2.5 rounded-md border border-input bg-muted/20 hover:bg-muted/40 focus:bg-background focus:border-primary/80 focus-visible:ring-1 focus-visible:ring-primary/40 transition-all placeholder:text-muted-foreground/60 shadow-sm"
-              placeholder="输入笔记标题..."
-              @blur="saveNote"
-            />
           </div>
 
           <div class="shrink-0 flex items-center gap-1 pl-1.5">
@@ -2518,14 +2521,14 @@ watch(
             </button>
           </div>
 
-          <div class="grid grid-cols-1 min-[480px]:grid-cols-[repeat(auto-fill,minmax(15.625rem,1fr))] gap-3">
+          <div class="flex flex-col space-y-1.5">
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
               <Card
-                class="group relative flex flex-col justify-between p-3.5 shadow-sm hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-200 cursor-pointer h-40 select-none overflow-hidden"
+                class="group relative flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-border/60 bg-card/85 hover:bg-card hover:border-border shadow-none active:scale-[0.998] transition-all duration-150 cursor-pointer select-none"
                 :class="{
-                  'opacity-50 scale-95': draggedNoteIndex === idx,
-                  'ring-2 ring-primary': dragOverNoteIndex === idx
+                  'opacity-50': draggedNoteIndex === idx,
+                  'border-primary': dragOverNoteIndex === idx
                 }"
                 draggable="true"
                 @dragstart="onNoteDragStart(idx, $event)"
@@ -2534,13 +2537,45 @@ watch(
                 @dragend="onNoteDragEnd"
                 @click="selectNote(n)"
               >
-                <!-- 卡片头部 -->
-                <div class="flex items-start justify-between gap-2">
-                  <span class="text-xs font-semibold text-foreground/90 truncate flex-1 group-hover:text-primary transition-colors">
-                    {{ n.title || '未命名笔记' }}
+                <!-- 左侧主体：标题 + 摘要 + 分类/标签 -->
+                <div class="min-w-0 flex-1 space-y-1">
+                  <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                      {{ n.title || '未命名笔记' }}
+                    </span>
+                    <div class="hidden sm:flex items-center gap-1 shrink-0" @click.stop>
+                      <Badge
+                        v-if="getCategoryName(n.category_id)"
+                        variant="outline"
+                        class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal gap-0.5 border-border/70 shrink-0"
+                        @click="filterByCategory(n.category_id!)"
+                      >
+                        <component :is="mapIcon(getCategoryIcon(n.category_id))" class="size-2.5 text-muted-foreground" />
+                        <span>{{ getCategoryName(n.category_id) }}</span>
+                      </Badge>
+                      <template v-if="n.tags && n.tags.length">
+                        <Badge
+                          v-for="t in n.tags.slice(0, 3)"
+                          :key="t"
+                          variant="secondary"
+                          class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal"
+                          @click="filterByTag(t)"
+                        >#{{ t }}</Badge>
+                      </template>
+                    </div>
+                  </div>
+
+                  <div class="text-xs text-muted-foreground truncate leading-relaxed">
+                    {{ getPreview(n.content) }}
+                  </div>
+                </div>
+
+                <!-- 右侧：更新时间 + 悬浮操作按钮 -->
+                <div class="flex items-center gap-2 shrink-0">
+                  <span class="text-[0.6875rem] text-muted-foreground font-mono tabular-nums whitespace-nowrap">
+                    {{ formatDate(n.updated_at) }}
                   </span>
 
-                  <!-- 悬浮操作按钮（触控/移动端可见，桌面端 hover/focus 显示） -->
                   <div class="flex items-center gap-0.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0" @click.stop>
                     <Tooltip>
                       <TooltipTrigger as-child>
@@ -2587,36 +2622,6 @@ watch(
                       <TooltipContent side="top">删除笔记</TooltipContent>
                     </Tooltip>
                   </div>
-                </div>
-
-                <!-- 预览正文 -->
-                <div class="text-xs text-muted-foreground line-clamp-3 leading-relaxed my-1.5 flex-1">
-                  {{ getPreview(n.content) }}
-                </div>
-
-                <!-- 卡片底部 -->
-                <div class="flex items-center justify-between pt-2 border-t border-border/60 text-[0.6875rem] text-muted-foreground">
-                  <div class="flex items-center gap-1 overflow-hidden pr-2" @click.stop>
-                    <Badge
-                      v-if="getCategoryName(n.category_id)"
-                      variant="outline"
-                      class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal gap-0.5 border-border/70 shrink-0"
-                      @click="filterByCategory(n.category_id!)"
-                    >
-                      <component :is="mapIcon(getCategoryIcon(n.category_id))" class="size-2.5 text-muted-foreground" />
-                      <span>{{ getCategoryName(n.category_id) }}</span>
-                    </Badge>
-                    <template v-if="n.tags && n.tags.length">
-                      <Badge
-                        v-for="t in n.tags"
-                        :key="t"
-                        variant="secondary"
-                        class="px-1.5 py-0 text-[0.625rem] truncate hover:text-foreground cursor-pointer font-normal"
-                        @click="filterByTag(t)"
-                      >#{{ t }}</Badge>
-                    </template>
-                  </div>
-                  <span class="font-mono tabular-nums shrink-0">{{ formatDate(n.updated_at) }}</span>
                 </div>
               </Card>
             </ContextMenuTrigger>
@@ -3012,12 +3017,12 @@ watch(
           </div>
         </div>
 
-        <!-- 内容分栏展示区域 -->
-        <div class="flex-1 flex min-h-0 h-full overflow-hidden">
+        <!-- 内容分栏展示区域（无圆角全铺画布） -->
+        <div class="flex-1 flex min-h-0 h-full overflow-hidden rounded-none">
           <!-- 1. 编辑框 (PC端始终显示，移动端在 mobileEditTab === 'edit' 时显示) -->
           <div
             v-show="!isMobile || mobileEditTab === 'edit'"
-            class="flex-1 flex flex-col min-w-0 h-full min-h-0 relative bg-card overflow-hidden"
+            class="flex-1 flex flex-col min-w-0 h-full min-h-0 relative bg-card overflow-hidden rounded-none"
             :class="{ 'border-r border-border': !isMobile }"
             @mouseenter="setScrollSource('editor')"
             @touchstart="setScrollSource('editor')"
@@ -3025,7 +3030,7 @@ watch(
             <textarea
               ref="textareaRef"
               v-model="editContent"
-              class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 text-xs sm:text-[0.8125rem] font-mono bg-transparent text-foreground outline-none resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
+              class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 rounded-none border-0 text-xs sm:text-[0.8125rem] font-mono bg-transparent text-foreground outline-none focus:outline-none focus:ring-0 resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
               placeholder="在此撰写 Markdown 笔记内容，支持快捷键 (Ctrl+B/I/S, Tab缩进, 回车智能列表)..."
               @keydown="handleTextareaKeyDown($event); setScrollSource('editor')"
               @paste="handleNotesPaste"

@@ -947,14 +947,14 @@ onMounted(loadReminders);
     </div>
 
     <div v-else class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
-      <!-- 交互式 iOS 月历视图（日历视图模式下常驻顶部，点选日期可筛选当日待办） -->
+      <!-- 交互式 iOS 月历视图（紧凑布局，为下方待办留出更多空间） -->
       <section
         v-if="activeFilter === 'calendar'"
-        class="rounded-2xl border border-border/70 bg-card p-4 shadow-xs space-y-3 select-none"
+        class="rounded-2xl border border-border/70 bg-card px-3.5 py-2.5 shadow-xs space-y-2 select-none"
       >
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 flex-wrap">
-            <span class="text-sm font-bold tracking-tight tabular-nums text-foreground">
+            <span class="text-xs sm:text-sm font-bold tracking-tight tabular-nums text-foreground">
               {{ calYear }}年{{ calMonth }}月
             </span>
             <span class="text-[11px] text-muted-foreground">
@@ -974,37 +974,37 @@ onMounted(loadReminders);
           <div class="flex items-center gap-1">
             <button
               type="button"
-              class="h-7 px-2.5 rounded-full text-xs font-medium bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-foreground transition-all cursor-pointer"
+              class="h-6 px-2.5 rounded-full text-[11px] font-medium bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-foreground transition-all cursor-pointer"
               @click="jumpCalToday"
             >
               今天
             </button>
             <button
               type="button"
-              class="size-7 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
+              class="size-6 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
               title="上个月"
               aria-label="上个月"
               @click="shiftCalMonth(-1)"
             >
-              <ChevronLeft class="size-4" />
+              <ChevronLeft class="size-3.5" />
             </button>
             <button
               type="button"
-              class="size-7 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
+              class="size-6 rounded-full hover:bg-foreground/[0.08] active:scale-95 text-muted-foreground hover:text-foreground flex items-center justify-center transition-all cursor-pointer"
               title="下个月"
               aria-label="下个月"
               @click="shiftCalMonth(1)"
             >
-              <ChevronRight class="size-4" />
+              <ChevronRight class="size-3.5" />
             </button>
           </div>
         </div>
 
-        <div class="grid grid-cols-7 gap-1 text-center">
+        <div class="grid grid-cols-7 gap-0.5 text-center">
           <span
             v-for="(w, wi) in CAL_WEEKDAYS"
             :key="w"
-            class="text-[11px] font-semibold py-1"
+            class="text-[10px] font-semibold py-0.5"
             :class="wi === 0 || wi === 6 ? 'text-rose-400' : 'text-muted-foreground'"
           >
             {{ w }}
@@ -1014,7 +1014,7 @@ onMounted(loadReminders);
             :key="cell.key"
             type="button"
             :disabled="!cell.day"
-            class="relative mx-auto w-10 h-11 sm:w-11 sm:h-12 rounded-xl flex flex-col items-center justify-center tabular-nums transition-all"
+            class="relative mx-auto w-full max-w-[2.6rem] h-8 sm:h-9 rounded-lg flex flex-col items-center justify-center tabular-nums transition-all"
             :class="
               cell.isSelected && cell.day
                 ? 'bg-primary text-primary-foreground font-bold shadow-sm cursor-pointer'
@@ -1026,17 +1026,17 @@ onMounted(loadReminders);
             "
             @click="cell.day && toggleCalDate(cell.key)"
           >
-            <span class="text-xs leading-tight">{{ cell.day ?? '' }}</span>
+            <span class="text-[11px] leading-none">{{ cell.day ?? '' }}</span>
             <span
               v-if="cell.day && cell.lunar"
-              class="text-[9px] leading-tight mt-0.5 truncate max-w-full"
-              :class="cell.isSelected || cell.isToday ? 'text-white/85 font-normal' : 'text-muted-foreground/80 font-normal'"
+              class="text-[8.5px] leading-none mt-0.5 truncate max-w-full"
+              :class="cell.isSelected || cell.isToday ? 'text-white/85 font-normal' : 'text-muted-foreground/75 font-normal'"
             >
               {{ cell.lunar }}
             </span>
             <span
               v-if="cell.count > 0 && cell.day"
-              class="absolute top-1 right-1 size-1.5 rounded-full"
+              class="absolute top-0.5 right-0.5 size-1.5 rounded-full"
               :class="cell.isSelected || cell.isToday ? 'bg-white' : 'bg-primary'"
             />
           </button>

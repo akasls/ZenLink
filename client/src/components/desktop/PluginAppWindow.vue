@@ -505,7 +505,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索笔记..."
                   aria-label="搜索笔记"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -663,7 +663,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索对话..."
                   aria-label="搜索对话"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -738,7 +738,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索闪传..."
                   aria-label="搜索闪传"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -822,7 +822,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索待办..."
                   aria-label="搜索待办"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -891,7 +891,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索片段..."
                   aria-label="搜索片段"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -964,7 +964,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索当前目录..."
                   aria-label="搜索当前目录"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button
@@ -1048,7 +1048,7 @@ onUnmounted(() => {
                   type="text"
                   placeholder="搜索图片..."
                   aria-label="搜索图片"
-                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+                  class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
                   @keydown="handleSearchKeydown"
                 />
                 <button

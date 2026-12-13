@@ -154,7 +154,7 @@ async function handleInstallNow() {
         <textarea
           v-model="codeText"
           spellcheck="false"
-          class="flex-1 min-h-[240px] w-full resize-none rounded-xl border p-3 font-mono text-xs leading-relaxed bg-card/80 text-foreground outline-none focus:ring-2 focus:ring-primary/25"
+          class="flex-1 min-h-[240px] w-full resize-none rounded-xl border p-3 font-mono text-xs leading-relaxed bg-card/80 text-foreground outline-none"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         />
       </div>
