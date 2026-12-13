@@ -1853,3 +1853,40 @@ export interface DrivePublicShareInfo {
   created_at: string;
   direct_path: string | null;
 }
+
+export interface RemoteCustomPluginMeta {
+  id: string;
+  name: string;
+  description: string;
+  version: string;
+  category: 'workspace' | 'productivity' | 'utility' | 'media';
+  accentColor: string;
+  iconBg: string;
+  iconText: string;
+  author: string;
+  permissions: Array<'storage' | 'toast'>;
+  hasWidget: boolean;
+  hasApp: boolean;
+  widgetSizes: Array<'1x1' | '2x1' | '2x2' | '4x2'>;
+  widgetDefaultSize: '1x1' | '2x1' | '2x2' | '4x2';
+  updatedAt: string;
+}
+
+export const pluginsApi = {
+  list() {
+    return api.get<{ plugins: RemoteCustomPluginMeta[] }>('/plugins');
+  },
+  uploadFile(file: File) {
+    const formData = new FormData();
+    formData.append('file', file);
+    return api.post<{ plugin: RemoteCustomPluginMeta }>('/plugins/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  },
+  uploadJson(pkg: Record<string, any>) {
+    return api.post<{ plugin: RemoteCustomPluginMeta }>('/plugins/upload', pkg);
+  },
+  uninstall(id: string) {
+    return api.delete<{ success: boolean }>(`/plugins/${encodeURIComponent(id)}`);
+  },
+};

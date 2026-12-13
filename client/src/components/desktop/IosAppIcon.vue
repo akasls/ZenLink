@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { useClockTick } from '@/composables/useClockTick';
+import { getPluginById } from '@/plugins/registry';
 
 const props = withDefaults(
   defineProps<{
@@ -25,6 +26,7 @@ const normalizedId = computed(() => {
   };
   return map[props.pluginId] || props.pluginId;
 });
+const customPluginMeta = computed(() => getPluginById(props.pluginId));
 </script>
 
 <template>
@@ -385,10 +387,16 @@ const normalizedId = computed(() => {
       <path d="M39 39L49 49" stroke="white" stroke-width="4.6" stroke-linecap="round" />
     </svg>
 
-    <!-- Generic Fallback -->
-    <svg v-else viewBox="0 0 64 64" class="size-full block" fill="none">
-      <rect width="64" height="64" fill="#6366f1" />
-      <circle cx="32" cy="32" r="14" fill="white" fill-opacity="0.9" />
-    </svg>
+    <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
+    <span
+      v-else
+      class="size-full flex items-center justify-center font-bold text-white tracking-tight"
+      :class="size === 'sm' ? 'text-[11px]' : size === 'md' ? 'text-sm' : 'text-lg'"
+      :style="{
+        background: customPluginMeta?.iconBg || customPluginMeta?.accentColor || 'linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)',
+      }"
+    >
+      {{ customPluginMeta?.iconText || (customPluginMeta?.name || '?').slice(0, 1) }}
+    </span>
   </span>
 </template>

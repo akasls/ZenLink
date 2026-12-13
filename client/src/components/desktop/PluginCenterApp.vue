@@ -13,11 +13,25 @@ import {
   Image as ImageIcon,
   CheckCircle2,
   X,
+  Upload,
+  Download,
+  ShieldCheck,
+  Trash2,
+  Puzzle,
+  Loader2,
 } from 'lucide-vue-next';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
+import { confirmBox } from '@/utils/confirm';
 import IosAppIcon from './IosAppIcon.vue';
 import { usePluginStore } from '@/stores/plugins';
+import { useAuthStore } from '@/stores/auth';
+import { pluginsApi } from '@/api';
+import {
+  registerRemoteCustomPlugin,
+  removeRemoteCustomPlugin,
+  createStarterPluginTemplate,
+} from '@/plugins/sandbox-runtime';
 import type { WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
 const emit = defineEmits<{
@@ -25,12 +39,16 @@ const emit = defineEmits<{
 }>();
 
 const pluginStore = usePluginStore();
+const authStore = useAuthStore();
 const query = ref('');
-const activeCategory = ref<'all' | 'enabled' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
+const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
+const uploadInputRef = ref<HTMLInputElement | null>(null);
+const uploading = ref(false);
 
 const NAV_ITEMS = [
   { id: 'all', label: '全部插件', icon: LayoutGrid },
   { id: 'enabled', label: '已启用', icon: CheckCircle2 },
+  { id: 'custom', label: '第三方插件', icon: Puzzle },
   { id: 'workspace', label: '工作台应用', icon: Briefcase },
   { id: 'productivity', label: '效率工具', icon: Zap },
   { id: 'utility', label: '实用小组件', icon: Wrench },
@@ -59,6 +77,7 @@ const navCounts = computed<Record<string, number>>(() => {
   const counts: Record<string, number> = {
     all: pluginStore.allPlugins.length,
     enabled: 0,
+    custom: 0,
     workspace: 0,
     productivity: 0,
     utility: 0,
@@ -66,6 +85,7 @@ const navCounts = computed<Record<string, number>>(() => {
   };
   for (const p of pluginStore.allPlugins) {
     if (pluginStore.isPluginEnabled(p.id)) counts.enabled++;
+    if (p.sandboxed || p.builtin === false) counts.custom++;
     if (p.category in counts) counts[p.category]++;
   }
   return counts;
@@ -79,9 +99,11 @@ const filteredPlugins = computed(() => {
   const q = query.value.trim().toLowerCase();
   return pluginStore.allPlugins.filter((p) => {
     if (activeCategory.value === 'enabled' && !pluginStore.isPluginEnabled(p.id)) return false;
+    if (activeCategory.value === 'custom' && !(p.sandboxed || p.builtin === false)) return false;
     if (
       activeCategory.value !== 'all' &&
       activeCategory.value !== 'enabled' &&
+      activeCategory.value !== 'custom' &&
       p.category !== activeCategory.value
     ) {
       return false;
@@ -123,6 +145,71 @@ function handleRemoveFromDesktop(plugin: ZenPluginManifest) {
 function handleResetLayout() {
   pluginStore.resetDefaultLayout();
   toast.success('已恢复默认桌面插件布局');
+}
+
+function triggerPluginUpload() {
+  if (!authStore.isLoggedIn) {
+    toast.warning('请先登录管理员账号再上传自定义插件');
+    return;
+  }
+  uploadInputRef.value?.click();
+}
+
+async function handlePluginFileChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  if (file.size > 512 * 1024) {
+    toast.error('插件包体积不能超过 512 KB');
+    return;
+  }
+  uploading.value = true;
+  try {
+    const { data } = await pluginsApi.uploadFile(file);
+    const meta = data.plugin;
+    registerRemoteCustomPlugin(meta);
+    pluginStore.setPluginEnabled(meta.id, true);
+    activeCategory.value = 'custom';
+    toast.success(`已安装沙箱插件「${meta.name}」v${meta.version}`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '上传插件失败，请检查 .zenplugin.json 格式');
+  } finally {
+    uploading.value = false;
+  }
+}
+
+function handleDownloadTemplate() {
+  const tpl = createStarterPluginTemplate();
+  const blob = new Blob([JSON.stringify(tpl, null, 2)], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'hello-counter.zenplugin.json';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast.success('已下载示例插件模板（可直接上传测试）');
+}
+
+async function handleUninstallPlugin(plugin: ZenPluginManifest) {
+  try {
+    await confirmBox(`确定卸载第三方插件「${plugin.name}」吗？卸载后其桌面组件与沙箱本地数据将被清理。`, '卸载插件', {
+      confirmText: '卸载',
+      destructive: true,
+    });
+  } catch {
+    return;
+  }
+  try {
+    await pluginsApi.uninstall(plugin.id);
+    for (const w of pluginStore.widgets.filter((item) => item.pluginId === plugin.id)) {
+      pluginStore.removeWidget(w.id);
+    }
+    removeRemoteCustomPlugin(plugin.id);
+    toast.success(`已卸载插件「${plugin.name}」`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '卸载插件失败');
+  }
 }
 </script>
 
@@ -195,6 +282,13 @@ function handleResetLayout() {
         </button>
       </nav>
 
+      <input
+        ref="uploadInputRef"
+        type="file"
+        accept=".zenplugin.json,.json,application/json"
+        class="hidden"
+        @change="handlePluginFileChange"
+      />
       <div
         class="hidden md:block p-3 border-t space-y-2 shrink-0"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
@@ -204,14 +298,38 @@ function handleResetLayout() {
           <span class="font-mono font-semibold text-foreground">{{ countForNav('enabled') }} / {{ countForNav('all') }}</span>
         </div>
         <button
+          v-if="authStore.isLoggedIn"
           type="button"
-          class="w-full h-8 px-3 rounded-xl border text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-          :style="{ borderColor: 'var(--zen-glass-border)' }"
-          @click="handleResetLayout"
+          :disabled="uploading"
+          class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
+          @click="triggerPluginUpload"
         >
-          <RotateCcw class="size-3.5" />
-          <span>恢复默认桌面</span>
+          <Loader2 v-if="uploading" class="size-3.5 animate-spin" />
+          <Upload v-else class="size-3.5" />
+          <span>{{ uploading ? '上传校验中...' : '上传插件包' }}</span>
         </button>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            class="h-8 px-2 rounded-xl border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            title="下载示例 .zenplugin.json 插件模板"
+            @click="handleDownloadTemplate"
+          >
+            <Download class="size-3" />
+            <span>示例模板</span>
+          </button>
+          <button
+            type="button"
+            class="h-8 px-2 rounded-xl border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            title="恢复默认桌面布局"
+            @click="handleResetLayout"
+          >
+            <RotateCcw class="size-3" />
+            <span>恢复默认</span>
+          </button>
+        </div>
       </div>
     </aside>
 
@@ -237,6 +355,14 @@ function handleResetLayout() {
                   <span class="text-sm font-semibold text-foreground">{{ plugin.name }}</span>
                   <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-foreground/[0.06] text-muted-foreground">
                     {{ CATEGORY_LABEL[plugin.category] || plugin.category }}
+                  </span>
+                  <span
+                    v-if="plugin.sandboxed"
+                    class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 inline-flex items-center gap-0.5 font-medium"
+                    title="运行于无 Cookie / 无同源权限的独立浏览器沙箱"
+                  >
+                    <ShieldCheck class="size-2.5" />
+                    <span>沙箱隔离</span>
                   </span>
                 </div>
                 <p class="text-xs text-muted-foreground leading-relaxed m-0 mt-1">
@@ -289,15 +415,27 @@ function handleResetLayout() {
               <span v-else class="text-[11px] text-muted-foreground">独立工作台应用</span>
             </div>
 
-            <button
-              v-if="plugin.capabilities.app && pluginStore.isPluginEnabled(plugin.id)"
-              type="button"
-              class="h-6 px-2.5 rounded-lg text-[11px] font-medium text-primary hover:bg-primary/10 active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer shrink-0"
-              @click="emit('openApp', plugin.capabilities.app!.viewId)"
-            >
-              <span>打开</span>
-              <ArrowUpRight class="size-3" />
-            </button>
+            <div class="flex items-center gap-1 shrink-0">
+              <button
+                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                type="button"
+                class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
+                title="卸载第三方插件"
+                @click="handleUninstallPlugin(plugin)"
+              >
+                <Trash2 class="size-3" />
+                <span>卸载</span>
+              </button>
+              <button
+                v-if="plugin.capabilities.app && pluginStore.isPluginEnabled(plugin.id)"
+                type="button"
+                class="h-6 px-2.5 rounded-lg text-[11px] font-medium text-primary hover:bg-primary/10 active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer shrink-0"
+                @click="emit('openApp', plugin.capabilities.app!.viewId)"
+              >
+                <span>打开</span>
+                <ArrowUpRight class="size-3" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

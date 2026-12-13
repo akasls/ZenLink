@@ -370,5 +370,29 @@ CREATE TABLE IF NOT EXISTS snippets (
 
 CREATE INDEX IF NOT EXISTS idx_snippets_updated ON snippets(is_pinned DESC, updated_at DESC);
 
+-- 第三方 / 用户上传沙箱插件包（严格隔离运行，与主程序解耦）
+CREATE TABLE IF NOT EXISTS custom_plugins (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  category TEXT NOT NULL DEFAULT 'utility',
+  accent_color TEXT NOT NULL DEFAULT '#6366f1',
+  icon_bg TEXT NOT NULL DEFAULT '',
+  icon_text TEXT NOT NULL DEFAULT '',
+  author TEXT NOT NULL DEFAULT '',
+  permissions TEXT NOT NULL DEFAULT '["storage","toast"]',
+  manifest_json TEXT NOT NULL,
+  widget_html TEXT NOT NULL DEFAULT '',
+  widget_css TEXT NOT NULL DEFAULT '',
+  widget_js TEXT NOT NULL DEFAULT '',
+  app_html TEXT NOT NULL DEFAULT '',
+  app_css TEXT NOT NULL DEFAULT '',
+  app_js TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+
 
 

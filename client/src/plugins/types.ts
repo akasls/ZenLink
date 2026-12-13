@@ -68,6 +68,14 @@ export interface ZenPluginManifest {
   accentColor: string;
   /** Rich iOS-style squircle background gradient for 1x1 icons & plugin headers */
   iconBg?: string;
+  /** Optional short label / emoji rendered inside squircle icon for uploaded sandbox plugins */
+  iconText?: string;
+  /** Author display name for third-party plugins */
+  author?: string;
+  /** Declared sandbox permissions (e.g. 'storage', 'toast') */
+  permissions?: Array<'storage' | 'toast'>;
+  /** Marks plugins running inside isolated iframe sandboxes */
+  sandboxed?: boolean;
   order?: number;
   builtin?: boolean;
   defaultEnabled?: boolean;

@@ -4048,6 +4048,97 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 20. [PLUGINS] 第三方沙箱插件上传校验与强隔离安全边界
+  // ==========================================
+  category('20. [PLUGINS] 第三方沙箱插件上传鉴权、校验拦截与 CSP 强隔离');
+
+  await runSecTest('未鉴权上传与卸载第三方插件必须返回 401', async () => {
+    const r1 = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      payload: { id: 'sec-test-plugin', name: 'Test', widget: { html: '<p>hi</p>' } },
+    });
+    assertEqual(r1.statusCode, 401, '未鉴权上传插件必须返回 401');
+
+    const r2 = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/plugins/sec-test-plugin',
+    });
+    assertEqual(r2.statusCode, 401, '未鉴权卸载插件必须返回 401');
+  });
+
+  await runSecTest('禁止覆盖内置插件 ID、拦截 CSS 注入与恶意闭合标签，沙箱帧必须下发强隔离 CSP', async () => {
+    const tok = await getReminderSecToken();
+
+    // 1. 禁止覆盖内置插件 ID
+    const rBuiltin = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: { id: 'notes', name: 'Fake Notes', widget: { html: '<p>x</p>' } },
+    });
+    assertEqual(rBuiltin.statusCode, 400, '覆盖内置插件 ID 必须返回 400');
+
+    // 2. 拦截非法 CSS url() 注入
+    const rCss = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        id: 'sec-css-bad',
+        name: 'Bad CSS',
+        iconBg: 'url(https://evil.example/a.png)',
+        widget: { html: '<p>x</p>' },
+      },
+    });
+    assertEqual(rCss.statusCode, 400, '非法 iconBg CSS 注入必须返回 400');
+
+    // 3. 合法上传（含 </script> 逃逸尝试）-> 验证列表不泄露源码、沙箱帧强 CSP 且已转义闭合标签 -> 卸载清理
+    const rOk = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        schemaVersion: 1,
+        id: 'sec-sandbox-demo',
+        name: '沙箱测试插件',
+        version: '1.0.0',
+        permissions: ['storage', 'toast'],
+        widget: {
+          sizes: ['2x2'],
+          defaultSize: '2x2',
+          html: '<div id="ok">sandbox</div>',
+          css: 'body { color: inherit; }',
+          js: 'var x = "</script><img src=x onerror=alert(1)>";',
+        },
+      },
+    });
+    assertEqual(rOk.statusCode, 201, '合法沙箱插件上传应返回 201');
+
+    try {
+      const listRes = await fastify.inject({ method: 'GET', url: '/api/plugins' });
+      assertEqual(listRes.statusCode, 200, '获取插件列表应成功');
+      assert(!listRes.body.includes('onerror=alert(1)'), '公开插件列表接口不得泄露插件原始 JS 源码');
+
+      const frameRes = await fastify.inject({ method: 'GET', url: '/api/plugins/sec-sandbox-demo/frame?mode=widget' });
+      assertEqual(frameRes.statusCode, 200, '沙箱文档端点应正常返回 200');
+      const frameCsp = String(frameRes.headers['content-security-policy'] || '');
+      assert(frameCsp.includes('sandbox allow-scripts'), '沙箱帧 CSP 必须强制声明 sandbox allow-scripts');
+      assert(!frameCsp.includes('allow-same-origin'), '沙箱帧 CSP 严禁包含 allow-same-origin');
+      assert(frameCsp.includes("connect-src 'none'"), "沙箱帧 CSP 必须禁止外连 connect-src 'none'");
+      assert(frameCsp.includes("form-action 'none'"), "沙箱帧 CSP 必须禁止表单提交 form-action 'none'");
+      assert(!frameRes.body.includes('"</script><img'), '插件 JS 中的 </script> 闭合标签必须被安全转义');
+    } finally {
+      const delRes = await fastify.inject({
+        method: 'DELETE',
+        url: '/api/plugins/sec-sandbox-demo',
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(delRes.statusCode, 200, '卸载测试沙箱插件应成功');
+    }
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

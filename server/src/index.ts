@@ -43,6 +43,7 @@ import snippetRoutes from './routes/snippets.js';
 import mcpRoutes from './routes/mcp.js';
 import openlistRoutes from './routes/openlist.js';
 import bootstrapRoutes from './routes/bootstrap.js';
+import pluginRoutes from './routes/plugins.js';
 import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
@@ -370,6 +371,7 @@ await fastify.register(snippetRoutes);
 await fastify.register(mcpRoutes);
 await fastify.register(openlistRoutes);
 await fastify.register(bootstrapRoutes);
+await fastify.register(pluginRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')

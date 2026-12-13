@@ -8,6 +8,7 @@ import { bookmarkApi, categoryApi, bootstrapApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { getAppPlugins, getAppPluginByViewId, getDynamicAppPlugins, resolvePluginAppComponent } from '@/plugins/registry';
+import { loadRemoteCustomPlugins } from '@/plugins/sandbox-runtime';
 import type { Bookmark, CategoryItem } from '@/types/bookmark';
 import type {
   PluginOpenPayload,
@@ -554,6 +555,7 @@ const snippetData = ref<SnippetSidebarState>({
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalShortcuts);
+  void loadRemoteCustomPlugins();
   loading.value = bookmarks.value.length === 0;
   const boot = await bootstrapApi.getInitialShared();
   if (boot && Array.isArray(boot.categories) && Array.isArray(boot.bookmarks)) {

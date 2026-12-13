@@ -19,6 +19,14 @@ export function registerPlugin(manifest: ZenPluginManifest): void {
   }
 }
 
+export function unregisterPlugin(id: string): void {
+  const existing = pluginMap.get(id);
+  if (!existing) return;
+  const viewId = existing.capabilities.app?.viewId;
+  if (viewId) dynamicAppComponentCache.delete(viewId);
+  pluginMap.delete(id);
+}
+
 // Auto-discover all built-in plugins under ./builtin/*/index.ts
 const builtinModules = import.meta.glob<{ default?: ZenPluginManifest }>('./builtin/*/index.ts', {
   eager: true,
