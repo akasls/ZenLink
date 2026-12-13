@@ -1249,6 +1249,39 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="31" y="41" width="18" height="6" rx="3" fill="#fbbf24" />
     </svg>
 
+    <!-- 79. 日报助手: Blue Checklist Clipboard -->
+    <svg v-else-if="normalizedId === 'worklog'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-wl`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#60a5fa" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-wl)`" />
+      <rect x="15" y="14" width="34" height="38" rx="6" fill="white" fill-opacity="0.95" />
+      <rect x="24" y="10" width="16" height="7" rx="3.5" fill="#1e40af" />
+      <path d="M21 26L24 29L29 24" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="33" y="25" width="11" height="3" rx="1.5" fill="#3b82f6" />
+      <path d="M21 36L24 39L29 34" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      <rect x="33" y="35" width="11" height="3" rx="1.5" fill="#60a5fa" />
+      <rect x="21" y="44" width="20" height="3" rx="1.5" fill="#cbd5e1" />
+    </svg>
+
+    <!-- 80. 占位文本工坊: Violet Editorial Paragraph Lines -->
+    <svg v-else-if="normalizedId === 'lorem-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-lr`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#a78bfa" />
+          <stop offset="100%" stop-color="#4f46e5" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-lr)`" />
+      <rect x="14" y="18" width="36" height="4.5" rx="2.25" fill="white" />
+      <rect x="14" y="27" width="30" height="4.5" rx="2.25" fill="white" fill-opacity="0.85" />
+      <rect x="14" y="36" width="36" height="4.5" rx="2.25" fill="white" fill-opacity="0.72" />
+      <rect x="14" y="45" width="22" height="4.5" rx="2.25" fill="#fde047" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
