@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
+import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
@@ -580,16 +581,16 @@ onUnmounted(() => {
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <div class="text-xs font-semibold text-foreground">纯色极简画布</div>
-          <div class="flex items-center gap-2.5 flex-wrap">
+          <div class="flex items-center gap-2.5 flex-wrap p-1">
             <button
               v-for="sw in SOLID_SWATCHES"
               :key="sw"
               type="button"
-              class="size-9 rounded-xl border transition-transform hover:scale-105 cursor-pointer flex items-center justify-center"
+              class="size-9 rounded-xl border transition-transform hover:scale-105 cursor-pointer flex items-center justify-center shadow-xs"
               :class="
                 wallpaperStore.config.mode === 'solid' && wallpaperStore.config.solidColor.toLowerCase() === sw
-                  ? 'border-primary ring-2 ring-primary/35'
-                  : 'border-border'
+                  ? 'border-primary ring-2 ring-primary/40'
+                  : 'border-black/15 dark:border-white/20'
               "
               :style="{ backgroundColor: sw }"
               @click="selectSolid(sw)"
@@ -712,15 +713,14 @@ onUnmounted(() => {
                 <span class="font-mono tabular-nums text-foreground">{{ wallpaperStore.config.blur }}px</span>
               </div>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="24"
-              step="1"
-              :value="wallpaperStore.config.blur"
-              class="w-full accent-primary cursor-pointer"
-              @input="(e) => onSliderPreview('blur', (e.target as HTMLInputElement).value)"
-              @change="(e) => onSliderCommit('blur', (e.target as HTMLInputElement).value)"
+            <Slider
+              :model-value="[wallpaperStore.config.blur]"
+              :min="0"
+              :max="24"
+              :step="1"
+              class="py-1 cursor-pointer"
+              @update:model-value="(v) => v && onSliderPreview('blur', String(v[0]))"
+              @value-commit="(v) => v && onSliderCommit('blur', String(v[0]))"
             />
           </div>
 
@@ -739,15 +739,14 @@ onUnmounted(() => {
                 <span class="font-mono tabular-nums text-foreground">{{ wallpaperStore.config.overlayOpacity }}%</span>
               </div>
             </div>
-            <input
-              type="range"
-              min="0"
-              max="75"
-              step="1"
-              :value="wallpaperStore.config.overlayOpacity"
-              class="w-full accent-primary cursor-pointer"
-              @input="(e) => onSliderPreview('overlayOpacity', (e.target as HTMLInputElement).value)"
-              @change="(e) => onSliderCommit('overlayOpacity', (e.target as HTMLInputElement).value)"
+            <Slider
+              :model-value="[wallpaperStore.config.overlayOpacity]"
+              :min="0"
+              :max="75"
+              :step="1"
+              class="py-1 cursor-pointer"
+              @update:model-value="(v) => v && onSliderPreview('overlayOpacity', String(v[0]))"
+              @value-commit="(v) => v && onSliderCommit('overlayOpacity', String(v[0]))"
             />
           </div>
         </div>

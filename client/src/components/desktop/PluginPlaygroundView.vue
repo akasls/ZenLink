@@ -58,7 +58,7 @@ const previewSrcdoc = computed(() => {
   const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
   return `<!DOCTYPE html><html class="${isDark ? 'dark' : ''}"><head><meta charset="UTF-8"><style>
   *,*::before,*::after{box-sizing:border-box}
-  html,body{margin:0;padding:0;width:100%;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;background:transparent;color:${isDark ? '#f3f4f6' : '#111827'}}
+  html,body{margin:0;padding:0;width:100%;height:100%;color-scheme:${isDark ? 'dark' : 'light'};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;background:${isDark ? '#1c1f26' : '#ffffff'};color:${isDark ? '#f3f4f6' : '#111827'}}
   :root{--zen-fg:${isDark ? '#f3f4f6' : '#111827'};--zen-muted:${isDark ? '#9ca3af' : '#6b7280'};--zen-border:${isDark ? 'rgba(255,255,255,0.14)' : 'rgba(15,23,42,0.12)'};--zen-card:${isDark ? 'rgba(30,41,59,0.72)' : 'rgba(255,255,255,0.78)'};--zen-primary:${pkg.accentColor || '#3b82f6'}}
   ${css}</style></head><body>${html}</body></html>`;
 });
@@ -161,12 +161,12 @@ async function handleInstallNow() {
 
       <!-- Right: Sandboxed Layout Preview -->
       <div class="flex flex-col min-h-0 gap-2">
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="font-medium text-muted-foreground">样式实时预览（交互脚本在安装后于隔离沙箱运行）</span>
-          <div class="inline-flex items-center p-0.5 rounded-lg bg-foreground/[0.06]">
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="font-medium text-muted-foreground truncate min-w-0">样式实时预览（安装后于隔离沙箱运行）</span>
+          <div class="inline-flex items-center p-0.5 rounded-lg bg-foreground/[0.06] shrink-0">
             <button
               type="button"
-              class="px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition-colors"
+              class="px-2.5 py-0.5 rounded-md text-[11px] whitespace-nowrap cursor-pointer transition-colors"
               :class="previewMode === 'widget' ? 'bg-card text-foreground font-semibold shadow-xs' : 'text-muted-foreground'"
               @click="previewMode = 'widget'"
             >
@@ -174,7 +174,7 @@ async function handleInstallNow() {
             </button>
             <button
               type="button"
-              class="px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition-colors"
+              class="px-2.5 py-0.5 rounded-md text-[11px] whitespace-nowrap cursor-pointer transition-colors"
               :class="previewMode === 'app' ? 'bg-card text-foreground font-semibold shadow-xs' : 'text-muted-foreground'"
               @click="previewMode = 'app'"
             >

@@ -641,7 +641,7 @@ function handleKeydown(e: KeyboardEvent) {
           v-model="query"
           type="text"
           aria-label="全局快速搜索"
-          placeholder="Spotlight：启动应用、搜索全站，或 todo / clip / note / bm 快捷新建..."
+          placeholder="搜索应用、书签与笔记，或输入 todo / clip / note 快捷新建..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />

@@ -132,13 +132,13 @@ const autoMonogramPlaceholder = computed(() => getMonogram(props.title, props.ur
     </div>
 
     <div v-else class="space-y-2">
-      <div class="flex items-center gap-1.5 flex-wrap">
+      <div class="flex items-center gap-2 flex-wrap p-1">
         <button
           v-for="(grad, idx) in IOS_GRADIENTS"
           :key="idx"
           type="button"
           class="size-5 rounded-full transition-transform cursor-pointer border-0"
-          :class="gradientIdx === idx ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-110' : 'hover:scale-110'"
+          :class="gradientIdx === idx ? 'ring-2 ring-primary ring-offset-2 ring-offset-background' : 'hover:scale-110'"
           :style="{ background: `linear-gradient(145deg, ${grad[0]} 0%, ${grad[1]} 100%)` }"
           :title="`配色 ${idx + 1}`"
           @click="selectGradient(idx)"

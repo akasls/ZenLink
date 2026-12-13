@@ -1021,20 +1021,14 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 形态 B：全量 iOS 实体卡片（对齐 iTab 单层外框 rounded-[17px] overflow-hidden，内部零重复圆角） -->
+        <!-- 形态 B：全量 iOS 实体卡片（外层仅定位不裁切，内层单层 rounded-[17px] overflow-hidden 零重复圆角） -->
         <div
           v-else
-          class="widget-card-item group relative rounded-[17px] flex flex-col"
+          class="widget-card-item group relative flex flex-col"
           :class="[
             getSizeClasses(w.size),
-            isBorderlessWidget(w)
-              ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
-              : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
-                ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-hidden'
-                : 'zen-widget-card p-0 overflow-hidden',
-            useDarkGlass ? 'dark text-foreground' : 'text-foreground',
             resizingId === w.id ? 'opacity-45' : '',
-            pluginStore.editMode ? 'ring-2 ring-primary/65 cursor-grab active:cursor-grabbing' : '',
+            pluginStore.editMode ? 'cursor-grab active:cursor-grabbing' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"
           @touchstart.passive="onWidgetTouchStart($event, w)"
@@ -1046,7 +1040,7 @@ onUnmounted(() => {
             v-if="pluginStore.editMode"
             type="button"
             data-no-drag
-            class="absolute top-1.5 left-1.5 z-30 size-5 rounded-full bg-zinc-900/85 text-white border border-white/25 flex items-center justify-center shadow-md hover:bg-destructive transition-colors cursor-pointer"
+            class="absolute -top-2 -left-2 z-30 size-5 rounded-full bg-zinc-900/90 text-white border border-white/30 flex items-center justify-center shadow-md hover:bg-destructive transition-colors cursor-pointer"
             title="从桌面移除"
             @click.stop="pluginStore.removeWidget(w.id)"
           >
@@ -1054,8 +1048,16 @@ onUnmounted(() => {
           </button>
 
           <div
-            class="flex-1 min-h-0 h-full w-full"
-            :class="pluginStore.editMode ? 'pointer-events-none select-none' : ''"
+            class="flex-1 min-h-0 h-full w-full rounded-[17px] flex flex-col"
+            :class="[
+              isBorderlessWidget(w)
+                ? 'bg-transparent border-0 p-1 flex items-center justify-center transition-opacity'
+                : w.pluginId === 'desktop-clock' || w.pluginId === 'desktop-search'
+                  ? 'zen-os-glass zen-widget-card p-3 sm:p-3.5 backdrop-blur-xl overflow-hidden'
+                  : 'zen-widget-card p-0 overflow-hidden',
+              useDarkGlass ? 'dark text-foreground' : 'text-foreground',
+              pluginStore.editMode ? 'ring-2 ring-primary/65 pointer-events-none select-none' : '',
+            ]"
           >
             <component
               :is="resolveWidgetComponent(w.pluginId)"
@@ -1142,7 +1144,7 @@ onUnmounted(() => {
               :aria-label="`切换尺寸为 ${SIZE_LABELS[sz] || sz}`"
               :class="
                 ctxWidget.size === sz
-                  ? 'bg-foreground text-background border-foreground font-semibold'
+                  ? 'bg-primary/18 text-primary border-primary/45 font-semibold'
                   : 'border-border/70 hover:bg-foreground/[0.07] text-foreground'
               "
               @click="handleCtxResize(sz)"
