@@ -186,7 +186,24 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   showWidgets: true,
 };
 
-const STORAGE_KEY = 'zl_wallpaper_config_v1';
+const AUTH_STORAGE_KEY = 'zl_wallpaper_config_v1';
+const GUEST_STORAGE_KEY = 'zl_wallpaper_config_guest_v1';
+
+function hasAuthToken(): boolean {
+  try {
+    return Boolean(localStorage.getItem('zenlink_token'));
+  } catch {
+    return false;
+  }
+}
+
+function hasGuestWallpaperOverride(): boolean {
+  try {
+    return localStorage.getItem(GUEST_STORAGE_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
 
 function isSafeWallpaperUrl(raw: string): boolean {
   const v = (raw || '').trim();
@@ -295,16 +312,19 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
   };
 }
 
-function loadLocalConfig(): WallpaperConfig {
+function loadLocalConfig(forAuth = hasAuthToken()): WallpaperConfig {
   try {
-    return normalizeConfig(localStorage.getItem(STORAGE_KEY));
+    const key = forAuth ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY;
+    return normalizeConfig(localStorage.getItem(key));
   } catch {
     return { ...DEFAULT_WALLPAPER_CONFIG };
   }
 }
 
 export const useWallpaperStore = defineStore('wallpaper', () => {
-  const config = ref<WallpaperConfig>(loadLocalConfig());
+  const authStore = useAuthStore();
+  const config = ref<WallpaperConfig>(loadLocalConfig(authStore.isLoggedIn));
+  let lastRemoteSnapshot: WallpaperConfig | null = null;
   const cleanMode = ref(false);
   const bingItems = ref<BingWallpaperItem[]>([]);
   const loadingBing = ref(false);
@@ -405,19 +425,46 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   function persistLocal() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config.value));
+      const key = authStore.isLoggedIn ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY;
+      localStorage.setItem(key, JSON.stringify(config.value));
     } catch {}
   }
 
+  function cancelPendingSync() {
+    if (syncTimer) {
+      clearTimeout(syncTimer);
+      syncTimer = null;
+    }
+  }
+
   function scheduleRemoteSync() {
-    const authStore = useAuthStore();
     if (!authStore.isLoggedIn) return;
-    if (syncTimer) clearTimeout(syncTimer);
+    cancelPendingSync();
     syncTimer = setTimeout(() => {
       syncTimer = null;
+      if (!authStore.isLoggedIn) return;
       settingsApi.save({ wallpaper_config: config.value }).catch(() => {});
     }, 350);
   }
+
+  watch(
+    () => authStore.isLoggedIn,
+    (logged) => {
+      // 登录/退出切换时立即取消未发出的同步请求，并切换至对应作用域的本地缓存，防止访客与管理员数据互相覆盖
+      cancelPendingSync();
+      extractedPalette.value = null;
+      if (logged) {
+        config.value = loadLocalConfig(true);
+      } else if (hasGuestWallpaperOverride()) {
+        config.value = loadLocalConfig(false);
+      } else if (lastRemoteSnapshot) {
+        config.value = { ...lastRemoteSnapshot };
+      } else {
+        config.value = { ...DEFAULT_WALLPAPER_CONFIG };
+      }
+      setupRotationTimer();
+    }
+  );
 
   async function fetchBingWallpapers(force = false) {
     if (loadingBing.value || (!force && bingItems.value.length > 0)) return;
@@ -517,9 +564,21 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   function applyRemotePayload(raw: unknown) {
     if (!raw || (typeof raw === 'string' && !raw.trim())) return;
-    config.value = normalizeConfig(raw);
-    persistLocal();
-    setupRotationTimer();
+    const normalized = normalizeConfig(raw);
+    lastRemoteSnapshot = normalized;
+    if (authStore.isLoggedIn) {
+      // 登录用户：云端配置为权威来源，取消可能存在的旧定时器并同步至管理员缓存
+      cancelPendingSync();
+      config.value = normalized;
+      persistLocal();
+      setupRotationTimer();
+      return;
+    }
+    // 未登录访客：若访客已在浏览器本地自定义过壁纸/主题，绝不覆盖；仅首次访问时借用站点默认视觉
+    if (!hasGuestWallpaperOverride()) {
+      config.value = normalized;
+      setupRotationTimer();
+    }
   }
 
   function toggleCleanMode() {
