@@ -663,6 +663,26 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="41" y="15" width="11" height="17" rx="4" fill="#86efac" />
     </svg>
 
+    <!-- 38. 键速实验室: Indigo Mechanical Keycap Grid -->
+    <svg v-else-if="normalizedId === 'typing-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-typing`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#818cf8" />
+          <stop offset="100%" stop-color="#3730a3" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-typing)`" />
+      <rect x="11" y="18" width="42" height="28" rx="6" stroke="white" stroke-width="2.4" fill="white" fill-opacity="0.14" />
+      <rect x="16" y="23" width="6" height="5" rx="1.5" fill="white" />
+      <rect x="24" y="23" width="6" height="5" rx="1.5" fill="white" />
+      <rect x="32" y="23" width="6" height="5" rx="1.5" fill="#fde047" />
+      <rect x="40" y="23" width="8" height="5" rx="1.5" fill="white" />
+      <rect x="16" y="31" width="8" height="5" rx="1.5" fill="white" />
+      <rect x="26" y="31" width="12" height="5" rx="1.5" fill="white" />
+      <rect x="40" y="31" width="8" height="5" rx="1.5" fill="white" />
+      <rect x="21" y="39" width="22" height="3.5" rx="1.75" fill="white" fill-opacity="0.85" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
