@@ -14,13 +14,14 @@ function createSandboxedComponent(meta: RemoteCustomPluginMeta, mode: 'widget' |
       active: { type: Boolean, default: true },
     },
     emits: ['openApp'],
-    setup(_props, { emit }) {
+    setup(props, { emit }) {
       return () =>
         h(SandboxedPluginFrame, {
           pluginId: meta.id,
           mode,
           version: `${meta.version}-${meta.updatedAt || ''}`,
           permissions: meta.permissions,
+          config: props.config,
           onOpenApp: (viewId: string) => emit('openApp', viewId),
         });
     },
@@ -48,6 +49,7 @@ export function toSandboxedManifest(meta: RemoteCustomPluginMeta): ZenPluginMani
     iconText: meta.iconText || meta.name.slice(0, 1),
     author: meta.author || '',
     permissions: meta.permissions || ['storage', 'toast'],
+    allowedDomains: meta.allowedDomains || [],
     builtin: false,
     sandboxed: true,
     defaultEnabled: true,
@@ -59,6 +61,8 @@ export function toSandboxedManifest(meta: RemoteCustomPluginMeta): ZenPluginMani
               component: async () => ({ default: createSandboxedComponent(meta, 'widget') }),
               sizes,
               defaultSize,
+              defaultConfig: meta.widgetDefaultConfig || {},
+              configSchema: meta.widgetConfigSchema || [],
               allowMultiple: false,
             },
           }
@@ -90,6 +94,13 @@ export function removeRemoteCustomPlugin(id: string): void {
 }
 
 let loadedOnce = false;
+
+export function hydrateRemoteCustomPlugins(list: RemoteCustomPluginMeta[]): void {
+  loadedOnce = true;
+  for (const meta of list || []) {
+    registerRemoteCustomPlugin(meta);
+  }
+}
 
 export async function loadRemoteCustomPlugins(force = false): Promise<RemoteCustomPluginMeta[]> {
   if (loadedOnce && !force) return [];

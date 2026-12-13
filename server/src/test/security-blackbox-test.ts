@@ -4128,6 +4128,53 @@ async function runSecurityAudit() {
       assert(frameCsp.includes("connect-src 'none'"), "沙箱帧 CSP 必须禁止外连 connect-src 'none'");
       assert(frameCsp.includes("form-action 'none'"), "沙箱帧 CSP 必须禁止表单提交 form-action 'none'");
       assert(!frameRes.body.includes('"</script><img'), '插件 JS 中的 </script> 闭合标签必须被安全转义');
+
+      // 4. 代理端点必须拦截未声明 network 权限的插件与非白名单/内网 SSRF 地址
+      const proxyNoPerm = await fastify.inject({
+        method: 'POST',
+        url: '/api/plugins/sec-sandbox-demo/proxy',
+        payload: { url: 'https://api.github.com' },
+      });
+      assertEqual(proxyNoPerm.statusCode, 403, '未声明 network 权限的插件调用代理必须返回 403');
+
+      // 5. 未鉴权读取/写入插件云端存储及导出插件包必须返回 401
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/plugins/sec-sandbox-demo/storage' })).statusCode,
+        401,
+        '未鉴权读取插件云端存储必须返回 401'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'GET', url: '/api/plugins/sec-sandbox-demo/export' })).statusCode,
+        401,
+        '未鉴权导出插件包必须返回 401'
+      );
+
+      // 6. 管理员读写插件云端存储、导出插件包、bootstrap 聚合包含 plugins
+      const setSt = await fastify.inject({
+        method: 'PUT',
+        url: '/api/plugins/sec-sandbox-demo/storage',
+        headers: { authorization: `Bearer ${tok}` },
+        payload: { key: 'counter', value: 42 },
+      });
+      assertEqual(setSt.statusCode, 200, '管理员写入插件云端存储应成功');
+      const getSt = await fastify.inject({
+        method: 'GET',
+        url: '/api/plugins/sec-sandbox-demo/storage',
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(JSON.parse(getSt.body).data.counter, 42, '插件云端存储读取值应一致');
+
+      const expPlugin = await fastify.inject({
+        method: 'GET',
+        url: '/api/plugins/sec-sandbox-demo/export',
+        headers: { authorization: `Bearer ${tok}` },
+      });
+      assertEqual(expPlugin.statusCode, 200, '管理员导出插件包应成功');
+      assertEqual(JSON.parse(expPlugin.body).package.id, 'sec-sandbox-demo', '导出插件包 ID 应匹配');
+
+      const bootRes = await fastify.inject({ method: 'GET', url: '/api/bootstrap' });
+      assertEqual(bootRes.statusCode, 200, 'bootstrap 应正常返回');
+      assert(Array.isArray(JSON.parse(bootRes.body).plugins), 'bootstrap 必须聚合返回 plugins 数组');
     } finally {
       const delRes = await fastify.inject({
         method: 'DELETE',
@@ -4135,6 +4182,56 @@ async function runSecurityAudit() {
         headers: { authorization: `Bearer ${tok}` },
       });
       assertEqual(delRes.statusCode, 200, '卸载测试沙箱插件应成功');
+    }
+
+    // 7. 禁止将内网域名加入 allowedDomains，且带 network 权限的插件也无法越界请求非白名单或内网 SSRF 地址
+    const rBadDomain = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        id: 'sec-net-bad',
+        name: 'Bad Net',
+        permissions: ['network'],
+        allowedDomains: ['127.0.0.1'],
+        widget: { html: '<p>x</p>' },
+      },
+    });
+    assertEqual(rBadDomain.statusCode, 400, 'allowedDomains 包含 IP 地址必须返回 400');
+
+    const rNetOk = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      headers: { authorization: `Bearer ${tok}` },
+      payload: {
+        id: 'sec-net-demo',
+        name: 'Net Demo',
+        permissions: ['network'],
+        allowedDomains: ['api.github.com'],
+        widget: { html: '<p>x</p>' },
+      },
+    });
+    assertEqual(rNetOk.statusCode, 201, '合法白名单域名插件上传应返回 201');
+    try {
+      const proxyNotAllowed = await fastify.inject({
+        method: 'POST',
+        url: '/api/plugins/sec-net-demo/proxy',
+        payload: { url: 'https://evil.example.com/steal' },
+      });
+      assertEqual(proxyNotAllowed.statusCode, 403, '请求非白名单域名必须返回 403');
+
+      const proxySsrf = await fastify.inject({
+        method: 'POST',
+        url: '/api/plugins/sec-net-demo/proxy',
+        payload: { url: 'http://169.254.169.254/latest/meta-data/' },
+      });
+      assertEqual(proxySsrf.statusCode, 400, '代理请求内网云元数据 SSRF 地址必须返回 400');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: '/api/plugins/sec-net-demo',
+        headers: { authorization: `Bearer ${tok}` },
+      });
     }
   });
 

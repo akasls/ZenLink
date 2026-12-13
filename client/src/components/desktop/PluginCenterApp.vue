@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, defineAsyncComponent } from 'vue';
 import {
   Search,
   Plus,
@@ -19,10 +19,12 @@ import {
   Trash2,
   Puzzle,
   Loader2,
+  Code2,
 } from 'lucide-vue-next';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import IosAppIcon from './IosAppIcon.vue';
 import { usePluginStore } from '@/stores/plugins';
 import { useAuthStore } from '@/stores/auth';
@@ -34,6 +36,8 @@ import {
 } from '@/plugins/sandbox-runtime';
 import type { WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
+const PluginPlaygroundView = defineAsyncComponent(() => import('./PluginPlaygroundView.vue'));
+
 const emit = defineEmits<{
   openApp: [viewId: string];
 }>();
@@ -42,8 +46,16 @@ const pluginStore = usePluginStore();
 const authStore = useAuthStore();
 const query = ref('');
 const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
+const showPlayground = ref(false);
+const pendingInstallPkg = ref<Record<string, any> | null>(null);
 const uploadInputRef = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
+
+const PERMISSION_LABELS: Record<string, string> = {
+  storage: '专属隔离存储 (256 KB)',
+  toast: '主程序轻提示',
+  network: '白名单 HTTPS 代理',
+};
 
 const NAV_ITEMS = [
   { id: 'all', label: '全部插件', icon: LayoutGrid },
@@ -164,20 +176,58 @@ async function handlePluginFileChange(e: Event) {
     toast.error('插件包体积不能超过 512 KB');
     return;
   }
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (!parsed || typeof parsed !== 'object' || !parsed.id || !parsed.name) {
+      toast.error('插件包缺少必填字段 id 或 name');
+      return;
+    }
+    showPlayground.value = false;
+    pendingInstallPkg.value = parsed;
+  } catch {
+    toast.error('插件包 JSON 解析失败，请检查 .zenplugin.json 格式');
+  }
+}
+
+async function confirmInstallPendingPlugin() {
+  if (!pendingInstallPkg.value) return;
   uploading.value = true;
   try {
-    const { data } = await pluginsApi.uploadFile(file);
+    const { data } = await pluginsApi.uploadJson(pendingInstallPkg.value);
     const meta = data.plugin;
     registerRemoteCustomPlugin(meta);
     pluginStore.setPluginEnabled(meta.id, true);
+    pendingInstallPkg.value = null;
     activeCategory.value = 'custom';
     toast.success(`已安装沙箱插件「${meta.name}」v${meta.version}`);
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '上传插件失败，请检查 .zenplugin.json 格式');
+    toast.error(err?.response?.data?.error || '上传插件失败，请检查插件包字段规范');
   } finally {
     uploading.value = false;
   }
 }
+
+async function handleExportPlugin(plugin: ZenPluginManifest) {
+  try {
+    const { data } = await pluginsApi.exportPlugin(plugin.id);
+    const blob = new Blob([JSON.stringify(data.package, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${plugin.id}.zenplugin.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`已导出「${plugin.name}」插件包`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '导出插件失败');
+  }
+}
+
+const isPendingUpgrade = computed(() => {
+  const id = pendingInstallPkg.value?.id;
+  return Boolean(id && pluginStore.allPlugins.some((p) => p.id === id));
+});
 
 function handleDownloadTemplate() {
   const tpl = createStarterPluginTemplate();
@@ -244,16 +294,36 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
             <X class="size-2.5" />
           </button>
         </div>
-        <button
-          type="button"
-          class="md:hidden h-8 px-2.5 rounded-full border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
-          :style="{ borderColor: 'var(--zen-glass-border)' }"
-          title="恢复默认桌面"
-          @click="handleResetLayout"
-        >
-          <RotateCcw class="size-3.5" />
-          <span>重置</span>
-        </button>
+        <div class="md:hidden flex items-center gap-1 shrink-0">
+          <button
+            v-if="authStore.isLoggedIn"
+            type="button"
+            class="h-8 px-2.5 rounded-full bg-primary text-primary-foreground text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-opacity cursor-pointer"
+            title="上传插件包"
+            @click="triggerPluginUpload"
+          >
+            <Upload class="size-3.5" />
+            <span>上传</span>
+          </button>
+          <button
+            type="button"
+            class="h-8 px-2 rounded-full border text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            title="下载示例模板"
+            @click="handleDownloadTemplate"
+          >
+            <Download class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="h-8 px-2 rounded-full border text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            title="恢复默认桌面"
+            @click="handleResetLayout"
+          >
+            <RotateCcw class="size-3.5" />
+          </button>
+        </div>
       </div>
 
       <nav class="flex md:flex-col items-center md:items-stretch gap-1 md:gap-0.5 overflow-x-auto md:overflow-y-auto px-2.5 md:px-2 pb-2.5 md:pb-3 scrollbar-none md:flex-1">
@@ -263,11 +333,11 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
           type="button"
           class="shrink-0 md:shrink md:w-full flex items-center justify-between gap-2 px-3 py-1.5 md:py-2 rounded-full md:rounded-xl text-xs transition-colors cursor-pointer text-left whitespace-nowrap"
           :class="
-            activeCategory === item.id
+            !showPlayground && activeCategory === item.id
               ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/80 hover:bg-foreground/[0.06]'
           "
-          @click="activeCategory = item.id"
+          @click="showPlayground = false; pendingInstallPkg = null; activeCategory = item.id"
         >
           <span class="flex items-center gap-1.5 md:gap-2 min-w-0">
             <component :is="item.icon" class="size-3.5 shrink-0 opacity-85" />
@@ -311,6 +381,17 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
         <div class="grid grid-cols-2 gap-1.5">
           <button
             type="button"
+            class="h-8 px-2 rounded-xl border text-[11px] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+            :class="showPlayground ? 'bg-primary text-primary-foreground border-primary font-semibold' : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]'"
+            :style="showPlayground ? undefined : { borderColor: 'var(--zen-glass-border)' }"
+            title="在线调试与实时预览插件"
+            @click="pendingInstallPkg = null; showPlayground = true"
+          >
+            <Code2 class="size-3" />
+            <span>调试工坊</span>
+          </button>
+          <button
+            type="button"
             class="h-8 px-2 rounded-xl border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
             :style="{ borderColor: 'var(--zen-glass-border)' }"
             title="下载示例 .zenplugin.json 插件模板"
@@ -319,22 +400,90 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
             <Download class="size-3" />
             <span>示例模板</span>
           </button>
-          <button
-            type="button"
-            class="h-8 px-2 rounded-xl border text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
-            title="恢复默认桌面布局"
-            @click="handleResetLayout"
-          >
-            <RotateCcw class="size-3" />
-            <span>恢复默认</span>
-          </button>
         </div>
+        <button
+          type="button"
+          class="w-full h-8 px-3 rounded-xl border text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+          title="恢复默认桌面布局"
+          @click="handleResetLayout"
+        >
+          <RotateCcw class="size-3.5" />
+          <span>恢复默认桌面</span>
+        </button>
       </div>
     </aside>
 
-    <!-- Right Plugin Cards Grid -->
-    <section class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
+    <!-- Right Area: Inline Playground OR Pre-install Permission Review OR Plugin Cards Grid -->
+    <PluginPlaygroundView
+      v-if="showPlayground"
+      @installed="() => { showPlayground = false; activeCategory = 'custom'; }"
+    />
+
+    <section v-else-if="pendingInstallPkg" class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-4">
+      <PluginSubViewHeader
+        :title="isPendingUpgrade ? '升级沙箱插件审核' : '安装沙箱插件审核'"
+        subtitle="请核对插件声明的沙箱权限与外部域名白名单后确认安装"
+      />
+      <div
+        class="max-w-xl rounded-2xl border p-5 space-y-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="text-base font-semibold text-foreground">{{ pendingInstallPkg.name }}</span>
+            <span class="text-[11px] font-mono px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground">
+              {{ pendingInstallPkg.id }} · v{{ pendingInstallPkg.version || '1.0.0' }}
+            </span>
+          </div>
+          <p class="text-xs text-muted-foreground m-0">
+            {{ pendingInstallPkg.description || '无简介' }}
+            <span v-if="pendingInstallPkg.author"> · 作者：{{ pendingInstallPkg.author }}</span>
+          </p>
+        </div>
+
+        <div class="space-y-2 pt-2 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="text-xs font-medium text-foreground">声明的沙箱权限</div>
+          <div class="flex flex-wrap gap-1.5">
+            <span
+              v-for="perm in (pendingInstallPkg.permissions || ['storage', 'toast'])"
+              :key="perm"
+              class="text-[11px] px-2 py-0.5 rounded-md bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+            >
+              {{ PERMISSION_LABELS[perm] || perm }}
+            </span>
+          </div>
+          <div v-if="Array.isArray(pendingInstallPkg.allowedDomains) && pendingInstallPkg.allowedDomains.length > 0" class="text-[11px] text-muted-foreground">
+            白名单域名：<span class="font-mono text-foreground">{{ pendingInstallPkg.allowedDomains.join(', ') }}</span>
+          </div>
+          <p class="text-[11px] text-muted-foreground m-0">
+            插件运行在无 Cookie、无同源权限的独立浏览器沙箱内，无法访问主程序账号与数据。
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            class="h-8 px-3.5 rounded-xl border text-xs text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            @click="pendingInstallPkg = null"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            :disabled="uploading"
+            class="h-8 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer transition-opacity"
+            @click="confirmInstallPendingPlugin"
+          >
+            <Loader2 v-if="uploading" class="size-3.5 animate-spin" />
+            <span>{{ uploading ? '安装中...' : (isPendingUpgrade ? '确认升级' : '确认安装') }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <section v-else class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
         <div
           v-for="plugin in filteredPlugins"
@@ -362,11 +511,12 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
                     title="运行于无 Cookie / 无同源权限的独立浏览器沙箱"
                   >
                     <ShieldCheck class="size-2.5" />
-                    <span>沙箱隔离</span>
+                    <span>沙箱 v{{ plugin.version }}</span>
                   </span>
                 </div>
                 <p class="text-xs text-muted-foreground leading-relaxed m-0 mt-1">
                   {{ plugin.description }}
+                  <span v-if="plugin.sandboxed && plugin.author" class="opacity-75"> · {{ plugin.author }}</span>
                 </p>
               </div>
             </div>
@@ -416,6 +566,16 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
             </div>
 
             <div class="flex items-center gap-1 shrink-0">
+              <button
+                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                type="button"
+                class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
+                title="导出 .zenplugin.json 插件包"
+                @click="handleExportPlugin(plugin)"
+              >
+                <Download class="size-3" />
+                <span>导出</span>
+              </button>
               <button
                 v-if="plugin.sandboxed && authStore.isLoggedIn"
                 type="button"

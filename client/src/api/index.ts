@@ -1864,17 +1864,31 @@ export interface RemoteCustomPluginMeta {
   iconBg: string;
   iconText: string;
   author: string;
-  permissions: Array<'storage' | 'toast'>;
+  permissions: Array<'storage' | 'toast' | 'network'>;
+  allowedDomains?: string[];
   hasWidget: boolean;
   hasApp: boolean;
   widgetSizes: Array<'1x1' | '2x1' | '2x2' | '4x2'>;
   widgetDefaultSize: '1x1' | '2x1' | '2x2' | '4x2';
+  widgetDefaultConfig?: Record<string, any>;
+  widgetConfigSchema?: Array<{
+    key: string;
+    label: string;
+    type: 'text' | 'textarea' | 'number' | 'select' | 'switch';
+    placeholder?: string;
+    options?: Array<{ label: string; value: string }>;
+    min?: number;
+    max?: number;
+  }>;
   updatedAt: string;
 }
 
 export const pluginsApi = {
   list() {
     return api.get<{ plugins: RemoteCustomPluginMeta[] }>('/plugins');
+  },
+  exportPlugin(id: string) {
+    return api.get<{ package: Record<string, any> }>(`/plugins/${encodeURIComponent(id)}/export`);
   },
   uploadFile(file: File) {
     const formData = new FormData();
@@ -1888,5 +1902,20 @@ export const pluginsApi = {
   },
   uninstall(id: string) {
     return api.delete<{ success: boolean }>(`/plugins/${encodeURIComponent(id)}`);
+  },
+  getStorage(id: string) {
+    return api.get<{ data: Record<string, unknown> }>(`/plugins/${encodeURIComponent(id)}/storage`);
+  },
+  setStorage(id: string, key: string, value: unknown) {
+    return api.put<{ ok: boolean }>(`/plugins/${encodeURIComponent(id)}/storage`, { key, value });
+  },
+  deleteStorage(id: string, key: string) {
+    return api.delete<{ ok: boolean }>(`/plugins/${encodeURIComponent(id)}/storage/${encodeURIComponent(key)}`);
+  },
+  proxyFetch(id: string, payload: { url: string; method?: string; headers?: Record<string, string>; body?: string }) {
+    return api.post<{ status: number; ok: boolean; contentType: string; text: string }>(
+      `/plugins/${encodeURIComponent(id)}/proxy`,
+      payload
+    );
   },
 };

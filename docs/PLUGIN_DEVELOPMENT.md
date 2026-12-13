@@ -68,8 +68,9 @@ ZenLink 坚持**「主程序是主程序，插件是插件」**的强隔离设�
 | `accentColor` | 否 | 6 位十六进制主题色，例如 `#6366f1` |
 | `iconBg` | 否 | 图标背景（支持 `#rrggbb` 或双色 `linear-gradient(135deg, #aaa 0%, #bbb 100%)`） |
 | `iconText` | 否 | 1~4 字图标简称或 Emoji |
-| `permissions` | 否 | 权限白名单数组，支持 `storage`、`toast` |
-| `widget` / `app` | 至少其一 | 各自包含 `html`、`css`、`js`；`widget` 还可配置 `sizes`（`1x1`/`2x1`/`2x2`/`4x2`）与 `defaultSize` |
+| `permissions` | 否 | 权限白名单数组，支持 `storage`、`toast`、`network` |
+| `allowedDomains` | 否 | 声明 `network` 权限时必填，最多 5 个公开 HTTPS 域名（禁止 IP/内网域名） |
+| `widget` / `app` | 至少其一 | 各自包含 `html`、`css`、`js`；`widget` 还可配置 `sizes`、`defaultSize`、`defaultConfig` 与 `configSchema` |
 
 ---
 
@@ -81,15 +82,23 @@ ZenLink 坚持**「主程序是主程序，插件是插件」**的强隔离设�
 // 1. 弹出主程序轻提示（需声明 "toast" 权限）
 await ZenLink.toast('操作成功', 'success'); // 'info' | 'success' | 'warning' | 'error'
 
-// 2. 插件专属隔离存储（需声明 "storage" 权限，单插件上限 256 KB）
+// 2. 插件专属隔离存储（需声明 "storage" 权限，单插件上限 256 KB；管理员登录后自动云端跨设备同步）
 await ZenLink.storage.set('count', 42);
 const val = await ZenLink.storage.get('count');
 await ZenLink.storage.remove('count');
 
-// 3. 从桌面小组件展开当前插件的完整应用窗口
+// 3. 受控白名单 HTTPS 代理请求（需声明 "network" 权限及 allowedDomains，经服务端 safeFetch 防 SSRF）
+const res = await ZenLink.fetch('https://api.github.com/zen');
+console.log(res.status, res.text);
+
+// 4. 读取与监听右键「编辑插件」自定义配置（配合 widget.configSchema）
+const cfg = ZenLink.getConfig();
+ZenLink.onConfigChange((nextCfg) => console.log(nextCfg));
+
+// 5. 从桌面小组件展开当前插件的完整应用窗口
 await ZenLink.openApp();
 
-// 4. 监听主程序主题切换
+// 6. 监听主程序主题切换
 ZenLink.onThemeChange(({ isDark, primaryColor }) => {
   console.log('theme:', isDark, primaryColor);
 });

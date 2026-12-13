@@ -1,8 +1,11 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { isIP } from 'net';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { recordSystemLog } from '../services/system-log-service.js';
+import { bumpCacheVersion } from '../utils/cache.js';
+import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 
 const RESERVED_BUILTIN_IDS = new Set([
   'ai',
@@ -31,14 +34,30 @@ const RESERVED_BUILTIN_IDS = new Set([
 
 const MAX_PACKAGE_BYTES = 512 * 1024; // 512 KB
 const MAX_PLUGIN_COUNT = 50;
+const MAX_PLUGIN_STORAGE_BYTES = 256 * 1024; // 256 KB per plugin
+const MAX_PROXY_RESPONSE_BYTES = 512 * 1024; // 512 KB
 
 const ALLOWED_SIZES = ['1x1', '2x1', '2x2', '4x2'] as const;
 const ALLOWED_CATEGORIES = ['workspace', 'productivity', 'utility', 'media'] as const;
-const ALLOWED_PERMISSIONS = ['storage', 'toast'] as const;
+const ALLOWED_PERMISSIONS = ['storage', 'toast', 'network'] as const;
 
 const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const SAFE_GRADIENT_RE = /^(?:#[0-9a-fA-F]{6}|linear-gradient\([0-9]{1,3}deg,\s*#[0-9a-fA-F]{6}\s+[0-9]{1,3}%,\s*#[0-9a-fA-F]{6}\s+[0-9]{1,3}%\))$/;
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+const SAFE_DOMAIN_RE = /^(?=.{3,120}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/;
+
+const configFieldSchema = z.object({
+  key: z.string().trim().regex(/^[a-zA-Z0-9_]{1,32}$/),
+  label: z.string().trim().min(1).max(32),
+  type: z.enum(['text', 'textarea', 'number', 'select', 'switch']),
+  placeholder: z.string().max(80).optional(),
+  options: z
+    .array(z.object({ label: z.string().max(32), value: z.string().max(64) }))
+    .max(20)
+    .optional(),
+  min: z.number().optional(),
+  max: z.number().optional(),
+});
 
 const pluginCodePartSchema = z.object({
   html: z.string().max(200_000).default(''),
@@ -46,7 +65,7 @@ const pluginCodePartSchema = z.object({
   js: z.string().max(200_000).default(''),
 });
 
-const pluginPackageSchema = z
+export const pluginPackageSchema = z
   .object({
     schemaVersion: z.number().int().min(1).max(1).optional().default(1),
     id: z
@@ -73,10 +92,24 @@ const pluginPackageSchema = z
       .default(''),
     iconText: z.string().trim().max(4).optional().default(''),
     permissions: z.array(z.enum(ALLOWED_PERMISSIONS)).max(4).optional().default(['storage', 'toast']),
+    allowedDomains: z
+      .array(
+        z
+          .string()
+          .trim()
+          .toLowerCase()
+          .regex(SAFE_DOMAIN_RE, '白名单域名格式无效，禁止使用 IP 或内网主机名')
+          .refine((d) => isIP(d) === 0 && !d.endsWith('.local') && !d.endsWith('.internal') && d !== 'localhost', '禁止将 IP 或内网域名加入白名单')
+      )
+      .max(5, '最多允许声明 5 个外部域名白名单')
+      .optional()
+      .default([]),
     widget: pluginCodePartSchema
       .extend({
         sizes: z.array(z.enum(ALLOWED_SIZES)).min(1).max(4).optional().default(['2x2']),
         defaultSize: z.enum(ALLOWED_SIZES).optional().default('2x2'),
+        defaultConfig: z.record(z.string(), z.any()).optional().default({}),
+        configSchema: z.array(configFieldSchema).max(12).optional().default([]),
       })
       .optional(),
     app: pluginCodePartSchema.optional(),
@@ -85,7 +118,7 @@ const pluginPackageSchema = z
     message: '插件包必须至少提供 widget（小组件）或 app（应用窗口）之一',
   });
 
-function ensureCustomPluginsTable() {
+export function ensureCustomPluginsTable() {
   dbHelper.run(`
     CREATE TABLE IF NOT EXISTS custom_plugins (
       id TEXT PRIMARY KEY,
@@ -109,6 +142,16 @@ function ensureCustomPluginsTable() {
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     )
   `);
+  dbHelper.run(`
+    CREATE TABLE IF NOT EXISTS custom_plugin_storage (
+      plugin_id TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT 'null',
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      PRIMARY KEY (plugin_id, key),
+      FOREIGN KEY (plugin_id) REFERENCES custom_plugins(id) ON DELETE CASCADE
+    )
+  `);
 }
 
 function escapeInlineTagClose(code: string, tagName: 'script' | 'style'): string {
@@ -120,6 +163,7 @@ function buildSandboxedPluginHtml(opts: {
   pluginId: string;
   mode: 'widget' | 'app';
   permissions: string[];
+  allowedDomains: string[];
   html: string;
   css: string;
   js: string;
@@ -129,6 +173,7 @@ function buildSandboxedPluginHtml(opts: {
   const safePluginId = JSON.stringify(opts.pluginId);
   const safeMode = JSON.stringify(opts.mode);
   const safePerms = JSON.stringify(opts.permissions);
+  const safeDomains = JSON.stringify(opts.allowedDomains);
 
   return `<!DOCTYPE html>
 <html lang="zh-CN">
@@ -172,35 +217,45 @@ ${opts.html}
   var PLUGIN_ID = ${safePluginId};
   var MODE = ${safeMode};
   var PERMS = ${safePerms};
+  var ALLOWED_DOMAINS = ${safeDomains};
   var pending = Object.create(null);
   var reqSeq = 0;
   var themeListeners = [];
+  var configListeners = [];
+  var currentConfig = {};
+
+  function postBridge(msg) {
+    try {
+      window.parent.postMessage(Object.assign({
+        __zenPluginBridge: true,
+        pluginId: PLUGIN_ID,
+        mode: MODE
+      }, msg), '*');
+    } catch (_) {}
+  }
 
   function callHost(method, payload) {
     return new Promise(function (resolve, reject) {
       var id = PLUGIN_ID + ':' + (++reqSeq);
       pending[id] = { resolve: resolve, reject: reject };
-      try {
-        window.parent.postMessage({
-          __zenPluginBridge: true,
-          pluginId: PLUGIN_ID,
-          mode: MODE,
-          requestId: id,
-          method: method,
-          payload: payload || {}
-        }, '*');
-      } catch (err) {
-        delete pending[id];
-        reject(err);
-      }
+      postBridge({ requestId: id, method: method, payload: payload || {} });
       setTimeout(function () {
         if (pending[id]) {
           delete pending[id];
           reject(new Error('Bridge request timed out'));
         }
-      }, 5000);
+      }, 10000);
     });
   }
+
+  window.addEventListener('error', function (ev) {
+    postBridge({ method: 'error', payload: { message: String((ev && ev.message) || '脚本执行异常') } });
+  });
+  window.addEventListener('unhandledrejection', function (ev) {
+    var reason = ev && ev.reason;
+    var msg = reason && reason.message ? reason.message : String(reason || '异步任务异常');
+    postBridge({ method: 'error', payload: { message: msg } });
+  });
 
   window.addEventListener('message', function (ev) {
     var data = ev && ev.data;
@@ -212,6 +267,13 @@ ${opts.html}
       }
       themeListeners.forEach(function (fn) {
         try { fn({ isDark: Boolean(data.isDark), primaryColor: data.primaryColor }); } catch (_) {}
+      });
+      return;
+    }
+    if (data.type === 'config') {
+      currentConfig = (data.config && typeof data.config === 'object') ? data.config : {};
+      configListeners.forEach(function (fn) {
+        try { fn(Object.assign({}, currentConfig)); } catch (_) {}
       });
       return;
     }
@@ -227,11 +289,26 @@ ${opts.html}
     pluginId: PLUGIN_ID,
     mode: MODE,
     permissions: PERMS.slice(),
+    allowedDomains: ALLOWED_DOMAINS.slice(),
     toast: function (message, type) {
       return callHost('toast', { message: String(message || ''), type: type || 'info' });
     },
     openApp: function () {
       return callHost('openApp', {});
+    },
+    getConfig: function () {
+      return Object.assign({}, currentConfig);
+    },
+    onConfigChange: function (cb) {
+      if (typeof cb === 'function') configListeners.push(cb);
+    },
+    fetch: function (url, options) {
+      return callHost('fetch', {
+        url: String(url || ''),
+        method: (options && options.method) || 'GET',
+        headers: (options && options.headers) || {},
+        body: options && options.body !== undefined ? String(options.body) : undefined
+      });
     },
     storage: Object.freeze({
       get: function (key) { return callHost('storage.get', { key: String(key || '') }); },
@@ -243,9 +320,7 @@ ${opts.html}
     }
   });
 
-  try {
-    window.parent.postMessage({ __zenPluginBridge: true, pluginId: PLUGIN_ID, mode: MODE, method: 'ready' }, '*');
-  } catch (_) {}
+  postBridge({ method: 'ready' });
 })();
 </script>
 <script>
@@ -253,13 +328,22 @@ try {
 ${safeJs}
 } catch (err) {
   console.error('[ZenLink Plugin Error]', err);
+  try {
+    window.parent.postMessage({
+      __zenPluginBridge: true,
+      pluginId: ${safePluginId},
+      mode: ${safeMode},
+      method: 'error',
+      payload: { message: err && err.message ? err.message : String(err) }
+    }, '*');
+  } catch (_) {}
 }
 </script>
 </body>
 </html>`;
 }
 
-function serializePluginRow(row: any) {
+export function serializePluginRow(row: any) {
   let manifest: any = {};
   try {
     manifest = JSON.parse(row.manifest_json || '{}');
@@ -279,25 +363,80 @@ function serializePluginRow(row: any) {
     iconText: row.icon_text || '',
     author: row.author || '',
     permissions,
+    allowedDomains: Array.isArray(manifest?.allowedDomains) ? manifest.allowedDomains : [],
     hasWidget: Boolean(row.widget_html || row.widget_js),
     hasApp: Boolean(row.app_html || row.app_js),
     widgetSizes: Array.isArray(manifest?.widget?.sizes) ? manifest.widget.sizes : ['2x2'],
     widgetDefaultSize: manifest?.widget?.defaultSize || '2x2',
+    widgetDefaultConfig: manifest?.widget?.defaultConfig || {},
+    widgetConfigSchema: Array.isArray(manifest?.widget?.configSchema) ? manifest.widget.configSchema : [],
     updatedAt: row.updated_at,
   };
 }
+
+export function listCustomPluginMetas() {
+  ensureCustomPluginsTable();
+  const rows = dbHelper.all(
+    'SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_js, app_html, app_js, updated_at FROM custom_plugins ORDER BY updated_at DESC'
+  );
+  return rows.map(serializePluginRow);
+}
+
+// 受控外网代理限流（每 IP+插件 每分钟最多 30 次）
+const proxyRateMap = new Map<string, { count: number; resetAt: number }>();
 
 export default async function pluginRoutes(fastify: FastifyInstance) {
   ensureCustomPluginsTable();
 
   // 公开读取已安装的第三方沙箱插件元信息（仅返回安全清单字段，不含源码）
   fastify.get('/api/plugins', async (_request: FastifyRequest, reply: FastifyReply) => {
-    const rows = dbHelper.all(
-      'SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_js, app_html, app_js, updated_at FROM custom_plugins ORDER BY updated_at DESC'
-    );
-    return reply.send({
-      plugins: rows.map(serializePluginRow),
-    });
+    return reply.send({ plugins: listCustomPluginMetas() });
+  });
+
+  // 管理员导出完整 .zenplugin.json 插件包
+  fastify.get('/api/plugins/:id/export', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const id = String((request.params as any)?.id || '').trim();
+    if (!PLUGIN_ID_RE.test(id)) {
+      return reply.status(400).send({ error: '无效的插件 ID' });
+    }
+    const row = dbHelper.get('SELECT * FROM custom_plugins WHERE id = ?', [id]);
+    if (!row) {
+      return reply.status(404).send({ error: '插件不存在' });
+    }
+    const meta = serializePluginRow(row);
+    const pkg: Record<string, any> = {
+      schemaVersion: 1,
+      id: meta.id,
+      name: meta.name,
+      description: meta.description,
+      version: meta.version,
+      author: meta.author,
+      category: meta.category,
+      accentColor: meta.accentColor,
+      iconBg: meta.iconBg,
+      iconText: meta.iconText,
+      permissions: meta.permissions,
+      ...(meta.allowedDomains.length > 0 ? { allowedDomains: meta.allowedDomains } : {}),
+    };
+    if (meta.hasWidget) {
+      pkg.widget = {
+        sizes: meta.widgetSizes,
+        defaultSize: meta.widgetDefaultSize,
+        ...(Object.keys(meta.widgetDefaultConfig || {}).length > 0 ? { defaultConfig: meta.widgetDefaultConfig } : {}),
+        ...(meta.widgetConfigSchema.length > 0 ? { configSchema: meta.widgetConfigSchema } : {}),
+        html: row.widget_html || '',
+        css: row.widget_css || '',
+        js: row.widget_js || '',
+      };
+    }
+    if (meta.hasApp) {
+      pkg.app = {
+        html: row.app_html || '',
+        css: row.app_css || '',
+        js: row.app_js || '',
+      };
+    }
+    return reply.send({ package: pkg });
   });
 
   // 管理员上传 / 更新第三方插件包（支持 JSON body 或 multipart .zenplugin.json 文件）
@@ -355,7 +494,15 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       version: pkg.version,
       category: pkg.category,
       permissions: pkg.permissions,
-      widget: pkg.widget ? { sizes: widgetSizes, defaultSize: widgetDefaultSize } : undefined,
+      allowedDomains: pkg.allowedDomains,
+      widget: pkg.widget
+        ? {
+            sizes: widgetSizes,
+            defaultSize: widgetDefaultSize,
+            defaultConfig: pkg.widget.defaultConfig || {},
+            configSchema: pkg.widget.configSchema || [],
+          }
+        : undefined,
       hasApp: Boolean(pkg.app),
     };
 
@@ -416,6 +563,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       );
     }
     saveDatabase();
+    bumpCacheVersion('plugins');
 
     recordSystemLog({
       action: existing ? 'plugin.update' : 'plugin.install',
@@ -441,8 +589,10 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     if (!existing) {
       return reply.status(404).send({ error: '插件不存在' });
     }
+    dbHelper.run('DELETE FROM custom_plugin_storage WHERE plugin_id = ?', [id]);
     dbHelper.run('DELETE FROM custom_plugins WHERE id = ?', [id]);
     saveDatabase();
+    bumpCacheVersion('plugins');
 
     recordSystemLog({
       action: 'plugin.uninstall',
@@ -453,6 +603,155 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     });
 
     return reply.send({ success: true });
+  });
+
+  // 插件云端隔离存储（仅管理员登录态可同步，单插件上限 256 KB，按 plugin_id 强隔离）
+  fastify.get('/api/plugins/:id/storage', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const id = String((request.params as any)?.id || '').trim();
+    if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
+    const rows = dbHelper.all('SELECT key, value FROM custom_plugin_storage WHERE plugin_id = ?', [id]);
+    const data: Record<string, unknown> = {};
+    for (const r of rows) {
+      try {
+        data[r.key] = JSON.parse(r.value);
+      } catch {
+        data[r.key] = null;
+      }
+    }
+    return reply.send({ data });
+  });
+
+  fastify.put('/api/plugins/:id/storage', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const id = String((request.params as any)?.id || '').trim();
+    if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
+    const plugin = dbHelper.get('SELECT id, permissions FROM custom_plugins WHERE id = ?', [id]);
+    if (!plugin) return reply.status(404).send({ error: '插件不存在' });
+    let perms: string[] = [];
+    try { perms = JSON.parse(plugin.permissions || '[]'); } catch {}
+    if (!perms.includes('storage')) return reply.status(403).send({ error: '该插件未声明 storage 权限' });
+
+    const body = (request.body || {}) as { key?: string; value?: unknown };
+    const key = String(body.key || '').trim();
+    if (!key || key.length > 64) return reply.status(400).send({ error: '存储键名无效（1~64 字符）' });
+    const serialized = JSON.stringify(body.value ?? null);
+    if (Buffer.byteLength(serialized, 'utf-8') > MAX_PLUGIN_STORAGE_BYTES) {
+      return reply.status(413).send({ error: '单条数据超过 256 KB 配额' });
+    }
+
+    const existingRows = dbHelper.all('SELECT key, value FROM custom_plugin_storage WHERE plugin_id = ? AND key != ?', [id, key]);
+    let usedBytes = Buffer.byteLength(serialized, 'utf-8');
+    for (const r of existingRows) usedBytes += Buffer.byteLength(String(r.value || ''), 'utf-8');
+    if (usedBytes > MAX_PLUGIN_STORAGE_BYTES) {
+      return reply.status(413).send({ error: '插件云端存储总配额 (256 KB) 已满' });
+    }
+
+    dbHelper.run(
+      `INSERT INTO custom_plugin_storage (plugin_id, key, value, updated_at)
+       VALUES (?, ?, ?, datetime('now'))
+       ON CONFLICT(plugin_id, key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`,
+      [id, key, serialized]
+    );
+    saveDatabase();
+    return reply.send({ ok: true });
+  });
+
+  fastify.delete('/api/plugins/:id/storage/:key', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const id = String((request.params as any)?.id || '').trim();
+    const key = String((request.params as any)?.key || '').trim();
+    if (!PLUGIN_ID_RE.test(id) || !key || key.length > 64) {
+      return reply.status(400).send({ error: '无效参数' });
+    }
+    dbHelper.run('DELETE FROM custom_plugin_storage WHERE plugin_id = ? AND key = ?', [id, key]);
+    saveDatabase();
+    return reply.send({ ok: true });
+  });
+
+  // 受控外部 HTTP 代理（强制校验 network 权限 + 插件声明的 allowedDomains 白名单 + safeFetch 防 SSRF）
+  fastify.post('/api/plugins/:id/proxy', async (request: FastifyRequest, reply: FastifyReply) => {
+    const id = String((request.params as any)?.id || '').trim();
+    if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
+
+    const rlKey = `${request.ip || 'unknown'}:${id}`;
+    const now = Date.now();
+    const rec = proxyRateMap.get(rlKey);
+    if (!rec || rec.resetAt <= now) {
+      proxyRateMap.set(rlKey, { count: 1, resetAt: now + 60_000 });
+    } else if (rec.count >= 30) {
+      return reply.status(429).send({ error: '插件网络代理请求过于频繁，请稍后再试' });
+    } else {
+      rec.count++;
+    }
+
+    const row = dbHelper.get('SELECT id, permissions, manifest_json FROM custom_plugins WHERE id = ?', [id]);
+    if (!row) return reply.status(404).send({ error: '插件不存在' });
+
+    let perms: string[] = [];
+    let manifest: any = {};
+    try { perms = JSON.parse(row.permissions || '[]'); } catch {}
+    try { manifest = JSON.parse(row.manifest_json || '{}'); } catch {}
+
+    if (!perms.includes('network')) {
+      return reply.status(403).send({ error: '该插件未声明 network 权限，禁止发起外部请求' });
+    }
+    const allowedDomains: string[] = Array.isArray(manifest?.allowedDomains) ? manifest.allowedDomains : [];
+    if (allowedDomains.length === 0) {
+      return reply.status(403).send({ error: '该插件未配置白名单域名，禁止发起外部请求' });
+    }
+
+    const body = (request.body || {}) as { url?: string; method?: string; headers?: Record<string, string>; body?: string };
+    const targetUrl = String(body.url || '').trim();
+    const method = String(body.method || 'GET').toUpperCase();
+    if (method !== 'GET' && method !== 'POST') {
+      return reply.status(400).send({ error: '代理仅允许 GET / POST 请求' });
+    }
+    if (!isSafeUrl(targetUrl)) {
+      return reply.status(400).send({ error: '目标 URL 不合法或命中内网地址安全拦截' });
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(targetUrl);
+    } catch {
+      return reply.status(400).send({ error: '无效的 URL' });
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return reply.status(400).send({ error: '插件外部代理仅允许 HTTPS 协议' });
+    }
+    const host = parsedUrl.hostname.toLowerCase();
+    const domainAllowed = allowedDomains.some((d) => host === d || host.endsWith(`.${d}`));
+    if (!domainAllowed) {
+      return reply.status(403).send({ error: `域名 ${host} 不在该插件声明的 allowedDomains 白名单内` });
+    }
+
+    const safeHeaders: Record<string, string> = { Accept: 'application/json, text/plain, */*' };
+    if (body.headers && typeof body.headers === 'object') {
+      for (const [k, v] of Object.entries(body.headers)) {
+        const lk = k.toLowerCase();
+        if (lk === 'accept' || lk === 'content-type' || lk === 'accept-language') {
+          safeHeaders[k] = String(v || '').slice(0, 128);
+        }
+      }
+    }
+
+    try {
+      const resp = await safeFetch(
+        targetUrl,
+        {
+          method,
+          headers: safeHeaders,
+          body: method === 'POST' && typeof body.body === 'string' ? body.body.slice(0, 64_000) : undefined,
+        },
+        8000
+      );
+      const text = await getBoundedResponseText(resp, MAX_PROXY_RESPONSE_BYTES);
+      return reply.send({
+        status: resp.status,
+        ok: resp.ok,
+        contentType: resp.headers.get('content-type') || 'text/plain',
+        text,
+      });
+    } catch (err: any) {
+      return reply.status(502).send({ error: err?.message || '外部请求失败' });
+    }
   });
 
   // 独立沙箱文档端点：自带强隔离 CSP（sandbox allow-scripts; connect-src 'none'），与主程序彻底隔绝
@@ -471,9 +770,9 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     }
 
     let permissions: string[] = [];
-    try {
-      permissions = JSON.parse(row.permissions || '[]');
-    } catch {}
+    let manifest: any = {};
+    try { permissions = JSON.parse(row.permissions || '[]'); } catch {}
+    try { manifest = JSON.parse(row.manifest_json || '{}'); } catch {}
 
     const html = mode === 'app' ? (row.app_html || row.widget_html || '') : (row.widget_html || '');
     const css = mode === 'app' ? (row.app_css || row.widget_css || '') : (row.widget_css || '');
@@ -483,6 +782,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       pluginId: row.id,
       mode,
       permissions,
+      allowedDomains: Array.isArray(manifest?.allowedDomains) ? manifest.allowedDomains : [],
       html,
       css,
       js,

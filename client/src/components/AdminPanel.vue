@@ -89,6 +89,7 @@ const AdminApiTab = defineAsyncComponent(() => import('@/components/AdminApiTab.
 const AdminAiTab = defineAsyncComponent(() => import('@/components/AdminAiTab.vue'));
 const AdminAutoBackupCard = defineAsyncComponent(() => import('@/components/AdminAutoBackupCard.vue'));
 const AdminBookmarkToolsDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkToolsDialog.vue'));
+const AdminBookmarkTrashDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkTrashDialog.vue'));
 
 let sortableLibPromise: Promise<typeof Sortable> | null = null;
 function loadSortable(): Promise<typeof Sortable> {
@@ -202,61 +203,14 @@ const deadLinkSettings = ref<{ enabled: boolean; intervalDays: number; lastRunAt
 });
 const savingDeadLinkSettings = ref(false);
 const showBookmarkTrashDialog = ref(false);
-const bookmarkTrashItems = ref<any[]>([]);
-const loadingBookmarkTrash = ref(false);
 
-async function openBookmarkTrash() {
+function openBookmarkTrash() {
   showBookmarkTrashDialog.value = true;
-  loadingBookmarkTrash.value = true;
-  try {
-    const { data } = await bookmarkApi.getTrash();
-    bookmarkTrashItems.value = data?.bookmarks || [];
-  } catch {
-    toast.error('加载书签回收站失败');
-  } finally {
-    loadingBookmarkTrash.value = false;
-  }
 }
 
-async function handleRestoreBookmark(id: number) {
-  try {
-    await bookmarkApi.restore(id);
-    bookmarkTrashItems.value = bookmarkTrashItems.value.filter((b) => b.id !== id);
-    await loadBookmarks();
-    emit('refresh');
-    toast.success('已从回收站恢复书签');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '恢复失败');
-  }
-}
-
-async function handlePermanentDeleteBookmark(id: number) {
-  try {
-    await bookmarkApi.permanentDelete(id);
-    bookmarkTrashItems.value = bookmarkTrashItems.value.filter((b) => b.id !== id);
-    toast.success('已彻底删除该书签');
-  } catch {
-    toast.error('彻底删除失败');
-  }
-}
-
-async function handleEmptyBookmarkTrash() {
-  if (!bookmarkTrashItems.value.length) return;
-  try {
-    await confirmBox(`确定彻底清空回收站中的 ${bookmarkTrashItems.value.length} 个书签吗？此操作不可恢复。`, '清空书签回收站', {
-      confirmText: '彻底清空',
-      danger: true,
-    });
-  } catch {
-    return;
-  }
-  try {
-    await bookmarkApi.emptyTrash();
-    bookmarkTrashItems.value = [];
-    toast.success('已清空书签回收站');
-  } catch {
-    toast.error('清空回收站失败');
-  }
+async function handleBookmarkTrashRestored() {
+  await loadBookmarks();
+  emit('refresh');
 }
 
 const offlineBookmarkCount = computed(() => bookmarks.value.filter((b) => b.status === 'offline').length);
@@ -3180,65 +3134,11 @@ onMounted(() => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
-    <!-- 书签 30 天回收站弹窗 -->
-    <Dialog :open="showBookmarkTrashDialog" @update:open="showBookmarkTrashDialog = $event">
-      <DialogContent class="w-[calc(100%-2rem)] max-w-[33.75rem]">
-        <DialogHeader>
-          <DialogTitle>书签回收站（保留 {{ siteStore.trashRetentionDays }} 天）</DialogTitle>
-          <DialogDescription class="sr-only">
-            已删除书签在回收站暂存 {{ siteStore.trashRetentionDays }} 天
-          </DialogDescription>
-        </DialogHeader>
-
-        <div class="max-h-[55vh] overflow-y-auto space-y-2 py-1 px-0.5 scrollbar-none">
-          <div v-if="loadingBookmarkTrash" class="py-10 text-center text-xs text-muted-foreground">
-            正在加载回收站...
-          </div>
-          <div v-else-if="bookmarkTrashItems.length === 0" class="py-10 text-center text-xs text-muted-foreground">
-            回收站为空
-          </div>
-          <div
-            v-else
-            v-for="item in bookmarkTrashItems"
-            :key="item.id"
-            class="flex items-center justify-between gap-3 p-2.5 rounded-lg border border-border/70 bg-card"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium text-foreground truncate">{{ item.title }}</div>
-              <div class="text-[0.6875rem] text-muted-foreground truncate">{{ item.url }}</div>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <Button size="sm" variant="outline" class="h-7 px-2 text-xs cursor-pointer" @click="handleRestoreBookmark(item.id)">
-                恢复
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                class="h-7 px-2 text-xs text-destructive hover:text-destructive cursor-pointer"
-                @click="handlePermanentDeleteBookmark(item.id)"
-              >
-                彻底删除
-              </Button>
-            </div>
-          </div>
-        </div>
-
-        <DialogFooter class="flex items-center justify-between sm:justify-between gap-2">
-          <Button
-            v-if="bookmarkTrashItems.length > 0"
-            size="sm"
-            variant="outline"
-            class="h-8 text-xs text-destructive hover:text-destructive cursor-pointer"
-            @click="handleEmptyBookmarkTrash"
-          >
-            清空回收站
-          </Button>
-          <div v-else />
-          <Button size="sm" variant="secondary" class="h-8 text-xs cursor-pointer" @click="showBookmarkTrashDialog = false">
-            关闭
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- 书签 30 天回收站弹窗（按需异步挂载） -->
+    <AdminBookmarkTrashDialog
+      v-if="showBookmarkTrashDialog"
+      v-model:open="showBookmarkTrashDialog"
+      @restored="handleBookmarkTrashRestored"
+    />
   </div>
 </template>

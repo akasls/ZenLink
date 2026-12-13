@@ -393,6 +393,16 @@ CREATE TABLE IF NOT EXISTS custom_plugins (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- 第三方沙箱插件云端隔离存储（按 plugin_id 强隔离，单插件上限 256 KB）
+CREATE TABLE IF NOT EXISTS custom_plugin_storage (
+  plugin_id TEXT NOT NULL,
+  key TEXT NOT NULL,
+  value TEXT NOT NULL DEFAULT 'null',
+  updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (plugin_id, key),
+  FOREIGN KEY (plugin_id) REFERENCES custom_plugins(id) ON DELETE CASCADE
+);
+
 
 
 

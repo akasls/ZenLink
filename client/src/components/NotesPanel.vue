@@ -6,6 +6,7 @@ const NotesTrashDialog = defineAsyncComponent(() => import('@/components/NotesTr
 const NotesRevisionsDialog = defineAsyncComponent(() => import('@/components/NotesRevisionsDialog.vue'));
 const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/NotesTemplatesDialog.vue'));
 const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
+const NotesAllSharesView = defineAsyncComponent(() => import('@/components/NotesAllSharesView.vue'));
 import {
   isE2EECiphertext,
   getUnlockedVaultKey,
@@ -16,7 +17,6 @@ import {
 } from '@/utils/e2ee';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
-import { PluginSubViewHeader } from '@/plugins/sdk';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
@@ -301,60 +301,13 @@ const creatingShare = ref(false);
 const noteShareHistory = ref<NoteShareItem[]>([]);
 const loadingHistory = ref(false);
 
-// 全站笔记公开分享总览弹窗（与闪传右上角体验一致）
+// 全站笔记公开分享内嵌视图（委托异步组件 NotesAllSharesView）
 const showAllSharesDialog = ref(false);
-const loadingAllShares = ref(false);
-const allNoteShares = ref<
-  Array<{
-    id: string;
-    note_id: number;
-    note_title: string;
-    has_password: boolean;
-    expires_at: string | null;
-    burn_after_reading: boolean;
-    views_count: number;
-    created_at: string;
-  }>
->([]);
 
-async function openAllNoteSharesDialog() {
+function openAllNoteSharesDialog() {
   showGraphDialog.value = false;
   showNoteTrashDialog.value = false;
   showAllSharesDialog.value = true;
-  loadingAllShares.value = true;
-  try {
-    const { data } = await noteApi.getAllShares();
-    allNoteShares.value = data?.shares || [];
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载公开分享列表失败');
-  } finally {
-    loadingAllShares.value = false;
-  }
-}
-
-async function copyNoteShareUrl(code: string) {
-  const url = `${window.location.origin}/s/${code}`;
-  try {
-    await navigator.clipboard.writeText(url);
-    toast.success('已复制分享链接');
-  } catch {
-    toast.error('复制失败');
-  }
-}
-
-async function revokeFromAllShares(code: string, title: string) {
-  try {
-    await confirmBox(`确定撤销笔记「${title}」的公开分享链接吗？撤销后原链接及附件访问将立即失效。`, '撤销分享');
-  } catch {
-    return;
-  }
-  try {
-    await noteApi.deleteShare(code);
-    allNoteShares.value = allNoteShares.value.filter((s) => s.id !== code);
-    toast.success('已撤销公开分享');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '撤销失败');
-  }
 }
 
 // 拖拽排序状态 (笔记卡片)
@@ -3423,64 +3376,8 @@ watch(
       @restored="handleRevisionRestored"
     />
 
-    <!-- 全部笔记公开分享管理（内嵌右侧内容区，避免二次弹窗） -->
-    <div
-      v-if="showAllSharesDialog"
-      class="absolute inset-0 z-20 bg-background overflow-y-auto px-4 sm:px-6 py-4 space-y-3"
-    >
-      <PluginSubViewHeader title="笔记公开分享管理" :count="allNoteShares.length" />
-
-      <div class="space-y-2.5 text-xs">
-        <div v-if="loadingAllShares" class="py-16 flex flex-col items-center justify-center text-muted-foreground">
-          <Loader2 class="size-5 animate-spin mb-2" />
-          <span>正在加载生效中的分享...</span>
-        </div>
-
-        <div v-else-if="allNoteShares.length === 0" class="py-16 text-center text-muted-foreground">
-          <Share2 class="size-8 mx-auto mb-2 opacity-35" />
-          <p class="font-medium text-foreground/80 m-0">暂无生效中的笔记公开分享</p>
-          <p class="text-[0.6875rem] m-0 mt-1">打开任意笔记点击右上角分享按钮即可生成外链</p>
-        </div>
-
-        <div
-          v-for="sh in allNoteShares"
-          :key="sh.id"
-          class="rounded-xl border border-border bg-card p-3 flex items-center justify-between gap-3"
-        >
-          <div class="min-w-0 flex-1 space-y-1">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="font-medium text-foreground truncate">{{ sh.note_title }}</span>
-              <Badge v-if="sh.has_password" variant="secondary" class="text-[0.625rem] px-1.5 py-0">加密</Badge>
-              <Badge v-if="sh.burn_after_reading" variant="destructive" class="text-[0.625rem] px-1.5 py-0">阅后即焚</Badge>
-            </div>
-            <div class="text-[0.6875rem] text-muted-foreground flex items-center gap-2 flex-wrap font-mono">
-              <span>/s/{{ sh.id }}</span>
-              <span>· 访问 {{ sh.views_count }} 次</span>
-              <span>· {{ sh.expires_at ? `到期 ${formatDate(sh.expires_at)}` : '永久有效' }}</span>
-            </div>
-          </div>
-          <div class="flex items-center gap-1 shrink-0">
-            <Button
-              variant="outline"
-              size="sm"
-              class="h-7 px-2 text-[0.6875rem] cursor-pointer"
-              @click="copyNoteShareUrl(sh.id)"
-            >
-              复制链接
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-              title="撤销分享"
-              @click="revokeFromAllShares(sh.id, sh.note_title)"
-            >
-              <Trash2 class="size-3.5" />
-            </Button>
-          </div>
-        </div>
-      </div>
-    </div>
+    <!-- 全部笔记公开分享管理（异步组件，内嵌右侧内容区） -->
+    <NotesAllSharesView v-if="showAllSharesDialog" />
 
     <!-- 笔记模板弹窗（按需异步加载，编辑时直接套用填充当前笔记） -->
     <NotesTemplatesDialog

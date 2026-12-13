@@ -321,6 +321,7 @@ const fullBackupImportSchema = z.object({
     reminder_notify_settings: z.array(kvRowSchema).max(100).optional().default([]),
     clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
     snippets: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
+    custom_plugins: z.array(z.record(z.string(), z.any())).max(100).optional().default([]),
   }),
   files: z
     .object({
@@ -419,6 +420,9 @@ async function buildFullBackupPayload() {
       ),
       snippets: dbHelper.all(
         'SELECT id, title, category, language, description, content, tags, is_pinned, nexterm_type, os_filter, source_url, created_at, updated_at FROM snippets WHERE deleted_at IS NULL ORDER BY is_pinned DESC, updated_at DESC'
+      ),
+      custom_plugins: dbHelper.all(
+        'SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_css, widget_js, app_html, app_css, app_js, created_at, updated_at FROM custom_plugins ORDER BY updated_at DESC'
       ),
     },
     files: {
@@ -1233,6 +1237,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM reminders');
         dbHelper.run('DELETE FROM clipboard_items');
         dbHelper.run('DELETE FROM snippets');
+        if (Array.isArray(data.custom_plugins)) {
+          dbHelper.run('DELETE FROM custom_plugins');
+        }
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
         dbHelper.run('DELETE FROM storage_settings');
         dbHelper.run('DELETE FROM ai_settings');
@@ -1663,6 +1670,37 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               String(sn.source_url || '').slice(0, 500),
               sn.created_at || null,
               sn.updated_at || null,
+            ]
+          );
+        }
+
+        // 第三方沙箱插件包（仅在备份包含 custom_plugins 且通过 ID/体积基础校验时还原）
+        for (const cp of data.custom_plugins || []) {
+          const cid = String(cp.id || '').trim();
+          if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(cid) || !cp.name) continue;
+          dbHelper.run(
+            `INSERT INTO custom_plugins (id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_css, widget_js, app_html, app_css, app_js, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
+            [
+              cid,
+              String(cp.name).slice(0, 40),
+              String(cp.description || '').slice(0, 160),
+              String(cp.version || '1.0.0').slice(0, 20),
+              String(cp.category || 'utility').slice(0, 24),
+              String(cp.accent_color || '#6366f1').slice(0, 16),
+              String(cp.icon_bg || '').slice(0, 120),
+              String(cp.icon_text || '').slice(0, 4),
+              String(cp.author || '').slice(0, 40),
+              typeof cp.permissions === 'string' ? cp.permissions : JSON.stringify(Array.isArray(cp.permissions) ? cp.permissions : ['storage', 'toast']),
+              typeof cp.manifest_json === 'string' ? cp.manifest_json : JSON.stringify(cp.manifest_json || {}),
+              String(cp.widget_html || '').slice(0, 200_000),
+              String(cp.widget_css || '').slice(0, 64_000),
+              String(cp.widget_js || '').slice(0, 200_000),
+              String(cp.app_html || '').slice(0, 200_000),
+              String(cp.app_css || '').slice(0, 64_000),
+              String(cp.app_js || '').slice(0, 200_000),
+              cp.created_at || null,
+              cp.updated_at || null,
             ]
           );
         }

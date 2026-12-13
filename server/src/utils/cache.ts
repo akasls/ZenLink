@@ -13,7 +13,8 @@ export type CacheKey =
   | 'clipboard'
   | 'imgbed'
   | 'ai'
-  | 'users';
+  | 'users'
+  | 'plugins';
 
 const versions: Record<CacheKey, number> = {
   bookmarks: 1,
@@ -26,6 +27,7 @@ const versions: Record<CacheKey, number> = {
   imgbed: 1,
   ai: 1,
   users: 1,
+  plugins: 1,
 };
 
 let renderedIndexCache: { version: number; html: string } | null = null;

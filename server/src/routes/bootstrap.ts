@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { listCustomPluginMetas } from './plugins.js';
 
 const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'snippets', 'imgbed', 'openlist', 'reminders', 'clipboard'] as const;
 const DEFAULT_SIDEBAR_ORDER = JSON.stringify(ALLOWED_SIDEBAR_MODULES);
@@ -110,17 +111,17 @@ function loadPublicSettings(): Record<string, string> {
 
 export default async function bootstrapRoutes(fastify: FastifyInstance): Promise<void> {
   let cachedBootstrapVer = '';
-  const bootstrapHotCache = new Map<string, { user: Record<string, any> | null; settings: Record<string, string>; categories: any[]; bookmarks: any[] }>();
+  const bootstrapHotCache = new Map<string, { user: Record<string, any> | null; settings: Record<string, string>; categories: any[]; bookmarks: any[]; plugins: any[] }>();
 
   /**
-   * 首页首屏单次聚合初始化接口：一次 RTT 返回 user + settings + categories + bookmarks
+   * 首页首屏单次聚合初始化接口：一次 RTT 返回 user + settings + categories + bookmarks + plugins
    * 严格遵循公开/私有数据隔离、版本化内存热缓存（<0.5ms 命中）与 ETag 304 协商缓存
    */
   fastify.get('/api/bootstrap', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const authPayload = (request as any).user as { userId?: number; tokenVersion?: number } | undefined;
     const isLoggedIn = Boolean(authPayload && typeof authPayload.userId === 'number');
 
-    const dataVer = `u${getCacheVersion('users')}:s${getCacheVersion('settings')}:c${getCacheVersion('categories')}:b${getCacheVersion('bookmarks')}`;
+    const dataVer = `u${getCacheVersion('users')}:s${getCacheVersion('settings')}:c${getCacheVersion('categories')}:b${getCacheVersion('bookmarks')}:p${getCacheVersion('plugins')}`;
     const cacheKey = isLoggedIn ? `auth:${authPayload!.userId}:v${authPayload!.tokenVersion ?? 1}` : 'public';
     const etag = buildWeakEtag('bookmarks', `bootstrap:${cacheKey}:${dataVer}`);
     reply.header('ETag', etag);
@@ -174,7 +175,8 @@ export default async function bootstrapRoutes(fastify: FastifyInstance): Promise
           LIMIT 1000`;
     const bookmarks = dbHelper.all(bmSql);
 
-    const payload = { user, settings, categories, bookmarks };
+    const plugins = listCustomPluginMetas();
+    const payload = { user, settings, categories, bookmarks, plugins };
     if (bootstrapHotCache.size >= 8) {
       const oldest = bootstrapHotCache.keys().next().value;
       if (oldest) bootstrapHotCache.delete(oldest);
