@@ -105,6 +105,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
               </div>
             </div>
           </div>
+          <div class="mt-5 pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px] text-white/55">
+            <span>提示：Spotlight 支持直接输入算式（如 <code class="font-mono text-white/80">(128+32)*4.5</code>）实时求值</span>
+            <span>番茄专注 / 白噪音 / 护眼提醒在后台运行时将自动显示于顶部灵动岛</span>
+          </div>
         </div>
       </div>
     </Transition>

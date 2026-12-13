@@ -3,6 +3,10 @@ import { computed, onMounted, onUnmounted } from 'vue';
 import { X, Home, Layers } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
+import { usePomodoroStore } from '@/stores/pomodoro';
+import { useAmbienceStore } from '@/stores/ambience';
+import { useEyeCareStore } from '@/stores/eyecare';
+import { useStopwatchStore } from '@/stores/stopwatch';
 import IosAppIcon from './IosAppIcon.vue';
 
 const props = defineProps<{
@@ -19,7 +23,27 @@ const emit = defineEmits<{
 }>();
 
 const wallpaperStore = useWallpaperStore();
+const pomodoroStore = usePomodoroStore();
+const ambienceStore = useAmbienceStore();
+const eyeCareStore = useEyeCareStore();
+const stopwatchStore = useStopwatchStore();
 const isDark = computed(() => !wallpaperStore.isLightWallpaper);
+
+function getLiveBadge(viewId: string): { label: string; cls: string } | null {
+  if (viewId === 'pomodoro' && pomodoroStore.running) {
+    return { label: `专注 ${pomodoroStore.formattedTime}`, cls: 'bg-rose-500/18 text-rose-500' };
+  }
+  if (viewId === 'ambience' && ambienceStore.playing) {
+    return { label: '白噪音播放中', cls: 'bg-sky-500/18 text-sky-500' };
+  }
+  if (viewId === 'eye-care' && eyeCareStore.reminderActive) {
+    return { label: `护眼 ${eyeCareStore.formattedRemaining}`, cls: 'bg-emerald-500/18 text-emerald-500' };
+  }
+  if (viewId === 'stopwatch-timer' && (stopwatchStore.swRunning || stopwatchStore.timers.some((t) => t.running))) {
+    return { label: '后台计时中', cls: 'bg-amber-500/18 text-amber-500' };
+  }
+  return null;
+}
 
 const cards = computed(() =>
   props.openViews.map((viewId) => {
@@ -38,6 +62,7 @@ const cards = computed(() =>
       name: p?.name || fallbackNames[viewId] || viewId,
       desc: p?.description || '运行中的应用窗口',
       accent: p?.accentColor || '#007aff',
+      liveBadge: getLiveBadge(viewId),
     };
   })
 );
@@ -132,7 +157,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                   </span>
                   <span class="text-sm font-semibold truncate">{{ card.name }}</span>
                   <span
-                    v-if="activeView === card.viewId"
+                    v-if="card.liveBadge"
+                    class="text-[10px] px-1.5 py-0.5 rounded-full font-mono font-semibold shrink-0 tabular-nums"
+                    :class="card.liveBadge.cls"
+                  >
+                    {{ card.liveBadge.label }}
+                  </span>
+                  <span
+                    v-else-if="activeView === card.viewId"
                     class="text-[10px] px-1.5 py-0.5 rounded-full bg-[#007aff]/15 text-[#007aff] font-medium shrink-0"
                   >
                     当前
