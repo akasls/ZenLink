@@ -28,9 +28,7 @@ import {
   type CountdownEvent,
 } from '@/stores/countdown';
 import { Switch } from '@/components/ui/switch';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { PluginSubViewHeader, toast, confirmBox } from '@/plugins/sdk';
+import { toast, confirmBox } from '@/plugins/sdk';
 import { useClockTick } from '@/composables/useClockTick';
 
 const STATUS_TABS = [
@@ -343,110 +341,152 @@ defineExpose({
       </nav>
     </aside>
 
-    <!-- Inline Create / Edit View (replaces nested modal dialog) -->
-    <section v-if="editorOpen" class="flex-1 min-w-0 flex flex-col overflow-y-auto p-4 sm:p-6">
-      <div class="max-w-xl space-y-4">
-        <PluginSubViewHeader :title="editingId ? '编辑倒数日' : '新建倒数日'">
-          <template #actions>
-            <Button
-              v-if="editingId"
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2.5 text-xs text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-              @click="
-                const target = store.events.find((e) => e.id === editingId);
-                if (target) {
-                  editorOpen = false;
-                  handleDelete(target);
-                }
-              "
-            >
-              删除
-            </Button>
-            <Button variant="outline" size="sm" class="h-7 px-3 text-xs cursor-pointer" @click="editorOpen = false">取消</Button>
-            <Button size="sm" class="h-7 px-3.5 text-xs cursor-pointer" @click="saveForm">保存</Button>
-          </template>
-        </PluginSubViewHeader>
-
-        <div class="space-y-4">
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground">事件名称</label>
-            <Input v-model="formTitle" placeholder="例如：新年、纪念日、项目上线..." @keyup.enter="saveForm" />
+    <!-- 备忘录同款沉浸式画布编辑器（所见即所得封面预览 + 无边框大标题 + 轻量药丸属性 + 底部极简操作栏） -->
+    <section v-if="editorOpen" class="flex-1 min-w-0 min-h-0 flex flex-col px-5 sm:px-8 pt-5 pb-4 overflow-hidden">
+      <div class="flex-1 min-h-0 overflow-y-auto space-y-5 pr-1">
+        <!-- 实时氛围封面预览卡 -->
+        <div
+          class="rounded-2xl p-5 text-white shadow-sm transition-all"
+          :style="{ background: COUNTDOWN_COVERS[formCover || 'moonlight'].background }"
+        >
+          <div class="text-xs text-white/80 font-medium truncate">
+            {{ formTitle.trim() || '未命名倒数日' }}
           </div>
-
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground">目标日期</label>
-              <Input v-model="formDate" type="date" />
-            </div>
-            <div class="space-y-1.5">
-              <label class="text-xs font-medium text-foreground">重复周期</label>
-              <select
-                v-model="formRepeat"
-                class="w-full h-9 px-2.5 rounded-lg border border-border bg-background text-xs text-foreground outline-none"
-              >
-                <option value="none">不重复</option>
-                <option value="yearly">每年重复</option>
-                <option value="monthly">每月重复</option>
-              </select>
-            </div>
+          <div class="mt-1.5 text-lg font-bold tabular-nums tracking-tight">
+            {{ formDate || '选择目标日期' }}
           </div>
+        </div>
 
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[11px] text-muted-foreground">快捷日期：</span>
+        <!-- 无边框大号事件标题 -->
+        <input
+          v-model="formTitle"
+          type="text"
+          autofocus
+          placeholder="输入倒数日名称，如新年、纪念日、项目上线..."
+          class="w-full bg-transparent text-xl sm:text-2xl font-bold text-foreground placeholder:text-muted-foreground/45 outline-none"
+          @keyup.enter="saveForm"
+        />
+
+        <!-- 目标日期 + 快捷日期 + 重复周期药丸行 -->
+        <div class="flex flex-wrap items-center gap-2 pb-4 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <input
+            v-model="formDate"
+            type="date"
+            aria-label="目标日期"
+            class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-xs font-mono text-foreground outline-none cursor-pointer transition-colors"
+          />
+          <select
+            v-model="formRepeat"
+            aria-label="重复周期"
+            class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-xs text-foreground outline-none cursor-pointer transition-colors"
+          >
+            <option value="none">不重复</option>
+            <option value="yearly">每年重复</option>
+            <option value="monthly">每月重复</option>
+          </select>
+          <div class="flex items-center gap-1 flex-wrap">
             <button
               v-for="p in DATE_PRESETS"
               :key="p.label"
               type="button"
-              class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-[11px] text-foreground/85 transition-all cursor-pointer"
+              class="h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.11] active:scale-95 text-[11px] text-muted-foreground hover:text-foreground transition-all cursor-pointer"
               @click="applyDatePreset(p.days)"
             >
               {{ p.label }}
             </button>
           </div>
+        </div>
 
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground">分类</label>
-            <div class="grid grid-cols-3 gap-1.5">
-              <button
-                v-for="cat in COUNTDOWN_CATEGORIES"
-                :key="cat.id"
-                type="button"
-                class="h-8 px-2 rounded-xl text-xs border transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
-                :class="
-                  formCategory === cat.id
-                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
-                    : 'border-border hover:bg-accent text-foreground'
-                "
-                @click="formCategory = cat.id"
-              >
-                <span>{{ cat.label }}</span>
-              </button>
-            </div>
+        <!-- 分类药丸 -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-medium text-muted-foreground">分类</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="cat in COUNTDOWN_CATEGORIES"
+              :key="cat.id"
+              type="button"
+              class="h-8 px-3.5 rounded-full text-xs transition-all cursor-pointer inline-flex items-center gap-1.5"
+              :class="
+                formCategory === cat.id
+                  ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                  : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'
+              "
+              @click="formCategory = cat.id"
+            >
+              <component
+                :is="CATEGORY_ICON_MAP[cat.id]"
+                class="size-3.5"
+                :style="formCategory === cat.id ? undefined : { color: cat.color }"
+              />
+              <span>{{ cat.label }}</span>
+            </button>
           </div>
+        </div>
 
-          <div class="space-y-1.5">
-            <label class="text-xs font-medium text-foreground">卡片氛围封面</label>
-            <div class="grid grid-cols-5 gap-2">
-              <button
-                v-for="(cov, cid) in COUNTDOWN_COVERS"
-                :key="cid"
-                type="button"
-                class="h-10 rounded-xl cursor-pointer transition-all flex items-end justify-center pb-1"
-                :class="formCover === cid ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105' : 'opacity-80 hover:opacity-100'"
-                :style="{ background: cov.background }"
-                :title="cov.label"
-                @click="formCover = cid as CountdownCoverId"
-              >
-                <span class="text-[9px] text-white/90 font-medium drop-shadow">{{ cov.label }}</span>
-              </button>
-            </div>
+        <!-- 氛围封面色板 -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-medium text-muted-foreground">氛围封面</div>
+          <div class="flex flex-wrap gap-2">
+            <button
+              v-for="(cov, cid) in COUNTDOWN_COVERS"
+              :key="cid"
+              type="button"
+              class="h-9 px-3.5 rounded-full cursor-pointer transition-all inline-flex items-center justify-center text-[11px] text-white/95 font-medium"
+              :class="formCover === cid ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-sm' : 'opacity-80 hover:opacity-100'"
+              :style="{ background: cov.background }"
+              @click="formCover = cid as CountdownCoverId"
+            >
+              {{ cov.label }}
+            </button>
           </div>
+        </div>
+      </div>
 
-          <div class="flex items-center justify-between rounded-xl border border-border/60 bg-card/70 px-3.5 py-2.5">
-            <span class="text-xs text-foreground/85">置顶显示在桌面首位</span>
-            <Switch :checked="formPinned" @update:checked="(v: boolean) => (formPinned = v)" />
-          </div>
+      <!-- 底部统一极简状态与操作栏 -->
+      <div
+        class="pt-3 mt-2 border-t text-[11px] text-muted-foreground flex items-center justify-between gap-2 shrink-0"
+        :style="{ borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-center gap-1.5">
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-full text-[11px] transition-colors cursor-pointer"
+            :class="formPinned ? 'bg-primary/15 text-primary font-medium' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+            @click="formPinned = !formPinned"
+          >
+            {{ formPinned ? '已置顶' : '置顶到桌面首位' }}
+          </button>
+          <button
+            v-if="editingId"
+            type="button"
+            class="h-7 px-2.5 rounded-full text-[11px] text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
+            @click="
+              const target = store.events.find((e) => e.id === editingId);
+              if (target) {
+                editorOpen = false;
+                handleDelete(target);
+              }
+            "
+          >
+            删除
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="h-7 px-3 rounded-full text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
+            @click="editorOpen = false"
+          >
+            取消
+          </button>
+          <button
+            type="button"
+            class="h-7 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 active:scale-95 shadow-xs transition-all cursor-pointer"
+            @click="saveForm"
+          >
+            保存
+          </button>
         </div>
       </div>
     </section>

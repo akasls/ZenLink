@@ -7,16 +7,8 @@ import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Dialog,
   DialogContent,
@@ -97,6 +89,7 @@ const varValues = reactive<Record<string, string>>({});
 
 // 新建 / 编辑弹窗
 const showEditor = ref(false);
+const showAiAssistBar = ref(false);
 const editingId = ref<string | null>(null);
 const saving = ref(false);
 const showMoreOptions = ref(true);
@@ -320,7 +313,8 @@ function openCreate() {
   editorForm.nexterm_type = 'auto';
   editorForm.os_filter = '';
   aiPrompt.value = '';
-  showMoreOptions.value = true;
+  showMoreOptions.value = false;
+  showAiAssistBar.value = false;
   showTrashDialog.value = false;
   showEditor.value = true;
 }
@@ -337,7 +331,8 @@ function openEdit(snip: SnippetItem) {
   editorForm.nexterm_type = snip.nexterm_type || 'auto';
   editorForm.os_filter = snip.os_filter || '';
   aiPrompt.value = '';
-  showMoreOptions.value = true;
+  showMoreOptions.value = false;
+  showAiAssistBar.value = false;
   showTrashDialog.value = false;
   showEditor.value = true;
 }
@@ -649,9 +644,15 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground pt-3 sm:pt-4">
-    <!-- 主内容区：回收站内嵌视图 OR 片段卡片网格（移动端搜索与分类统一收敛到左侧抽屉） -->
-    <main class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0">
+  <div
+    class="flex-1 flex flex-col w-full min-w-0 max-w-full overflow-x-hidden bg-transparent text-foreground"
+    :class="showEditor ? 'min-h-0 h-full' : 'min-h-full pt-3 sm:pt-4'"
+  >
+    <!-- 主内容区：编辑态为备忘录同款全高沉浸式画布 -->
+    <main
+      class="flex-1 w-full min-w-0 flex flex-col"
+      :class="showEditor ? 'min-h-0 h-full px-5 sm:px-8 pt-5 pb-4' : 'px-3.5 sm:px-6 pt-2 pb-10'"
+    >
       <div v-if="showTrashDialog" class="space-y-3">
         <PluginSubViewHeader
           :title="`片段回收站（保留 ${trashRetentionDays} 天）`"
@@ -712,203 +713,207 @@ onMounted(() => {
         </div>
       </div>
 
-      <!-- 内嵌新建 / 编辑片段视图（替代二次弹窗，类似备忘录右侧干净编辑区） -->
+      <!-- 备忘录同款沉浸式代码画布（无弹窗感表单边框，大号透明标题 + 极简药丸属性栏 + 全高代码区 + 底部状态栏） -->
       <div
         v-else-if="showEditor"
-        class="space-y-4 max-w-4xl"
+        class="flex-1 min-h-0 flex flex-col"
         @keydown.ctrl.enter.prevent="handleSaveSnippet"
         @keydown.meta.enter.prevent="handleSaveSnippet"
       >
-        <PluginSubViewHeader :title="editingId ? '编辑片段 / 脚本' : '新建片段 / 脚本'">
-          <template #actions>
-            <Button variant="outline" size="sm" class="h-7 px-3 text-xs cursor-pointer" @click="showEditor = false">取消</Button>
-            <Button size="sm" class="h-7 px-3.5 text-xs cursor-pointer" :disabled="saving" @click="handleSaveSnippet">
-              <Loader2 v-if="saving" class="size-3.5 animate-spin mr-1" />
-              <span>保存</span>
-            </Button>
-          </template>
-        </PluginSubViewHeader>
+        <!-- 无边框大号标题 -->
+        <input
+          v-model="editorForm.title"
+          type="text"
+          autofocus
+          placeholder="输入片段或脚本标题..."
+          class="w-full bg-transparent text-xl sm:text-2xl font-bold text-foreground placeholder:text-muted-foreground/45 outline-none mb-2.5 shrink-0"
+        />
 
-        <div class="space-y-3.5 text-xs">
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div class="sm:col-span-6 space-y-1">
-              <label class="font-medium text-foreground">标题 <span class="text-destructive">*</span></label>
-              <Input v-model="editorForm.title" placeholder="例如：每日备份 MySQL 并保留 7 天" class="h-8 text-xs" />
-            </div>
-            <div class="sm:col-span-3 space-y-1">
-              <label class="font-medium text-foreground">分类</label>
-              <Select :model-value="editorForm.category" @update:model-value="editorForm.category = $event as any">
-                <SelectTrigger class="h-8 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="c in CATEGORY_OPTIONS" :key="c.value" :value="c.value">{{ c.label }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div class="sm:col-span-3 space-y-1">
-              <label class="font-medium text-foreground">语言</label>
-              <Select :model-value="editorForm.language" @update:model-value="editorForm.language = String($event)">
-                <SelectTrigger class="h-8 text-xs"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l" :value="l">{{ l }}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+        <!-- 极简药丸元信息条 -->
+        <div class="flex flex-wrap items-center gap-1.5 pb-3 mb-3 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <select
+            v-model="editorForm.category"
+            aria-label="分类"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-[11px] font-medium text-foreground outline-none cursor-pointer transition-colors"
+          >
+            <option v-for="c in CATEGORY_OPTIONS" :key="c.value" :value="c.value">{{ c.label }}</option>
+          </select>
+
+          <select
+            v-model="editorForm.language"
+            aria-label="语言"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-[11px] font-mono text-foreground outline-none cursor-pointer transition-colors"
+          >
+            <option v-for="l in LANGUAGE_OPTIONS" :key="l" :value="l">{{ l }}</option>
+          </select>
+
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            :class="editorForm.is_pinned ? 'bg-primary text-primary-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+            @click="editorForm.is_pinned = !editorForm.is_pinned"
+          >
+            <span>{{ editorForm.is_pinned ? '已置顶' : '置顶' }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            :class="showAiAssistBar ? 'bg-primary/15 text-primary font-medium' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+            @click="showAiAssistBar = !showAiAssistBar"
+          >
+            <Sparkles class="size-3" />
+            <span>AI 助手</span>
+          </button>
+
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+            :class="showMoreOptions ? 'bg-foreground/[0.12] text-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+            @click="showMoreOptions = !showMoreOptions"
+          >
+            <span>更多属性</span>
+            <ChevronDown class="size-3 transition-transform" :class="{ 'rotate-180': showMoreOptions }" />
+          </button>
+
+          <div class="ml-auto hidden sm:flex items-center gap-1">
+            <button
+              type="button"
+              class="h-6 px-2 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-[10px] font-mono text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              title="插入动态变量占位符"
+              @click="insertDirectiveTemplate('{{host:127.0.0.1}}')"
+            >
+              + 变量
+            </button>
+            <button
+              type="button"
+              class="h-6 px-2 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-[10px] font-mono text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              title="Nexterm 步骤"
+              @click="insertDirectiveTemplate('@NEXTERM:STEP &quot;执行步骤&quot;')"
+            >
+              + 步骤
+            </button>
           </div>
+        </div>
 
-          <div class="rounded-xl border border-primary/25 bg-primary/5 p-3 space-y-2">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="font-medium text-foreground inline-flex items-center gap-1.5">
-                <Sparkles class="size-3.5 text-primary" />
-                <span>AI 脚本助手</span>
-              </span>
-              <span class="text-[0.6875rem] text-muted-foreground">用大白话描述需求，点「AI 生成」自动填好全部字段</span>
-            </div>
-            <div class="flex flex-col sm:flex-row gap-1.5">
-              <Input
-                v-model="aiPrompt"
-                placeholder="例如：帮我写一个检测端口占用并支持传入端口号的脚本..."
-                class="h-8 text-xs bg-background flex-1"
-                :disabled="Boolean(aiLoadingMode)"
-                @keydown.enter.prevent="runAiAssist(editorForm.content.trim() ? 'optimize' : 'generate')"
-              />
-              <div class="flex items-center gap-1.5 shrink-0">
-                <Button
-                  type="button"
-                  size="sm"
-                  class="h-8 px-2.5 text-xs gap-1 cursor-pointer"
-                  :disabled="Boolean(aiLoadingMode)"
-                  @click="runAiAssist('generate')"
-                >
-                  <Loader2 v-if="aiLoadingMode === 'generate'" class="size-3 animate-spin" />
-                  <Sparkles v-else class="size-3" />
-                  <span>AI 生成</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  class="h-8 px-2.5 text-xs gap-1 bg-background cursor-pointer"
-                  title="给已有脚本补全错误处理、注释和变量参数"
-                  :disabled="Boolean(aiLoadingMode) || (!editorForm.content.trim() && !aiPrompt.trim())"
-                  @click="runAiAssist('optimize')"
-                >
-                  <Loader2 v-if="aiLoadingMode === 'optimize'" class="size-3 animate-spin" />
-                  <Wand2 v-else class="size-3" />
-                  <span>AI 优化</span>
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  class="h-8 px-2.5 text-xs gap-1 bg-background cursor-pointer"
-                  title="自动添加 @NEXTERM:STEP / @NEXTERM:INPUT 交互指令"
-                  :disabled="Boolean(aiLoadingMode) || (!editorForm.content.trim() && !aiPrompt.trim())"
-                  @click="runAiAssist('nexterm')"
-                >
-                  <Loader2 v-if="aiLoadingMode === 'nexterm'" class="size-3 animate-spin" />
-                  <span>转 Nexterm</span>
-                </Button>
-              </div>
-            </div>
-            <div class="flex items-center gap-1.5 flex-wrap text-[0.6875rem]">
-              <span class="text-muted-foreground">试试示例：</span>
+        <!-- 按需展开的 AI 脚本助手 -->
+        <div v-if="showAiAssistBar" class="mb-3 rounded-2xl bg-primary/[0.06] p-3 space-y-2 shrink-0">
+          <div class="flex flex-col sm:flex-row gap-1.5">
+            <input
+              v-model="aiPrompt"
+              type="text"
+              placeholder="用自然语言描述脚本需求，回车让 AI 生成或优化..."
+              class="flex-1 h-8 px-3 rounded-full bg-background/80 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+              :disabled="Boolean(aiLoadingMode)"
+              @keydown.enter.prevent="runAiAssist(editorForm.content.trim() ? 'optimize' : 'generate')"
+            />
+            <div class="flex items-center gap-1 shrink-0">
               <button
-                v-for="ex in AI_QUICK_EXAMPLES"
-                :key="ex.label"
                 type="button"
-                class="px-2 py-0.5 rounded-full border border-border/80 bg-background hover:bg-muted text-[0.6875rem] text-foreground cursor-pointer transition-colors"
+                class="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-medium inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 :disabled="Boolean(aiLoadingMode)"
-                @click="aiPrompt = ex.prompt"
+                @click="runAiAssist('generate')"
               >
-                {{ ex.label }}
+                <Loader2 v-if="aiLoadingMode === 'generate'" class="size-3 animate-spin" />
+                <Sparkles v-else class="size-3" />
+                <span>生成</span>
+              </button>
+              <button
+                type="button"
+                class="h-8 px-2.5 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-xs text-foreground inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+                :disabled="Boolean(aiLoadingMode) || (!editorForm.content.trim() && !aiPrompt.trim())"
+                @click="runAiAssist('optimize')"
+              >
+                <Loader2 v-if="aiLoadingMode === 'optimize'" class="size-3 animate-spin" />
+                <Wand2 v-else class="size-3" />
+                <span>优化</span>
+              </button>
+              <button
+                type="button"
+                class="h-8 px-2.5 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.14] text-xs text-foreground cursor-pointer disabled:opacity-40"
+                :disabled="Boolean(aiLoadingMode) || (!editorForm.content.trim() && !aiPrompt.trim())"
+                @click="runAiAssist('nexterm')"
+              >
+                转 Nexterm
               </button>
             </div>
           </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between flex-wrap gap-1.5">
-              <div class="flex items-center gap-2">
-                <label class="font-medium text-foreground">脚本 / 命令内容 <span class="text-destructive">*</span></label>
-                <span class="text-[0.6875rem] text-muted-foreground hidden sm:inline">用 <code class="px-1 rounded bg-muted">&#123;&#123;变量名:默认值&#125;&#125;</code> 可生成复制前填空框</span>
-              </div>
-              <div class="flex items-center gap-1 flex-wrap">
-                <button
-                  type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
-                  title="插入动态变量占位符，使用时会自动出现填空表单"
-                  @click="insertDirectiveTemplate('{{host:127.0.0.1}}')"
-                >
-                  + 插入变量
-                </button>
-                <button
-                  type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
-                  title="Nexterm 脚本步骤提示"
-                  @click="insertDirectiveTemplate('@NEXTERM:STEP &quot;执行步骤&quot;')"
-                >
-                  + Nexterm 步骤
-                </button>
-                <button
-                  type="button"
-                  class="px-1.5 py-0.5 rounded border border-border bg-muted/40 hover:bg-muted text-[0.625rem] font-mono cursor-pointer"
-                  title="Nexterm 运行前交互输入框"
-                  @click="insertDirectiveTemplate('@NEXTERM:INPUT TARGET &quot;输入参数&quot; &quot;默认值&quot;')"
-                >
-                  + Nexterm 输入框
-                </button>
-              </div>
-            </div>
-            <Textarea
-              v-model="editorForm.content"
-              rows="11"
-              placeholder="直接粘贴你的命令、Shell 脚本、SQL 或 AI 提示词；例如：ssh root@{{服务器IP:192.168.1.1}} -p {{端口:22}}"
-              class="font-mono text-xs leading-relaxed"
-            />
+          <div class="flex items-center gap-1.5 flex-wrap text-[11px]">
+            <button
+              v-for="ex in AI_QUICK_EXAMPLES"
+              :key="ex.label"
+              type="button"
+              class="px-2.5 py-0.5 rounded-full bg-background/70 hover:bg-background text-[11px] text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+              :disabled="Boolean(aiLoadingMode)"
+              @click="aiPrompt = ex.prompt"
+            >
+              {{ ex.label }}
+            </button>
           </div>
+        </div>
 
-          <div class="rounded-xl border border-border/70 bg-muted/20">
+        <!-- 按需展开的更多属性（用途、标签、Nexterm 同步、适用系统） -->
+        <div v-if="showMoreOptions" class="mb-3 rounded-2xl bg-foreground/[0.04] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs shrink-0">
+          <input
+            v-model="editorForm.description"
+            type="text"
+            placeholder="简短描述（选填）"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+          />
+          <input
+            v-model="editorForm.tagsText"
+            type="text"
+            placeholder="标签（逗号分隔，如 docker, linux）"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+          />
+          <select
+            v-model="editorForm.nexterm_type"
+            aria-label="Nexterm 同步方式"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground outline-none cursor-pointer"
+          >
+            <option value="auto">Nexterm：自动识别</option>
+            <option value="snippet">Nexterm：快捷命令 (.snippet)</option>
+            <option value="script">Nexterm：运维脚本 (.sh/.ps1)</option>
+            <option value="none">仅本地保存，不同步</option>
+          </select>
+          <input
+            v-model="editorForm.os_filter"
+            type="text"
+            placeholder="适用系统（可选，如 Ubuntu, Debian）"
+            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
+          />
+        </div>
+
+        <!-- 无边框全高沉浸式等宽代码画布 -->
+        <textarea
+          v-model="editorForm.content"
+          placeholder="直接粘贴或编写命令、Shell 脚本、SQL 或 AI 提示词；支持 {{变量名:默认值}} 占位符..."
+          class="flex-1 w-full min-h-[240px] resize-none bg-transparent font-mono text-[13px] leading-6 text-foreground/95 placeholder:text-muted-foreground/45 outline-none"
+        />
+
+        <!-- 底部统一极简状态与操作栏 -->
+        <div
+          class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 shrink-0"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+        >
+          <span>{{ editorForm.content ? `${editorForm.content.split(/\r?\n/).length} 行 · ${editorForm.content.length} 字` : 'Ctrl+Enter 快捷保存' }}</span>
+          <div class="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              class="w-full px-3 py-2 flex items-center justify-between text-xs font-medium text-foreground hover:bg-muted/30 cursor-pointer"
-              @click="showMoreOptions = !showMoreOptions"
+              class="h-7 px-3 rounded-full text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
+              @click="showEditor = false"
             >
-              <span>更多选项（用途说明、标签、Nexterm 同步、置顶）</span>
-              <ChevronDown class="size-3.5 text-muted-foreground transition-transform" :class="{ 'rotate-180': showMoreOptions }" />
+              取消
             </button>
-            <div v-if="showMoreOptions" class="px-3 pb-3 pt-2 space-y-2.5 border-t border-border/60">
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div class="space-y-1">
-                  <label class="text-foreground font-medium">简短描述 <span class="text-muted-foreground font-normal">(选填)</span></label>
-                  <Input v-model="editorForm.description" placeholder="一句话记录用途，方便以后查找" class="h-8 text-xs bg-background" />
-                </div>
-                <div class="space-y-1">
-                  <label class="text-foreground font-medium">标签 <span class="text-muted-foreground font-normal">(逗号或空格分隔)</span></label>
-                  <Input v-model="editorForm.tagsText" placeholder="例如：docker, linux, 备份" class="h-8 text-xs bg-background" />
-                </div>
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div class="space-y-1">
-                  <label class="text-foreground font-medium">Nexterm 同步方式</label>
-                  <Select :model-value="editorForm.nexterm_type" @update:model-value="editorForm.nexterm_type = $event as any">
-                    <SelectTrigger class="h-8 text-xs bg-background"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="auto">自动识别（推荐：单行→片段，多行→脚本）</SelectItem>
-                      <SelectItem value="snippet">作为 Nexterm 快捷命令 (.snippet)</SelectItem>
-                      <SelectItem value="script">作为 Nexterm 运维脚本 (.sh/.ps1)</SelectItem>
-                      <SelectItem value="none">仅本地保存，不同步至 Nexterm</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div class="space-y-1">
-                  <label class="text-foreground font-medium">适用系统 <span class="text-muted-foreground font-normal">(可选，用于 @os)</span></label>
-                  <Input v-model="editorForm.os_filter" placeholder="例如：Ubuntu, Debian, CentOS" class="h-8 text-xs bg-background" />
-                </div>
-              </div>
-              <div class="flex items-center justify-between pt-0.5">
-                <span class="text-muted-foreground">置顶显示在片段列表最上方</span>
-                <Switch :checked="editorForm.is_pinned" @update:checked="editorForm.is_pinned = $event" />
-              </div>
-            </div>
+            <button
+              type="button"
+              class="h-7 px-3.5 rounded-full bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 active:scale-95 disabled:opacity-50 inline-flex items-center gap-1 shadow-xs transition-all cursor-pointer"
+              :disabled="saving"
+              @click="handleSaveSnippet"
+            >
+              <Loader2 v-if="saving" class="size-3 animate-spin" />
+              <span>保存</span>
+            </button>
           </div>
         </div>
       </div>
