@@ -872,6 +872,37 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="31" y="41.5" width="15" height="5" rx="2.5" fill="white" fill-opacity="0.78" />
     </svg>
 
+    <!-- 53. 语音备忘录: Authentic iOS Voice Memos Crimson Waveform on Charcoal -->
+    <svg v-else-if="normalizedId === 'voice-memo'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-vm`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#27272a" />
+          <stop offset="100%" stop-color="#09090b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-vm)`" />
+      <rect x="12" y="28" width="3.5" height="8" rx="1.75" fill="#fb7185" />
+      <rect x="19" y="21" width="3.5" height="22" rx="1.75" fill="#f43f5e" />
+      <rect x="26" y="13" width="3.5" height="38" rx="1.75" fill="#ef4444" />
+      <rect x="33" y="23" width="3.5" height="18" rx="1.75" fill="white" />
+      <rect x="40" y="16" width="3.5" height="32" rx="1.75" fill="#ef4444" />
+      <rect x="47" y="25" width="3.5" height="14" rx="1.75" fill="#fb7185" />
+    </svg>
+
+    <!-- 54. 专注速读: Apple Books Warm Amber Open Book -->
+    <svg v-else-if="normalizedId === 'speed-reader'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-sr`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="100%" stop-color="#ea580c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-sr)`" />
+      <path d="M13 20C13 18.5 14.5 17.5 16.5 17.5C22 17.5 27.5 19 31 22V46C27.5 43.5 22 42 16.5 42C14.5 42 13 41 13 39.5V20Z" fill="white" />
+      <path d="M51 20C51 18.5 49.5 17.5 47.5 17.5C42 17.5 36.5 19 33 22V46C36.5 43.5 42 42 47.5 42C49.5 42 51 41 51 39.5V20Z" fill="white" fill-opacity="0.92" />
+      <rect x="31" y="14" width="2" height="36" rx="1" fill="#ef4444" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
