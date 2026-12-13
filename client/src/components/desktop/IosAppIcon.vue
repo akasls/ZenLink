@@ -561,6 +561,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <circle cx="32" cy="39" r="7" fill="#f43f5e" />
     </svg>
 
+    <!-- 31. Markdown 工坊: Crisp Slate M↓ Document -->
+    <svg v-else-if="normalizedId === 'markdown-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-mdstudio`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#475569" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-mdstudio)`" />
+      <rect x="11" y="17" width="42" height="30" rx="6" stroke="white" stroke-width="2.6" fill="white" fill-opacity="0.08" />
+      <path d="M18 39V25L24.5 32.5L31 25V39" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M41.5 25V38M41.5 38L37 33.5M41.5 38L46 33.5" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
