@@ -6,6 +6,7 @@ import { getLunarInfo } from '@/utils/lunar';
 import { useWeatherStore } from '@/stores/weather';
 import { useHabitsStore } from '@/stores/habits';
 import { useAmbienceStore } from '@/stores/ambience';
+import { usePomodoroStore } from '@/stores/pomodoro';
 
 type StandByStyle = 'classic' | 'night' | 'aurora';
 
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 const weatherStore = useWeatherStore();
 const habitsStore = useHabitsStore();
 const ambienceStore = useAmbienceStore();
+const pomodoroStore = usePomodoroStore();
 
 // Only tick per-second when StandBy overlay is actually open
 const { now } = useClockTick(computed(() => props.open));
@@ -188,10 +190,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
           <!-- iOS Lock Screen Live Glance Widgets -->
           <div
-            v-if="weatherGlance || habitGlance || hasAmbienceTracks"
+            v-if="weatherGlance || habitGlance || hasAmbienceTracks || pomodoroStore.running"
             class="mt-6 flex flex-wrap items-center justify-center gap-2.5"
             @click.stop
           >
+            <button
+              v-if="pomodoroStore.running"
+              type="button"
+              class="px-3.5 py-1.5 rounded-full border backdrop-blur-md inline-flex items-center gap-1.5 text-xs font-medium tabular-nums transition-colors cursor-pointer"
+              :class="
+                standbyStyle === 'night'
+                  ? 'bg-[#FF453A]/18 border-[#FF453A]/40 text-[#FF453A] hover:bg-[#FF453A]/28'
+                  : 'bg-rose-500/25 border-rose-400/40 text-white hover:bg-rose-500/35'
+              "
+              @click="pomodoroStore.toggleRun()"
+            >
+              <Flame class="size-3.5 shrink-0" />
+              <span>专注 {{ pomodoroStore.formattedTime }}</span>
+              <Pause class="size-3 shrink-0" />
+            </button>
             <div
               v-if="weatherGlance"
               class="px-3.5 py-1.5 rounded-full border backdrop-blur-md inline-flex items-center gap-1.5 text-xs font-medium tabular-nums"
