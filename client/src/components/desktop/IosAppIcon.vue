@@ -698,6 +698,19 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <circle cx="32" cy="34" r="2.6" fill="white" />
     </svg>
 
+    <!-- 40. 饮水与健康: Crystal Water Drop -->
+    <svg v-else-if="normalizedId === 'water-health'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-water`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#0369a1" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-water)`" />
+      <path d="M32 13C32 13 17 29.5 17 39C17 47.3 23.7 53 32 53C40.3 53 47 47.3 47 39C47 29.5 32 13 32 13Z" fill="white" fill-opacity="0.92" />
+      <path d="M25 40C25 44 28 47 32 47" stroke="#0284c7" stroke-width="2.8" stroke-linecap="round" opacity="0.6" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
