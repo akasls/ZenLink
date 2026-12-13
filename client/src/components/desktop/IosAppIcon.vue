@@ -711,6 +711,19 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M25 40C25 44 28 47 32 47" stroke="#0284c7" stroke-width="2.8" stroke-linecap="round" opacity="0.6" />
     </svg>
 
+    <!-- 41. 数据表格工坊: Emerald Structured Table Matrix -->
+    <svg v-else-if="normalizedId === 'data-viewer'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-dataview`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="100%" stop-color="#059669" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-dataview)`" />
+      <rect x="12" y="14" width="40" height="36" rx="6" stroke="white" stroke-width="2.6" fill="white" fill-opacity="0.14" />
+      <path d="M12 24H52M12 34H52M26 24V50M39 24V50" stroke="white" stroke-width="2.2" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

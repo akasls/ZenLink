@@ -275,14 +275,18 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div class="rounded-3xl p-4 sm:p-5 bg-muted/30 border border-border/50 space-y-2 select-none overflow-x-auto">
-          <div v-for="(row, rIdx) in KEY_ROWS" :key="rIdx" class="flex items-center justify-center gap-1.5 min-w-[620px]">
+        <div class="rounded-3xl p-3.5 sm:p-5 bg-muted/30 border border-border/50 space-y-1.5 select-none">
+          <div v-for="(row, rIdx) in KEY_ROWS" :key="rIdx" class="flex items-center gap-1 sm:gap-1.5 w-full">
             <div
               v-for="code in row"
               :key="code"
-              class="h-11 rounded-xl border flex items-center justify-center text-[11px] font-mono font-semibold transition-all"
+              class="h-10 sm:h-11 rounded-lg sm:rounded-xl border flex items-center justify-center text-[10px] sm:text-[11px] font-mono font-semibold transition-all min-w-0 px-1"
               :class="[
-                code === 'Space' ? 'flex-1 max-w-[260px]' : code.includes('Shift') || code === 'Backspace' || code === 'Enter' ? 'w-16' : 'w-11',
+                code === 'Space'
+                  ? 'flex-[5]'
+                  : code.includes('Shift') || code === 'Backspace' || code === 'Enter' || code === 'CapsLock' || code === 'Tab'
+                    ? 'flex-[1.6]'
+                    : 'flex-1',
                 activeKeys.has(code)
                   ? 'bg-primary text-primary-foreground border-primary scale-95 shadow-md'
                   : testedKeys.has(code)
@@ -290,7 +294,7 @@ onUnmounted(() => {
                     : 'bg-background/80 text-foreground/80 border-border/60',
               ]"
             >
-              {{ keyLabel(code) }}
+              <span class="truncate">{{ keyLabel(code) }}</span>
             </div>
           </div>
         </div>
