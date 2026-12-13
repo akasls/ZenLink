@@ -49,7 +49,7 @@ const pluginStore = usePluginStore();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const query = ref('');
-const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
+const activeCategory = ref<'all' | 'desktop' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
 const showPlayground = ref(false);
 const playgroundPackage = ref<Record<string, any> | null>(null);
 const pendingInstallPkg = ref<Record<string, any> | null>(null);
@@ -69,6 +69,7 @@ const PERMISSION_LABELS: Record<string, string> = {
 
 const NAV_ITEMS = [
   { id: 'all', label: '全部插件', icon: LayoutGrid },
+  { id: 'desktop', label: '已在桌面', icon: Check },
   { id: 'enabled', label: '已启用', icon: CheckCircle2 },
   { id: 'custom', label: '第三方插件', icon: Puzzle },
   { id: 'workspace', label: '工作台应用', icon: Briefcase },
@@ -111,6 +112,7 @@ const availablePlugins = computed(() => {
 const navCounts = computed<Record<string, number>>(() => {
   const counts: Record<string, number> = {
     all: availablePlugins.value.length,
+    desktop: 0,
     enabled: 0,
     custom: 0,
     workspace: 0,
@@ -119,6 +121,7 @@ const navCounts = computed<Record<string, number>>(() => {
     media: 0,
   };
   for (const p of availablePlugins.value) {
+    if (desktopPluginIds.value.has(p.id)) counts.desktop++;
     if (pluginStore.isPluginEnabled(p.id)) counts.enabled++;
     if (p.sandboxed || p.builtin === false) counts.custom++;
     if (p.category in counts) counts[p.category]++;
@@ -133,10 +136,12 @@ function countForNav(id: string): number {
 const filteredPlugins = computed(() => {
   const q = query.value.trim().toLowerCase();
   return availablePlugins.value.filter((p) => {
+    if (activeCategory.value === 'desktop' && !desktopPluginIds.value.has(p.id)) return false;
     if (activeCategory.value === 'enabled' && !pluginStore.isPluginEnabled(p.id)) return false;
     if (activeCategory.value === 'custom' && !(p.sandboxed || p.builtin === false)) return false;
     if (
       activeCategory.value !== 'all' &&
+      activeCategory.value !== 'desktop' &&
       activeCategory.value !== 'enabled' &&
       activeCategory.value !== 'custom' &&
       p.category !== activeCategory.value

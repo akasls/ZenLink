@@ -293,8 +293,8 @@ onUnmounted(() => {
         <input
           v-model="newTitle"
           type="text"
-          placeholder="消费项目（如：打车、晚餐）"
-          class="flex-1 min-w-[140px] h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.1]"
+          placeholder="消费项目（如：晚餐）"
+          class="flex-1 min-w-[150px] h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.1]"
         />
         <input
           v-model.number="newAmount"
@@ -302,14 +302,20 @@ onUnmounted(() => {
           step="0.01"
           min="0.01"
           placeholder="金额 ¥"
-          class="w-28 h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.1]"
+          class="w-24 h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.1]"
         />
-        <select
-          v-model="newPayer"
-          class="h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none cursor-pointer"
-        >
-          <option v-for="m in members" :key="m" :value="m" class="bg-popover text-popover-foreground">{{ m }} 垫付</option>
-        </select>
+        <div class="inline-flex items-center gap-1 p-0.5 rounded-xl bg-foreground/[0.06]">
+          <button
+            v-for="m in members"
+            :key="m"
+            type="button"
+            class="h-8 px-2.5 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap"
+            :class="newPayer === m ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+            @click="newPayer = m"
+          >
+            {{ m }}
+          </button>
+        </div>
         <button
           type="submit"
           class="h-9 px-4 rounded-xl bg-pink-500 hover:bg-pink-400 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
