@@ -216,7 +216,8 @@ let wheelAccum = 0;
 let wheelResetTimer: ReturnType<typeof setTimeout> | null = null;
 
 function isInsideInnerScrollable(target: HTMLElement | null, deltaY: number, mainEl: HTMLElement | null): boolean {
-  if (target?.closest('aside')) return true;
+  // 在侧边栏或主页任意插件卡片内滚动时，严禁触发整页翻页到书签页
+  if (target?.closest('aside, .widget-card-item')) return true;
   let el = target;
   while (el && el !== mainEl && el !== document.body) {
     if (el.scrollHeight > el.clientHeight + 2) {
@@ -295,7 +296,7 @@ function onSwipeTouchStart(e: TouchEvent) {
     return;
   }
   const target = e.target as HTMLElement | null;
-  if (target?.closest('aside, [role="dialog"]')) {
+  if (target?.closest('aside, [role="dialog"], .widget-card-item')) {
     swipeBoundary = null;
     return;
   }

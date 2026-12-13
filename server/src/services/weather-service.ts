@@ -353,7 +353,45 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
   return coalesceWeatherFetch(cacheKey, cached?.data, async () => {
     const ipPath = publicIp ? encodeURIComponent(publicIp) : '';
 
-    // Prefer ip-api.com (returns native Chinese city/region via lang=zh-CN); fall back to ipwho.is + zh geocoding
+    // 1. Primary for China IPs: PConline returns exact Chinese prefecture city (e.g. 宜春市 / 江西省)
+    const pconlineLocate = async () => {
+      const qs = publicIp ? `ip=${encodeURIComponent(publicIp)}&json=true` : 'json=true';
+      const url = `https://whois.pconline.com.cn/ipJson.jsp?${qs}`;
+      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+      if (!res.ok) throw new Error('pconline non-ok');
+      const buf = await getBoundedResponseBuffer(res, 64 * 1024);
+      const text = new TextDecoder('gbk').decode(buf).trim();
+      const json = JSON.parse(text);
+      const rawCity = String(json?.city || '').trim();
+      const rawPro = String(json?.pro || '').trim();
+      const cleanCity = rawCity.replace(/(?:市|地区|盟|自治州)$/, '').trim();
+      const cleanPro = rawPro.replace(/(?:省|市|自治区|壮族自治区|回族自治区|维吾尔自治区|特别行政区)$/, '').trim();
+      const queryName = cleanCity || cleanPro;
+      if (!queryName || /国外|未知|局域网|本机/.test(queryName)) {
+        throw new Error('pconline non-cn');
+      }
+      // Resolve exact coordinates via Open-Meteo geocoding
+      const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryName)}&count=5&language=zh&format=json`;
+      const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+      if (!gRes.ok) throw new Error('open-meteo geo non-ok');
+      const gJson = JSON.parse((await getBoundedResponseBuffer(gRes, 64 * 1024)).toString('utf8'));
+      const results = Array.isArray(gJson?.results) ? gJson.results : [];
+      const matched =
+        results.find((r: any) => r?.country_code === 'CN' && cleanPro && String(r?.admin1 || '').includes(cleanPro)) ||
+        results.find((r: any) => r?.country_code === 'CN') ||
+        results[0];
+      if (!matched || !Number.isFinite(matched.latitude) || !Number.isFinite(matched.longitude)) {
+        throw new Error('open-meteo geo empty');
+      }
+      return {
+        lat: Number(matched.latitude),
+        lon: Number(matched.longitude),
+        cityName: (cleanCity || String(matched.name || queryName)).slice(0, 32),
+        regionName: [cleanPro || matched.admin1, '中国'].filter(Boolean).join(' · '),
+      };
+    };
+
+    // 2. Fallback for overseas / non-CN IPs: ip-api.com -> ipwho.is
     const ipApiLocate = async () => {
       const url = `http://ip-api.com/json/${ipPath}?lang=zh-CN&fields=status,country,regionName,city,lat,lon`;
       const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
@@ -380,7 +418,6 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
       }
       let cityName = String(json.city || json.region || '当前位置').slice(0, 32);
       let regionName = [json.region, json.country].filter(Boolean).join(' · ');
-      // Translate ASCII city name to Chinese via Open-Meteo geocoding when possible
       if (cityName && /^[A-Za-z0-9\s-]+$/.test(cityName)) {
         try {
           const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=zh&format=json`;
@@ -406,9 +443,13 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
     try {
       let geo: { lat: number; lon: number; cityName: string; regionName: string };
       try {
-        geo = await ipApiLocate();
+        geo = await pconlineLocate();
       } catch {
-        geo = await ipWhoLocate();
+        try {
+          geo = await ipApiLocate();
+        } catch {
+          geo = await ipWhoLocate();
+        }
       }
       return fetchForecastPayload(geo.lat, geo.lon, geo.cityName, geo.regionName, cacheKey);
     } catch {
