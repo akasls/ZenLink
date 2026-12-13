@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Headphones, Pause, Play, Eye, Timer, X } from 'lucide-vue-next';
+import { Headphones, Pause, Play, Eye, Timer, Flame, X } from 'lucide-vue-next';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useEyeCareStore } from '@/stores/eyecare';
 import { useStopwatchStore } from '@/stores/stopwatch';
+import { usePomodoroStore } from '@/stores/pomodoro';
 
 const emit = defineEmits<{
   openApp: [viewId: string];
@@ -12,6 +13,7 @@ const emit = defineEmits<{
 const ambienceStore = useAmbienceStore();
 const eyeCareStore = useEyeCareStore();
 const stopwatchStore = useStopwatchStore();
+const pomodoroStore = usePomodoroStore();
 
 const runningTimer = computed(() => stopwatchStore.timers.find((t) => t.running) ?? null);
 
@@ -32,6 +34,7 @@ const runningTimerText = computed(() => {
 
 const hasActivity = computed(
   () =>
+    pomodoroStore.running ||
     ambienceStore.playing ||
     eyeCareStore.reminderActive ||
     stopwatchStore.swRunning ||
@@ -47,6 +50,33 @@ const hasActivity = computed(
       role="status"
       aria-label="灵动岛实时活动"
     >
+      <!-- 0. Pomodoro Live Activity -->
+      <div v-if="pomodoroStore.running" class="inline-flex items-center gap-1.5">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-400 hover:text-rose-300 cursor-pointer transition-colors tabular-nums"
+          title="打开番茄专注"
+          @click="emit('openApp', 'pomodoro')"
+        >
+          <Flame class="size-3.5 shrink-0" />
+          <span class="font-mono font-semibold">{{ pomodoroStore.formattedTime }}</span>
+        </button>
+        <button
+          type="button"
+          class="size-5 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
+          title="暂停番茄钟"
+          aria-label="暂停番茄钟"
+          @click="pomodoroStore.toggleRun()"
+        >
+          <Pause class="size-2.5 fill-current" />
+        </button>
+      </div>
+
+      <span
+        v-if="pomodoroStore.running && (ambienceStore.playing || eyeCareStore.reminderActive || stopwatchStore.swRunning || runningTimer)"
+        class="w-px h-3 bg-white/15 shrink-0"
+      />
+
       <!-- 1. Ambience Soundscape Live Activity -->
       <div v-if="ambienceStore.playing" class="inline-flex items-center gap-1.5 min-w-0">
         <button
