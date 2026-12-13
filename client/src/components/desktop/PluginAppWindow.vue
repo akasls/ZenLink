@@ -202,15 +202,19 @@ function handleHeaderDblClick(e: MouseEvent) {
   maximized.value = !maximized.value;
 }
 
+const activeBottomView = ref<string | null>(null);
+
 watch(
   () => props.activeView,
   () => {
     sidebarSearch.value = '';
     mobileListOpen.value = false;
+    activeBottomView.value = null;
   }
 );
 
 watch(sidebarSearch, (q) => {
+  if (q.trim()) activeBottomView.value = null;
   if (props.activeView === 'notes') emit('searchNote', q);
   else if (props.activeView === 'clipboard') emit('searchClipboard', q);
   else if (props.activeView === 'reminders') emit('searchReminder', q);
@@ -519,7 +523,7 @@ onUnmounted(() => {
                 class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
                 title="新建笔记"
                 aria-label="新建笔记"
-                @click="emit('createNote'); mobileListOpen = false"
+                @click="activeBottomView = null; emit('createNote'); mobileListOpen = false"
               >
                 <Plus class="size-4 stroke-[2.2]" />
               </button>
@@ -536,7 +540,7 @@ onUnmounted(() => {
                     v-if="notesData.selectedCategoryId !== null || notesData.selectedTag"
                     type="button"
                     class="text-[10px] text-primary hover:underline cursor-pointer"
-                    @click="emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
+                    @click="activeBottomView = null; emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
                   >
                     清除筛选
                   </button>
@@ -545,11 +549,11 @@ onUnmounted(() => {
                   type="button"
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
-                    notesData.selectedCategoryId === null && !notesData.selectedTag
+                    !activeBottomView && notesData.selectedCategoryId === null && !notesData.selectedTag
                       ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/85 hover:bg-foreground/[0.06]'
                   "
-                  @click="emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
+                  @click="activeBottomView = null; emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
                 >
                   <span class="flex items-center gap-2 min-w-0">
                     <FileText class="size-3.5 shrink-0 opacity-85" />
@@ -564,11 +568,11 @@ onUnmounted(() => {
                   type="button"
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
-                    notesData.selectedCategoryId === cat.id
+                    !activeBottomView && notesData.selectedCategoryId === cat.id
                       ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/85 hover:bg-foreground/[0.06]'
                   "
-                  @click="emit('filterNoteCategory', cat.id); mobileListOpen = false"
+                  @click="activeBottomView = null; emit('filterNoteCategory', cat.id); mobileListOpen = false"
                 >
                   <span class="flex items-center gap-2 min-w-0">
                     <Folder class="size-3.5 shrink-0 opacity-85" />
@@ -591,11 +595,11 @@ onUnmounted(() => {
                   type="button"
                   class="w-full flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl text-xs transition-colors cursor-pointer text-left"
                   :class="
-                    notesData.selectedTag === t.name
+                    !activeBottomView && notesData.selectedTag === t.name
                       ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                       : 'text-foreground/80 hover:bg-foreground/[0.06]'
                   "
-                  @click="emit('filterNoteTag', t.name); mobileListOpen = false"
+                  @click="activeBottomView = null; emit('filterNoteTag', t.name); mobileListOpen = false"
                 >
                   <span class="flex items-center gap-2 min-w-0">
                     <Hash class="size-3 shrink-0 opacity-75" />
@@ -608,24 +612,39 @@ onUnmounted(() => {
             <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openNoteGraph'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-graph'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-graph'; emit('openNoteGraph'); mobileListOpen = false"
               >
                 <Network class="size-3.5 opacity-80" />
                 <span>知识图谱</span>
               </button>
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openNoteShares'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-shares'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-shares'; emit('openNoteShares'); mobileListOpen = false"
               >
                 <Share2 class="size-3.5 opacity-80" />
                 <span>分享管理</span>
               </button>
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-1.5 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openNoteTrash'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-trash'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-trash'; emit('openNoteTrash'); mobileListOpen = false"
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
@@ -749,11 +768,11 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  clipboardData.activeType === t.id
+                  !activeBottomView && clipboardData.activeType === t.id
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectClipboardType', t.id); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectClipboardType', t.id); mobileListOpen = false"
               >
                 <span class="flex items-center gap-2">
                   <component :is="t.icon" class="size-3.5 opacity-85" />
@@ -765,16 +784,26 @@ onUnmounted(() => {
             <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openClipboardShares'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'clip-shares'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'clip-shares'; emit('openClipboardShares'); mobileListOpen = false"
               >
                 <Share2 class="size-3.5 opacity-80" />
                 <span>分享管理</span>
               </button>
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openClipboardTrash'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'clip-trash'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'clip-trash'; emit('openClipboardTrash'); mobileListOpen = false"
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
@@ -823,11 +852,11 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  reminderData.activeFilter === f.id
+                  !activeBottomView && reminderData.activeFilter === f.id
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectReminderFilter', f.id); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectReminderFilter', f.id); mobileListOpen = false"
               >
                 <component :is="f.icon" class="size-3.5 opacity-85" />
                 <span>{{ f.label }}</span>
@@ -836,9 +865,14 @@ onUnmounted(() => {
             <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'rem-ics'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
                 title="获取日历订阅地址 (.ics)"
-                @click="emit('openReminderIcs'); mobileListOpen = false"
+                @click="activeBottomView = 'rem-ics'; emit('openReminderIcs'); mobileListOpen = false"
               >
                 <CalendarPlus class="size-3.5 opacity-80" />
                 <span>日历订阅 (.ics)</span>
@@ -887,11 +921,11 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  snippetData.categoryFilter === c.id
+                  !activeBottomView && snippetData.categoryFilter === c.id
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectSnippetCategory', c.id); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectSnippetCategory', c.id); mobileListOpen = false"
               >
                 <span class="flex items-center gap-2">
                   <component :is="c.icon" class="size-3.5 opacity-85" />
@@ -905,8 +939,13 @@ onUnmounted(() => {
             <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openSnippetTrash'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'snip-trash'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'snip-trash'; emit('openSnippetTrash'); mobileListOpen = false"
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
@@ -960,11 +999,11 @@ onUnmounted(() => {
                 :aria-current="driveData.activeMountPath === d.mount_path ? 'page' : undefined"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  driveData.activeMountPath === d.mount_path
+                  !activeBottomView && driveData.activeMountPath === d.mount_path
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectDriveMount', d.mount_path); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectDriveMount', d.mount_path); mobileListOpen = false"
               >
                 <Folder class="size-3.5 opacity-85 shrink-0" />
                 <span class="truncate">{{ d.name }}</span>
@@ -976,8 +1015,13 @@ onUnmounted(() => {
             <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('driveShares'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'drive-shares'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'drive-shares'; emit('driveShares'); mobileListOpen = false"
               >
                 <Share2 class="size-3.5 opacity-80" />
                 <span>分享管理</span>
@@ -1036,11 +1080,11 @@ onUnmounted(() => {
                 :aria-current="imgbedData.selectedCategoryId === 'all' ? 'page' : undefined"
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  imgbedData.selectedCategoryId === 'all'
+                  !activeBottomView && imgbedData.selectedCategoryId === 'all'
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectImgbedCategory', 'all'); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectImgbedCategory', 'all'); mobileListOpen = false"
               >
                 <span class="flex items-center gap-2">
                   <ImageIcon class="size-3.5 opacity-85" />
@@ -1054,11 +1098,11 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  String(imgbedData.selectedCategoryId) === String(cat.id)
+                  !activeBottomView && String(imgbedData.selectedCategoryId) === String(cat.id)
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/85 hover:bg-foreground/[0.06]'
                 "
-                @click="emit('selectImgbedCategory', cat.id); mobileListOpen = false"
+                @click="activeBottomView = null; emit('selectImgbedCategory', cat.id); mobileListOpen = false"
               >
                 <span class="flex items-center gap-2 min-w-0">
                   <Folder class="size-3.5 shrink-0 opacity-85" />
@@ -1071,15 +1115,20 @@ onUnmounted(() => {
               <button
                 type="button"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('enterImgbedSelect'); mobileListOpen = false"
+                @click="activeBottomView = null; emit('enterImgbedSelect'); mobileListOpen = false"
               >
                 <CheckSquare class="size-3.5 opacity-80" />
                 <span>批量多选</span>
               </button>
               <button
                 type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="emit('openImgbedTrash'); mobileListOpen = false"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'img-trash'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'img-trash'; emit('openImgbedTrash'); mobileListOpen = false"
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>

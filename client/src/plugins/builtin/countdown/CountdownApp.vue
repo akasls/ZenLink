@@ -269,13 +269,16 @@ defineExpose({
 
 <template>
   <div class="h-full flex min-h-0 overflow-hidden bg-transparent text-foreground select-none">
-    <!-- Left Column: Unified Search + Categories -->
+    <!-- Left Column: Unified Search + '+' Create Button + Categories -->
     <aside
-      class="hidden md:flex w-52 shrink-0 border-r flex-col overflow-hidden"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
+      class="hidden md:flex w-60 sm:w-64 shrink-0 border-r flex-col overflow-hidden"
+      :style="{
+        backgroundColor: 'var(--zen-window-header)',
+        borderColor: 'var(--zen-glass-border)',
+      }"
     >
-      <div class="p-3 shrink-0">
-        <div class="relative">
+      <div class="p-3 flex items-center gap-2 shrink-0">
+        <div class="relative flex-1 min-w-0">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="searchQuery"
@@ -295,6 +298,15 @@ defineExpose({
             <X class="size-2.5" />
           </button>
         </div>
+        <button
+          type="button"
+          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 shadow-sm cursor-pointer transition-all"
+          title="新建倒数日"
+          aria-label="新建倒数日"
+          @click="openCreate"
+        >
+          <Plus class="size-4 stroke-[2.2]" />
+        </button>
       </div>
 
       <nav class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
@@ -303,16 +315,16 @@ defineExpose({
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
           :class="
             activeCategory === 'all'
-              ? 'bg-primary/[0.14] text-primary font-semibold'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/85 hover:bg-foreground/[0.06]'
           "
           @click="activeCategory = 'all'"
         >
           <span class="flex items-center gap-2">
-            <LayoutGrid class="size-3.5" />
+            <LayoutGrid class="size-3.5 opacity-85" />
             <span>全部分类</span>
           </span>
-          <span class="text-[11px] font-mono opacity-75">{{ categoryCount('all') }}</span>
+          <span class="text-[10px] font-mono opacity-80">{{ categoryCount('all') }}</span>
         </button>
 
         <button
@@ -322,16 +334,20 @@ defineExpose({
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
           :class="
             activeCategory === cat.id
-              ? 'bg-primary/[0.14] text-primary font-semibold'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
               : 'text-foreground/85 hover:bg-foreground/[0.06]'
           "
           @click="activeCategory = cat.id"
         >
           <span class="flex items-center gap-2">
-            <component :is="CATEGORY_ICON_MAP[cat.id]" class="size-3.5" :style="{ color: cat.color }" />
+            <component
+              :is="CATEGORY_ICON_MAP[cat.id]"
+              class="size-3.5"
+              :style="activeCategory === cat.id ? undefined : { color: cat.color }"
+            />
             <span>{{ cat.label }}</span>
           </span>
-          <span class="text-[11px] font-mono opacity-75">{{ categoryCount(cat.id) }}</span>
+          <span class="text-[10px] font-mono opacity-80">{{ categoryCount(cat.id) }}</span>
         </button>
       </nav>
     </aside>
@@ -406,11 +422,11 @@ defineExpose({
 
         <button
           type="button"
-          class="h-8 px-3.5 rounded-full bg-primary hover:opacity-90 active:scale-95 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 shadow-sm cursor-pointer transition-all"
+          class="md:hidden h-8 px-3 rounded-full bg-primary hover:opacity-90 active:scale-95 text-primary-foreground text-xs font-medium inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all shrink-0"
           @click="openCreate"
         >
           <Plus class="size-3.5 stroke-[2.5]" />
-          <span>新建倒数日</span>
+          <span>新建</span>
         </button>
       </div>
 

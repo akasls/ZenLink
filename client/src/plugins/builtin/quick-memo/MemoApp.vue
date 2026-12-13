@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, ArrowLeft, X, Copy, Check, Download, ListChecks } from 'lucide-vue-next';
+import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -245,7 +245,7 @@ defineExpose({
           :key="m.id"
           class="group relative rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
           :class="
-            currentMemo?.id === m.id
+            !trashOpen && currentMemo?.id === m.id
               ? 'bg-primary text-primary-foreground shadow-sm'
               : 'text-foreground/85 hover:bg-foreground/[0.05]'
           "
@@ -259,7 +259,7 @@ defineExpose({
               type="button"
               class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 transition-all cursor-pointer"
               :class="
-                currentMemo?.id === m.id
+                !trashOpen && currentMemo?.id === m.id
                   ? 'text-primary-foreground/85 hover:text-primary-foreground hover:bg-black/15'
                   : 'text-muted-foreground hover:text-destructive hover:bg-destructive/15'
               "
@@ -272,13 +272,13 @@ defineExpose({
           <div
             v-if="getMemoSnippet(m.content)"
             class="text-[11px] mt-0.5 truncate"
-            :class="currentMemo?.id === m.id ? 'opacity-85' : 'text-muted-foreground'"
+            :class="!trashOpen && currentMemo?.id === m.id ? 'opacity-85' : 'text-muted-foreground'"
           >
             {{ getMemoSnippet(m.content) }}
           </div>
           <div
             class="text-[10px] tabular-nums mt-0.5 truncate"
-            :class="currentMemo?.id === m.id ? 'opacity-70' : 'text-muted-foreground/70'"
+            :class="!trashOpen && currentMemo?.id === m.id ? 'opacity-70' : 'text-muted-foreground/70'"
           >
             {{ formatListDate(m.updatedAt) }}
           </div>
@@ -301,7 +301,12 @@ defineExpose({
       <div class="p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <button
           type="button"
-          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer"
+          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
+          :class="
+            trashOpen
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+              : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+          "
           @click="trashOpen = true; mobileListOpen = false"
         >
           <span class="flex items-center gap-2">
@@ -317,20 +322,15 @@ defineExpose({
 
     <!-- Right Column: Inline Trash View OR Pure Clean Writing Canvas -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-      <!-- Inline Trash View (no nested modal dialog) -->
-      <div v-if="trashOpen" class="flex-1 min-h-0 flex flex-col px-5 sm:px-8 pt-5 pb-4">
+      <!-- Inline Trash View (no nested modal dialog, no back button) -->
+      <div v-if="trashOpen" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4">
         <div class="flex items-center justify-between gap-2 pb-3 mb-3 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <div class="flex items-center gap-2 min-w-0">
-            <button
-              type="button"
-              class="size-7 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center cursor-pointer transition-colors"
-              title="返回备忘录"
-              @click="trashOpen = false"
-            >
-              <ArrowLeft class="size-4" />
-            </button>
-            <span class="text-sm font-semibold text-foreground">备忘录回收站</span>
-            <span class="text-xs text-muted-foreground">({{ memoStore.trashedMemos.length }})</span>
+            <Recycle class="size-4 text-primary shrink-0" />
+            <span class="text-sm font-semibold text-foreground truncate">备忘录回收站</span>
+            <span class="text-[11px] font-mono tabular-nums px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground shrink-0">
+              {{ memoStore.trashedMemos.length }}
+            </span>
           </div>
           <Button
             v-if="memoStore.trashedMemos.length > 0"

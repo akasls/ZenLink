@@ -915,8 +915,9 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 顶部工具栏（紧凑透明，融入窗口玻璃体系） -->
+    <!-- 顶部工具栏（紧凑透明，融入窗口玻璃体系；分享管理内嵌视图时隐藏） -->
     <header
+      v-if="!showShareManagerView"
       class="sticky top-0 z-10 w-full min-w-0 bg-transparent border-b border-[var(--zen-glass-border)] px-4 sm:px-6 py-1.5 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
@@ -1018,11 +1019,11 @@ onUnmounted(() => {
           />
 
           <Button
-            v-if="authStore.isLoggedIn && configured"
+            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
             size="sm"
             variant="ghost"
             class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all inline-flex items-center gap-1 cursor-pointer"
-            :title="currentPath === '/' ? '管理分享' : '分享当前目录 / 管理分享'"
+            title="分享当前目录"
             @click="openShareCurrentFolder"
           >
             <Share2 class="size-3.5" />

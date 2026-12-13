@@ -302,8 +302,6 @@ const pushingId = ref<string | null>(null);
 const showDialog = ref(false);
 const editingId = ref<string | null>(null);
 const saving = ref(false);
-const quickAddTitle = ref('');
-const quickAdding = ref(false);
 
 const DUE_QUICK_PRESETS = [
   { label: '今天 18:00', offsetDays: 0, hour: 18 },
@@ -317,39 +315,6 @@ function applyDueQuickPreset(offsetDays: number, hour: number) {
   d.setDate(d.getDate() + offsetDays);
   d.setHours(hour, 0, 0, 0);
   form.dueLocal = toLocalDatetimeInput(d.toISOString());
-}
-
-async function handleQuickAdd() {
-  const title = quickAddTitle.value.trim();
-  if (!title || quickAdding.value) return;
-  quickAdding.value = true;
-  try {
-    let dueIso: string | null = null;
-    if (selectedCalDateKey.value) {
-      const dt = new Date(`${selectedCalDateKey.value}T09:00:00`);
-      if (!Number.isNaN(dt.getTime())) dueIso = dt.toISOString();
-    }
-    await remindersApi.create({
-      type: 'todo',
-      title,
-      notes: '',
-      priority: 'medium',
-      due_at: dueIso,
-      advance_days: 0,
-      billing_cycle: 'once',
-      price: null,
-      currency: 'CNY',
-      auto_renew: false,
-      notify_channels: [],
-    });
-    quickAddTitle.value = '';
-    toast.success('已快速添加待办');
-    await loadReminders();
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '快速添加失败');
-  } finally {
-    quickAdding.value = false;
-  }
 }
 
 const showIcsDialog = ref(false);
@@ -575,14 +540,21 @@ function openCreate(defaultType?: ReminderType) {
   form.title = '';
   form.notes = '';
   form.priority = 'medium';
-  const defDate = new Date();
-  if (t === 'subscription') {
-    defDate.setMonth(defDate.getMonth() + 1);
+  const defDate = selectedCalDateKey.value && t !== 'subscription'
+    ? new Date(`${selectedCalDateKey.value}T09:00:00`)
+    : new Date();
+  if (!selectedCalDateKey.value || t === 'subscription' || Number.isNaN(defDate.getTime())) {
+    const fallback = new Date();
+    if (t === 'subscription') {
+      fallback.setMonth(fallback.getMonth() + 1);
+    } else {
+      fallback.setDate(fallback.getDate() + 1);
+    }
+    fallback.setHours(9, 0, 0, 0);
+    form.dueLocal = toLocalDatetimeInput(fallback.toISOString());
   } else {
-    defDate.setDate(defDate.getDate() + 1);
+    form.dueLocal = toLocalDatetimeInput(defDate.toISOString());
   }
-  defDate.setHours(9, 0, 0, 0);
-  form.dueLocal = toLocalDatetimeInput(defDate.toISOString());
   form.advance_days = t === 'subscription' ? 3 : 0;
   form.billing_cycle = 'monthly';
   form.price = '';
@@ -744,14 +716,18 @@ onMounted(loadReminders);
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 bg-transparent text-foreground">
     <!-- 右侧内嵌：iCalendar (.ics) 日历订阅视图（无弹窗、无返回按钮，点击左侧菜单自由切换） -->
-    <div v-if="showIcsDialog" class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-5 pb-10 box-border">
-      <div class="max-w-xl space-y-5">
-        <div>
-          <h2 class="text-base font-semibold text-foreground m-0">iCalendar (.ics) 日历订阅</h2>
-          <p class="text-xs text-muted-foreground mt-1 m-0">
-            将此私密只读链接添加到系统日历，自动同步你的待办与订阅到期提醒
-          </p>
+    <div v-if="showIcsDialog" class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <div class="flex items-center justify-between gap-2 pb-3 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="flex items-center gap-2 min-w-0">
+          <CalendarClock class="size-4 text-primary shrink-0" />
+          <span class="text-sm font-semibold text-foreground truncate">iCalendar (.ics) 日历订阅</span>
         </div>
+      </div>
+
+      <div class="max-w-xl space-y-4">
+        <p class="text-xs text-muted-foreground m-0">
+          将此私密只读链接添加到系统日历，自动同步你的待办与订阅到期提醒
+        </p>
 
         <div class="rounded-2xl border border-border/70 bg-card p-4 sm:p-5 space-y-4 shadow-xs">
           <div v-if="icsLoading" class="py-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
@@ -1100,32 +1076,6 @@ onMounted(loadReminders);
           </div>
         </template>
       </section>
-
-      <!-- 快速添加待办行（无需弹窗，回车秒建） -->
-      <form
-        v-if="activeFilter !== 'completed' && activeFilter !== 'subscription'"
-        class="flex items-center gap-2 rounded-xl border border-border/70 bg-card/85 px-3 py-1.5 focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/15 transition-all"
-        @submit.prevent="handleQuickAdd"
-      >
-        <input
-          v-model="quickAddTitle"
-          type="text"
-          :placeholder="selectedCalDateKey ? `快速添加 ${selectedCalDateKey} 的待办，回车确认...` : '快速添加待办事项，回车确认...'"
-          aria-label="快速添加待办事项"
-          :disabled="quickAdding"
-          class="flex-1 min-w-0 h-7 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/65 outline-none"
-        />
-        <Button
-          v-if="quickAddTitle.trim()"
-          type="submit"
-          size="xs"
-          class="h-6 px-2.5 text-[11px] rounded-full cursor-pointer shrink-0"
-          :disabled="quickAdding"
-        >
-          <Loader2 v-if="quickAdding" class="size-3 animate-spin" />
-          <span v-else>添加</span>
-        </Button>
-      </form>
 
       <!-- 列表 -->
       <div v-if="loading && !reminders.length" class="py-24 flex flex-col items-center justify-center text-muted-foreground">
