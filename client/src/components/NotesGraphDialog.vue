@@ -2,7 +2,6 @@
 import { ref, computed, watch } from 'vue';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Network, ZoomIn, ZoomOut, RotateCcw, Search, ExternalLink, X } from 'lucide-vue-next';
 
 interface GraphNoteInput {
@@ -43,7 +42,7 @@ const emit = defineEmits<{
 }>();
 
 const showTagEdges = ref(true);
-const hideIsolated = ref(false);
+const hideIsolated = ref(true);
 const searchQuery = ref('');
 const hoveredNodeId = ref<number | null>(null);
 const selectedNodeId = ref<number | null>(null);
@@ -373,58 +372,86 @@ watch(
 
 <template>
   <div v-if="open" class="absolute inset-0 z-20 bg-background flex flex-col overflow-hidden">
-    <div class="px-4 sm:px-6 pt-4 shrink-0">
-      <PluginSubViewHeader
-        title="笔记知识图谱"
-        :count="graphData.totalNotes"
-        :subtitle="`${graphData.totalNotes} 篇笔记 · ${graphData.wikiEdgeCount} 条双链 · ${graphData.tagEdgeCount} 条标签关联`"
-      >
-        <template #toolbar>
-          <!-- 工具栏（搜索、过滤开关与缩放控制） -->
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="relative flex items-center">
-                <Search class="size-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
-                <input
-                  v-model="searchQuery"
-                  type="text"
-                  placeholder="定位笔记或标签..."
-                  class="h-7 w-40 sm:w-48 pl-8 pr-6 rounded-md border border-border/70 bg-muted/40 focus:bg-background text-xs outline-none"
-                />
-                <button
-                  v-if="searchQuery"
-                  type="button"
-                  class="absolute right-1.5 text-muted-foreground hover:text-foreground cursor-pointer"
-                  @click="searchQuery = ''"
-                >
-                  <X class="size-3" />
-                </button>
-              </div>
+    <!-- 单行精简知识图谱顶栏 -->
+    <div
+      class="px-4 sm:px-5 h-12 shrink-0 border-b flex items-center justify-between gap-2 overflow-x-auto scrollbar-none"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <!-- 左侧：标题与精简统计 -->
+      <div class="flex items-center gap-2 shrink-0">
+        <span class="text-sm font-semibold text-foreground whitespace-nowrap">知识图谱</span>
+        <span class="hidden lg:inline-flex items-center px-2 py-0.5 rounded-full bg-foreground/[0.06] text-[11px] text-muted-foreground tabular-nums whitespace-nowrap">
+          {{ graphData.nodes.length }}/{{ graphData.totalNotes }} 节点 · {{ graphData.wikiEdgeCount }} 双链 · {{ graphData.tagEdgeCount }} 标签
+        </span>
+      </div>
 
-              <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer select-none">
-                <input v-model="showTagEdges" type="checkbox" class="rounded accent-primary cursor-pointer" />
-                <span>同标签关联</span>
-              </label>
-              <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground hover:text-foreground cursor-pointer select-none">
-                <input v-model="hideIsolated" type="checkbox" class="rounded accent-primary cursor-pointer" />
-                <span>隐藏孤立笔记 ({{ graphData.isolatedCount }})</span>
-              </label>
-            </div>
+      <!-- 右侧：搜索 + 过滤胶囊 + 缩放控制（单行排布） -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div class="relative flex items-center">
+          <Search class="size-3.5 text-muted-foreground absolute left-2.5 pointer-events-none" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="定位笔记或标签..."
+            class="h-7 w-32 sm:w-44 pl-7 pr-6 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.09] focus:bg-foreground/[0.11] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="absolute right-2 text-muted-foreground hover:text-foreground cursor-pointer"
+            @click="searchQuery = ''"
+          >
+            <X class="size-3" />
+          </button>
+        </div>
 
-            <div class="flex items-center gap-1">
-              <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="放大" @click="zoom = Math.min(2.6, Number((zoom + 0.2).toFixed(2)))">
-                <ZoomIn class="size-3.5" />
-              </Button>
-              <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="缩小" @click="zoom = Math.max(0.45, Number((zoom - 0.2).toFixed(2)))">
-                <ZoomOut class="size-3.5" />
-              </Button>
-              <Button variant="outline" size="icon" class="size-7 cursor-pointer" title="重置视图" @click="resetView">
-                <RotateCcw class="size-3.5" />
-              </Button>
-            </div>
-          </div>
-        </template>
-      </PluginSubViewHeader>
+        <button
+          type="button"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer"
+          :class="showTagEdges ? 'bg-primary/15 text-primary' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+          title="显示同标签关联连线"
+          @click="showTagEdges = !showTagEdges"
+        >
+          同标签
+        </button>
+
+        <button
+          type="button"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer tabular-nums"
+          :class="hideIsolated ? 'bg-primary/15 text-primary' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+          title="隐藏无双链和标签关联的孤立笔记"
+          @click="hideIsolated = !hideIsolated"
+        >
+          隐藏孤立 ({{ graphData.isolatedCount }})
+        </button>
+
+        <div class="inline-flex items-center rounded-full bg-foreground/[0.06] p-0.5">
+          <button
+            type="button"
+            class="size-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
+            title="缩小"
+            @click="zoom = Math.max(0.45, Number((zoom - 0.2).toFixed(2)))"
+          >
+            <ZoomOut class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="size-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
+            title="放大"
+            @click="zoom = Math.min(2.6, Number((zoom + 0.2).toFixed(2)))"
+          >
+            <ZoomIn class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="size-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
+            title="重置视图"
+            @click="resetView"
+          >
+            <RotateCcw class="size-3.5" />
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="relative flex-1 min-h-0 bg-muted/20 overflow-hidden select-none">

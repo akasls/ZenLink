@@ -226,6 +226,7 @@ function exitSelectionMode() {
 }
 
 function enterSelectionMode() {
+  showTrashDialog.value = false;
   selectionMode.value = true;
 }
 
@@ -679,6 +680,7 @@ const trashLoading = ref(false);
 const trashRetentionDays = ref(siteStore.trashRetentionDays);
 
 async function openTrashDialog() {
+  exitSelectionMode();
   showTrashDialog.value = true;
   trashLoading.value = true;
   try {
@@ -828,7 +830,7 @@ onUnmounted(() => {
 
     <!-- 批量多选上下文工具条（常规浏览态无顶栏，操作收归左侧栏） -->
     <div
-      v-if="isSelecting"
+      v-if="isSelecting && !showTrashDialog"
       class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
       :style="{ borderColor: 'var(--zen-glass-border)' }"
     >

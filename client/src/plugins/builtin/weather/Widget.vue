@@ -12,12 +12,31 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openApp: [viewId: string, payload?: Record<string, any>];
+  updateConfig: [patch: Record<string, any>];
 }>();
 
 const weatherStore = useWeatherStore();
+const IP_MIGRATION_KEY = 'zl_weather_ip_migrated_v1';
 
 onMounted(() => {
-  const cfgCity = props.config?.city;
+  let cfgCity = typeof props.config?.city === 'string' ? props.config.city.trim() : '';
+  // Migrate legacy hardcoded '北京' widget default so IP geolocation takes effect automatically
+  if (cfgCity === '北京') {
+    let migrated = false;
+    try {
+      migrated = localStorage.getItem(IP_MIGRATION_KEY) === '1';
+    } catch {}
+    if (!migrated) {
+      try {
+        localStorage.setItem(IP_MIGRATION_KEY, '1');
+        localStorage.removeItem('zl_weather_manual_city_v2');
+      } catch {}
+      cfgCity = '';
+      emit('updateConfig', { city: '' });
+      weatherStore.fetchWeatherByIp(true);
+      return;
+    }
+  }
   weatherStore.fetchWeather(cfgCity || weatherStore.city, false);
 });
 
@@ -91,16 +110,19 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
       </div>
     </div>
 
-    <!-- 4x2 附带未来 4 日天气预报 -->
+    <!-- 4x2 附带未来 4 日天气预报（含天气文字） -->
     <div v-if="size === '4x2' && w?.daily?.length" class="grid grid-cols-4 gap-2 my-1 w-full">
       <div
         v-for="(d, idx) in w.daily.slice(0, 4)"
         :key="d.date"
-        class="rounded-lg bg-white/10 px-2 py-1.5 flex flex-col items-center gap-0.5 text-center"
+        class="rounded-lg bg-white/10 px-1.5 py-1.5 flex flex-col items-center gap-0.5 text-center min-w-0"
       >
-        <span class="text-[10px] text-white/80">{{ idx === 0 ? '今天' : d.label }}</span>
-        <component :is="getWeatherIcon(d.icon)" class="size-3.5 text-white" />
-        <span class="text-[10px] tabular-nums font-medium">{{ d.tempMin }}°/{{ d.tempMax }}°</span>
+        <span class="text-[10px] text-white/80 leading-tight">{{ idx === 0 ? '今天' : d.label }}</span>
+        <div class="flex items-center justify-center gap-1 min-w-0 max-w-full">
+          <component :is="getWeatherIcon(d.icon)" class="size-3.5 text-white shrink-0" />
+          <span class="text-[10px] text-white/95 font-medium truncate">{{ d.text }}</span>
+        </div>
+        <span class="text-[10px] tabular-nums font-medium text-white/90 leading-tight">{{ d.tempMin }}°/{{ d.tempMax }}°</span>
       </div>
     </div>
 

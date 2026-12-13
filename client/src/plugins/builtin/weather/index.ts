@@ -25,10 +25,10 @@ export default definePlugin({
       allowMultiple: false,
       defaultConfig: {
         title: '天气',
-        city: '北京',
+        city: '',
       },
       configSchema: [
-        { key: 'city', label: '默认城市', type: 'text', placeholder: '例如：北京 / 上海 / 深圳' },
+        { key: 'city', label: '默认城市', type: 'text', placeholder: '留空自动按 IP 定位，或输入城市名' },
       ],
     },
   },

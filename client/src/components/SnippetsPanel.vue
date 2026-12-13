@@ -40,7 +40,6 @@ import {
   Sparkles,
   Wand2,
   ExternalLink,
-  ChevronDown,
 } from 'lucide-vue-next';
 
 export type SnippetCategoryFilter = 'all' | SnippetItem['category'];
@@ -99,7 +98,6 @@ const showEditor = ref(false);
 const showAiAssistBar = ref(false);
 const editingId = ref<string | null>(null);
 const saving = ref(false);
-const showMoreOptions = ref(true);
 const aiPrompt = ref('');
 const aiLoadingMode = ref<'' | 'generate' | 'optimize' | 'nexterm'>('');
 
@@ -320,7 +318,6 @@ function openCreate() {
   editorForm.nexterm_type = 'auto';
   editorForm.os_filter = '';
   aiPrompt.value = '';
-  showMoreOptions.value = false;
   showAiAssistBar.value = false;
   showTrashDialog.value = false;
   showEditor.value = true;
@@ -338,7 +335,6 @@ function openEdit(snip: SnippetItem) {
   editorForm.nexterm_type = snip.nexterm_type || 'auto';
   editorForm.os_filter = snip.os_filter || '';
   aiPrompt.value = '';
-  showMoreOptions.value = false;
   showAiAssistBar.value = false;
   showTrashDialog.value = false;
   showEditor.value = true;
@@ -785,16 +781,6 @@ onMounted(() => {
             <span>AI 助手</span>
           </button>
 
-          <button
-            type="button"
-            class="h-7 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
-            :class="showMoreOptions ? 'bg-foreground/[0.12] text-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
-            @click="showMoreOptions = !showMoreOptions"
-          >
-            <span>更多属性</span>
-            <ChevronDown class="size-3 transition-transform" :class="{ 'rotate-180': showMoreOptions }" />
-          </button>
-
           <div class="ml-auto hidden sm:flex items-center gap-1">
             <button
               type="button"
@@ -871,8 +857,8 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 按需展开的更多属性（用途、标签、Nexterm 同步、适用系统） -->
-        <div v-if="showMoreOptions" class="mb-3 rounded-2xl bg-foreground/[0.04] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs shrink-0">
+        <!-- 默认常显属性（用途、标签、Nexterm 同步、适用系统） -->
+        <div class="mb-3 rounded-2xl bg-foreground/[0.04] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs shrink-0">
           <input
             v-model="editorForm.description"
             type="text"

@@ -1229,20 +1229,8 @@ onUnmounted(() => {
             <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs shrink-0" />
             <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
           </DialogTitle>
-          <DialogDescription class="text-xs flex items-center justify-between gap-2">
-            <span>右键图标可随时切换尺寸</span>
-            <button
-              v-if="activeUtilityWidget && activeUtilityPlugin?.capabilities.widget?.sizes.includes('2x2')"
-              type="button"
-              class="text-[11px] font-medium text-primary hover:underline cursor-pointer shrink-0"
-              @click="
-                pluginStore.resizeWidget(activeUtilityWidget.id, '2x2');
-                utilityModalOpen = false;
-                toast.success('已展开为桌面 2×2 常驻卡片');
-              "
-            >
-              展开到桌面
-            </button>
+          <DialogDescription class="sr-only">
+            {{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}
           </DialogDescription>
         </DialogHeader>
         <div v-if="activeUtilityWidget" class="h-72 pt-1 tabular-nums">

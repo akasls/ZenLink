@@ -863,21 +863,6 @@ onMounted(() => {
         </Button>
       </div>
 
-      <!-- 快捷添加网盘类型胶囊 -->
-      <div class="flex flex-wrap items-center gap-1.5">
-        <span class="text-[0.6875rem] text-muted-foreground mr-1">快捷挂载：</span>
-        <Button
-          v-for="opt in DRIVER_OPTIONS"
-          :key="opt.value"
-          size="sm"
-          variant="outline"
-          class="h-7 px-2.5 text-[0.6875rem] cursor-pointer"
-          @click="openCreate(opt.value)"
-        >
-          + {{ opt.label }}
-        </Button>
-      </div>
-
       <div v-if="loading && !mounts.length" class="py-10 flex items-center justify-center text-xs text-muted-foreground gap-2">
         <Loader2 class="h-4 w-4 animate-spin" />
         <span>正在加载挂载点...</span>

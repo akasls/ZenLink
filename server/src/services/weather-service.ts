@@ -353,8 +353,8 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
   return coalesceWeatherFetch(cacheKey, cached?.data, async () => {
     const ipPath = publicIp ? encodeURIComponent(publicIp) : '';
 
-    // Race both IP geolocation providers concurrently to minimize worst-case latency
-    const ipApiLocate = (async () => {
+    // Prefer ip-api.com (returns native Chinese city/region via lang=zh-CN); fall back to ipwho.is + zh geocoding
+    const ipApiLocate = async () => {
       const url = `http://ip-api.com/json/${ipPath}?lang=zh-CN&fields=status,country,regionName,city,lat,lon`;
       const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
       if (!res.ok) throw new Error('ip-api non-ok');
@@ -368,9 +368,9 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
         cityName: String(json.city || json.regionName || '当前位置').slice(0, 32),
         regionName: [json.regionName, json.country].filter(Boolean).join(' · '),
       };
-    })();
+    };
 
-    const ipWhoLocate = (async () => {
+    const ipWhoLocate = async () => {
       const url = `https://ipwho.is/${ipPath}`;
       const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
       if (!res.ok) throw new Error('ipwho non-ok');
@@ -378,16 +378,38 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
       if (json?.success === false || !Number.isFinite(json.latitude) || !Number.isFinite(json.longitude)) {
         throw new Error('ipwho invalid');
       }
+      let cityName = String(json.city || json.region || '当前位置').slice(0, 32);
+      let regionName = [json.region, json.country].filter(Boolean).join(' · ');
+      // Translate ASCII city name to Chinese via Open-Meteo geocoding when possible
+      if (cityName && /^[A-Za-z0-9\s-]+$/.test(cityName)) {
+        try {
+          const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=zh&format=json`;
+          const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+          if (gRes.ok) {
+            const gJson = JSON.parse((await getBoundedResponseBuffer(gRes, 64 * 1024)).toString('utf8'));
+            const first = Array.isArray(gJson?.results) ? gJson.results[0] : null;
+            if (first?.name) {
+              cityName = String(first.name).slice(0, 32);
+              regionName = [first.admin1, first.country].filter(Boolean).join(' · ') || regionName;
+            }
+          }
+        } catch {}
+      }
       return {
         lat: Number(json.latitude),
         lon: Number(json.longitude),
-        cityName: String(json.city || json.region || '当前位置').slice(0, 32),
-        regionName: [json.region, json.country].filter(Boolean).join(' · '),
+        cityName,
+        regionName,
       };
-    })();
+    };
 
     try {
-      const geo = await Promise.any([ipApiLocate, ipWhoLocate]);
+      let geo: { lat: number; lon: number; cityName: string; regionName: string };
+      try {
+        geo = await ipApiLocate();
+      } catch {
+        geo = await ipWhoLocate();
+      }
       return fetchForecastPayload(geo.lat, geo.lon, geo.cityName, geo.regionName, cacheKey);
     } catch {
       return fetchCityWeather('北京');

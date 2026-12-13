@@ -3,7 +3,6 @@ import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   CloudSun,
   MapPin,
-  LocateFixed,
   Search,
   Wind,
   Droplets,
@@ -20,12 +19,9 @@ import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
 const weatherStore = useWeatherStore();
 const cityInput = ref('');
-const locating = ref(false);
 const hourlyTab = ref<'temp' | 'precip' | 'wind'>('temp');
 const selectedDayIdx = ref(0);
 const copiedWeather = ref(false);
-
-const QUICK_CITIES = ['北京', '上海', '广州', '深圳', '杭州', '成都', '南京', '武汉'];
 
 const weekTempBounds = computed(() => {
   const list = w.value?.daily || [];
@@ -143,30 +139,6 @@ async function handleCitySearch() {
     toast.error(weatherStore.error);
   }
 }
-
-async function pickCity(c: string) {
-  if (weatherStore.loading) return;
-  const res = await weatherStore.fetchWeather(c, true);
-  if (res) {
-    selectedDayIdx.value = 0;
-  }
-}
-
-async function handleAutoLocate() {
-  if (locating.value || weatherStore.loading) return;
-  locating.value = true;
-  try {
-    const res = await weatherStore.fetchWeatherByIp(true);
-    if (res) {
-      selectedDayIdx.value = 0;
-      toast.success(`已通过 IP 定位到 ${res.city}`);
-    } else {
-      toast.warning(weatherStore.error || 'IP 定位暂不可用，请手动输入或点选下方快捷城市');
-    }
-  } finally {
-    locating.value = false;
-  }
-}
 </script>
 
 <template>
@@ -214,20 +186,8 @@ async function handleAutoLocate() {
         </button>
       </div>
 
-      <!-- City Search Bar + Auto-Locate -->
+      <!-- City Search Bar -->
       <div class="flex items-center gap-1.5">
-        <button
-          type="button"
-          :disabled="locating || weatherStore.loading"
-          class="size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0"
-          title="自动定位当前城市"
-          aria-label="自动定位当前城市"
-          @click="handleAutoLocate"
-        >
-          <Loader2 v-if="locating" class="size-3.5 animate-spin" />
-          <LocateFixed v-else class="size-3.5" />
-        </button>
-
         <form class="flex items-center gap-1.5" @submit.prevent="handleCitySearch">
           <div class="relative">
             <input
@@ -271,17 +231,13 @@ async function handleAutoLocate() {
 
     <div v-else-if="weatherStore.error && !w" class="flex-1 flex flex-col items-center justify-center gap-3 py-16 text-center">
       <p class="text-sm text-white/90 m-0">{{ weatherStore.error }}</p>
-      <div class="flex items-center gap-1.5 flex-wrap justify-center">
-        <button
-          v-for="c in QUICK_CITIES.slice(0, 6)"
-          :key="c"
-          type="button"
-          class="px-2.5 py-1 rounded-full bg-white/20 hover:bg-white/30 text-xs cursor-pointer"
-          @click="pickCity(c)"
-        >
-          {{ c }}
-        </button>
-      </div>
+      <button
+        type="button"
+        class="px-3.5 py-1.5 rounded-full bg-white/20 hover:bg-white/30 text-xs font-medium cursor-pointer transition-colors"
+        @click="weatherStore.fetchWeatherByIp(true)"
+      >
+        重新获取天气
+      </button>
     </div>
 
     <!-- Main Weather Dashboard (Matching Reference Screenshot 2) -->
@@ -317,21 +273,6 @@ async function handleAutoLocate() {
           <span>降水 {{ w.current.precipitation }}mm</span>
           <span>日出 {{ w.current.sunrise }}</span>
           <span>日落 {{ w.current.sunset }}</span>
-        </div>
-
-        <!-- Quick City Switch Pills -->
-        <div class="flex items-center gap-1.5 flex-wrap pt-0.5">
-          <button
-            v-for="c in QUICK_CITIES"
-            :key="c"
-            type="button"
-            :disabled="weatherStore.loading"
-            class="px-2.5 py-0.5 rounded-full text-[11px] transition-all active:scale-95 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            :class="w.city.includes(c) ? 'bg-white text-[#2560a8] font-semibold shadow-xs' : 'bg-white/15 hover:bg-white/25 text-white/90'"
-            @click="pickCity(c)"
-          >
-            {{ c }}
-          </button>
         </div>
       </div>
 
