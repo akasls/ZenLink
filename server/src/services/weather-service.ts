@@ -370,24 +370,43 @@ export async function fetchWeatherByIp(clientIpRaw?: string): Promise<WeatherPay
       if (!queryName || /国外|未知|局域网|本机/.test(queryName)) {
         throw new Error('pconline non-cn');
       }
-      // Resolve exact coordinates via Open-Meteo geocoding
-      const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryName)}&count=5&language=zh&format=json`;
-      const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' } });
-      if (!gRes.ok) throw new Error('open-meteo geo non-ok');
-      const gJson = JSON.parse((await getBoundedResponseBuffer(gRes, 64 * 1024)).toString('utf8'));
-      const results = Array.isArray(gJson?.results) ? gJson.results : [];
-      const matched =
-        results.find((r: any) => r?.country_code === 'CN' && cleanPro && String(r?.admin1 || '').includes(cleanPro)) ||
-        results.find((r: any) => r?.country_code === 'CN') ||
-        results[0];
-      if (!matched || !Number.isFinite(matched.latitude) || !Number.isFinite(matched.longitude)) {
-        throw new Error('open-meteo geo empty');
+      // Resolve exact coordinates: try Open-Meteo first; if unindexed (common for smaller CN cities like 宜春),
+      // use ip-api / ipwho coordinates while preserving PConline's accurate Chinese city & province name
+      let lat: number | null = null;
+      let lon: number | null = null;
+      try {
+        const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(queryName)}&count=5&language=zh&format=json`;
+        const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+        if (gRes.ok) {
+          const gJson = JSON.parse((await getBoundedResponseBuffer(gRes, 64 * 1024)).toString('utf8'));
+          const results = Array.isArray(gJson?.results) ? gJson.results : [];
+          const matched =
+            results.find((r: any) => r?.country_code === 'CN' && cleanPro && String(r?.admin1 || '').includes(cleanPro)) ||
+            results.find((r: any) => r?.country_code === 'CN') ||
+            results[0];
+          if (matched && Number.isFinite(matched.latitude) && Number.isFinite(matched.longitude)) {
+            lat = Number(matched.latitude);
+            lon = Number(matched.longitude);
+          }
+        }
+      } catch {}
+
+      if (lat === null || lon === null) {
+        try {
+          const fallbackGeo = await Promise.any([ipApiLocate(), ipWhoLocate()]);
+          lat = fallbackGeo.lat;
+          lon = fallbackGeo.lon;
+        } catch {}
+      }
+
+      if (lat === null || lon === null) {
+        throw new Error('cn geo empty');
       }
       return {
-        lat: Number(matched.latitude),
-        lon: Number(matched.longitude),
-        cityName: (cleanCity || String(matched.name || queryName)).slice(0, 32),
-        regionName: [cleanPro || matched.admin1, '中国'].filter(Boolean).join(' · '),
+        lat,
+        lon,
+        cityName: (cleanCity || queryName).slice(0, 32),
+        regionName: [cleanPro, '中国'].filter(Boolean).join(' · '),
       };
     };
 

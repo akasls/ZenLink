@@ -529,22 +529,9 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-4">
-              <!-- 分类目录 -->
+            <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-2">
+              <!-- 分类目录（全站统一无分组标题风格） -->
               <div class="space-y-0.5">
-                <div class="px-3 py-1 flex items-center justify-between gap-2">
-                  <span class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                    笔记本分类
-                  </span>
-                  <button
-                    v-if="notesData.selectedCategoryId !== null || notesData.selectedTag"
-                    type="button"
-                    class="text-[10px] text-primary hover:underline cursor-pointer"
-                    @click="activeBottomView = null; emit('filterNoteCategory', null); emit('filterNoteTag', null); mobileListOpen = false"
-                  >
-                    清除筛选
-                  </button>
-                </div>
                 <button
                   type="button"
                   class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
@@ -585,10 +572,7 @@ onUnmounted(() => {
               </div>
 
               <!-- 标签目录 -->
-              <div v-if="notesData.tags.length > 0" class="space-y-0.5">
-                <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                  常用标签
-                </div>
+              <div v-if="notesData.tags.length > 0" class="pt-2 border-t space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
                 <button
                   v-for="t in notesData.tags"
                   :key="t.name"
@@ -989,9 +973,6 @@ onUnmounted(() => {
               </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-              <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                挂载网盘
-              </div>
               <button
                 v-for="d in driveData.drives"
                 :key="d.id"
@@ -1072,9 +1053,6 @@ onUnmounted(() => {
               </button>
             </div>
             <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
-              <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
-                相册分类
-              </div>
               <button
                 type="button"
                 :aria-current="imgbedData.selectedCategoryId === 'all' ? 'page' : undefined"

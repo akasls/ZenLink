@@ -113,9 +113,9 @@ const imageZoomed = ref(false);
 // 视图与排序偏好
 const viewMode = ref<'list' | 'grid'>((() => {
   try {
-    return localStorage.getItem('zenlink_drive_view') === 'grid' ? 'grid' : 'list';
+    return localStorage.getItem('zenlink_drive_view') === 'list' ? 'list' : 'grid';
   } catch {
-    return 'list';
+    return 'grid';
   }
 })());
 const sortBy = ref<'name' | 'size' | 'modified'>('name');
@@ -916,10 +916,10 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- 顶部工具栏（紧凑透明，融入窗口玻璃体系；分享管理内嵌视图时隐藏） -->
+    <!-- 顶部工具栏（紧凑透明，与全站 OS 窗口玻璃体系统一；分享管理内嵌视图时隐藏） -->
     <header
       v-if="!showShareManagerView"
-      class="sticky top-0 z-10 w-full min-w-0 bg-transparent border-b border-[var(--zen-glass-border)] px-4 sm:px-6 py-1.5 flex flex-col justify-center gap-1"
+      class="sticky top-0 z-10 w-full min-w-0 bg-background/70 backdrop-blur-xl border-b border-[var(--zen-glass-border)] px-4 sm:px-6 h-11 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
         <!-- 左侧：返回上级 + 面包屑导航 -->
@@ -929,20 +929,20 @@ onUnmounted(() => {
             type="button"
             aria-label="返回上级目录"
             title="返回上级目录"
-            class="size-7 rounded-md hover:bg-accent/70 active:scale-95 text-muted-foreground hover:text-foreground inline-flex items-center justify-center shrink-0 transition-all cursor-pointer mr-0.5"
+            class="size-7 rounded-full hover:bg-foreground/[0.07] active:scale-95 text-muted-foreground hover:text-foreground inline-flex items-center justify-center shrink-0 transition-all cursor-pointer mr-0.5"
             @click="navigateTo(breadcrumbs[breadcrumbs.length - 2].path)"
           >
             <ChevronLeft class="size-4" />
           </button>
           <template v-for="(crumb, idx) in breadcrumbs" :key="crumb.path">
-            <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/50 shrink-0" />
+            <ChevronRight v-if="idx > 0" class="size-3.5 text-muted-foreground/45 shrink-0" />
             <button
               type="button"
-              class="px-1.5 py-1 rounded-md transition-all active:scale-95 whitespace-nowrap cursor-pointer"
+              class="px-2 py-1 rounded-full transition-all active:scale-95 whitespace-nowrap cursor-pointer"
               :class="
                 idx === breadcrumbs.length - 1
                   ? 'text-sm text-foreground font-semibold tracking-tight'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-accent/70'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06]'
               "
               @click="navigateTo(crumb.path)"
             >
@@ -951,18 +951,18 @@ onUnmounted(() => {
           </template>
         </nav>
 
-        <!-- 右侧：极简纯图标工具栏（视图控制 | 分享/写入，全站统一 size-8 rounded-lg 规范） -->
-        <div class="flex items-center gap-0.5 sm:gap-1 shrink-0">
+        <!-- 右侧：极简统一工具栏 -->
+        <div class="flex items-center gap-1 shrink-0">
           <DropdownMenu>
             <DropdownMenuTrigger as-child>
               <Button
                 size="icon"
                 variant="ghost"
                 aria-label="排序方式"
-                class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
+                class="size-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] active:scale-95 transition-all cursor-pointer"
                 title="排序方式"
               >
-                <ArrowUpDown class="size-4" />
+                <ArrowUpDown class="size-3.5" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="w-32 text-xs">
@@ -994,7 +994,7 @@ onUnmounted(() => {
             size="icon"
             variant="ghost"
             aria-label="刷新当前目录"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
+            class="size-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] active:scale-95 transition-all cursor-pointer"
             title="刷新当前目录"
             :disabled="loading"
             @click="loadDirectory(currentPath, page, true)"
@@ -1006,54 +1006,47 @@ onUnmounted(() => {
             size="icon"
             variant="ghost"
             :aria-label="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
-            class="size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all cursor-pointer"
+            class="size-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] active:scale-95 transition-all cursor-pointer"
             :title="viewMode === 'list' ? '切换网格视图' : '切换列表视图'"
             @click="viewMode = viewMode === 'list' ? 'grid' : 'list'"
           >
-            <LayoutGrid v-if="viewMode === 'list'" class="size-4" />
-            <List v-else class="size-4" />
+            <LayoutGrid v-if="viewMode === 'list'" class="size-3.5" />
+            <List v-else class="size-3.5" />
           </Button>
 
-          <span
-            v-if="configured && (authStore.isLoggedIn || (canUpload && currentPath !== '/'))"
-            class="hidden sm:block h-4 w-px bg-border/70 mx-0.5"
-          />
-
-          <Button
+          <button
             v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all inline-flex items-center gap-1 cursor-pointer"
+            type="button"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] active:scale-95 text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1 transition-all cursor-pointer"
             title="分享当前目录"
             @click="openShareCurrentFolder"
           >
-            <Share2 class="size-3.5" />
+            <Share2 class="size-3" />
             <span class="hidden sm:inline">分享</span>
-          </Button>
+          </button>
 
-          <Button
+          <button
             v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
-            size="sm"
-            variant="ghost"
-            class="h-7 px-2 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-accent/80 active:scale-95 transition-all inline-flex items-center gap-1 cursor-pointer"
+            type="button"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] active:scale-95 text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1 transition-all cursor-pointer"
             title="新建文件夹"
             @click="openMkdir"
           >
-            <FolderPlus class="size-3.5" />
-            <span class="hidden sm:inline">新建文件夹</span>
-          </Button>
+            <FolderPlus class="size-3" />
+            <span class="hidden sm:inline">新建</span>
+          </button>
 
           <Button
             v-if="canUpload && configured && currentPath !== '/'"
             size="icon"
             variant="ghost"
-            class="md:hidden size-8 rounded-lg text-muted-foreground hover:text-foreground hover:bg-accent/80 cursor-pointer"
+            class="md:hidden size-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] cursor-pointer"
             :disabled="uploading"
             title="上传文件"
             @click="triggerUpload"
           >
-            <Loader2 v-if="uploading" class="size-4 animate-spin text-primary" />
-            <Upload v-else class="size-4" />
+            <Loader2 v-if="uploading" class="size-3.5 animate-spin text-primary" />
+            <Upload v-else class="size-3.5" />
           </Button>
         </div>
       </div>
@@ -1251,8 +1244,8 @@ onUnmounted(() => {
         </div>
 
         <!-- 列表视图（移动端紧凑三列防溢出，桌面端完整展示） -->
-        <div v-else-if="viewMode === 'list'" class="rounded-xl border border-border/80 bg-card overflow-hidden">
-          <div class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 border-b border-border/60 bg-muted/30 text-[0.6875rem] font-medium text-muted-foreground select-none tabular-nums">
+        <div v-else-if="viewMode === 'list'" class="rounded-2xl border border-border/55 bg-card/85 overflow-hidden">
+          <div class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3.5 sm:px-4 py-2 border-b border-border/50 bg-foreground/[0.02] text-[0.6875rem] font-medium text-muted-foreground select-none tabular-nums">
             <span>名称 ({{ displayEntries.length }})</span>
             <span class="text-right">大小</span>
             <span class="text-right hidden sm:block">修改时间</span>
@@ -1367,15 +1360,15 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- 网格视图 -->
-        <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-3">
+        <!-- 网格视图（现代 OS Finder 质感卡片） -->
+        <div v-else class="grid grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(10.25rem,1fr))] gap-3">
           <div
             v-for="item in displayEntries"
             :key="item.name"
-            class="group rounded-xl border border-border/80 bg-card hover:border-primary/50 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.985] transition-all overflow-hidden flex flex-col cursor-pointer"
+            class="group rounded-2xl border border-border/55 bg-card/85 hover:bg-card hover:border-border hover:-translate-y-0.5 hover:shadow-sm active:scale-[0.99] transition-all overflow-hidden flex flex-col cursor-pointer"
             @click="handleEntryClick(item)"
           >
-            <div class="aspect-[4/3] bg-muted/35 flex items-center justify-center relative overflow-hidden">
+            <div class="aspect-[4/3] bg-foreground/[0.03] flex items-center justify-center relative overflow-hidden">
               <img
                 v-if="getEntryThumbUrl(item)"
                 :src="getEntryThumbUrl(item)"
@@ -1383,17 +1376,22 @@ onUnmounted(() => {
                 class="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
                 loading="lazy"
               />
-              <component v-else :is="getFileIcon(item)" class="size-10 stroke-[1.5]" :class="getFileIconColor(item)" />
+              <div
+                v-else
+                class="size-12 rounded-2xl bg-foreground/[0.04] flex items-center justify-center group-hover:scale-105 transition-transform"
+              >
+                <component :is="getFileIcon(item)" class="size-7 stroke-[1.6]" :class="getFileIconColor(item)" />
+              </div>
 
               <div
                 v-if="!item.is_dir && canDownload"
-                class="absolute top-1.5 right-1.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1"
+                class="absolute top-2 right-2 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1"
                 @click.stop
               >
                 <button
                   type="button"
                   aria-label="复制直链"
-                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer"
+                  class="size-6 rounded-full bg-background/85 backdrop-blur-md border border-border/60 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer shadow-xs"
                   title="复制直链"
                   @click="copyDirectLinkForEntry(joinPath(currentPath, item.name))"
                 >
@@ -1402,7 +1400,7 @@ onUnmounted(() => {
                 <button
                   type="button"
                   aria-label="下载文件"
-                  class="size-6 rounded-md bg-background/90 border border-border/70 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer"
+                  class="size-6 rounded-full bg-background/85 backdrop-blur-md border border-border/60 flex items-center justify-center text-foreground hover:bg-background active:scale-95 transition-all cursor-pointer shadow-xs"
                   title="下载"
                   @click="downloadEntry(joinPath(currentPath, item.name))"
                 >
@@ -1410,18 +1408,18 @@ onUnmounted(() => {
                 </button>
               </div>
             </div>
-            <div class="p-2.5 flex items-center justify-between gap-1.5 min-w-0">
+            <div class="px-3 py-2.5 flex items-center justify-between gap-1.5 min-w-0">
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-medium text-foreground truncate" :title="item.display_name || item.name">{{ item.display_name || item.name }}</div>
-                <div v-if="!item.is_dir" class="text-[0.625rem] text-muted-foreground font-mono mt-0.5 truncate">
-                  {{ formatSize(item.size) }}
+                <div class="text-xs font-medium text-foreground truncate group-hover:text-primary transition-colors" :title="item.display_name || item.name">{{ item.display_name || item.name }}</div>
+                <div class="text-[0.625rem] text-muted-foreground font-mono mt-0.5 truncate">
+                  {{ item.is_dir ? '文件夹' : formatSize(item.size) }}
                 </div>
               </div>
               <DropdownMenu v-if="authStore.isLoggedIn && currentPath !== '/'">
                 <DropdownMenuTrigger as-child>
                   <button
                     type="button"
-                    class="size-6 rounded-md hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
+                    class="size-6 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer"
                     @click.stop
                   >
                     <MoreHorizontal class="size-3.5" />
