@@ -812,6 +812,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M22 36H42M42 36L36 30M42 36L36 42" stroke="#dc2626" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 48. 节拍与钢琴: Apple Music Pink Double Note -->
+    <svg v-else-if="normalizedId === 'metronome'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-metro`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb7185" />
+          <stop offset="100%" stop-color="#be185d" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-metro)`" />
+      <path d="M26 43V20L46 16V39" stroke="white" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round" />
+      <circle cx="21.5" cy="43.5" r="5" fill="white" />
+      <circle cx="41.5" cy="39.5" r="5" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
