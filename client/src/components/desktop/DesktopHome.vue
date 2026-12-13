@@ -8,7 +8,7 @@ import {
   FolderOpen,
   FolderPlus,
   Settings,
-  LogIn,
+  CircleUserRound,
   BookmarkPlus,
   Plus,
   SlidersHorizontal,
@@ -553,7 +553,7 @@ onUnmounted(() => {
               @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
             >
               <Settings v-if="isLoggedIn" class="size-[18px]" />
-              <LogIn v-else class="size-[18px]" />
+              <CircleUserRound v-else class="size-[18px]" />
             </button>
           </div>
         </header>
