@@ -14,6 +14,8 @@ import {
   Shuffle,
   RefreshCw,
   X,
+  Heart,
+  Trash2,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -86,7 +88,93 @@ async function handleImportDesktopBundle(e: Event) {
   }
 }
 
-const activeTab = ref<'presets' | 'thirdparty' | 'custom' | 'effects'>('presets');
+const activeTab = ref<'presets' | 'thirdparty' | 'favorites' | 'custom' | 'effects'>('presets');
+
+interface FavoriteWallpaper {
+  id: string;
+  label: string;
+  mode: 'preset' | 'bing' | 'custom_url' | 'uploaded' | 'solid';
+  presetId?: string;
+  bingIndex?: number;
+  customUrl?: string;
+  solidColor?: string;
+  previewUrl?: string;
+}
+
+function getFavKey() {
+  return authStore.isLoggedIn ? 'zl_wp_favs_v1' : 'zl_wp_favs_guest_v1';
+}
+
+function loadFavorites(): FavoriteWallpaper[] {
+  try {
+    const raw = localStorage.getItem(getFavKey());
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+const favorites = ref<FavoriteWallpaper[]>(loadFavorites());
+
+function persistFavorites() {
+  try {
+    localStorage.setItem(getFavKey(), JSON.stringify(favorites.value.slice(0, 30)));
+  } catch {}
+}
+
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    favorites.value = loadFavorites();
+  }
+);
+
+function saveCurrentToFavorites() {
+  const c = wallpaperStore.config;
+  const sig = `${c.mode}:${c.presetId}:${c.bingIndex}:${c.customUrl}:${c.solidColor}`;
+  if (favorites.value.some((f) => f.id === sig)) {
+    toast.info('当前壁纸已在收藏夹中');
+    return;
+  }
+  const label =
+    c.mode === 'preset'
+      ? wallpaperStore.activePreset.name
+      : c.mode === 'bing'
+        ? `Bing 每日壁纸 #${c.bingIndex + 1}`
+        : c.mode === 'solid'
+          ? `纯色 ${c.solidColor}`
+          : '自定义高清壁纸';
+  favorites.value.unshift({
+    id: sig,
+    label,
+    mode: c.mode,
+    presetId: c.presetId,
+    bingIndex: c.bingIndex,
+    customUrl: c.customUrl,
+    solidColor: c.solidColor,
+    previewUrl: wallpaperStore.activeImageUrl || undefined,
+  });
+  persistFavorites();
+  toast.success(`已收藏「${label}」`);
+}
+
+function applyFavorite(fav: FavoriteWallpaper) {
+  wallpaperStore.updateConfig({
+    mode: fav.mode,
+    presetId: fav.presetId ?? wallpaperStore.config.presetId,
+    bingIndex: fav.bingIndex ?? wallpaperStore.config.bingIndex,
+    customUrl: fav.customUrl ?? wallpaperStore.config.customUrl,
+    solidColor: fav.solidColor ?? wallpaperStore.config.solidColor,
+  });
+  toast.success(`已切换壁纸「${fav.label}」`);
+}
+
+function removeFavorite(id: string) {
+  favorites.value = favorites.value.filter((f) => f.id !== id);
+  persistFavorites();
+}
 const presetMoodFilter = ref<'all' | 'light' | 'dark'>('all');
 const urlInput = ref(wallpaperStore.config.customUrl || '');
 const uploading = ref(false);
@@ -156,6 +244,7 @@ onMounted(() => {
 const NAV_ITEMS = [
   { id: 'presets', label: '默认壁纸', icon: Sparkles },
   { id: 'thirdparty', label: '第三方壁纸', icon: ImageIcon },
+  { id: 'favorites', label: '我的收藏', icon: Heart },
   { id: 'custom', label: '上传与纯色', icon: Palette },
   { id: 'effects', label: '轮换与效果', icon: SlidersHorizontal },
 ] as const;
@@ -403,6 +492,15 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
+          class="w-full h-8 px-3 rounded-xl border text-xs text-foreground/85 hover:bg-foreground/[0.06] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+          @click="saveCurrentToFavorites"
+        >
+          <Heart class="size-3.5 text-rose-500" />
+          <span>收藏当前壁纸</span>
+        </button>
+        <button
+          type="button"
           class="w-full h-8 px-3 rounded-xl border text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
           @click="resetAll"
@@ -610,6 +708,55 @@ onUnmounted(() => {
               </div>
             </div>
           </button>
+        </div>
+      </template>
+
+      <!-- TAB 2.5: 我的壁纸收藏 -->
+      <template v-else-if="activeTab === 'favorites'">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h3 class="text-sm font-semibold text-foreground m-0">我的壁纸收藏</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">一键回切你喜爱的壁纸配置（访客与管理员独立隔离）</p>
+          </div>
+          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer" @click="saveCurrentToFavorites">
+            <Heart class="size-3.5 text-rose-500" />
+            收藏当前壁纸
+          </Button>
+        </div>
+
+        <div v-if="favorites.length === 0" class="py-16 text-center text-xs text-muted-foreground rounded-2xl border border-dashed" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          还没有收藏壁纸，点击右上角「收藏当前壁纸」即可保存心仪画布
+        </div>
+
+        <div v-else class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div
+            v-for="fav in favorites"
+            :key="fav.id"
+            class="group relative h-32 rounded-2xl overflow-hidden border cursor-pointer flex flex-col justify-end p-3 transition-transform hover:-translate-y-0.5"
+            :style="{
+              borderColor: 'var(--zen-glass-border)',
+              backgroundColor: fav.mode === 'solid' ? fav.solidColor : '#18181b',
+            }"
+            @click="applyFavorite(fav)"
+          >
+            <img
+              v-if="fav.previewUrl"
+              :src="fav.previewUrl"
+              :alt="fav.label"
+              class="absolute inset-0 w-full h-full object-cover"
+              loading="lazy"
+            />
+            <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+            <button
+              type="button"
+              class="absolute top-2 right-2 z-20 size-6 rounded-full bg-black/50 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
+              title="移除收藏"
+              @click.stop="removeFavorite(fav.id)"
+            >
+              <Trash2 class="size-3" />
+            </button>
+            <div class="relative z-10 text-xs font-semibold text-white truncate">{{ fav.label }}</div>
+          </div>
         </div>
       </template>
 
