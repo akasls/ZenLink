@@ -55,7 +55,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         @click.self="emit('close')"
       >
         <div
-          class="w-full max-w-2xl rounded-[28px] bg-[#1c1c1e]/92 text-white border border-white/15 shadow-2xl p-6 sm:p-7 backdrop-blur-2xl"
+          class="w-full max-w-2xl rounded-[28px] text-white border border-white/15 shadow-2xl p-6 sm:p-7 backdrop-blur-2xl"
+          :style="{ backgroundColor: 'rgba(28, 28, 30, 0.94)' }"
           role="dialog"
           aria-label="键盘快捷键"
         >

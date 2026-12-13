@@ -117,8 +117,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
                 activeView === card.viewId
                   ? 'ring-2 ring-[#007aff] border-white/30'
                   : 'border-white/15 hover:border-white/30',
-                isDark ? 'bg-[#1c1c1e]/90' : 'bg-white/92 text-zinc-900',
+                isDark ? 'text-white' : 'text-zinc-900',
               ]"
+              :style="{
+                backgroundColor: isDark ? 'rgba(28, 28, 30, 0.92)' : 'rgba(255, 255, 255, 0.94)',
+              }"
               @click="emit('selectView', card.viewId); emit('close')"
             >
               <!-- Card Top Bar -->
