@@ -10,11 +10,13 @@ const props = withDefaults(
     pluginId: string;
     mode: 'widget' | 'app';
     version?: string;
-    permissions?: Array<'storage' | 'toast' | 'network'>;
+    size?: string;
+    permissions?: Array<'storage' | 'toast' | 'network' | 'clipboard'>;
     config?: Record<string, any>;
   }>(),
   {
     version: '1.0.0',
+    size: '2x2',
     permissions: () => [],
     config: () => ({}),
   }
@@ -32,6 +34,7 @@ const reloadKey = ref(0);
 
 const MAX_PLUGIN_STORAGE_BYTES = 256 * 1024;
 let lastToastAt = 0;
+let lastCopyAt = 0;
 let cloudBucketCache: Record<string, unknown> | null = null;
 let cloudLoadPromise: Promise<Record<string, unknown>> | null = null;
 
@@ -101,7 +104,11 @@ function syncConfigToSandbox() {
   postToSandbox({ type: 'config', config: props.config || {} });
 }
 
-function hasPerm(perm: 'storage' | 'toast' | 'network'): boolean {
+function syncSizeToSandbox() {
+  postToSandbox({ type: 'size', size: props.size || '2x2' });
+}
+
+function hasPerm(perm: 'storage' | 'toast' | 'network' | 'clipboard'): boolean {
   return props.permissions.includes(perm);
 }
 
@@ -127,6 +134,7 @@ async function handleMessage(ev: MessageEvent) {
     loading.value = false;
     syncThemeToSandbox();
     syncConfigToSandbox();
+    syncSizeToSandbox();
     return;
   }
 
@@ -169,6 +177,31 @@ async function handleMessage(ev: MessageEvent) {
   if (method === 'openApp') {
     emit('openApp', props.pluginId);
     respond(true);
+    return;
+  }
+
+  if (method === 'clipboard.copy') {
+    if (!hasPerm('clipboard')) {
+      respond(false, undefined, 'Plugin does not have clipboard permission');
+      return;
+    }
+    const now = Date.now();
+    if (now - lastCopyAt < 400) {
+      respond(false, undefined, 'Clipboard write rate limited');
+      return;
+    }
+    lastCopyAt = now;
+    const text = String(payload?.text || '').slice(0, 16_384);
+    if (!text) {
+      respond(true);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      respond(true);
+    } catch {
+      respond(false, undefined, 'Clipboard write failed');
+    }
     return;
   }
 
@@ -256,6 +289,11 @@ watch(
   () => props.config,
   () => syncConfigToSandbox(),
   { deep: true }
+);
+
+watch(
+  () => props.size,
+  () => syncSizeToSandbox()
 );
 
 let themeObserver: MutationObserver | null = null;

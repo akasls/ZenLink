@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
 import { isIP } from 'net';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
@@ -39,7 +40,7 @@ const MAX_PROXY_RESPONSE_BYTES = 512 * 1024; // 512 KB
 
 const ALLOWED_SIZES = ['1x1', '2x1', '2x2', '4x2'] as const;
 const ALLOWED_CATEGORIES = ['workspace', 'productivity', 'utility', 'media'] as const;
-const ALLOWED_PERMISSIONS = ['storage', 'toast', 'network'] as const;
+const ALLOWED_PERMISSIONS = ['storage', 'toast', 'network', 'clipboard'] as const;
 
 const SAFE_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 const SAFE_GRADIENT_RE = /^(?:#[0-9a-fA-F]{6}|linear-gradient\([0-9]{1,3}deg,\s*#[0-9a-fA-F]{6}\s+[0-9]{1,3}%,\s*#[0-9a-fA-F]{6}\s+[0-9]{1,3}%\))$/;
@@ -222,7 +223,9 @@ ${opts.html}
   var reqSeq = 0;
   var themeListeners = [];
   var configListeners = [];
+  var sizeListeners = [];
   var currentConfig = {};
+  var currentSize = '2x2';
 
   function postBridge(msg) {
     try {
@@ -277,6 +280,14 @@ ${opts.html}
       });
       return;
     }
+    if (data.type === 'size') {
+      currentSize = String(data.size || '2x2');
+      document.documentElement.dataset.zenSize = currentSize;
+      sizeListeners.forEach(function (fn) {
+        try { fn(currentSize); } catch (_) {}
+      });
+      return;
+    }
     if (data.type === 'response' && data.requestId && pending[data.requestId]) {
       var h = pending[data.requestId];
       delete pending[data.requestId];
@@ -302,6 +313,15 @@ ${opts.html}
     onConfigChange: function (cb) {
       if (typeof cb === 'function') configListeners.push(cb);
     },
+    getSize: function () {
+      return currentSize;
+    },
+    onSizeChange: function (cb) {
+      if (typeof cb === 'function') sizeListeners.push(cb);
+    },
+    clipboard: Object.freeze({
+      copy: function (text) { return callHost('clipboard.copy', { text: String(text || '') }); }
+    }),
     fetch: function (url, options) {
       return callHost('fetch', {
         url: String(url || ''),
@@ -382,8 +402,19 @@ export function listCustomPluginMetas() {
   return rows.map(serializePluginRow);
 }
 
-// 受控外网代理限流（每 IP+插件 每分钟最多 30 次）
+// 受控外网代理限流（每 IP+插件 每分钟最多 30 次）与 GET 响应 30 秒微缓存（定时防泄漏清理）
 const proxyRateMap = new Map<string, { count: number; resetAt: number }>();
+const proxyGetCache = new Map<string, { status: number; ok: boolean; contentType: string; text: string; expiresAt: number }>();
+const proxyCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of proxyRateMap.entries()) {
+    if (v.resetAt <= now) proxyRateMap.delete(k);
+  }
+  for (const [k, v] of proxyGetCache.entries()) {
+    if (v.expiresAt <= now) proxyGetCache.delete(k);
+  }
+}, 60_000);
+proxyCleanupTimer.unref();
 
 export default async function pluginRoutes(fastify: FastifyInstance) {
   ensureCustomPluginsTable();
@@ -437,6 +468,46 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       };
     }
     return reply.send({ package: pkg });
+  });
+
+  // 管理员通过远程 HTTPS URL 拉取并预校验 .zenplugin.json（强制 safeFetch 防 SSRF，不直接落库，交由前端审核确认）
+  fastify.post('/api/plugins/fetch-url', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const rawUrl = String((request.body as any)?.url || '').trim();
+    if (!rawUrl || !isSafeUrl(rawUrl)) {
+      return reply.status(400).send({ error: '插件地址不合法或命中内网 SSRF 安全拦截' });
+    }
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(rawUrl);
+    } catch {
+      return reply.status(400).send({ error: '无效的插件 URL' });
+    }
+    if (parsedUrl.protocol !== 'https:') {
+      return reply.status(400).send({ error: '远程拉取插件仅允许 HTTPS 协议' });
+    }
+    try {
+      const resp = await safeFetch(rawUrl, { method: 'GET', headers: { Accept: 'application/json, text/plain' } }, 8000);
+      if (!resp.ok) {
+        return reply.status(502).send({ error: `远程插件地址返回状态码 ${resp.status}` });
+      }
+      const text = await getBoundedResponseText(resp, MAX_PACKAGE_BYTES);
+      let jsonObj: unknown;
+      try {
+        jsonObj = JSON.parse(text);
+      } catch {
+        return reply.status(400).send({ error: '远程文件不是有效的 JSON 格式' });
+      }
+      const validated = pluginPackageSchema.safeParse(jsonObj);
+      if (!validated.success) {
+        return reply.status(400).send({
+          error: validated.error.issues[0]?.message || '远程插件包校验未通过',
+          details: validated.error.issues,
+        });
+      }
+      return reply.send({ package: validated.data });
+    } catch (err: any) {
+      return reply.status(502).send({ error: err?.message || '拉取远程插件失败' });
+    }
   });
 
   // 管理员上传 / 更新第三方插件包（支持 JSON body 或 multipart .zenplugin.json 文件）
@@ -673,6 +744,12 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
 
     const rlKey = `${request.ip || 'unknown'}:${id}`;
     const now = Date.now();
+    if (proxyRateMap.size > 5000) {
+      for (const [k, v] of proxyRateMap.entries()) {
+        if (v.resetAt <= now) proxyRateMap.delete(k);
+      }
+      if (proxyRateMap.size > 5000) proxyRateMap.clear();
+    }
     const rec = proxyRateMap.get(rlKey);
     if (!rec || rec.resetAt <= now) {
       proxyRateMap.set(rlKey, { count: 1, resetAt: now + 60_000 });
@@ -732,6 +809,20 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       }
     }
 
+    const cacheKey = method === 'GET' ? `${id}:${targetUrl}` : '';
+    if (cacheKey) {
+      const cached = proxyGetCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        return reply.send({
+          status: cached.status,
+          ok: cached.ok,
+          contentType: cached.contentType,
+          text: cached.text,
+          cached: true,
+        });
+      }
+    }
+
     try {
       const resp = await safeFetch(
         targetUrl,
@@ -743,12 +834,20 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
         8000
       );
       const text = await getBoundedResponseText(resp, MAX_PROXY_RESPONSE_BYTES);
-      return reply.send({
+      const payloadOut = {
         status: resp.status,
         ok: resp.ok,
         contentType: resp.headers.get('content-type') || 'text/plain',
         text,
-      });
+      };
+      if (cacheKey && resp.ok) {
+        if (proxyGetCache.size >= 200) {
+          const oldest = proxyGetCache.keys().next().value;
+          if (oldest) proxyGetCache.delete(oldest);
+        }
+        proxyGetCache.set(cacheKey, { ...payloadOut, expiresAt: now + 30_000 });
+      }
+      return reply.send(payloadOut);
     } catch (err: any) {
       return reply.status(502).send({ error: err?.message || '外部请求失败' });
     }
@@ -778,6 +877,19 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     const css = mode === 'app' ? (row.app_css || row.widget_css || '') : (row.widget_css || '');
     const js = mode === 'app' ? (row.app_js || row.widget_js || '') : (row.widget_js || '');
 
+    const etag = `W/"${crypto.createHash('sha1').update(`${row.id}:${mode}:${row.updated_at || ''}`).digest('hex').slice(0, 16)}"`;
+    reply.header('ETag', etag);
+    reply.header(
+      'Content-Security-Policy',
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
+    );
+    reply.header('Referrer-Policy', 'no-referrer');
+    reply.header('X-Content-Type-Options', 'nosniff');
+    reply.header('Cache-Control', 'private, no-cache');
+    if (request.headers['if-none-match'] === etag) {
+      return reply.status(304).send();
+    }
+
     const doc = buildSandboxedPluginHtml({
       pluginId: row.id,
       mode,
@@ -788,15 +900,6 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       js,
     });
 
-    return reply
-      .type('text/html; charset=utf-8')
-      .header(
-        'Content-Security-Policy',
-        "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
-      )
-      .header('Referrer-Policy', 'no-referrer')
-      .header('X-Content-Type-Options', 'nosniff')
-      .header('Cache-Control', 'no-store')
-      .send(doc);
+    return reply.type('text/html; charset=utf-8').send(doc);
   });
 }

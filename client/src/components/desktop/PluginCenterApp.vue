@@ -20,6 +20,8 @@ import {
   Puzzle,
   Loader2,
   Code2,
+  Link2,
+  Pencil,
 } from 'lucide-vue-next';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
@@ -47,14 +49,20 @@ const authStore = useAuthStore();
 const query = ref('');
 const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
 const showPlayground = ref(false);
+const playgroundPackage = ref<Record<string, any> | null>(null);
 const pendingInstallPkg = ref<Record<string, any> | null>(null);
 const uploadInputRef = ref<HTMLInputElement | null>(null);
 const uploading = ref(false);
+const showUrlInstall = ref(false);
+const remoteUrlInput = ref('');
+const fetchingUrl = ref(false);
+const isDraggingPluginFile = ref(false);
 
 const PERMISSION_LABELS: Record<string, string> = {
   storage: '专属隔离存储 (256 KB)',
   toast: '主程序轻提示',
   network: '白名单 HTTPS 代理',
+  clipboard: '单向写入剪贴板',
 };
 
 const NAV_ITEMS = [
@@ -167,11 +175,7 @@ function triggerPluginUpload() {
   uploadInputRef.value?.click();
 }
 
-async function handlePluginFileChange(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const file = input.files?.[0];
-  input.value = '';
-  if (!file) return;
+async function parseAndReviewPluginFile(file: File) {
   if (file.size > 512 * 1024) {
     toast.error('插件包体积不能超过 512 KB');
     return;
@@ -184,9 +188,64 @@ async function handlePluginFileChange(e: Event) {
       return;
     }
     showPlayground.value = false;
+    showUrlInstall.value = false;
     pendingInstallPkg.value = parsed;
   } catch {
     toast.error('插件包 JSON 解析失败，请检查 .zenplugin.json 格式');
+  }
+}
+
+async function handlePluginFileChange(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  await parseAndReviewPluginFile(file);
+}
+
+async function handlePluginDrop(e: DragEvent) {
+  isDraggingPluginFile.value = false;
+  if (!authStore.isLoggedIn) {
+    toast.warning('请先登录管理员账号再拖入安装插件');
+    return;
+  }
+  const file = e.dataTransfer?.files?.[0];
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.json')) {
+    toast.warning('请拖入 .zenplugin.json 插件包文件');
+    return;
+  }
+  await parseAndReviewPluginFile(file);
+}
+
+async function handleFetchRemotePlugin() {
+  const url = remoteUrlInput.value.trim();
+  if (!url) {
+    toast.warning('请输入 HTTPS 插件包地址');
+    return;
+  }
+  fetchingUrl.value = true;
+  try {
+    const { data } = await pluginsApi.fetchFromUrl(url);
+    showPlayground.value = false;
+    showUrlInstall.value = false;
+    remoteUrlInput.value = '';
+    pendingInstallPkg.value = data.package;
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '拉取远程插件失败');
+  } finally {
+    fetchingUrl.value = false;
+  }
+}
+
+async function handleEditInPlayground(plugin: ZenPluginManifest) {
+  try {
+    const { data } = await pluginsApi.exportPlugin(plugin.id);
+    playgroundPackage.value = data.package;
+    pendingInstallPkg.value = null;
+    showPlayground.value = true;
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '读取插件源码失败');
   }
 }
 
@@ -264,7 +323,23 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden">
+  <div
+    class="relative flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden"
+    @dragover.prevent="isDraggingPluginFile = true"
+    @dragleave.self="isDraggingPluginFile = false"
+    @drop.prevent="handlePluginDrop"
+  >
+    <!-- 拖拽 .zenplugin.json 安装提示层 -->
+    <div
+      v-if="isDraggingPluginFile"
+      class="absolute inset-0 z-30 bg-background/85 backdrop-blur-sm flex items-center justify-center pointer-events-none"
+    >
+      <div class="rounded-2xl border-2 border-dashed border-primary bg-card px-8 py-6 text-center space-y-1.5 shadow-lg">
+        <Upload class="size-7 text-primary mx-auto" />
+        <div class="text-sm font-semibold text-foreground">松手导入 .zenplugin.json 插件包</div>
+        <div class="text-xs text-muted-foreground">导入前将先展示安全权限审核清单</div>
+      </div>
+    </div>
     <!-- Left Category Sidebar (Desktop) / Compact Top Strip (Mobile) -->
     <aside
       class="w-full md:w-52 lg:w-56 border-b md:border-b-0 md:border-r flex flex-col shrink-0 overflow-hidden"
@@ -367,17 +442,44 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
           <span>已启用插件</span>
           <span class="font-mono font-semibold text-foreground">{{ countForNav('enabled') }} / {{ countForNav('all') }}</span>
         </div>
-        <button
-          v-if="authStore.isLoggedIn"
-          type="button"
-          :disabled="uploading"
-          class="w-full h-8 px-3 rounded-xl bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] inline-flex items-center justify-center gap-1.5 text-xs font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
-          @click="triggerPluginUpload"
-        >
-          <Loader2 v-if="uploading" class="size-3.5 animate-spin" />
-          <Upload v-else class="size-3.5" />
-          <span>{{ uploading ? '上传校验中...' : '上传插件包' }}</span>
-        </button>
+        <div v-if="authStore.isLoggedIn" class="space-y-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              :disabled="uploading"
+              class="h-8 px-2 rounded-xl bg-primary text-primary-foreground hover:opacity-90 active:scale-[0.98] inline-flex items-center justify-center gap-1 text-[11px] font-medium shadow-xs transition-all cursor-pointer disabled:opacity-60"
+              @click="triggerPluginUpload"
+            >
+              <Loader2 v-if="uploading" class="size-3 animate-spin" />
+              <Upload v-else class="size-3" />
+              <span>上传包</span>
+            </button>
+            <button
+              type="button"
+              class="h-8 px-2 rounded-xl border text-[11px] text-foreground/85 hover:bg-foreground/[0.05] active:scale-[0.98] inline-flex items-center justify-center gap-1 transition-all cursor-pointer"
+              :style="{ borderColor: 'var(--zen-glass-border)' }"
+              @click="showUrlInstall = !showUrlInstall"
+            >
+              <Link2 class="size-3" />
+              <span>URL 安装</span>
+            </button>
+          </div>
+          <form v-if="showUrlInstall" class="flex items-center gap-1" @submit.prevent="handleFetchRemotePlugin">
+            <input
+              v-model="remoteUrlInput"
+              type="url"
+              placeholder="https://.../plugin.json"
+              class="flex-1 min-w-0 h-7 px-2 rounded-lg bg-foreground/[0.06] text-[11px] text-foreground placeholder:text-muted-foreground/65 outline-none focus:ring-1 focus:ring-primary/40"
+            />
+            <button
+              type="submit"
+              :disabled="fetchingUrl"
+              class="h-7 px-2 rounded-lg bg-primary text-primary-foreground text-[11px] font-medium shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              {{ fetchingUrl ? '...' : '拉取' }}
+            </button>
+          </form>
+        </div>
         <div class="grid grid-cols-2 gap-1.5">
           <button
             type="button"
@@ -385,7 +487,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
             :class="showPlayground ? 'bg-primary text-primary-foreground border-primary font-semibold' : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]'"
             :style="showPlayground ? undefined : { borderColor: 'var(--zen-glass-border)' }"
             title="在线调试与实时预览插件"
-            @click="pendingInstallPkg = null; showPlayground = true"
+            @click="pendingInstallPkg = null; playgroundPackage = null; showPlayground = true"
           >
             <Code2 class="size-3" />
             <span>调试工坊</span>
@@ -417,7 +519,8 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
     <!-- Right Area: Inline Playground OR Pre-install Permission Review OR Plugin Cards Grid -->
     <PluginPlaygroundView
       v-if="showPlayground"
-      @installed="() => { showPlayground = false; activeCategory = 'custom'; }"
+      :initial-package="playgroundPackage"
+      @installed="() => { showPlayground = false; playgroundPackage = null; activeCategory = 'custom'; }"
     />
 
     <section v-else-if="pendingInstallPkg" class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-4">
@@ -566,6 +669,16 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
             </div>
 
             <div class="flex items-center gap-1 shrink-0">
+              <button
+                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                type="button"
+                class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
+                title="在调试工坊中编辑源码"
+                @click="handleEditInPlayground(plugin)"
+              >
+                <Pencil class="size-3" />
+                <span>编辑</span>
+              </button>
               <button
                 v-if="plugin.sandboxed && authStore.isLoggedIn"
                 type="button"

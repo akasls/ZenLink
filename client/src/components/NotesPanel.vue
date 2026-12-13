@@ -7,6 +7,7 @@ const NotesRevisionsDialog = defineAsyncComponent(() => import('@/components/Not
 const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/NotesTemplatesDialog.vue'));
 const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
 const NotesAllSharesView = defineAsyncComponent(() => import('@/components/NotesAllSharesView.vue'));
+const NotesCategoryManageDialog = defineAsyncComponent(() => import('@/components/NotesCategoryManageDialog.vue'));
 import {
   isE2EECiphertext,
   getUnlockedVaultKey,
@@ -206,7 +207,6 @@ const selectedNote = ref<Note | null>(null);
 const searchQuery = ref('');
 const loading = ref(false);
 const showCategoryManageModal = ref(false);
-const newCategoryName = ref('');
 const isCategoryPopoverVisible = ref(false);
 
 // 视图模式: 默认为沉浸式阅读预览态 'preview'，进入编辑时为 'edit' (移动端) 或 'split' (PC分栏)
@@ -403,35 +403,6 @@ async function loadCategories() {
     noteCategories.value = data.categories || [];
   } catch (e) {
     console.error('loadCategories error', e);
-  }
-}
-
-async function handleCreateCategory() {
-  const name = newCategoryName.value.trim();
-  if (!name) return;
-  try {
-    const { data } = await noteCategoryApi.create({ name });
-    noteCategories.value.push(data.category);
-    newCategoryName.value = '';
-    toast.success('分类创建成功');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '创建分类失败');
-  }
-}
-
-async function handleDeleteCategory(id: number) {
-  try {
-    await noteCategoryApi.delete(id);
-    noteCategories.value = noteCategories.value.filter(c => c.id !== id);
-    if (selectedCategoryId.value === id) selectedCategoryId.value = null;
-    if (selectedNoteCategoryId.value === id) {
-      selectedNoteCategoryId.value = null;
-      saveNote();
-    }
-    toast.success('分类已删除');
-    loadNotes();
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '删除分类失败');
   }
 }
 
@@ -3291,75 +3262,13 @@ watch(
       </DialogContent>
     </Dialog>
 
-    <!-- 笔记分类管理弹窗 -->
-    <Dialog :open="showCategoryManageModal" @update:open="showCategoryManageModal = $event">
-      <DialogContent class="sm:max-w-[28.75rem]">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2">
-            <Folder class="h-5 w-5 text-primary" />
-            笔记分类管理
-          </DialogTitle>
-          <DialogDescription class="sr-only">管理与新建笔记分类</DialogDescription>
-        </DialogHeader>
-
-        <div class="space-y-4 py-2">
-          <!-- 新建分类输入 -->
-          <div class="flex items-center gap-2">
-            <Input
-              v-model="newCategoryName"
-              placeholder="输入新分类名称..."
-              class="flex-1"
-              @keydown.enter.prevent="handleCreateCategory"
-            />
-            <Button size="sm" class="gap-1" @click="handleCreateCategory">
-              <Plus class="h-4 w-4" />
-              添加
-            </Button>
-          </div>
-
-          <!-- 分类列表 -->
-          <div class="border rounded-md overflow-hidden">
-            <div
-              v-if="noteCategories.length === 0"
-              class="text-xs text-muted-foreground text-center py-6"
-            >
-              暂无分类，输入上方名称后点击添加
-            </div>
-            <ScrollArea v-else class="h-60">
-              <div class="divide-y pr-2">
-                <div
-                  v-for="cat in noteCategories"
-                  :key="cat.id"
-                  class="flex items-center justify-between px-3 py-2.5 hover:bg-accent/50 transition-colors"
-                >
-                  <div class="flex items-center gap-2 text-sm font-medium">
-                    <component :is="mapIcon(cat.icon || '')" class="h-4 w-4 text-muted-foreground" />
-                    <span>{{ cat.name }}</span>
-                  </div>
-                  <Tooltip>
-                    <TooltipTrigger as-child>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        class="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        @click="handleDeleteCategory(cat.id)"
-                      >
-                        <Trash2 class="h-4 w-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="left">删除分类</TooltipContent>
-                  </Tooltip>
-                </div>
-              </div>
-            </ScrollArea>
-          </div>
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" @click="showCategoryManageModal = false">完成</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- 笔记分类管理弹窗（按需异步挂载） -->
+    <NotesCategoryManageDialog
+      v-if="showCategoryManageModal"
+      v-model:open="showCategoryManageModal"
+      :categories="noteCategories"
+      @changed="(deletedId) => { if (deletedId && selectedCategoryId === deletedId) selectedCategoryId = null; loadCategories(); loadNotes(); }"
+    />
 
     <!-- 30 天笔记回收站（内嵌内容区展示，避免在插件弹窗内二次弹窗） -->
     <NotesTrashDialog

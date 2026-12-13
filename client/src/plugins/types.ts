@@ -72,8 +72,8 @@ export interface ZenPluginManifest {
   iconText?: string;
   /** Author display name for third-party plugins */
   author?: string;
-  /** Declared sandbox permissions (e.g. 'storage', 'toast', 'network') */
-  permissions?: Array<'storage' | 'toast' | 'network'>;
+  /** Declared sandbox permissions (e.g. 'storage', 'toast', 'network', 'clipboard') */
+  permissions?: Array<'storage' | 'toast' | 'network' | 'clipboard'>;
   /** Whitelisted HTTPS domains when 'network' permission is declared */
   allowedDomains?: string[];
   /** Marks plugins running inside isolated iframe sandboxes */

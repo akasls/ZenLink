@@ -19,6 +19,7 @@ function createSandboxedComponent(meta: RemoteCustomPluginMeta, mode: 'widget' |
         h(SandboxedPluginFrame, {
           pluginId: meta.id,
           mode,
+          size: props.size,
           version: `${meta.version}-${meta.updatedAt || ''}`,
           permissions: meta.permissions,
           config: props.config,

@@ -1864,7 +1864,7 @@ export interface RemoteCustomPluginMeta {
   iconBg: string;
   iconText: string;
   author: string;
-  permissions: Array<'storage' | 'toast' | 'network'>;
+  permissions: Array<'storage' | 'toast' | 'network' | 'clipboard'>;
   allowedDomains?: string[];
   hasWidget: boolean;
   hasApp: boolean;
@@ -1889,6 +1889,9 @@ export const pluginsApi = {
   },
   exportPlugin(id: string) {
     return api.get<{ package: Record<string, any> }>(`/plugins/${encodeURIComponent(id)}/export`);
+  },
+  fetchFromUrl(url: string) {
+    return api.post<{ package: Record<string, any> }>('/plugins/fetch-url', { url });
   },
   uploadFile(file: File) {
     const formData = new FormData();

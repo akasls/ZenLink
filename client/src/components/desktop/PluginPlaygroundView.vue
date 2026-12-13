@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Download, Upload, Loader2, CheckCircle2, AlertCircle } from 'lucide-vue-next';
 import { PluginSubViewHeader, toast } from '@/plugins/sdk';
 import { pluginsApi } from '@/api';
 import { createStarterPluginTemplate, registerRemoteCustomPlugin } from '@/plugins/sandbox-runtime';
 import { usePluginStore } from '@/stores/plugins';
 import { useAuthStore } from '@/stores/auth';
+
+const props = defineProps<{
+  initialPackage?: Record<string, any> | null;
+}>();
 
 const emit = defineEmits<{
   installed: [pluginId: string];
@@ -14,9 +18,18 @@ const emit = defineEmits<{
 const pluginStore = usePluginStore();
 const authStore = useAuthStore();
 
-const codeText = ref(JSON.stringify(createStarterPluginTemplate(), null, 2));
+const codeText = ref(JSON.stringify(props.initialPackage || createStarterPluginTemplate(), null, 2));
 const previewMode = ref<'widget' | 'app'>('widget');
 const installing = ref(false);
+
+watch(
+  () => props.initialPackage,
+  (pkg) => {
+    if (pkg) {
+      codeText.value = JSON.stringify(pkg, null, 2);
+    }
+  }
+);
 
 const parsedResult = computed<{ pkg: Record<string, any> | null; error: string }>(() => {
   try {

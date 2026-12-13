@@ -4128,6 +4128,31 @@ async function runSecurityAudit() {
       assert(frameCsp.includes("connect-src 'none'"), "沙箱帧 CSP 必须禁止外连 connect-src 'none'");
       assert(frameCsp.includes("form-action 'none'"), "沙箱帧 CSP 必须禁止表单提交 form-action 'none'");
       assert(!frameRes.body.includes('"</script><img'), '插件 JS 中的 </script> 闭合标签必须被安全转义');
+      const frameEtag = String(frameRes.headers['etag'] || '');
+      assert(frameEtag.startsWith('W/"'), '沙箱帧必须下发弱 ETag');
+      const frame304 = await fastify.inject({
+        method: 'GET',
+        url: '/api/plugins/sec-sandbox-demo/frame?mode=widget',
+        headers: { 'if-none-match': frameEtag },
+      });
+      assertEqual(frame304.statusCode, 304, '携带匹配 If-None-Match 请求沙箱帧应命中 304');
+
+      // 3.5 远程 URL 拉取插件接口鉴权、协议与 SSRF 防御
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/plugins/fetch-url', payload: { url: 'https://example.com/a.json' } })).statusCode,
+        401,
+        '未鉴权调用 fetch-url 必须返回 401'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/plugins/fetch-url', headers: { authorization: `Bearer ${tok}` }, payload: { url: 'http://127.0.0.1:3000/a.json' } })).statusCode,
+        400,
+        'fetch-url 内网 SSRF 地址必须返回 400'
+      );
+      assertEqual(
+        (await fastify.inject({ method: 'POST', url: '/api/plugins/fetch-url', headers: { authorization: `Bearer ${tok}` }, payload: { url: 'http://example.com/a.json' } })).statusCode,
+        400,
+        'fetch-url 非 HTTPS 协议必须返回 400'
+      );
 
       // 4. 代理端点必须拦截未声明 network 权限的插件与非白名单/内网 SSRF 地址
       const proxyNoPerm = await fastify.inject({

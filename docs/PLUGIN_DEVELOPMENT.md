@@ -68,7 +68,7 @@ ZenLink 坚持**「主程序是主程序，插件是插件」**的强隔离设�
 | `accentColor` | 否 | 6 位十六进制主题色，例如 `#6366f1` |
 | `iconBg` | 否 | 图标背景（支持 `#rrggbb` 或双色 `linear-gradient(135deg, #aaa 0%, #bbb 100%)`） |
 | `iconText` | 否 | 1~4 字图标简称或 Emoji |
-| `permissions` | 否 | 权限白名单数组，支持 `storage`、`toast`、`network` |
+| `permissions` | 否 | 权限白名单数组，支持 `storage`、`toast`、`network`、`clipboard` |
 | `allowedDomains` | 否 | 声明 `network` 权限时必填，最多 5 个公开 HTTPS 域名（禁止 IP/内网域名） |
 | `widget` / `app` | 至少其一 | 各自包含 `html`、`css`、`js`；`widget` 还可配置 `sizes`、`defaultSize`、`defaultConfig` 与 `configSchema` |
 
@@ -76,7 +76,7 @@ ZenLink 坚持**「主程序是主程序，插件是插件」**的强隔离设�
 
 ## 三、沙箱内 `window.ZenLink` Bridge API
 
-沙箱会自动注入 `window.ZenLink` 对象及主题 CSS 变量（`--zen-fg`、`--zen-muted`、`--zen-border`、`--zen-card`、`--zen-primary`），并自动同步主程序的浅色 / 深色模式（`html.dark`）：
+沙箱会自动注入 `window.ZenLink` 对象及主题 CSS 变量（`--zen-fg`、`--zen-muted`、`--zen-border`、`--zen-card`、`--zen-primary`），并自动同步主程序的浅色 / 深色模式（`html.dark`）与网格尺寸（`html[data-zen-size]`）：
 
 ```js
 // 1. 弹出主程序轻提示（需声明 "toast" 权限）
@@ -87,18 +87,23 @@ await ZenLink.storage.set('count', 42);
 const val = await ZenLink.storage.get('count');
 await ZenLink.storage.remove('count');
 
-// 3. 受控白名单 HTTPS 代理请求（需声明 "network" 权限及 allowedDomains，经服务端 safeFetch 防 SSRF）
+// 3. 单向写入剪贴板（需声明 "clipboard" 权限，仅可写、不可读）
+await ZenLink.clipboard.copy('hello-zenlink');
+
+// 4. 受控白名单 HTTPS 代理请求（需声明 "network" 权限及 allowedDomains，经服务端 safeFetch 防 SSRF，GET 带 30s 缓存）
 const res = await ZenLink.fetch('https://api.github.com/zen');
 console.log(res.status, res.text);
 
-// 4. 读取与监听右键「编辑插件」自定义配置（配合 widget.configSchema）
+// 5. 读取与监听右键「编辑插件」自定义配置及网格尺寸变化
 const cfg = ZenLink.getConfig();
 ZenLink.onConfigChange((nextCfg) => console.log(nextCfg));
+const size = ZenLink.getSize(); // '2x1' | '2x2' | '4x2'
+ZenLink.onSizeChange((nextSize) => console.log(nextSize));
 
-// 5. 从桌面小组件展开当前插件的完整应用窗口
+// 6. 从桌面小组件展开当前插件的完整应用窗口
 await ZenLink.openApp();
 
-// 6. 监听主程序主题切换
+// 7. 监听主程序主题切换
 ZenLink.onThemeChange(({ isDark, primaryColor }) => {
   console.log('theme:', isDark, primaryColor);
 });

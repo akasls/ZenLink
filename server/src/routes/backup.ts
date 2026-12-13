@@ -322,6 +322,7 @@ const fullBackupImportSchema = z.object({
     clipboard_items: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
     snippets: z.array(z.record(z.string(), z.any())).max(2000).optional().default([]),
     custom_plugins: z.array(z.record(z.string(), z.any())).max(100).optional().default([]),
+    custom_plugin_storage: z.array(z.record(z.string(), z.any())).max(5000).optional().default([]),
   }),
   files: z
     .object({
@@ -423,6 +424,9 @@ async function buildFullBackupPayload() {
       ),
       custom_plugins: dbHelper.all(
         'SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_css, widget_js, app_html, app_css, app_js, created_at, updated_at FROM custom_plugins ORDER BY updated_at DESC'
+      ),
+      custom_plugin_storage: dbHelper.all(
+        'SELECT plugin_id, key, value, updated_at FROM custom_plugin_storage ORDER BY plugin_id ASC, key ASC'
       ),
     },
     files: {
@@ -1238,6 +1242,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM clipboard_items');
         dbHelper.run('DELETE FROM snippets');
         if (Array.isArray(data.custom_plugins)) {
+          dbHelper.run('DELETE FROM custom_plugin_storage');
           dbHelper.run('DELETE FROM custom_plugins');
         }
         dbHelper.run("DELETE FROM system_settings WHERE key NOT LIKE 'internal_%'");
@@ -1702,6 +1707,19 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               cp.created_at || null,
               cp.updated_at || null,
             ]
+          );
+        }
+
+        // 第三方沙箱插件云端隔离存储
+        for (const st of data.custom_plugin_storage || []) {
+          const pid = String(st.plugin_id || '').trim();
+          const skey = String(st.key || '').trim();
+          if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(pid) || !skey || skey.length > 64) continue;
+          const valStr = typeof st.value === 'string' ? st.value.slice(0, 262_144) : JSON.stringify(st.value ?? null);
+          dbHelper.run(
+            `INSERT OR REPLACE INTO custom_plugin_storage (plugin_id, key, value, updated_at)
+             VALUES (?, ?, ?, COALESCE(?, datetime('now')))`,
+            [pid, skey, valStr, st.updated_at || null]
           );
         }
       });
