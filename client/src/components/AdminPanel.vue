@@ -1815,17 +1815,21 @@ onMounted(() => {
                 />
                 <span>定期巡检</span>
               </label>
-              <select
+              <Select
                 v-if="deadLinkSettings.enabled"
-                :value="deadLinkSettings.intervalDays"
-                class="h-6 rounded border border-border bg-background px-1.5 text-[0.6875rem] text-foreground outline-none cursor-pointer"
-                @change="saveDeadLinkSettings({ intervalDays: Number(($event.target as HTMLSelectElement).value) })"
+                :model-value="String(deadLinkSettings.intervalDays)"
+                @update:model-value="saveDeadLinkSettings({ intervalDays: Number($event) })"
               >
-                <option :value="1">每天</option>
-                <option :value="7">每周</option>
-                <option :value="14">每两周</option>
-                <option :value="30">每月</option>
-              </select>
+                <SelectTrigger class="h-6 w-auto min-w-[4.5rem] px-2 text-[0.6875rem]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1" class="text-xs">每天</SelectItem>
+                  <SelectItem value="7" class="text-xs">每周</SelectItem>
+                  <SelectItem value="14" class="text-xs">每两周</SelectItem>
+                  <SelectItem value="30" class="text-xs">每月</SelectItem>
+                </SelectContent>
+              </Select>
               <Button
                 size="sm"
                 variant="outline"

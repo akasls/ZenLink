@@ -10,6 +10,13 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -731,21 +738,33 @@ onMounted(() => {
 
         <!-- 极简药丸元信息条 -->
         <div class="flex flex-wrap items-center gap-1.5 pb-3 mb-3 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <select
-            v-model="editorForm.category"
-            aria-label="分类"
-            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-[11px] font-medium text-foreground outline-none cursor-pointer transition-colors"
-          >
-            <option v-for="c in CATEGORY_OPTIONS" :key="c.value" :value="c.value">{{ c.label }}</option>
-          </select>
+          <Select v-model="editorForm.category">
+            <SelectTrigger
+              aria-label="分类"
+              class="h-7 w-auto min-w-[5.25rem] px-2.5 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-[11px] font-medium focus:ring-0 focus:ring-offset-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem v-for="c in CATEGORY_OPTIONS" :key="c.value" :value="c.value" class="text-xs">
+                {{ c.label }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
 
-          <select
-            v-model="editorForm.language"
-            aria-label="语言"
-            class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-[11px] font-mono text-foreground outline-none cursor-pointer transition-colors"
-          >
-            <option v-for="l in LANGUAGE_OPTIONS" :key="l" :value="l">{{ l }}</option>
-          </select>
+          <Select v-model="editorForm.language">
+            <SelectTrigger
+              aria-label="语言"
+              class="h-7 w-auto min-w-[5.25rem] px-2.5 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-[11px] font-mono focus:ring-0 focus:ring-offset-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent class="max-h-60">
+              <SelectItem v-for="l in LANGUAGE_OPTIONS" :key="l" :value="l" class="text-xs font-mono">
+                {{ l }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
 
           <button
             type="button"
@@ -866,16 +885,20 @@ onMounted(() => {
             placeholder="标签（逗号分隔，如 docker, linux）"
             class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
           />
-          <select
-            v-model="editorForm.nexterm_type"
-            aria-label="Nexterm 同步方式"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground outline-none cursor-pointer"
-          >
-            <option value="auto">Nexterm：自动识别</option>
-            <option value="snippet">Nexterm：快捷命令 (.snippet)</option>
-            <option value="script">Nexterm：运维脚本 (.sh/.ps1)</option>
-            <option value="none">仅本地保存，不同步</option>
-          </select>
+          <Select v-model="editorForm.nexterm_type">
+            <SelectTrigger
+              aria-label="Nexterm 同步方式"
+              class="h-8 w-full px-3 rounded-xl border-0 bg-background/75 shadow-none text-xs focus:ring-2 focus:ring-primary/25"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="auto" class="text-xs">Nexterm：自动识别</SelectItem>
+              <SelectItem value="snippet" class="text-xs">Nexterm：快捷命令 (.snippet)</SelectItem>
+              <SelectItem value="script" class="text-xs">Nexterm：运维脚本 (.sh/.ps1)</SelectItem>
+              <SelectItem value="none" class="text-xs">仅本地保存，不同步</SelectItem>
+            </SelectContent>
+          </Select>
           <input
             v-model="editorForm.os_filter"
             type="text"

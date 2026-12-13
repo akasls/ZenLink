@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import DateTimePicker from '@/components/DateTimePicker.vue';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Dialog,
@@ -1071,11 +1072,14 @@ defineExpose({
                 </div>
                 <div class="pt-1.5 border-t border-border/60 space-y-1.5">
                   <label class="block text-[0.6875rem] text-muted-foreground">自定义到期时间</label>
-                  <input
-                    v-model="draftCustomExpireAt"
-                    type="datetime-local"
-                    class="w-full h-8 px-2 text-xs rounded-md border border-input bg-background text-foreground"
-                    @change="draftExpireMode = draftCustomExpireAt ? 'custom' : 'never'"
+                  <DateTimePicker
+                    :model-value="draftCustomExpireAt"
+                    placeholder="选择自定义到期时间"
+                    trigger-class="h-8"
+                    @update:model-value="
+                      draftCustomExpireAt = $event;
+                      draftExpireMode = $event ? 'custom' : 'never';
+                    "
                   />
                 </div>
               </PopoverContent>
@@ -1195,10 +1199,11 @@ defineExpose({
 
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div class="flex flex-wrap items-center gap-1.5">
-                <input
+                <DateTimePicker
                   v-model="shareDraftExpiries[item.id]"
-                  type="datetime-local"
-                  class="h-7 px-2 text-xs rounded-md border border-input bg-background text-foreground"
+                  variant="pill"
+                  placeholder="设置到期时间"
+                  trigger-class="h-7 text-[11px]"
                 />
                 <Button
                   size="sm"
@@ -1670,11 +1675,13 @@ defineExpose({
 
           <div class="space-y-1.5 pt-1">
             <label class="block text-xs font-medium text-foreground">或指定精确到期时间</label>
-            <input
-              v-model="expiryCustomLocal"
-              type="datetime-local"
-              class="w-full h-9 px-2.5 text-xs rounded-md border border-input bg-background text-foreground"
-              @input="expiryMode = 'custom'"
+            <DateTimePicker
+              :model-value="expiryCustomLocal"
+              placeholder="选择精确到期时间"
+              @update:model-value="
+                expiryCustomLocal = $event;
+                if ($event) expiryMode = 'custom';
+              "
             />
           </div>
         </div>

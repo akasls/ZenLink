@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/sonner';
 import { useClockTick } from '@/composables/useClockTick';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { getLunarInfo } from '@/utils/lunar';
+import DateTimePicker from '@/components/DateTimePicker.vue';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -356,11 +357,13 @@ function openReminderDetail(item?: any) {
               class="flex-1 min-w-0 bg-muted/70 rounded-lg px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-muted"
               placeholder="新待办..."
             />
-            <input
+            <DateTimePicker
               v-model="quickDate"
-              type="date"
-              title="选择截止日期"
-              class="hidden sm:block w-[6.1rem] bg-muted/70 rounded-lg px-1.5 py-1 text-[10px] tabular-nums text-foreground/85 outline-none focus:bg-muted shrink-0 cursor-pointer"
+              mode="date"
+              variant="compact"
+              :clearable="false"
+              placeholder="日期"
+              trigger-class="hidden sm:inline-flex shrink-0"
             />
             <button
               type="submit"

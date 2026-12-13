@@ -16,6 +16,13 @@ import { PluginSubViewHeader } from '@/plugins/sdk';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 import { getLunarInfo } from '@/utils/lunar';
 import { useClockTick } from '@/composables/useClockTick';
@@ -839,25 +846,35 @@ onMounted(loadReminders);
 
         <!-- 订阅专属紧凑药丸条 -->
         <div v-if="form.type === 'subscription'" class="flex flex-wrap items-center gap-2">
-          <select
-            v-model="cycleModel"
-            aria-label="计费周期"
-            class="h-8 px-3 rounded-full bg-foreground/[0.06] text-xs font-medium text-foreground outline-none cursor-pointer"
-          >
-            <option value="weekly">每周</option>
-            <option value="monthly">每月</option>
-            <option value="quarterly">每季</option>
-            <option value="yearly">每年</option>
-            <option value="once">一次性</option>
-          </select>
-          <div class="inline-flex items-center h-8 px-3 rounded-full bg-foreground/[0.06] gap-1.5">
-            <select
-              v-model="currencyModel"
-              aria-label="币种"
-              class="bg-transparent text-xs font-mono font-semibold text-foreground outline-none cursor-pointer"
+          <Select v-model="cycleModel">
+            <SelectTrigger
+              aria-label="计费周期"
+              class="h-8 w-auto min-w-[5.25rem] px-3 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-xs font-medium focus:ring-0 focus:ring-offset-0"
             >
-              <option v-for="c in currencyOptions" :key="c.code" :value="c.code">{{ c.code }}</option>
-            </select>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="weekly" class="text-xs">每周</SelectItem>
+              <SelectItem value="monthly" class="text-xs">每月</SelectItem>
+              <SelectItem value="quarterly" class="text-xs">每季</SelectItem>
+              <SelectItem value="yearly" class="text-xs">每年</SelectItem>
+              <SelectItem value="once" class="text-xs">一次性</SelectItem>
+            </SelectContent>
+          </Select>
+          <div class="inline-flex items-center h-8 pl-1.5 pr-3 rounded-full bg-foreground/[0.06] gap-1">
+            <Select v-model="currencyModel">
+              <SelectTrigger
+                aria-label="币种"
+                class="h-6 w-auto min-w-[3.6rem] px-2 rounded-full border-0 bg-transparent shadow-none text-xs font-mono font-semibold focus:ring-0 focus:ring-offset-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="c in currencyOptions" :key="c.code" :value="c.code" class="text-xs font-mono">
+                  {{ c.code }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
             <input
               v-model="form.price"
               type="number"

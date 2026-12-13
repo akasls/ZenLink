@@ -28,6 +28,14 @@ import {
   type CountdownEvent,
 } from '@/stores/countdown';
 import { Switch } from '@/components/ui/switch';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import DateTimePicker from '@/components/DateTimePicker.vue';
 import { toast, confirmBox } from '@/plugins/sdk';
 import { useClockTick } from '@/composables/useClockTick';
 
@@ -369,21 +377,26 @@ defineExpose({
 
         <!-- 目标日期 + 快捷日期 + 重复周期药丸行 -->
         <div class="flex flex-wrap items-center gap-2 pb-4 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <input
+          <DateTimePicker
             v-model="formDate"
-            type="date"
-            aria-label="目标日期"
-            class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-xs font-mono text-foreground outline-none cursor-pointer transition-colors"
+            mode="date"
+            variant="pill"
+            :clearable="false"
+            placeholder="选择目标日期"
           />
-          <select
-            v-model="formRepeat"
-            aria-label="重复周期"
-            class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-xs text-foreground outline-none cursor-pointer transition-colors"
-          >
-            <option value="none">不重复</option>
-            <option value="yearly">每年重复</option>
-            <option value="monthly">每月重复</option>
-          </select>
+          <Select v-model="formRepeat">
+            <SelectTrigger
+              aria-label="重复周期"
+              class="h-8 w-auto min-w-[6.25rem] px-3 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-xs font-medium focus:ring-0 focus:ring-offset-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="none" class="text-xs">不重复</SelectItem>
+              <SelectItem value="yearly" class="text-xs">每年重复</SelectItem>
+              <SelectItem value="monthly" class="text-xs">每月重复</SelectItem>
+            </SelectContent>
+          </Select>
           <div class="flex items-center gap-1 flex-wrap">
             <button
               v-for="p in DATE_PRESETS"
@@ -426,13 +439,13 @@ defineExpose({
         <!-- 氛围封面色板 -->
         <div class="space-y-2">
           <div class="text-[11px] font-medium text-muted-foreground">氛围封面</div>
-          <div class="flex flex-wrap gap-2">
+          <div class="flex flex-wrap gap-2.5 p-1.5">
             <button
               v-for="(cov, cid) in COUNTDOWN_COVERS"
               :key="cid"
               type="button"
               class="h-9 px-3.5 rounded-full cursor-pointer transition-all inline-flex items-center justify-center text-[11px] text-white/95 font-medium"
-              :class="formCover === cid ? 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105 shadow-sm' : 'opacity-80 hover:opacity-100'"
+              :class="formCover === cid ? 'ring-2 ring-primary ring-offset-2 ring-offset-background shadow-sm' : 'opacity-80 hover:opacity-100'"
               :style="{ background: cov.background }"
               @click="formCover = cid as CountdownCoverId"
             >
@@ -570,13 +583,13 @@ defineExpose({
         </button>
       </div>
 
-      <div class="flex-1 overflow-y-auto space-y-2.5 pr-0.5 min-h-0">
+      <div class="flex-1 overflow-y-auto space-y-2.5 p-1 min-h-0">
         <!-- Hero Pinned / First Card -->
         <button
           v-if="heroEvent && heroMetrics"
           type="button"
           class="w-full rounded-2xl p-5 text-left text-white relative overflow-hidden cursor-pointer transition-all active:scale-[0.99] shadow-md"
-          :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-primary/80' : ''"
+          :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-inset ring-primary/90' : ''"
           :style="{ background: COUNTDOWN_COVERS[heroEvent.coverId || 'moonlight'].background }"
           @click="store.selectEvent(heroEvent.id)"
         >

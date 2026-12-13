@@ -15,11 +15,23 @@ const props = withDefaults(
   defineProps<{
     modelValue?: string;
     placeholder?: string;
+    mode?: 'datetime' | 'date';
+    variant?: 'default' | 'pill' | 'compact';
+    clearable?: boolean;
+    triggerClass?: string;
   }>(),
   {
     modelValue: '',
-    placeholder: '选择日期与时间',
+    placeholder: '',
+    mode: 'datetime',
+    variant: 'default',
+    clearable: true,
+    triggerClass: '',
   }
+);
+
+const resolvedPlaceholder = computed(
+  () => props.placeholder || (props.mode === 'date' ? '选择日期' : '选择日期与时间')
 );
 
 const emit = defineEmits<{
@@ -66,6 +78,9 @@ watch(open, (isOpen) => {
 const displayText = computed(() => {
   const p = parsedVal.value;
   if (!p) return '';
+  if (props.mode === 'date') {
+    return `${p.y}-${pad(p.m + 1)}-${pad(p.d)}`;
+  }
   return `${p.y}-${pad(p.m + 1)}-${pad(p.d)} ${p.hh}:${p.mm}`;
 });
 
@@ -188,6 +203,13 @@ function nextMonth() {
 }
 
 function selectDay(cell: DayCell) {
+  if (props.mode === 'date') {
+    emit('update:modelValue', `${cell.y}-${pad(cell.m + 1)}-${pad(cell.d)}`);
+    viewYear.value = cell.y;
+    viewMonth.value = cell.m;
+    open.value = false;
+    return;
+  }
   const hh = parsedVal.value?.hh || '09';
   const mm = parsedVal.value?.mm || '00';
   emit('update:modelValue', `${cell.y}-${pad(cell.m + 1)}-${pad(cell.d)}T${hh}:${mm}`);
@@ -195,9 +217,15 @@ function selectDay(cell: DayCell) {
   viewMonth.value = cell.m;
 }
 
-function applyPreset(kind: 'today18' | 'tomorrow09' | 'nextMonth') {
+function applyPreset(kind: 'today18' | 'tomorrow09' | 'nextMonth' | 'today' | 'plus7' | 'plus30') {
   const d = new Date();
-  if (kind === 'today18') {
+  if (kind === 'today') {
+    // today
+  } else if (kind === 'plus7') {
+    d.setDate(d.getDate() + 7);
+  } else if (kind === 'plus30') {
+    d.setDate(d.getDate() + 30);
+  } else if (kind === 'today18') {
     d.setHours(18, 0, 0, 0);
   } else if (kind === 'tomorrow09') {
     d.setDate(d.getDate() + 1);
@@ -208,6 +236,11 @@ function applyPreset(kind: 'today18' | 'tomorrow09' | 'nextMonth') {
   }
   viewYear.value = d.getFullYear();
   viewMonth.value = d.getMonth();
+  if (props.mode === 'date') {
+    emit('update:modelValue', `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
+    open.value = false;
+    return;
+  }
   emit(
     'update:modelValue',
     `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
@@ -223,19 +256,48 @@ function clearValue(e?: Event) {
 <template>
   <Popover v-model:open="open">
     <PopoverTrigger as-child>
+      <button
+        v-if="variant === 'pill' || variant === 'compact'"
+        type="button"
+        class="inline-flex items-center justify-between gap-1.5 font-normal cursor-pointer outline-none transition-colors select-none"
+        :class="[
+          variant === 'pill'
+            ? 'h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.1] text-xs'
+            : 'h-6 px-2 rounded-lg bg-muted/70 hover:bg-muted text-[10px]',
+          triggerClass,
+        ]"
+      >
+        <span class="flex items-center gap-1.5 min-w-0 truncate">
+          <Calendar :class="variant === 'compact' ? 'size-3 text-muted-foreground shrink-0' : 'size-3.5 text-muted-foreground shrink-0'" />
+          <span :class="displayText ? 'text-foreground font-mono tabular-nums' : 'text-muted-foreground'">
+            {{ displayText || resolvedPlaceholder }}
+          </span>
+        </span>
+        <span
+          v-if="clearable && displayText"
+          role="button"
+          title="清除时间"
+          class="rounded-full p-0.5 text-muted-foreground hover:text-foreground hover:bg-foreground/10 shrink-0"
+          @click.stop.prevent="clearValue"
+        >
+          <X class="size-2.5" />
+        </span>
+      </button>
       <Button
+        v-else
         type="button"
         variant="outline"
         class="h-9 w-full justify-between px-3 text-xs font-normal cursor-pointer"
+        :class="triggerClass"
       >
         <span class="flex items-center gap-2 min-w-0 truncate">
           <Calendar class="h-3.5 w-3.5 text-muted-foreground shrink-0" />
           <span :class="displayText ? 'text-foreground font-mono' : 'text-muted-foreground'">
-            {{ displayText || placeholder }}
+            {{ displayText || resolvedPlaceholder }}
           </span>
         </span>
         <span
-          v-if="displayText"
+          v-if="clearable && displayText"
           role="button"
           title="清除时间"
           class="ml-1 rounded p-0.5 text-muted-foreground hover:text-foreground hover:bg-muted shrink-0"
@@ -311,7 +373,7 @@ function clearValue(e?: Event) {
       </div>
 
       <!-- 时间选择 -->
-      <div class="flex items-center justify-between gap-2 pt-2 border-t border-border/70">
+      <div v-if="mode === 'datetime'" class="flex items-center justify-between gap-2 pt-2 border-t border-border/70">
         <span class="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
           <Clock class="h-3.5 w-3.5" />
           <span>时间</span>
@@ -343,7 +405,18 @@ function clearValue(e?: Event) {
 
       <!-- 快捷预设与确认 -->
       <div class="flex items-center justify-between gap-1 pt-2 border-t border-border/70">
-        <div class="flex items-center gap-1">
+        <div v-if="mode === 'date'" class="flex items-center gap-1">
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('today')">
+            今天
+          </Button>
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('plus7')">
+            +7天
+          </Button>
+          <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('plus30')">
+            +30天
+          </Button>
+        </div>
+        <div v-else class="flex items-center gap-1">
           <Button type="button" variant="ghost" size="xs" class="h-6 px-1.5 text-[0.6875rem] cursor-pointer" @click="applyPreset('today18')">
             今晚
           </Button>
