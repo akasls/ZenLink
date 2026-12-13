@@ -467,20 +467,6 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M26 28C27.5 31.5 36.5 31.5 38 28" stroke="#ec4899" stroke-width="2.5" stroke-linecap="round" />
     </svg>
 
-    <!-- 25. 世界时钟: Midnight Globe -->
-    <svg v-else-if="normalizedId === 'world-clock'" viewBox="0 0 64 64" class="size-full block" fill="none">
-      <defs>
-        <linearGradient :id="`${iconUid}-wc`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#3b82f6" />
-          <stop offset="100%" stop-color="#1e3a8a" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" :fill="`url(#${iconUid}-wc)`" />
-      <circle cx="32" cy="32" r="18" stroke="white" stroke-width="2.6" fill="white" fill-opacity="0.12" />
-      <ellipse cx="32" cy="32" rx="9" ry="18" stroke="white" stroke-width="2" />
-      <path d="M15 26H49M15 38H49" stroke="white" stroke-width="2" />
-    </svg>
-
     <!-- 26. 正念呼吸: Apple Watch Breathe Lotus Petals -->
     <svg v-else-if="normalizedId === 'breathe'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
