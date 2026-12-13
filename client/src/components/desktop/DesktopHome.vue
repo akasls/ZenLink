@@ -614,6 +614,14 @@ onUnmounted(() => {
           </div>
         </header>
 
+        <!-- Mobile Floating iPhone Dynamic Island (only visible on <sm when a Live Activity is running) -->
+        <div
+          v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
+          class="sm:hidden flex justify-center px-3 pt-1 pb-1 shrink-0"
+        >
+          <IosDynamicIsland @open-app="(viewId) => emit('openApp', viewId)" />
+        </div>
+
         <div
           class="w-full px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"
           :class="

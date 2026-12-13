@@ -1214,6 +1214,41 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M0 53Q16 43 32 53T64 53V64H0Z" fill="white" />
     </svg>
 
+    <!-- 77. 极简 2048: Golden Amber Tile Grid -->
+    <svg v-else-if="normalizedId === 'zen-2048'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-2048`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="100%" stop-color="#d97706" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-2048)`" />
+      <rect x="11" y="11" width="19" height="19" rx="5" fill="white" fill-opacity="0.92" />
+      <rect x="34" y="11" width="19" height="19" rx="5" fill="white" fill-opacity="0.45" />
+      <rect x="11" y="34" width="19" height="19" rx="5" fill="white" fill-opacity="0.45" />
+      <rect x="34" y="34" width="19" height="19" rx="5" fill="#f43f5e" />
+      <text x="20.5" y="24.5" text-anchor="middle" fill="#b45309" font-family="sans-serif" font-weight="800" font-size="11">2</text>
+      <text x="43.5" y="47.5" text-anchor="middle" fill="white" font-family="sans-serif" font-weight="800" font-size="11">8</text>
+    </svg>
+
+    <!-- 78. 摩斯电码: Amber Telegraph Dots & Dashes -->
+    <svg v-else-if="normalizedId === 'morse-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-morse`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#27272a" />
+          <stop offset="100%" stop-color="#09090b" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-morse)`" />
+      <circle cx="17" cy="22" r="4" fill="#fbbf24" />
+      <circle cx="32" cy="22" r="4" fill="#fbbf24" />
+      <circle cx="47" cy="22" r="4" fill="#fbbf24" />
+      <rect x="13" y="30" width="16" height="6" rx="3" fill="white" />
+      <rect x="35" y="30" width="16" height="6" rx="3" fill="white" />
+      <circle cx="22" cy="44" r="3.5" fill="#fbbf24" />
+      <rect x="31" y="41" width="18" height="6" rx="3" fill="#fbbf24" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
