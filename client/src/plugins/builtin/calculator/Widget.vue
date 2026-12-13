@@ -37,6 +37,7 @@ const prevValue = ref<number | null>(null);
 const operator = ref<Op | null>(null);
 const resetNext = ref(false);
 const lastEquation = ref('');
+const calcHistory = ref<Array<{ eq: string; result: string }>>([]);
 const copiedResult = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -114,7 +115,11 @@ function evaluate() {
   const eq = `${formatNum(prevValue.value)} ${OP_SYMBOL[operator.value]} ${formatNum(current)} =`;
   const res = compute(prevValue.value, current, operator.value);
   lastEquation.value = eq;
-  display.value = formatNum(res);
+  const formatted = formatNum(res);
+  display.value = formatted;
+  if (formatted !== '错误') {
+    calcHistory.value = [{ eq, result: formatted }, ...calcHistory.value].slice(0, 5);
+  }
   prevValue.value = null;
   operator.value = null;
   resetNext.value = true;
@@ -247,6 +252,20 @@ const KEYS: Array<{
         {{ display }}
       </div>
     </button>
+
+    <!-- Modal History Chips -->
+    <div v-if="inModal && calcHistory.length > 0" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">
+      <button
+        v-for="(h, idx) in calcHistory"
+        :key="idx"
+        type="button"
+        class="px-2 py-0.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] text-[10.5px] font-mono text-zinc-300 shrink-0 cursor-pointer transition-colors"
+        :title="`${h.eq} ${h.result}（点击载入）`"
+        @click="display = h.result; resetNext = false"
+      >
+        {{ h.result }}
+      </button>
+    </div>
 
     <!-- Tactile iOS Calculator Keypad -->
     <div

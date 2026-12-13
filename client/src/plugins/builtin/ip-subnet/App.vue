@@ -207,6 +207,7 @@ const filteredPorts = computed(() => {
             :key="row.label"
             type="button"
             class="rounded-2xl p-3.5 bg-muted/30 hover:bg-muted/55 border border-border/50 text-left space-y-1 cursor-pointer"
+            :class="row.label === '二进制掩码' ? 'sm:col-span-2' : ''"
             @click="copyText(row.val)"
           >
             <div class="flex items-center justify-between text-[11px] text-muted-foreground">

@@ -29,7 +29,46 @@ const editingTime = ref(false);
 const draftMinutes = ref('');
 const timeInputRef = ref<HTMLInputElement | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
-const completedSessions = ref(0);
+const POMO_TODAY_KEY = 'zl_pomo_today_v1';
+function getPomoDateKey() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+function loadTodayPomos(): number {
+  try {
+    const raw = localStorage.getItem(POMO_TODAY_KEY);
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    return parsed?.date === getPomoDateKey() ? Number(parsed?.count) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+function saveTodayPomos(count: number) {
+  try {
+    localStorage.setItem(POMO_TODAY_KEY, JSON.stringify({ date: getPomoDateKey(), count }));
+  } catch {}
+}
+function playFinishChime() {
+  try {
+    const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    [0, 0.2, 0.4].forEach((delay, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = idx === 2 ? 784 : 587;
+      gain.gain.setValueAtTime(0.07, ctx.currentTime + delay);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + delay + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(ctx.currentTime + delay);
+      osc.stop(ctx.currentTime + delay + 0.38);
+    });
+  } catch {}
+}
+
+const completedSessions = ref(loadTodayPomos());
 
 const QUICK_PRESETS = computed(() =>
   mode.value === 'focus' ? [15, 25, 45, 60] : mode.value === 'short' ? [3, 5, 10] : [15, 20, 30]
@@ -122,7 +161,11 @@ function syncRemainingFromClock() {
   } else {
     remaining.value = 0;
     stopTimer();
-    if (mode.value === 'focus') completedSessions.value++;
+    if (mode.value === 'focus') {
+      completedSessions.value++;
+      saveTodayPomos(completedSessions.value);
+    }
+    playFinishChime();
     toast.success(mode.value === 'focus' ? '专注时段已完成，休息一下吧' : '休息结束，准备下一轮专注');
   }
 }
