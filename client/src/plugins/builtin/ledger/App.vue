@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, inject, onUnmounted } from 'vue';
 import { Plus, Trash2, TrendingDown, TrendingUp, PiggyBank } from 'lucide-vue-next';
 import {
   useLedgerStore,
@@ -9,6 +9,8 @@ import {
   type LedgerType,
 } from '@/stores/ledger';
 import { toast } from '@/components/ui/sonner';
+
+const props = defineProps<{ active?: boolean }>();
 
 const store = useLedgerStore();
 const filterType = ref<'all' | LedgerType>('all');
@@ -27,11 +29,21 @@ const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void }
   null
 );
 
-onMounted(() => {
-  mobileSidebarHost?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-});
+const toggleMobileSidebar = () => {
+  mobileSidebarOpen.value = !mobileSidebarOpen.value;
+};
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive !== false) {
+      mobileSidebarHost?.register(toggleMobileSidebar);
+    } else {
+      mobileSidebarOpen.value = false;
+    }
+  },
+  { immediate: true }
+);
 
 onUnmounted(() => {
   mobileSidebarHost?.register(null);

@@ -81,9 +81,9 @@ const blurModel = computed({
 });
 
 const overlayModel = computed({
-  get: () => [Math.round(wallpaperStore.config.overlayOpacity * 100)],
+  get: () => [Math.round(wallpaperStore.config.overlayOpacity)],
   set: (v: number[]) =>
-    wallpaperStore.updateConfig({ overlayOpacity: Number(((v[0] ?? 0) / 100).toFixed(2)) }),
+    wallpaperStore.updateConfig({ overlayOpacity: Math.round(v[0] ?? 0) }),
 });
 
 function handleRotateWallpaper() {
@@ -300,7 +300,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
                 壁纸遮罩暗度
               </span>
               <span class="tabular-nums opacity-65">
-                {{ Math.round(wallpaperStore.config.overlayOpacity * 100) }}%
+                {{ Math.round(wallpaperStore.config.overlayOpacity) }}%
               </span>
             </div>
             <Slider v-model="overlayModel" :min="0" :max="70" :step="5" />

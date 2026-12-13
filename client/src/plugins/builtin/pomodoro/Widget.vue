@@ -21,7 +21,7 @@ const MODES: ReadonlyArray<{ id: Mode; label: string; maxMinutes: number }> = [
   { id: 'long', label: '长休', maxMinutes: 90 },
 ];
 const visibleModes = computed(() =>
-  !props.inModal && props.size === '2x1' ? MODES.slice(0, 2) : MODES
+  !props.inModal && (props.size === '2x1' || props.size === '2x2') ? MODES.slice(0, 2) : MODES
 );
 const mode = ref<Mode>('focus');
 const running = ref(false);
@@ -251,7 +251,7 @@ onUnmounted(() => {
       >
         {{ formatted }}
       </button>
-      <span class="inline-flex items-center gap-1 text-[10px] font-semibold" :class="running ? 'text-rose-500' : 'text-muted-foreground'">
+      <span class="inline-flex items-center gap-1 text-[10px] font-semibold whitespace-nowrap shrink-0" :class="running ? 'text-rose-500' : 'text-muted-foreground'">
         <span
           class="size-1.5 rounded-full"
           :class="running ? 'bg-rose-500 animate-pulse' : 'bg-foreground/25'"

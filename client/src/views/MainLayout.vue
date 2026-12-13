@@ -309,6 +309,8 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
   }
 }
 
+let skipNextHomeRouteSync = false;
+
 function onChangeAppView(v: string, payload?: PluginOpenPayload) {
   cancelPendingPayloadDispatch();
   if (!authStore.token && !canGuestAccessView(v)) {
@@ -327,9 +329,19 @@ function onChangeAppView(v: string, payload?: PluginOpenPayload) {
     return;
   }
 
-  const nextPath = APP_VIEW_ROUTES[v] || '/';
-  if (route.path !== nextPath) {
-    router.push(nextPath);
+  const mappedPath = APP_VIEW_ROUTES[v];
+  if (mappedPath) {
+    if (route.path !== mappedPath) {
+      router.push(mappedPath);
+    }
+  } else if (v === 'home') {
+    if (route.path !== '/') {
+      router.push('/');
+    }
+  } else if (route.path !== '/') {
+    // 动态插件无独立 URL 路由：重置地址栏为 '/' 时不触发 home 覆盖当前弹窗
+    skipNextHomeRouteSync = true;
+    router.replace('/');
   }
   if (payload) {
     dispatchAppPayload(v, payload);
@@ -374,6 +386,10 @@ watch(
   [() => route.meta.view, () => route.params.tab, () => route.query.sub],
   async ([newView, rawTab, rawSub]) => {
     const viewName = (newView as string) || 'home';
+    if (viewName === 'home' && skipNextHomeRouteSync) {
+      skipNextHomeRouteSync = false;
+      return;
+    }
     if (viewName === 'admin') {
       const norm = normalizeAdminTab(rawTab);
       selectedAdminTab.value = norm.tab;

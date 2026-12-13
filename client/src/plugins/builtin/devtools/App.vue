@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, inject, onUnmounted } from 'vue';
 import {
   Braces,
   Binary,
@@ -27,6 +27,8 @@ const TOOLS: Array<{ id: ToolId; name: string; desc: string; icon: any }> = [
   { id: 'color', name: '色值转换', desc: 'HEX / RGB / HSL 互转', icon: Palette },
 ];
 
+const props = defineProps<{ active?: boolean }>();
+
 const activeTool = ref<ToolId>('json');
 const mobileSidebarOpen = ref(false);
 const { now } = useClockTick(true);
@@ -36,11 +38,21 @@ const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void }
   null
 );
 
-onMounted(() => {
-  mobileSidebarHost?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-});
+const toggleMobileSidebar = () => {
+  mobileSidebarOpen.value = !mobileSidebarOpen.value;
+};
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive !== false) {
+      mobileSidebarHost?.register(toggleMobileSidebar);
+    } else {
+      mobileSidebarOpen.value = false;
+    }
+  },
+  { immediate: true }
+);
 
 onUnmounted(() => {
   mobileSidebarHost?.register(null);
