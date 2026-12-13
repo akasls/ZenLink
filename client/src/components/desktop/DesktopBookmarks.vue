@@ -28,8 +28,10 @@ type GridEntry =
   | { key: string; kind: 'folder'; folder: BookmarkFolder }
   | { key: string; kind: 'bookmark'; bm: Bookmark };
 
-const FOLDERS_STORAGE_KEY = 'zl_bm_folders_v1';
-const ORDER_STORAGE_KEY = 'zl_bm_order_v1';
+const AUTH_FOLDERS_KEY = 'zl_bm_folders_v1';
+const GUEST_FOLDERS_KEY = 'zl_bm_folders_guest_v1';
+const AUTH_ORDER_KEY = 'zl_bm_order_v1';
+const GUEST_ORDER_KEY = 'zl_bm_order_guest_v1';
 
 const props = withDefaults(
   defineProps<{
@@ -68,8 +70,23 @@ function loadJsonRecord<T>(key: string): Record<string, T> {
   }
 }
 
-const allFolders = ref<Record<string, BookmarkFolder[]>>(loadJsonRecord<BookmarkFolder[]>(FOLDERS_STORAGE_KEY));
-const allOrders = ref<Record<string, string[]>>(loadJsonRecord<string[]>(ORDER_STORAGE_KEY));
+function foldersStorageKey() {
+  return props.isLoggedIn ? AUTH_FOLDERS_KEY : GUEST_FOLDERS_KEY;
+}
+function orderStorageKey() {
+  return props.isLoggedIn ? AUTH_ORDER_KEY : GUEST_ORDER_KEY;
+}
+
+const allFolders = ref<Record<string, BookmarkFolder[]>>(loadJsonRecord<BookmarkFolder[]>(foldersStorageKey()));
+const allOrders = ref<Record<string, string[]>>(loadJsonRecord<string[]>(orderStorageKey()));
+watch(
+  () => props.isLoggedIn,
+  () => {
+    allFolders.value = loadJsonRecord<BookmarkFolder[]>(foldersStorageKey());
+    allOrders.value = loadJsonRecord<string[]>(orderStorageKey());
+    activeFolderId.value = null;
+  }
+);
 const activeFolderId = ref<string | null>(null);
 const draggingOutBmId = ref<number | null>(null);
 const dragOutOverBackdrop = ref(false);
@@ -108,13 +125,13 @@ function onFolderBackdropDrop(e: DragEvent) {
 
 function persistFolders() {
   try {
-    localStorage.setItem(FOLDERS_STORAGE_KEY, JSON.stringify(allFolders.value));
+    localStorage.setItem(foldersStorageKey(), JSON.stringify(allFolders.value));
   } catch {}
 }
 
 function persistOrders() {
   try {
-    localStorage.setItem(ORDER_STORAGE_KEY, JSON.stringify(allOrders.value));
+    localStorage.setItem(orderStorageKey(), JSON.stringify(allOrders.value));
   } catch {}
 }
 

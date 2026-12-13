@@ -158,7 +158,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     <Transition name="ios-cc-panel">
       <section
         v-if="open"
-        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain rounded-[28px] p-3 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
+        class="fixed top-10 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] max-h-[calc(100dvh-48px)] overflow-y-auto overscroll-contain rounded-[26px] p-2.5 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
         :class="
           isDark
             ? 'text-white ring-1 ring-white/[0.14]'
@@ -444,11 +444,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
         <!-- Row 4: Accent Color Quick Dots -->
         <div
-          class="rounded-[18px] px-3 py-2.5 flex items-center justify-between gap-2"
-          :class="[
-            isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]',
-            recentApps.length > 0 ? 'mb-2.5' : '',
-          ]"
+          class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
         >
           <span class="text-[11.5px] font-medium opacity-80 shrink-0">强调色</span>
           <div class="flex items-center gap-1.5">
@@ -479,10 +476,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         </div>
 
         <!-- Row 5: Today OS Summary Pills -->
-        <div class="grid grid-cols-2 gap-2 mb-2.5">
+        <div class="grid grid-cols-2 gap-2 mb-2">
           <button
             type="button"
-            class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            class="rounded-[14px] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.13]' : 'bg-black/[0.045] hover:bg-black/[0.08]'"
             @click="emit('close'); emit('openApp', 'habits')"
           >
@@ -497,7 +494,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
           <button
             type="button"
-            class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            class="rounded-[14px] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors cursor-pointer"
             :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.13]' : 'bg-black/[0.045] hover:bg-black/[0.08]'"
             @click="emit('close'); emit('openApp', 'ledger')"
           >
@@ -514,14 +511,14 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         <!-- Row 6: Recent Opened Apps Switcher -->
         <div
           v-if="recentApps.length > 0"
-          class="rounded-[18px] p-2.5 mb-2.5"
+          class="rounded-[16px] px-2.5 py-2 mb-2"
           :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
         >
-          <div class="flex items-center gap-1 text-[10.5px] font-medium opacity-65 px-0.5 mb-2">
+          <div class="flex items-center gap-1 text-[10px] font-medium opacity-65 px-0.5 mb-1.5">
             <Clock class="size-3" />
             <span>最近打开</span>
           </div>
-          <div class="grid grid-cols-4 gap-2">
+          <div class="grid grid-cols-4 gap-1.5">
             <button
               v-for="app in recentApps"
               :key="app.viewId"
@@ -529,8 +526,8 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               class="flex flex-col items-center gap-1 group cursor-pointer"
               @click="handleOpenRecent(app.viewId)"
             >
-              <span class="size-10 rounded-[11px] overflow-hidden shadow-sm transition-transform group-hover:scale-105 group-active:scale-95">
-                <IosAppIcon :plugin-id="app.pluginId" size="lg" />
+              <span class="size-8 rounded-[9px] overflow-hidden shadow-sm transition-transform group-hover:scale-105 group-active:scale-95">
+                <IosAppIcon :plugin-id="app.pluginId" size="md" />
               </span>
               <span class="text-[10px] leading-tight truncate max-w-full opacity-80">
                 {{ app.name }}

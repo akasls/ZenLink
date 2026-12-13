@@ -1,17 +1,19 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from './auth';
 
-const NIGHT_SHIFT_KEY = 'zl_night_shift_v1';
+const AUTH_NIGHT_SHIFT_KEY = 'zl_night_shift_v1';
+const GUEST_NIGHT_SHIFT_KEY = 'zl_night_shift_guest_v1';
 
 interface NightShiftSaved {
   enabled: boolean;
   warmth: number; // 10..45
 }
 
-function loadNightShift(): NightShiftSaved {
+function loadNightShift(isAuth: boolean): NightShiftSaved {
   try {
-    const raw = localStorage.getItem(NIGHT_SHIFT_KEY);
+    const raw = localStorage.getItem(isAuth ? AUTH_NIGHT_SHIFT_KEY : GUEST_NIGHT_SHIFT_KEY);
     if (!raw) return { enabled: false, warmth: 24 };
     const parsed = JSON.parse(raw);
     return {
@@ -24,9 +26,19 @@ function loadNightShift(): NightShiftSaved {
 }
 
 export const useEyeCareStore = defineStore('eyecare', () => {
-  const initial = loadNightShift();
+  const authStore = useAuthStore();
+  const initial = loadNightShift(authStore.isLoggedIn);
   const nightShiftEnabled = ref(initial.enabled);
   const nightShiftWarmth = ref(initial.warmth);
+
+  watch(
+    () => authStore.isLoggedIn,
+    (isAuth) => {
+      const next = loadNightShift(isAuth);
+      nightShiftEnabled.value = next.enabled;
+      nightShiftWarmth.value = next.warmth;
+    }
+  );
 
   // 20-20-20 timer
   const reminderActive = ref(false);
@@ -41,7 +53,7 @@ export const useEyeCareStore = defineStore('eyecare', () => {
   function persistNightShift() {
     try {
       localStorage.setItem(
-        NIGHT_SHIFT_KEY,
+        authStore.isLoggedIn ? AUTH_NIGHT_SHIFT_KEY : GUEST_NIGHT_SHIFT_KEY,
         JSON.stringify({
           enabled: nightShiftEnabled.value,
           warmth: nightShiftWarmth.value,

@@ -99,7 +99,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     <Transition name="ios-standby">
       <div
         v-if="open"
-        class="fixed inset-0 z-[95] flex flex-col items-center justify-between px-6 py-10 sm:py-14 select-none cursor-pointer transition-colors duration-500"
+        class="fixed inset-0 z-[95] flex flex-col items-center justify-between px-6 py-10 sm:py-14 select-none cursor-pointer transition-colors duration-150"
         :class="
           standbyStyle === 'night'
             ? 'text-[#FF453A]'

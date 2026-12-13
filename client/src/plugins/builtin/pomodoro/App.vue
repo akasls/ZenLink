@@ -95,7 +95,7 @@ const last7Days = computed(() => {
     const minutes = sessions.value.filter((s) => s.dateKey === key).reduce((a, b) => a + b.minutes, 0);
     days.push({
       key,
-      label: i === 0 ? '今天' : `${d.getMonth() + 1}/${d.getDate()}`,
+      label: i === 0 ? '今天' : `${d.getDate()}日`,
       minutes,
     });
   }
@@ -258,7 +258,7 @@ onUnmounted(() => {
           <div class="flex items-end justify-between gap-1.5 h-14">
             <div v-for="d in last7Days" :key="d.key" class="flex-1 flex flex-col items-center gap-1 h-full justify-end">
               <div class="w-full rounded-t-md bg-rose-500/80 transition-all" :style="{ height: `${Math.max(4, Math.round((d.minutes / maxDayMinutes) * 38))}px` }" :title="`${d.label}: ${d.minutes} 分钟`" />
-              <span class="text-[9px] text-muted-foreground tabular-nums">{{ d.label.slice(-2) }}</span>
+              <span class="text-[9px] text-muted-foreground tabular-nums">{{ d.label }}</span>
             </div>
           </div>
         </div>
