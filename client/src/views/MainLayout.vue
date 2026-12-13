@@ -667,6 +667,7 @@ onUnmounted(() => {
       :drive-data="driveData"
       :snippet-data="snippetData"
       @close="closePluginWindow"
+      @open-app-switcher="showAppSwitcher = true"
     @select-admin-tab="(tab) => navigateAdminTab(tab)"
     @create-note="notesPanelRef?.createNote()"
     @select-note="(n) => notesPanelRef?.selectNote(n)"

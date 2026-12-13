@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
+import { useAuthStore } from './auth';
 
 export interface MemoItem {
   id: string;
@@ -9,8 +10,10 @@ export interface MemoItem {
   updatedAt: string;
 }
 
-const STORAGE_KEY = 'zl_memos_v2';
-const TRASH_STORAGE_KEY = 'zl_memos_trash_v1';
+const AUTH_STORAGE_KEY = 'zl_memos_v2';
+const AUTH_TRASH_KEY = 'zl_memos_trash_v1';
+const GUEST_STORAGE_KEY = 'zl_memos_guest_v2';
+const GUEST_TRASH_KEY = 'zl_memos_trash_guest_v1';
 
 function formatNow(): string {
   const d = new Date();
@@ -36,9 +39,9 @@ function createDefaultMemos(): MemoItem[] {
   ];
 }
 
-function loadMemos(): MemoItem[] {
+function loadMemos(isAuth: boolean): MemoItem[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(isAuth ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -51,9 +54,9 @@ function loadMemos(): MemoItem[] {
   return createDefaultMemos();
 }
 
-function loadTrashedMemos(): MemoItem[] {
+function loadTrashedMemos(isAuth: boolean): MemoItem[] {
   try {
-    const raw = localStorage.getItem(TRASH_STORAGE_KEY);
+    const raw = localStorage.getItem(isAuth ? AUTH_TRASH_KEY : GUEST_TRASH_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -67,8 +70,10 @@ function loadTrashedMemos(): MemoItem[] {
 }
 
 export const useMemoStore = defineStore('memos', () => {
-  const memos = ref<MemoItem[]>(loadMemos());
-  const trashedMemos = ref<MemoItem[]>(loadTrashedMemos());
+  const authStore = useAuthStore();
+  let currentAuthScope = authStore.isLoggedIn;
+  const memos = ref<MemoItem[]>(loadMemos(currentAuthScope));
+  const trashedMemos = ref<MemoItem[]>(loadTrashedMemos(currentAuthScope));
   const activeMemoId = ref<string>(memos.value[0]?.id || '');
   let persistTimer: ReturnType<typeof setTimeout> | null = null;
   let dirty = false;
@@ -77,7 +82,7 @@ export const useMemoStore = defineStore('memos', () => {
     () => memos.value.find((m) => m.id === activeMemoId.value) || memos.value[0] || null
   );
 
-  function flushPersist() {
+  function flushPersist(scope = currentAuthScope) {
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = null;
@@ -85,10 +90,21 @@ export const useMemoStore = defineStore('memos', () => {
     if (!dirty) return;
     dirty = false;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(memos.value));
-      localStorage.setItem(TRASH_STORAGE_KEY, JSON.stringify(trashedMemos.value));
+      localStorage.setItem(scope ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY, JSON.stringify(memos.value));
+      localStorage.setItem(scope ? AUTH_TRASH_KEY : GUEST_TRASH_KEY, JSON.stringify(trashedMemos.value));
     } catch {}
   }
+
+  watch(
+    () => authStore.isLoggedIn,
+    (logged) => {
+      flushPersist(currentAuthScope);
+      currentAuthScope = logged;
+      memos.value = loadMemos(logged);
+      trashedMemos.value = loadTrashedMemos(logged);
+      activeMemoId.value = memos.value[0]?.id || '';
+    }
+  );
 
   function persist(immediate = false) {
     dirty = true;
@@ -101,8 +117,9 @@ export const useMemoStore = defineStore('memos', () => {
   }
 
   if (typeof window !== 'undefined') {
-    window.addEventListener('beforeunload', flushPersist);
-    window.addEventListener('pagehide', flushPersist);
+    const onPageLeave = () => flushPersist();
+    window.addEventListener('beforeunload', onPageLeave);
+    window.addEventListener('pagehide', onPageLeave);
   }
 
   function migrateLegacyText(legacyContent?: string) {

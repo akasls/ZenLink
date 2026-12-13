@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
+import { useAuthStore } from './auth';
 
 export type CountdownCategory = 'anniversary' | 'holiday' | 'life' | 'work' | 'goal' | 'other';
 export type CountdownRepeat = 'none' | 'yearly' | 'monthly';
@@ -58,7 +59,8 @@ export const COUNTDOWN_COVERS: Record<CountdownCoverId, { label: string; backgro
   },
 };
 
-const STORAGE_KEY = 'zl_countdown_events_v1';
+const AUTH_STORAGE_KEY = 'zl_countdown_events_v1';
+const GUEST_STORAGE_KEY = 'zl_countdown_events_guest_v1';
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
 function toYmd(d: Date): string {
@@ -159,9 +161,9 @@ function buildDefaultEvents(): CountdownEvent[] {
   ];
 }
 
-function loadFromStorage(): CountdownEvent[] {
+function loadFromStorage(isAuth: boolean): CountdownEvent[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(isAuth ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY);
     if (raw !== null) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
@@ -179,14 +181,26 @@ function loadFromStorage(): CountdownEvent[] {
 }
 
 export const useCountdownStore = defineStore('countdown', () => {
-  const events = ref<CountdownEvent[]>(loadFromStorage());
+  const authStore = useAuthStore();
+  const events = ref<CountdownEvent[]>(loadFromStorage(authStore.isLoggedIn));
   const selectedId = ref<string>(events.value[0]?.id || '');
 
   function persist() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(events.value));
+      localStorage.setItem(
+        authStore.isLoggedIn ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY,
+        JSON.stringify(events.value)
+      );
     } catch {}
   }
+
+  watch(
+    () => authStore.isLoggedIn,
+    (logged) => {
+      events.value = loadFromStorage(logged);
+      selectedId.value = events.value[0]?.id || '';
+    }
+  );
 
   const sortedEvents = computed(() => {
     const metricsMap = new Map<string, ReturnType<typeof computeCountdownMetrics>>();

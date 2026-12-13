@@ -39,6 +39,7 @@ import {
   CalendarDays,
   Network,
   CheckSquare,
+  Layers,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -75,6 +76,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
+  openAppSwitcher: [];
   selectAdminTab: [tab: string];
   createNote: [];
   selectNote: [note: NoteSummary];
@@ -450,6 +452,16 @@ onUnmounted(() => {
             @click="handleWindowLogout"
           >
             <LogOut class="size-3.5" />
+          </button>
+
+          <button
+            type="button"
+            class="hidden sm:flex size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/15 active:scale-95 text-muted-foreground hover:text-foreground items-center justify-center transition-all cursor-pointer"
+            title="多任务切换器 (Alt + Tab)"
+            aria-label="多任务切换器"
+            @click="emit('openAppSwitcher')"
+          >
+            <Layers class="size-3.5" />
           </button>
 
           <button
