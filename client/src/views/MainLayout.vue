@@ -98,10 +98,14 @@ const visitedViews = reactive<Record<string, boolean>>({
 });
 
 const dynamicAppPlugins = computed(() => getDynamicAppPlugins());
+const recentViews = ref<string[]>([]);
 
 function markViewVisited(v: string) {
   if (v && v !== 'home' && v !== 'admin') {
     visitedViews[v] = true;
+    if (v !== 'plugins' && v !== 'wallpapers') {
+      recentViews.value = [v, ...recentViews.value.filter((x) => x !== v)].slice(0, 6);
+    }
   }
 }
 
@@ -587,6 +591,7 @@ onUnmounted(() => {
     :loading="loading"
     :is-logged-in="authStore.isLoggedIn"
     :window-open="currentView !== 'home'"
+    :recent-views="recentViews"
     @open-app="onChangeAppView"
     @open-admin="onChangeAppView('admin')"
     @open-login="onOpenLogin"

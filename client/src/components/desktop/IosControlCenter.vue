@@ -1,0 +1,395 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted } from 'vue';
+import {
+  Sun,
+  Moon,
+  Sparkles,
+  Shuffle,
+  SlidersHorizontal,
+  Lock,
+  Palette,
+  Blocks,
+  Droplets,
+  Contrast,
+  Clock,
+} from 'lucide-vue-next';
+import { useWallpaperStore, type AppearanceMode } from '@/stores/wallpaper';
+import { usePluginStore } from '@/stores/plugins';
+import { getAppPluginByViewId } from '@/plugins/registry';
+import { Slider } from '@/components/ui/slider';
+import IosAppIcon from './IosAppIcon.vue';
+import { toast } from '@/components/ui/sonner';
+
+const props = defineProps<{
+  open: boolean;
+  recentViews: string[];
+}>();
+
+const emit = defineEmits<{
+  close: [];
+  openStandby: [];
+  openApp: [viewId: string];
+  openWallpaperStudio: [];
+  openPluginStore: [];
+}>();
+
+const wallpaperStore = useWallpaperStore();
+const pluginStore = usePluginStore();
+
+const isDark = computed(() => !wallpaperStore.isLightWallpaper);
+
+const APPEARANCE_OPTIONS: Array<{ value: AppearanceMode; label: string; icon: any }> = [
+  { value: 'auto', label: '自动', icon: Sparkles },
+  { value: 'light', label: '浅色', icon: Sun },
+  { value: 'dark', label: '深色', icon: Moon },
+];
+
+const ACCENT_DOTS = [
+  { hex: '', label: '自适应' },
+  { hex: '#007aff', label: 'iOS 蓝' },
+  { hex: '#34c759', label: '翠绿' },
+  { hex: '#ff9500', label: '暖橙' },
+  { hex: '#ff2d55', label: '莓红' },
+  { hex: '#af52de', label: '薰衣草' },
+  { hex: '#5ac8fa', label: '天青' },
+];
+
+const recentApps = computed(() =>
+  props.recentViews
+    .map((viewId) => {
+      const p = getAppPluginByViewId(viewId);
+      if (!p) return null;
+      return { viewId, pluginId: p.id, name: p.name };
+    })
+    .filter((x): x is { viewId: string; pluginId: string; name: string } => Boolean(x))
+    .slice(0, 4)
+);
+
+const blurModel = computed({
+  get: () => [wallpaperStore.config.blur],
+  set: (v: number[]) => wallpaperStore.updateConfig({ blur: Math.round(v[0] ?? 0) }),
+});
+
+const overlayModel = computed({
+  get: () => [Math.round(wallpaperStore.config.overlayOpacity * 100)],
+  set: (v: number[]) =>
+    wallpaperStore.updateConfig({ overlayOpacity: Number(((v[0] ?? 0) / 100).toFixed(2)) }),
+});
+
+function handleRotateWallpaper() {
+  wallpaperStore.rotateWallpaper(true);
+  toast.success('已切换壁纸');
+}
+
+function handleToggleEditMode() {
+  const next = !pluginStore.editMode;
+  pluginStore.setEditMode(next);
+  emit('close');
+}
+
+function handleStandby() {
+  emit('close');
+  emit('openStandby');
+}
+
+function handleOpenRecent(viewId: string) {
+  emit('close');
+  emit('openApp', viewId);
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (props.open && e.key === 'Escape') {
+    e.stopPropagation();
+    emit('close');
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeyDown));
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
+</script>
+
+<template>
+  <Teleport to="body">
+    <Transition name="ios-cc-backdrop">
+      <div
+        v-if="open"
+        class="fixed inset-0 z-[80] bg-black/15 backdrop-blur-[2px]"
+        @click="emit('close')"
+      />
+    </Transition>
+
+    <Transition name="ios-cc-panel">
+      <section
+        v-if="open"
+        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] rounded-[28px] p-3.5 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
+        :class="
+          isDark
+            ? 'bg-[#1c1c1e]/86 text-white ring-1 ring-white/[0.14]'
+            : 'bg-white/86 text-zinc-900 ring-1 ring-black/[0.08]'
+        "
+        role="dialog"
+        aria-label="控制中心"
+        @click.stop
+      >
+        <!-- Row 1: Appearance 3-way iOS Segmented Control -->
+        <div
+          class="rounded-[18px] p-1 grid grid-cols-3 gap-1 mb-2.5"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.05]'"
+        >
+          <button
+            v-for="opt in APPEARANCE_OPTIONS"
+            :key="opt.value"
+            type="button"
+            class="h-8 rounded-[14px] flex items-center justify-center gap-1.5 text-[12px] font-medium transition-all cursor-pointer"
+            :class="
+              wallpaperStore.config.appearanceMode === opt.value
+                ? isDark
+                  ? 'bg-white text-zinc-950 shadow-sm'
+                  : 'bg-white text-zinc-950 shadow-sm'
+                : isDark
+                  ? 'text-white/70 hover:text-white'
+                  : 'text-zinc-600 hover:text-zinc-950'
+            "
+            @click="wallpaperStore.updateConfig({ appearanceMode: opt.value })"
+          >
+            <component :is="opt.icon" class="size-3.5" />
+            <span>{{ opt.label }}</span>
+          </button>
+        </div>
+
+        <!-- Row 2: 2x2 Quick Action Bento Tiles -->
+        <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+          <button
+            type="button"
+            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            :class="
+              pluginStore.editMode
+                ? 'bg-[#007aff] text-white shadow-sm'
+                : isDark
+                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            @click="handleToggleEditMode"
+          >
+            <span
+              class="size-8 rounded-full flex items-center justify-center shrink-0"
+              :class="
+                pluginStore.editMode
+                  ? 'bg-white/25 text-white'
+                  : isDark
+                    ? 'bg-white/[0.12] text-white'
+                    : 'bg-white text-zinc-800 shadow-xs'
+              "
+            >
+              <SlidersHorizontal class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold leading-tight truncate">编辑桌面</div>
+              <div class="text-[10.5px] opacity-70 truncate">
+                {{ pluginStore.editMode ? '调整中' : '拖拽与排版' }}
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            :class="
+              isDark
+                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            @click="handleRotateWallpaper"
+          >
+            <span
+              class="size-8 rounded-full flex items-center justify-center shrink-0"
+              :class="isDark ? 'bg-indigo-500/30 text-indigo-300' : 'bg-indigo-500/15 text-indigo-600'"
+            >
+              <Shuffle class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold leading-tight truncate">换张壁纸</div>
+              <div class="text-[10.5px] opacity-65 truncate">即刻刷新氛围</div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            :class="
+              isDark
+                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+            "
+            @click="handleStandby"
+          >
+            <span
+              class="size-8 rounded-full flex items-center justify-center shrink-0"
+              :class="isDark ? 'bg-amber-500/25 text-amber-300' : 'bg-amber-500/15 text-amber-600'"
+            >
+              <Lock class="size-4" />
+            </span>
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold leading-tight truncate">待机锁屏</div>
+              <div class="text-[10.5px] opacity-65 truncate">Alt + L</div>
+            </div>
+          </button>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              class="h-14 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] cursor-pointer"
+              :class="
+                isDark
+                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+              "
+              title="主题样式"
+              @click="emit('close'); emit('openWallpaperStudio')"
+            >
+              <Palette class="size-4 opacity-85" />
+              <span class="text-[10.5px] font-medium opacity-80">主题</span>
+            </button>
+            <button
+              type="button"
+              class="h-14 rounded-[18px] flex flex-col items-center justify-center gap-1 transition-all active:scale-[0.96] cursor-pointer"
+              :class="
+                isDark
+                  ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
+                  : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
+              "
+              title="插件中心"
+              @click="emit('close'); emit('openPluginStore')"
+            >
+              <Blocks class="size-4 opacity-85" />
+              <span class="text-[10.5px] font-medium opacity-80">插件</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 3: Wallpaper Blur & Dim Sliders -->
+        <div
+          class="rounded-[18px] p-3 space-y-3 mb-2.5"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
+        >
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="inline-flex items-center gap-1.5 font-medium opacity-85">
+                <Droplets class="size-3.5" />
+                壁纸景深模糊
+              </span>
+              <span class="tabular-nums opacity-65">{{ wallpaperStore.config.blur }}px</span>
+            </div>
+            <Slider v-model="blurModel" :min="0" :max="24" :step="1" />
+          </div>
+
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="inline-flex items-center gap-1.5 font-medium opacity-85">
+                <Contrast class="size-3.5" />
+                壁纸遮罩暗度
+              </span>
+              <span class="tabular-nums opacity-65">
+                {{ Math.round(wallpaperStore.config.overlayOpacity * 100) }}%
+              </span>
+            </div>
+            <Slider v-model="overlayModel" :min="0" :max="70" :step="5" />
+          </div>
+        </div>
+
+        <!-- Row 4: Accent Color Quick Dots -->
+        <div
+          class="rounded-[18px] px-3 py-2.5 flex items-center justify-between gap-2"
+          :class="[
+            isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]',
+            recentApps.length > 0 ? 'mb-2.5' : '',
+          ]"
+        >
+          <span class="text-[11.5px] font-medium opacity-80 shrink-0">强调色</span>
+          <div class="flex items-center gap-1.5">
+            <button
+              v-for="dot in ACCENT_DOTS"
+              :key="dot.label"
+              type="button"
+              class="size-5 rounded-full transition-transform hover:scale-110 active:scale-95 cursor-pointer flex items-center justify-center"
+              :style="
+                dot.hex
+                  ? { background: dot.hex }
+                  : {
+                      background:
+                        'conic-gradient(from 0deg, #ff3b30, #ff9500, #ffcc00, #34c759, #007aff, #af52de, #ff3b30)',
+                    }
+              "
+              :class="
+                (wallpaperStore.config.accentColor || '') === dot.hex
+                  ? isDark
+                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[#262629]'
+                    : 'ring-2 ring-zinc-900 ring-offset-2 ring-offset-white'
+                  : 'opacity-85 hover:opacity-100'
+              "
+              :title="dot.label"
+              @click="wallpaperStore.updateConfig({ accentColor: dot.hex })"
+            />
+          </div>
+        </div>
+
+        <!-- Row 5: Recent Opened Apps Switcher -->
+        <div
+          v-if="recentApps.length > 0"
+          class="rounded-[18px] p-2.5"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
+        >
+          <div class="flex items-center gap-1 text-[10.5px] font-medium opacity-65 px-0.5 mb-2">
+            <Clock class="size-3" />
+            <span>最近打开</span>
+          </div>
+          <div class="grid grid-cols-4 gap-2">
+            <button
+              v-for="app in recentApps"
+              :key="app.viewId"
+              type="button"
+              class="flex flex-col items-center gap-1 group cursor-pointer"
+              @click="handleOpenRecent(app.viewId)"
+            >
+              <span class="size-10 rounded-[11px] overflow-hidden shadow-sm transition-transform group-hover:scale-105 group-active:scale-95">
+                <IosAppIcon :plugin-id="app.pluginId" size="lg" />
+              </span>
+              <span class="text-[10px] leading-tight truncate max-w-full opacity-80">
+                {{ app.name }}
+              </span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </Transition>
+  </Teleport>
+</template>
+
+<style scoped>
+.ios-cc-backdrop-enter-active,
+.ios-cc-backdrop-leave-active {
+  transition: opacity 0.2s ease;
+}
+.ios-cc-backdrop-enter-from,
+.ios-cc-backdrop-leave-to {
+  opacity: 0;
+}
+
+.ios-cc-panel-enter-active {
+  transition:
+    opacity 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.24s cubic-bezier(0.32, 0.72, 0, 1);
+  transform-origin: top right;
+}
+.ios-cc-panel-leave-active {
+  transition:
+    opacity 0.16s ease,
+    transform 0.18s ease;
+  transform-origin: top right;
+}
+.ios-cc-panel-enter-from,
+.ios-cc-panel-leave-to {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.94);
+}
+</style>

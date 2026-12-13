@@ -1006,6 +1006,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="flex flex-col items-center justify-center gap-1.5 w-full cursor-pointer bg-transparent border-0 p-0 outline-none"
+            :class="pluginStore.editMode ? 'ios-edit-jiggle' : ''"
             :title="`${w.config?.title || getPlugin(w.pluginId)?.name}（右键或拖动右下角可可视化调整大小）`"
             @click="handlePureIconClick(w)"
           >

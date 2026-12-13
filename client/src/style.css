@@ -568,6 +568,26 @@ body::-webkit-scrollbar,
   color: rgba(255, 255, 255, 0.94) !important;
 }
 
+/* iOS 编辑模式克制微幅抖动动画（仅在编辑模式下启用，减弱动效自动关闭） */
+@keyframes ios-jiggle {
+  0%, 100% {
+    transform: rotate(-1deg);
+  }
+  50% {
+    transform: rotate(1deg);
+  }
+}
+
+.ios-edit-jiggle {
+  animation: ios-jiggle 0.28s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.ios-edit-jiggle:nth-child(2n) {
+  animation-delay: -0.14s;
+  animation-duration: 0.31s;
+}
+
 /* 尊重系统减弱动效偏好（无障碍优化） */
 @media (prefers-reduced-motion: reduce) {
   .zen-window-enter-active,
@@ -578,7 +598,8 @@ body::-webkit-scrollbar,
   .zen-menu-pop-leave-active {
     transition-duration: 0.01ms !important;
   }
-  .jump-highlight {
+  .jump-highlight,
+  .ios-edit-jiggle {
     animation: none !important;
   }
 }

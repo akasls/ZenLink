@@ -20,6 +20,8 @@ import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
 import WidgetGrid from './WidgetGrid.vue';
 import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
+import IosControlCenter from './IosControlCenter.vue';
+import IosStandByOverlay from './IosStandByOverlay.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
@@ -35,6 +37,7 @@ const props = defineProps<{
   loading: boolean;
   isLoggedIn: boolean;
   windowOpen?: boolean;
+  recentViews?: string[];
 }>();
 
 const searchQuery = defineModel<string>('searchQuery', { default: '' });
@@ -59,6 +62,23 @@ const pluginStore = usePluginStore();
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
 const projectLogoSrc = computed(() => siteStore.siteLogo || '/favicon.svg');
+const controlCenterOpen = ref(false);
+const standbyOpen = ref(false);
+
+function handleDesktopOsKeydown(e: KeyboardEvent) {
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable;
+  if (isEditing) return;
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+    e.preventDefault();
+    controlCenterOpen.value = false;
+    standbyOpen.value = !standbyOpen.value;
+  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+    e.preventDefault();
+    standbyOpen.value = false;
+    controlCenterOpen.value = !controlCenterOpen.value;
+  }
+}
 
 // ===== 每日一言（主页左上角清爽呈现，点击可切换） =====
 const HITOKOTO_QUOTES = [
@@ -389,10 +409,12 @@ function onDesktopKeydown(e: KeyboardEvent) {
 onMounted(() => {
   wallpaperStore.initRotation();
   window.addEventListener('keydown', onDesktopKeydown);
+  window.addEventListener('keydown', handleDesktopOsKeydown);
 });
 
 onUnmounted(() => {
   closeDesktopMenu();
+  window.removeEventListener('keydown', handleDesktopOsKeydown);
   clearBgLp();
   if (wheelResetTimer) clearTimeout(wheelResetTimer);
   window.removeEventListener('keydown', onDesktopKeydown);
@@ -538,6 +560,21 @@ onUnmounted(() => {
             >
               <Check class="size-3.5" />
               <span>完成编辑</span>
+            </button>
+
+            <button
+              type="button"
+              class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
+              :class="
+                isLight
+                  ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
+                  : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
+              "
+              title="控制中心 (Alt + C)"
+              aria-label="控制中心"
+              @click="controlCenterOpen = !controlCenterOpen"
+            >
+              <SlidersHorizontal class="size-[17px]" />
             </button>
 
             <button
@@ -755,5 +792,21 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <!-- iOS Control Center & StandBy Lock Screen -->
+    <IosControlCenter
+      :open="controlCenterOpen"
+      :recent-views="recentViews || []"
+      @close="controlCenterOpen = false"
+      @open-standby="standbyOpen = true"
+      @open-app="(v) => emit('openApp', v)"
+      @open-wallpaper-studio="emit('openWallpaperStudio')"
+      @open-plugin-store="emit('openPluginStore')"
+    />
+    <IosStandByOverlay
+      :open="standbyOpen"
+      :quote="currentQuote"
+      @unlock="standbyOpen = false"
+    />
   </div>
 </template>
