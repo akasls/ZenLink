@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { Play, Pause, RotateCcw } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from '@/stores/auth';
 import type { WidgetSize } from '../../types';
 
 const props = defineProps<{
@@ -29,14 +30,17 @@ const editingTime = ref(false);
 const draftMinutes = ref('');
 const timeInputRef = ref<HTMLInputElement | null>(null);
 const rootRef = ref<HTMLElement | null>(null);
-const POMO_TODAY_KEY = 'zl_pomo_today_v1';
+const authStore = useAuthStore();
+function getPomoKey() {
+  return authStore.isLoggedIn ? 'zl_pomo_today_v1' : 'zl_pomo_today_guest_v1';
+}
 function getPomoDateKey() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 function loadTodayPomos(): number {
   try {
-    const raw = localStorage.getItem(POMO_TODAY_KEY);
+    const raw = localStorage.getItem(getPomoKey());
     if (!raw) return 0;
     const parsed = JSON.parse(raw);
     return parsed?.date === getPomoDateKey() ? Number(parsed?.count) || 0 : 0;
@@ -46,7 +50,7 @@ function loadTodayPomos(): number {
 }
 function saveTodayPomos(count: number) {
   try {
-    localStorage.setItem(POMO_TODAY_KEY, JSON.stringify({ date: getPomoDateKey(), count }));
+    localStorage.setItem(getPomoKey(), JSON.stringify({ date: getPomoDateKey(), count }));
   } catch {}
 }
 function playFinishChime() {
@@ -69,6 +73,9 @@ function playFinishChime() {
 }
 
 const completedSessions = ref(loadTodayPomos());
+watch(() => authStore.isLoggedIn, () => {
+  completedSessions.value = loadTodayPomos();
+});
 
 const QUICK_PRESETS = computed(() =>
   mode.value === 'focus' ? [15, 25, 45, 60] : mode.value === 'short' ? [3, 5, 10] : [15, 20, 30]

@@ -2,6 +2,7 @@
 import { ref, computed, watch, inject, onUnmounted } from 'vue';
 import { Search } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from '@/stores/auth';
 
 const props = defineProps<{ active?: boolean }>();
 
@@ -33,15 +34,22 @@ const GROUPS = [
   },
 ];
 
-const RECENT_KEY = 'zl_recent_symbols_v1';
+const authStore = useAuthStore();
+function getRecentKey() {
+  return authStore.isLoggedIn ? 'zl_recent_symbols_v1' : 'zl_recent_symbols_guest_v1';
+}
 const activeGroupId = ref('arrows');
 const query = ref('');
 const mobileSidebarOpen = ref(false);
 const recent = ref<string[]>(loadRecent());
 
+watch(() => authStore.isLoggedIn, () => {
+  recent.value = loadRecent();
+});
+
 function loadRecent(): string[] {
   try {
-    const raw = localStorage.getItem(RECENT_KEY);
+    const raw = localStorage.getItem(getRecentKey());
     const parsed = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed) ? parsed.slice(0, 12) : [];
   } catch {
@@ -87,7 +95,7 @@ async function pickSymbol(sym: string) {
     await navigator.clipboard.writeText(sym);
     recent.value = [sym, ...recent.value.filter((x) => x !== sym)].slice(0, 12);
     try {
-      localStorage.setItem(RECENT_KEY, JSON.stringify(recent.value));
+      localStorage.setItem(getRecentKey(), JSON.stringify(recent.value));
     } catch {}
     toast.success(`已复制 ${sym}`);
   } catch {

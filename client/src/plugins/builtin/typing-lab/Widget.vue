@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import { Keyboard } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import type { WidgetSize } from '../../types';
 
 defineProps<{
@@ -12,9 +13,11 @@ const emit = defineEmits<{
   openApp: [viewId: string];
 }>();
 
+const authStore = useAuthStore();
 const bestWpm = computed(() => {
+  const key = authStore.isLoggedIn ? 'zl_typing_best_wpm_v1' : 'zl_typing_best_wpm_guest_v1';
   try {
-    return Number(localStorage.getItem('zl_typing_best_wpm_v1')) || 0;
+    return Number(localStorage.getItem(key)) || 0;
   } catch {
     return 0;
   }

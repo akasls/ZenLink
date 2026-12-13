@@ -2,7 +2,12 @@
 import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
 import { Keyboard, Gauge, RotateCcw } from 'lucide-vue-next';
 
+import { useAuthStore } from '@/stores/auth';
 const props = defineProps<{ active?: boolean }>();
+const authStore = useAuthStore();
+function getWpmKey() {
+  return authStore.isLoggedIn ? 'zl_typing_best_wpm_v1' : 'zl_typing_best_wpm_guest_v1';
+}
 
 const activeTab = ref<'typing' | 'tester'>('typing');
 const mobileSidebarOpen = ref(false);
@@ -48,7 +53,10 @@ const mode = ref<'en' | 'code' | 'zh'>('en');
 const typed = ref('');
 const startedAt = ref<number | null>(null);
 const finishedAt = ref<number | null>(null);
-const bestWpm = ref(Number(localStorage.getItem('zl_typing_best_wpm_v1')) || 0);
+const bestWpm = ref(Number(localStorage.getItem(getWpmKey())) || 0);
+watch(() => authStore.isLoggedIn, () => {
+  bestWpm.value = Number(localStorage.getItem(getWpmKey())) || 0;
+});
 
 const targetText = computed(() => PASSAGES[mode.value].text);
 
@@ -77,7 +85,7 @@ function onTypingInput() {
     if (metrics.value.wpm > bestWpm.value) {
       bestWpm.value = metrics.value.wpm;
       try {
-        localStorage.setItem('zl_typing_best_wpm_v1', String(bestWpm.value));
+        localStorage.setItem(getWpmKey(), String(bestWpm.value));
       } catch {}
     }
   }
