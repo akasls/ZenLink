@@ -102,11 +102,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         class="fixed inset-0 z-[95] flex flex-col items-center justify-between px-6 py-10 sm:py-14 select-none cursor-pointer transition-colors duration-500"
         :class="
           standbyStyle === 'night'
-            ? 'bg-black text-[#FF453A]'
+            ? 'text-[#FF453A]'
             : standbyStyle === 'aurora'
-              ? 'bg-slate-950/75 backdrop-blur-2xl text-white'
-              : 'bg-black/48 backdrop-blur-xl text-white'
+              ? 'backdrop-blur-2xl text-white'
+              : 'backdrop-blur-xl text-white'
         "
+        :style="{
+          backgroundColor:
+            standbyStyle === 'night'
+              ? '#000000'
+              : standbyStyle === 'aurora'
+                ? 'rgba(2, 6, 23, 0.80)'
+                : 'rgba(0, 0, 0, 0.52)',
+        }"
         @click="emit('unlock')"
         @touchstart.passive="onTouchStart"
         @touchend.passive="onTouchEnd"

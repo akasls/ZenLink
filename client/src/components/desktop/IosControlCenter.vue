@@ -158,20 +158,23 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     <Transition name="ios-cc-panel">
       <section
         v-if="open"
-        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain rounded-[28px] p-3.5 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
+        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain rounded-[28px] p-3 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
         :class="
           isDark
-            ? 'bg-[#1c1c1e]/86 text-white ring-1 ring-white/[0.14]'
-            : 'bg-white/86 text-zinc-900 ring-1 ring-black/[0.08]'
+            ? 'text-white ring-1 ring-white/[0.14]'
+            : 'text-zinc-900 ring-1 ring-black/[0.1]'
         "
+        :style="{
+          backgroundColor: isDark ? 'rgba(28, 28, 30, 0.90)' : 'rgba(255, 255, 255, 0.93)',
+        }"
         role="dialog"
         aria-label="控制中心"
         @click.stop
       >
         <!-- Row 1: Appearance 3-way iOS Segmented Control -->
         <div
-          class="rounded-[18px] p-1 grid grid-cols-3 gap-1 mb-2.5"
-          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.05]'"
+          class="rounded-[18px] p-1 grid grid-cols-3 gap-1 mb-2"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.06]'"
         >
           <button
             v-for="opt in APPEARANCE_OPTIONS"
@@ -195,10 +198,10 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
         </div>
 
         <!-- Row 2: 2x2 Quick Action Bento Tiles -->
-        <div class="grid grid-cols-2 gap-2.5 mb-2.5">
+        <div class="grid grid-cols-2 gap-2 mb-2">
           <button
             type="button"
-            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            class="h-12 rounded-[16px] px-2.5 flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer text-left"
             :class="
               pluginStore.editMode
                 ? 'bg-[#007aff] text-white shadow-sm'
@@ -230,7 +233,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
           <button
             type="button"
-            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            class="h-12 rounded-[16px] px-2.5 flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer text-left"
             :class="
               isDark
                 ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
@@ -252,7 +255,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
           <button
             type="button"
-            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            class="h-12 rounded-[16px] px-2.5 flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer text-left"
             :class="
               eyeCareStore.nightShiftEnabled
                 ? 'bg-amber-500 text-white shadow-sm'
@@ -284,7 +287,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
 
           <button
             type="button"
-            class="h-14 rounded-[18px] px-3 flex items-center gap-2.5 transition-all active:scale-[0.97] cursor-pointer text-left"
+            class="h-12 rounded-[16px] px-2.5 flex items-center gap-2 transition-all active:scale-[0.97] cursor-pointer text-left"
             :class="
               isDark
                 ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
