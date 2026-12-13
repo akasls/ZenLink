@@ -1188,6 +1188,32 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M52 31V44" stroke="#fde047" stroke-width="3.2" stroke-linecap="round" />
     </svg>
 
+    <!-- 75. 薪资个税估算: Emerald Yen Coin & Chart -->
+    <svg v-else-if="normalizedId === 'salary-tax'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-st`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#34d399" />
+          <stop offset="100%" stop-color="#047857" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-st)`" />
+      <path d="M21 18L32 32L43 18M32 32V48M22 35H42M22 41H42" stroke="white" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
+    <!-- 76. SVG 波浪工坊: Ocean Layered Wave Curves -->
+    <svg v-else-if="normalizedId === 'wave-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-ws`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#38bdf8" />
+          <stop offset="100%" stop-color="#4f46e5" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ws)`" />
+      <path d="M0 34Q16 20 32 34T64 34V64H0Z" fill="white" fill-opacity="0.35" />
+      <path d="M0 44Q16 30 32 44T64 44V64H0Z" fill="white" fill-opacity="0.72" />
+      <path d="M0 53Q16 43 32 53T64 53V64H0Z" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

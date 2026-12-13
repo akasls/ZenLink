@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { X, Home, Layers } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -67,12 +67,38 @@ const cards = computed(() =>
   })
 );
 
+const focusedIndex = ref(0);
+
+watch(
+  () => [props.open, props.openViews.length],
+  ([isOpen]) => {
+    if (isOpen) {
+      const idx = cards.value.findIndex((c) => c.viewId === props.activeView);
+      focusedIndex.value = idx >= 0 ? idx : 0;
+    }
+  }
+);
+
 function onKeydown(e: KeyboardEvent) {
   if (!props.open) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopPropagation();
     emit('close');
+  } else if (e.key === 'ArrowRight' && cards.value.length > 0) {
+    e.preventDefault();
+    focusedIndex.value = (focusedIndex.value + 1) % cards.value.length;
+  } else if (e.key === 'ArrowLeft' && cards.value.length > 0) {
+    e.preventDefault();
+    focusedIndex.value = (focusedIndex.value - 1 + cards.value.length) % cards.value.length;
+  } else if (e.key === 'Enter' && cards.value[focusedIndex.value]) {
+    e.preventDefault();
+    emit('selectView', cards.value[focusedIndex.value].viewId);
+    emit('close');
+  } else if ((e.key === 'Backspace' || e.key === 'Delete') && cards.value[focusedIndex.value]) {
+    e.preventDefault();
+    emit('closeView', cards.value[focusedIndex.value].viewId);
+    focusedIndex.value = Math.max(0, Math.min(focusedIndex.value, cards.value.length - 2));
   }
 }
 
@@ -135,18 +161,21 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
             class="w-full max-w-5xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 my-auto"
           >
             <div
-              v-for="card in cards"
+              v-for="(card, idx) in cards"
               :key="card.viewId"
               class="group relative rounded-[24px] overflow-hidden border transition-all duration-200 hover:-translate-y-1 hover:shadow-2xl cursor-pointer flex flex-col"
               :class="[
-                activeView === card.viewId
-                  ? 'ring-2 ring-[#007aff] border-white/30'
-                  : 'border-white/15 hover:border-white/30',
+                idx === focusedIndex
+                  ? 'ring-2 ring-[#007aff] border-white/40 -translate-y-0.5'
+                  : activeView === card.viewId
+                    ? 'ring-1 ring-[#007aff]/60 border-white/30'
+                    : 'border-white/15 hover:border-white/30',
                 isDark ? 'text-white' : 'text-zinc-900',
               ]"
               :style="{
                 backgroundColor: isDark ? 'rgba(28, 28, 30, 0.92)' : 'rgba(255, 255, 255, 0.94)',
               }"
+              @mouseenter="focusedIndex = idx"
               @click="emit('selectView', card.viewId); emit('close')"
             >
               <!-- Card Top Bar -->

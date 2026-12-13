@@ -641,6 +641,14 @@ onUnmounted(() => {
               @open-command-palette="emit('openCommandPalette')"
             />
 
+            <!-- iOS Edit Mode Floating Bottom Guide Pill -->
+            <div
+              v-if="pluginStore.editMode"
+              class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-zinc-950/82 text-white/90 border border-white/15 backdrop-blur-xl shadow-2xl text-[11px] font-medium flex items-center gap-2 select-none pointer-events-none whitespace-nowrap"
+            >
+              <span>拖拽排序或重叠合并文件夹 · 拖拽右下角改尺寸 · ESC 完成</span>
+            </div>
+
             <!-- Instant Bookmark Search Results Panel when Typing in Search Plugin -->
             <div v-if="searchQuery.trim()" class="mt-6 space-y-4">
               <div class="flex items-center justify-center gap-2">
