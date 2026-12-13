@@ -115,12 +115,16 @@ function fmtMoney(n: number): string {
   <div class="h-full flex relative overflow-hidden">
     <!-- Left Sidebar -->
     <aside
-      class="w-[236px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
+      class="w-48 sm:w-52 shrink-0 border-r flex flex-col z-20"
       :class="
         mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
+          ? 'absolute inset-y-0 left-0 shadow-xl'
           : 'hidden md:flex'
       "
+      :style="{
+        backgroundColor: 'var(--zen-window-header)',
+        borderColor: 'var(--zen-glass-border)',
+      }"
     >
       <div class="p-3">
         <button
@@ -155,7 +159,7 @@ function fmtMoney(n: number): string {
       </div>
 
       <!-- Monthly Budget Quick Setting -->
-      <div class="p-3 border-t border-border/60 space-y-2">
+      <div class="p-3 border-t space-y-2" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="text-[11px] font-medium text-muted-foreground">月度支出预算 (¥)</div>
         <div class="flex items-center gap-1.5">
           <input

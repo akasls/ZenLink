@@ -3088,7 +3088,7 @@ watch(
     <!-- 手写画板（内嵌右侧内容区） -->
     <div
       v-if="showSketchpad"
-      class="absolute inset-0 z-20 bg-background flex flex-col overflow-hidden"
+      class="zen-suite-pane absolute inset-0 z-20 bg-background flex flex-col overflow-hidden"
     >
       <SketchpadView class="flex-1 min-h-0" />
     </div>
@@ -3096,7 +3096,7 @@ watch(
     <!-- 大纲笔记（内嵌右侧内容区） -->
     <div
       v-if="showOutliner"
-      class="absolute inset-0 z-20 bg-background flex flex-col overflow-hidden"
+      class="zen-suite-pane absolute inset-0 z-20 bg-background flex flex-col overflow-hidden"
     >
       <OutlinerView class="flex-1 min-h-0" />
     </div>

@@ -353,8 +353,8 @@ defineExpose({
 
     <!-- Right Column: Voice Memo / Journal / Inline Trash / Pure Clean Writing Canvas -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-      <VoiceMemoView v-if="activeSubView === 'voice'" class="flex-1 min-h-0" />
-      <JournalView v-else-if="activeSubView === 'journal'" class="flex-1 min-h-0" />
+      <VoiceMemoView v-if="activeSubView === 'voice'" class="zen-suite-pane flex-1 min-h-0" />
+      <JournalView v-else-if="activeSubView === 'journal'" class="zen-suite-pane flex-1 min-h-0" />
 
       <!-- Inline Trash View (no nested modal dialog, no back button, no title icon) -->
       <div v-else-if="activeSubView === 'trash'" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">

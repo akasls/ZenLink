@@ -588,6 +588,69 @@ body::-webkit-scrollbar,
   animation-duration: 0.31s;
 }
 
+/* 套件子模块全局视觉统一层（消除双侧栏割裂感，统一原生 select / range 与圆角表面） */
+.zen-suite-pane aside {
+  background-color: transparent !important;
+  border-color: var(--zen-glass-border) !important;
+  max-width: 13.25rem;
+}
+
+.zen-suite-pane select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-color: var(--zen-window-card);
+  color: hsl(var(--foreground));
+  border: 1px solid var(--zen-glass-border);
+  border-radius: 0.75rem;
+  padding-right: 1.75rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888888' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.55rem center;
+  background-size: 0.75rem;
+  outline: none;
+  cursor: pointer;
+}
+
+.zen-suite-pane select option {
+  background-color: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+}
+
+.zen-suite-pane input[type='range'] {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 0.32rem;
+  border-radius: 9999px;
+  background: hsl(var(--foreground) / 0.14);
+  outline: none;
+  cursor: pointer;
+}
+
+.zen-suite-pane input[type='range']::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  transition: transform 140ms ease;
+}
+
+.zen-suite-pane input[type='range']::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.zen-suite-pane input[type='range']::-moz-range-thumb {
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 9999px;
+  background: hsl(var(--primary));
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
 /* 尊重系统减弱动效偏好（无障碍优化） */
 @media (prefers-reduced-motion: reduce) {
   .zen-window-enter-active,

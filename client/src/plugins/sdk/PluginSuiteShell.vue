@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted, type Component } from 'vue';
+import { ref, computed, watch, inject, provide, onUnmounted, type Component } from 'vue';
 import { Search, X } from 'lucide-vue-next';
 
 export interface SuiteToolItem {
@@ -33,6 +33,9 @@ const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void }
   'zenWindowMobileSidebar',
   null
 );
+
+// 屏蔽子模块劫持窗口顶栏的移动端侧边栏按钮，统一由套件壳接管
+provide('zenWindowMobileSidebar', null);
 
 const toggleMobileSidebar = () => {
   mobileSidebarOpen.value = !mobileSidebarOpen.value;
@@ -139,7 +142,7 @@ function selectTool(id: string) {
             v-for="item in grp.items"
             :key="item.id"
             type="button"
-            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer text-left"
             :class="
               activeToolId === item.id
                 ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
@@ -158,7 +161,7 @@ function selectTool(id: string) {
     </aside>
 
     <!-- 右侧工具主工作区 -->
-    <main class="flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
+    <main class="zen-suite-pane flex-1 min-w-0 min-h-0 h-full flex flex-col overflow-hidden">
       <KeepAlive :max="6">
         <component
           :is="currentTool.component"

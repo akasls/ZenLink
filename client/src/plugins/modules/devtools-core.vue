@@ -236,46 +236,31 @@ genUuids();
 </script>
 
 <template>
-  <div class="h-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[232px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
-    >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
-        <button
-          v-for="t in TOOLS"
-          :key="t.id"
-          type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="
-            activeTool === t.id
-              ? 'bg-primary text-primary-foreground'
-              : 'hover:bg-muted/60 text-foreground'
-          "
-          @click="activeTool = t.id; mobileSidebarOpen = false"
-        >
-          <component :is="t.icon" class="size-4 shrink-0 opacity-85" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold truncate">{{ t.name }}</div>
-            <div class="text-[10.5px] opacity-70 truncate">{{ t.desc }}</div>
-          </div>
-        </button>
-      </div>
-    </aside>
-
+  <div class="h-full flex flex-col overflow-hidden">
+    <!-- 顶部 iOS 分段胶囊切换栏（消除双侧栏） -->
     <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <button
+        v-for="t in TOOLS"
+        :key="t.id"
+        type="button"
+        class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+        :class="
+          activeTool === t.id
+            ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+            : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
+        "
+        @click="activeTool = t.id"
+      >
+        <component :is="t.icon" class="size-3.5 shrink-0 opacity-85" />
+        <span>{{ t.name }}</span>
+      </button>
+    </div>
 
-    <!-- Right Workspace -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Workspace -->
+    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6">
       <!-- 1. JSON -->
       <div v-if="activeTool === 'json'" class="max-w-4xl mx-auto space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-2">
