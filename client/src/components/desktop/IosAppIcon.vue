@@ -1017,6 +1017,32 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M13 25H51M13 36H51M26 16V48M39 16V48" stroke="#15803d" stroke-width="2" stroke-opacity="0.45" />
     </svg>
 
+    <!-- 63. Linux 工具箱: Deep Slate Terminal Prompt -->
+    <svg v-else-if="normalizedId === 'linux-kit'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-lk`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#334155" />
+          <stop offset="100%" stop-color="#020617" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-lk)`" />
+      <path d="M16 22L28 32L16 42" stroke="#4ade80" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M32 42H48" stroke="white" stroke-width="4" stroke-linecap="round" />
+    </svg>
+
+    <!-- 64. 比例与屏幕计算: Violet Aspect Ratio Frame -->
+    <svg v-else-if="normalizedId === 'aspect-calc'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-ac`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#a78bfa" />
+          <stop offset="100%" stop-color="#6d28d9" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ac)`" />
+      <rect x="12" y="18" width="40" height="28" rx="6" stroke="white" stroke-width="3" fill="white" fill-opacity="0.14" />
+      <path d="M19 25H26M19 25V31M45 39H38M45 39V33" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
