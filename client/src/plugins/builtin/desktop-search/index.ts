@@ -12,6 +12,11 @@ export default definePlugin({
   iconBg: 'linear-gradient(155deg, #818cf8 0%, #4f46e5 100%)',
   order: 6,
   capabilities: {
+    app: {
+      viewId: 'desktop-search',
+      component: () => import('./App.vue'),
+      requiresAuth: false,
+    },
     widget: {
       component: () => import('./Widget.vue'),
       sizes: ['4x1', '6x1', '8x1', 'full'],

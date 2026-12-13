@@ -8,6 +8,8 @@ const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/Not
 const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
 const NotesAllSharesView = defineAsyncComponent(() => import('@/components/NotesAllSharesView.vue'));
 const NotesCategoryManageDialog = defineAsyncComponent(() => import('@/components/NotesCategoryManageDialog.vue'));
+const AdminNotesTab = defineAsyncComponent(() => import('@/components/AdminNotesTab.vue'));
+import { PluginSubViewHeader } from '@/plugins/sdk';
 import {
   isE2EECiphertext,
   getUnlockedVaultKey,
@@ -303,11 +305,27 @@ const loadingHistory = ref(false);
 
 // 全站笔记公开分享内嵌视图（委托异步组件 NotesAllSharesView）
 const showAllSharesDialog = ref(false);
+const showNotesSettings = ref(false);
 
 function openAllNoteSharesDialog() {
   showGraphDialog.value = false;
   showNoteTrashDialog.value = false;
+  showNotesSettings.value = false;
   showAllSharesDialog.value = true;
+}
+
+function openNotesSettings() {
+  showGraphDialog.value = false;
+  showAllSharesDialog.value = false;
+  showNoteTrashDialog.value = false;
+  showNotesSettings.value = true;
+}
+
+function handleNotesSettingsRefresh() {
+  loadCategories();
+  loadTags();
+  loadNotes();
+  refreshAllNotesIndex();
 }
 
 // 拖拽排序状态 (笔记卡片)
@@ -409,6 +427,7 @@ function filterByCategory(catId: number | null) {
   showGraphDialog.value = false;
   showAllSharesDialog.value = false;
   showNoteTrashDialog.value = false;
+  showNotesSettings.value = false;
   selectedCategoryId.value = catId;
   selectedNote.value = null;
   loadNotes();
@@ -461,6 +480,7 @@ function filterByTag(tag: string | null) {
   showGraphDialog.value = false;
   showAllSharesDialog.value = false;
   showNoteTrashDialog.value = false;
+  showNotesSettings.value = false;
   selectedTag.value = tag;
   selectedNote.value = null; // 切换标签回到列表卡片视图
   loadNotes();
@@ -610,6 +630,7 @@ function selectNote(note: Note) {
   showGraphDialog.value = false;
   showAllSharesDialog.value = false;
   showNoteTrashDialog.value = false;
+  showNotesSettings.value = false;
   if (selectedNote.value && autoSaveTimer.value) {
     clearTimeout(autoSaveTimer.value);
     saveNote();
@@ -660,6 +681,7 @@ async function createNote() {
   showGraphDialog.value = false;
   showAllSharesDialog.value = false;
   showNoteTrashDialog.value = false;
+  showNotesSettings.value = false;
   const existingEmptyNote = notes.value.find(n => {
     const hasNoContent = !n.content || !n.content.trim();
     const isDefaultOrEmptyTitle = !n.title || n.title.trim() === '未命名笔记' || !n.title.trim();
@@ -1610,11 +1632,13 @@ defineExpose({
   openGraphDialog: () => {
     showAllSharesDialog.value = false;
     showNoteTrashDialog.value = false;
+    showNotesSettings.value = false;
     refreshAllNotesIndex();
     showGraphDialog.value = true;
   },
   openAllNoteSharesDialog,
   openNoteTrash,
+  openSettings: openNotesSettings,
   deleteNote,
   loadNotes,
   loadTags,
@@ -1929,6 +1953,7 @@ function handleExternalNotesUpdated() {
 function openNoteTrash() {
   showGraphDialog.value = false;
   showAllSharesDialog.value = false;
+  showNotesSettings.value = false;
   showNoteTrashDialog.value = true;
 }
 
@@ -2022,7 +2047,7 @@ watch(
 <template>
   <div
     class="relative flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
-    :class="selectedNote || showGraphDialog || showAllSharesDialog || showNoteTrashDialog ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
+    :class="selectedNote || showGraphDialog || showAllSharesDialog || showNoteTrashDialog || showNotesSettings ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
       <!-- 1. 顶部控制栏（仅在阅读/编辑具体笔记时显示，列表态零顶栏） -->
       <div
@@ -3045,6 +3070,15 @@ watch(
 
     <!-- 全部笔记公开分享管理（异步组件，内嵌右侧内容区） -->
     <NotesAllSharesView v-if="showAllSharesDialog" />
+
+    <!-- 笔记设置（分类管理与批量导入 Markdown，内嵌右侧内容区） -->
+    <div
+      v-if="showNotesSettings"
+      class="absolute inset-0 z-20 bg-background overflow-y-auto px-4 sm:px-6 py-4 space-y-4"
+    >
+      <PluginSubViewHeader title="笔记设置" />
+      <AdminNotesTab @refresh="handleNotesSettingsRefresh" />
+    </div>
 
     <!-- 笔记模板弹窗（按需异步加载，编辑时直接套用填充当前笔记） -->
     <NotesTemplatesDialog

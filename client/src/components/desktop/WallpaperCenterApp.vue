@@ -25,6 +25,7 @@ import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { usePluginStore } from '@/stores/plugins';
+import { useSiteStore } from '@/stores/site';
 import {
   useWallpaperStore,
   WALLPAPER_PRESETS,
@@ -38,7 +39,23 @@ import {
 const authStore = useAuthStore();
 const wallpaperStore = useWallpaperStore();
 const pluginStore = usePluginStore();
+const siteStore = useSiteStore();
 const backupImportRef = ref<HTMLInputElement | null>(null);
+
+const BOOKMARK_VIEW_MODES: Array<{ value: 'comfortable' | 'compact' | 'list'; label: string; desc: string }> = [
+  { value: 'comfortable', label: '舒适卡片', desc: '展示图标、标题与简介' },
+  { value: 'compact', label: '紧凑网格', desc: '双行浓缩，一屏查看更多' },
+  { value: 'list', label: '极简列表', desc: '单行高密度，适合海量书签' },
+];
+
+async function handleSelectBookmarkViewMode(mode: 'comfortable' | 'compact' | 'list') {
+  try {
+    await siteStore.saveBookmarkViewMode(mode, authStore.isLoggedIn);
+    toast.success('书签展示视图已更新');
+  } catch {
+    toast.error('保存书签展示视图失败');
+  }
+}
 
 function exportDesktopThemeBundle() {
   try {
@@ -1106,6 +1123,36 @@ onUnmounted(() => {
               @update:model-value="(v) => v && onSliderPreview('glassOpacity', String(v[0]))"
               @value-commit="(v) => v && onSliderCommit('glassOpacity', String(v[0]))"
             />
+          </div>
+        </div>
+
+        <!-- 书签展示视图（系统级界面样式） -->
+        <div
+          class="rounded-2xl border p-4 space-y-3"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div>
+            <div class="text-xs font-semibold text-foreground">书签展示视图</div>
+            <div class="text-[11px] text-muted-foreground mt-0.5">
+              控制网址导航页的书签排版密度，即时生效
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button
+              v-for="bm in BOOKMARK_VIEW_MODES"
+              :key="bm.value"
+              type="button"
+              class="p-2.5 rounded-xl border text-left transition-all cursor-pointer"
+              :class="
+                siteStore.bookmarkViewMode === bm.value
+                  ? 'border-primary bg-primary/[0.08]'
+                  : 'border-border/80 hover:bg-foreground/[0.04]'
+              "
+              @click="handleSelectBookmarkViewMode(bm.value)"
+            >
+              <div class="text-xs font-semibold text-foreground">{{ bm.label }}</div>
+              <div class="text-[10px] text-muted-foreground mt-0.5 leading-snug">{{ bm.desc }}</div>
+            </button>
           </div>
         </div>
 

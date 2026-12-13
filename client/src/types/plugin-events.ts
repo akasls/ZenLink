@@ -110,6 +110,7 @@ export interface NotesPanelHandle {
   openGraphDialog: () => void;
   openAllNoteSharesDialog: () => void;
   openNoteTrash: () => void;
+  openSettings: () => void;
   loadCategories: () => void;
   loadNotes: () => void;
 }
@@ -132,6 +133,7 @@ export interface ImageHostPanelHandle {
   triggerUpload: () => void;
   openCreateCategory: () => void;
   openTrashDialog: () => void;
+  openSettings: () => void;
   enterSelectionMode: () => void;
   setSearchQuery: (q: string) => void;
   reload: () => void;
@@ -141,6 +143,7 @@ export interface OpenListPanelHandle {
   navigateTo: (path: string) => void;
   triggerUpload: () => void;
   openShareManager: () => void;
+  openSettings: () => void;
   openTrash: () => void;
   setSearchQuery: (q: string) => void;
   reload: () => void;

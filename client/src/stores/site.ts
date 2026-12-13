@@ -461,6 +461,39 @@ export const useSiteStore = defineStore('site', () => {
     localStorage.setItem('zl_imgbed_webp_max_dimension', String(cleanDim));
   }
 
+  async function saveSearchEngineSettings(
+    opts: { searchEngines: SearchEngineItem[]; defaultEngine: string },
+    syncToServer = false
+  ) {
+    const cleanEngines = normalizeSearchEngines(opts.searchEngines);
+    const effectiveDefault = cleanEngines.some((e) => e.id === opts.defaultEngine)
+      ? opts.defaultEngine
+      : (cleanEngines[0]?.id || 'google');
+    if (syncToServer) {
+      await settingsApi.save({
+        search_engines: cleanEngines,
+        default_engine: effectiveDefault,
+      });
+    }
+    searchEngines.value = cleanEngines;
+    defaultEngine.value = effectiveDefault;
+    localStorage.setItem('zl_search_engines', JSON.stringify(cleanEngines));
+    localStorage.setItem('zl_default_engine', effectiveDefault);
+  }
+
+  async function saveBookmarkViewMode(
+    mode: 'comfortable' | 'compact' | 'list',
+    syncToServer = false
+  ) {
+    const cleanVm: 'comfortable' | 'compact' | 'list' =
+      mode === 'compact' || mode === 'list' ? mode : 'comfortable';
+    if (syncToServer) {
+      await settingsApi.save({ bookmark_view_mode: cleanVm });
+    }
+    bookmarkViewMode.value = cleanVm;
+    localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+  }
+
   return {
     enableAi,
     enableNotes,
@@ -478,6 +511,8 @@ export const useSiteStore = defineStore('site', () => {
     imgbedWebpQuality,
     imgbedWebpMaxDimension,
     saveImgbedCompressSettings,
+    saveSearchEngineSettings,
+    saveBookmarkViewMode,
     preferredLoginMethod,
     setPreferredLoginMethod,
     siteName,

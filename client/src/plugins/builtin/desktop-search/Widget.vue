@@ -13,6 +13,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:searchQuery': [val: string];
   openCommandPalette: [];
+  openApp: [viewId: string];
 }>();
 
 const wallpaperStore = useWallpaperStore();
@@ -44,6 +45,7 @@ watch(
       :class="size !== 'full' ? '!max-w-full' : ''"
       @update:model-value="(v) => emit('update:searchQuery', v)"
       @open-command-palette="emit('openCommandPalette')"
+      @open-settings="emit('openApp', 'desktop-search')"
     />
   </div>
 </template>

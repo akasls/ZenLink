@@ -16,7 +16,6 @@ import {
   Folder,
   Hash,
   Bookmark,
-  HardDrive,
   Bot,
   Bell,
   Shield,
@@ -40,6 +39,7 @@ import {
   Network,
   CheckSquare,
   Layers,
+  Settings,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -86,6 +86,7 @@ const emit = defineEmits<{
   openNoteGraph: [];
   openNoteShares: [];
   openNoteTrash: [];
+  openNoteSettings: [];
   newAiChat: [];
   selectAiChat: [id: string];
   deleteAiChat: [id: string];
@@ -93,6 +94,7 @@ const emit = defineEmits<{
   uploadImgbed: [];
   createImgbedCategory: [];
   openImgbedTrash: [];
+  openImgbedSettings: [];
   enterImgbedSelect: [];
   searchImgbed: [q: string];
   selectReminderFilter: [f: string];
@@ -109,6 +111,7 @@ const emit = defineEmits<{
   driveUpload: [];
   driveShares: [];
   driveTrash: [];
+  driveSettings: [];
   searchDrive: [q: string];
   selectSnippetCategory: [c: SnippetCategoryFilter];
   createSnippet: [];
@@ -245,12 +248,9 @@ const windowTitle = computed(() => {
 
 const ADMIN_TAB_GROUPS = [
   {
-    label: '内容与存储',
+    label: '内容管理',
     tabs: [
       { id: 'bookmarks', label: '书签导航', icon: Bookmark },
-      { id: 'notes', label: '笔记设置', icon: FileText },
-      { id: 'imgbed', label: '图床配置', icon: ImageIcon },
-      { id: 'drive', label: '网盘挂载', icon: HardDrive },
     ],
   },
   {
@@ -263,7 +263,7 @@ const ADMIN_TAB_GROUPS = [
   {
     label: '系统与安全',
     tabs: [
-      { id: 'site', label: '常规外观', icon: Globe },
+      { id: 'site', label: '常规设置', icon: Globe },
       { id: 'security', label: '账号安全', icon: Shield },
       { id: 'api', label: '开放 API', icon: KeyRound },
       { id: 'logs', label: '系统日志', icon: ScrollText },
@@ -644,6 +644,20 @@ onUnmounted(() => {
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
+              </button>
+              <button
+                v-if="isLoggedIn"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'note-settings'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'note-settings'; emit('openNoteSettings'); mobileListOpen = false"
+              >
+                <Settings class="size-3.5 opacity-80" />
+                <span>笔记设置</span>
               </button>
             </div>
           </template>
@@ -1027,6 +1041,20 @@ onUnmounted(() => {
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
               </button>
+              <button
+                v-if="isLoggedIn"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'drive-settings'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'drive-settings'; emit('driveSettings'); mobileListOpen = false"
+              >
+                <Settings class="size-3.5 opacity-80" />
+                <span>网盘挂载</span>
+              </button>
             </div>
           </template>
 
@@ -1122,6 +1150,20 @@ onUnmounted(() => {
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
+              </button>
+              <button
+                v-if="isLoggedIn"
+                type="button"
+                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+                :class="
+                  activeBottomView === 'img-settings'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
+                "
+                @click="activeBottomView = 'img-settings'; emit('openImgbedSettings'); mobileListOpen = false"
+              >
+                <Settings class="size-3.5 opacity-80" />
+                <span>图床配置</span>
               </button>
             </div>
           </template>

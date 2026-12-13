@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { Search, X, ChevronDown, Command } from 'lucide-vue-next';
+import { Search, X, ChevronDown, Command, Settings } from 'lucide-vue-next';
 import SearchEngineIcon from './SearchEngineIcon.vue';
 import {
   useSiteStore,
@@ -17,6 +17,7 @@ const props = defineProps<{
 const modelValue = defineModel<string>({ default: '' });
 const emit = defineEmits<{
   openCommandPalette: [];
+  openSettings: [];
 }>();
 
 const siteStore = useSiteStore();
@@ -301,6 +302,15 @@ const containerClass = computed(() => {
                   v-if="selectedEngine.id === eng.id"
                   class="size-1.5 rounded-full bg-primary-foreground shrink-0"
                 />
+              </button>
+              <div class="my-1 border-t border-border/60" />
+              <button
+                type="button"
+                class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-muted-foreground hover:text-foreground hover:bg-foreground/[0.07] transition-colors cursor-pointer text-left"
+                @click="closeEngineMenu(); emit('openSettings')"
+              >
+                <Settings class="size-3.5 shrink-0" />
+                <span>管理搜索引擎</span>
               </button>
             </div>
           </Transition>

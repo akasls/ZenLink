@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import {
   openlistApi,
   type OpenListEntry,
@@ -8,6 +8,8 @@ import {
   type DriveSummaryItem,
   type DriveShareItem,
 } from '@/api';
+
+const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
 import { useAuthStore } from '@/stores/auth';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 import { toast } from '@/components/ui/sonner';
@@ -98,6 +100,12 @@ const authStore = useAuthStore();
 const configured = ref(true);
 const currentPath = ref('/');
 const drives = ref<DriveSummaryItem[]>([]);
+const showDriveSettings = ref(false);
+
+function openDriveSettings() {
+  showShareManagerView.value = false;
+  showDriveSettings.value = true;
+}
 const entries = ref<OpenListEntry[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -480,9 +488,11 @@ async function submitFolderPassword() {
 }
 
 function navigateTo(path: string) {
+  const leavingSettings = showDriveSettings.value;
   showShareManagerView.value = false;
+  showDriveSettings.value = false;
   typeFilter.value = 'all';
-  loadDirectory(path, 1, false);
+  loadDirectory(path, 1, leavingSettings);
 }
 
 async function handleSearch() {
@@ -790,6 +800,7 @@ function onDrop(e: DragEvent) {
 
 function setTypeFilter(filter: DriveTypeFilter) {
   showShareManagerView.value = false;
+  showDriveSettings.value = false;
   typeFilter.value = filter;
   emitSidebarState();
 }
@@ -836,6 +847,7 @@ async function autoRefreshCurrent(minIntervalMs = 5000) {
 let driveSearchTimer: ReturnType<typeof setTimeout> | null = null;
 function setSearchQuery(q: string) {
   showShareManagerView.value = false;
+  showDriveSettings.value = false;
   searchInput.value = q;
   if (driveSearchTimer) clearTimeout(driveSearchTimer);
   const trimmed = q.trim();
@@ -870,7 +882,11 @@ defineExpose({
   setSearchQuery,
   triggerUpload,
   openMkdir,
-  openShareManager: () => openShareDialogFor(null),
+  openShareManager: () => {
+    showDriveSettings.value = false;
+    openShareDialogFor(null);
+  },
+  openSettings: openDriveSettings,
   openTrash: () => toast.info('当前挂载网盘为直连模式，文件删除将直接同步至远端存储'),
 });
 
@@ -918,7 +934,7 @@ onUnmounted(() => {
 
     <!-- 顶部工具栏（紧凑透明，与全站 OS 窗口玻璃体系统一；分享管理内嵌视图时隐藏） -->
     <header
-      v-if="!showShareManagerView"
+      v-if="!showShareManagerView && !showDriveSettings"
       class="sticky top-0 z-10 w-full min-w-0 bg-background/70 backdrop-blur-xl border-b border-[var(--zen-glass-border)] px-4 sm:px-6 h-11 flex flex-col justify-center gap-1"
     >
       <div class="flex items-center justify-between gap-2 min-w-0">
@@ -1068,8 +1084,14 @@ onUnmounted(() => {
 
     <!-- 主内容区（与全站统一 px-3.5 sm:px-6 pt-2 pb-10） -->
     <main class="flex-1 w-full min-w-0 px-3.5 sm:px-6 pt-2 pb-10 space-y-4">
+      <!-- 网盘挂载配置内嵌视图 -->
+      <section v-if="showDriveSettings" class="space-y-4 pt-2">
+        <PluginSubViewHeader title="网盘挂载" />
+        <AdminOpenListTab />
+      </section>
+
       <!-- 分享管理内嵌视图（避免在插件窗口内二次弹窗） -->
-      <section v-if="showShareManagerView" class="space-y-3 pt-2">
+      <section v-else-if="showShareManagerView" class="space-y-3 pt-2">
         <PluginSubViewHeader title="分享管理" :count="driveShares.length">
           <template #actions>
             <Loader2 v-if="loadingShares" class="size-3.5 animate-spin text-muted-foreground shrink-0" />
@@ -1142,14 +1164,14 @@ onUnmounted(() => {
         <div class="space-y-1">
           <h2 class="text-sm font-medium text-foreground/85 m-0">尚未挂载网盘</h2>
           <p class="text-xs text-muted-foreground m-0">
-            前往系统设置添加云盘或本地目录即可浏览与管理
+            点击下方按钮或左侧「网盘挂载」添加云盘或本地目录即可浏览与管理
           </p>
         </div>
         <Button
           v-if="authStore.isLoggedIn"
           size="sm"
           class="h-8 text-xs gap-1.5 cursor-pointer"
-          @click="emit('openSettings')"
+          @click="openDriveSettings"
         >
           <Settings class="size-3.5" />
           <span>前往添加挂载</span>
@@ -1172,7 +1194,7 @@ onUnmounted(() => {
           <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="loadDirectory(currentPath, page, true)">
             重试
           </Button>
-          <Button v-if="authStore.isLoggedIn" size="sm" class="h-7 text-xs cursor-pointer" @click="emit('openSettings')">
+          <Button v-if="authStore.isLoggedIn" size="sm" class="h-7 text-xs cursor-pointer" @click="openDriveSettings">
             检查配置
           </Button>
         </div>

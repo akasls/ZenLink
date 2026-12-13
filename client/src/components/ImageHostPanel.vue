@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch, defineAsyncComponent } from 'vue';
 import { imgbedApi, type ImgbedProfile, type ImgbedItem, type ImgbedCategory } from '@/api';
+
+const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
@@ -604,15 +606,22 @@ async function handleMoveItemCategory(item: ImgbedItem, rawVal: string) {
 // ==================== 供侧边栏调用的操作 ====================
 
 function selectCategory(catId: string | number) {
+  const leavingSettings = showImgbedSettings.value;
   showTrashDialog.value = false;
+  showImgbedSettings.value = false;
   selectedCategoryId.value = catId;
   exitSelectionMode();
   emitSidebarState();
-  loadItems();
+  if (leavingSettings) {
+    Promise.all([loadProfiles(), loadCategories()]).then(() => loadItems());
+  } else {
+    loadItems();
+  }
 }
 
 function setSearchQuery(q: string) {
   showTrashDialog.value = false;
+  showImgbedSettings.value = false;
   searchQuery.value = q;
 }
 
@@ -673,14 +682,22 @@ async function deleteCategory(cat: { id: number; name: string }) {
   }
 }
 
-// 图床回收站
+// 图床回收站与图床配置内嵌视图
 const showTrashDialog = ref(false);
+const showImgbedSettings = ref(false);
 const trashItems = ref<Array<ImgbedItem & { deleted_at?: string }>>([]);
 const trashLoading = ref(false);
 const trashRetentionDays = ref(siteStore.trashRetentionDays);
 
+function openSettings() {
+  exitSelectionMode();
+  showTrashDialog.value = false;
+  showImgbedSettings.value = true;
+}
+
 async function openTrashDialog() {
   exitSelectionMode();
+  showImgbedSettings.value = false;
   showTrashDialog.value = true;
   trashLoading.value = true;
   try {
@@ -756,7 +773,12 @@ defineExpose({
   setSearchQuery,
   openCreateCategory,
   openTrashDialog,
-  enterSelectionMode,
+  openSettings,
+  enterSelectionMode: () => {
+    showTrashDialog.value = false;
+    showImgbedSettings.value = false;
+    enterSelectionMode();
+  },
   openRenameCategory,
   deleteCategory,
   reload: () => Promise.all([loadProfiles(), loadCategories(), loadItems()]),
@@ -830,7 +852,7 @@ onUnmounted(() => {
 
     <!-- 批量多选上下文工具条（常规浏览态无顶栏，操作收归左侧栏） -->
     <div
-      v-if="isSelecting && !showTrashDialog"
+      v-if="isSelecting && !showTrashDialog && !showImgbedSettings"
       class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full border-b"
       :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
@@ -911,8 +933,14 @@ onUnmounted(() => {
     </div>
 
     <div class="flex-1 w-full min-w-0 px-4 sm:px-6 pt-4 sm:pt-5 pb-10 space-y-4 box-border">
+      <!-- 图床配置内嵌视图（分类、存储渠道与 WebP 压缩） -->
+      <div v-if="showImgbedSettings" class="space-y-4">
+        <PluginSubViewHeader title="图床配置" />
+        <AdminImgbedTab />
+      </div>
+
       <!-- 图床回收站内嵌视图（避免套娃弹窗） -->
-      <div v-if="showTrashDialog" class="space-y-3">
+      <div v-else-if="showTrashDialog" class="space-y-3">
         <PluginSubViewHeader
           :title="`图床回收站（保留 ${trashRetentionDays} 天）`"
           :count="trashItems.length"

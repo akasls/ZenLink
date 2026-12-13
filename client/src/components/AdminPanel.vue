@@ -3,12 +3,9 @@ import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nex
 import { useAuthStore } from '@/stores/auth';
 import {
   useSiteStore,
-  DEFAULT_SEARCH_ENGINES,
-  isValidSearchEngineUrl,
   type SidebarModuleKey,
-  type SearchEngineItem,
 } from '@/stores/site';
-import { authApi, bookmarkApi, categoryApi, storageApi, noteApi, noteCategoryApi, backupApi } from '@/api';
+import { authApi, bookmarkApi, categoryApi, storageApi, noteApi, backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -58,7 +55,6 @@ import {
   Key,
   Upload,
   FolderOpen,
-  NotebookPen,
   Cloud,
   Network,
   Download,
@@ -66,12 +62,6 @@ import {
   Unlock,
   AlertTriangle,
   Recycle,
-  ArrowUp,
-  ArrowDown,
-  RotateCcw,
-  LayoutGrid,
-  Grid3x3,
-  List,
   X,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';
@@ -80,8 +70,6 @@ import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
 
 // 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
 const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
-const AdminImgbedTab = defineAsyncComponent(() => import('@/components/AdminImgbedTab.vue'));
-const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
 const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
 const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
@@ -101,7 +89,7 @@ function loadSortable(): Promise<typeof Sortable> {
 
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
-type AdminTabKey = 'bookmarks' | 'notes' | 'imgbed' | 'drive' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
 
 const props = withDefaults(
   defineProps<{
@@ -146,8 +134,6 @@ onUnmounted(() => {
   while (subSortables.length > 0) {
     subSortables.pop()?.destroy();
   }
-  noteCategorySortable?.destroy();
-  noteCategorySortable = null;
   moduleOrderSortable?.destroy();
   moduleOrderSortable = null;
 });
@@ -762,138 +748,6 @@ async function initSubCategorySortables() {
 function topCategories() { return props.categories.filter(c => !c.parent_id); }
 
 // ==========================================
-// 笔记分类管理 (添加/编辑/排序/删除)
-// ==========================================
-const noteCategories = ref<any[]>([]);
-const loadingNoteCategories = ref(false);
-const showNoteCategoryDialog = ref(false);
-const editingNoteCategory = ref<any>({ name: '', icon: 'Folder' });
-const noteCategoryListRef = ref<HTMLElement | null>(null);
-let noteCategorySortable: Sortable | null = null;
-const mdImportInputRef = ref<HTMLInputElement | null>(null);
-const mdImportCategoryId = ref<string>('none');
-const importingMarkdown = ref(false);
-
-async function handleBatchMarkdownImport(e: Event) {
-  const input = e.target as HTMLInputElement;
-  const fileList = Array.from(input.files || []);
-  input.value = '';
-  if (fileList.length === 0 || importingMarkdown.value) return;
-
-  const validFiles = fileList.filter((f) => /\.(md|markdown|txt)$/i.test(f.name)).slice(0, 100);
-  if (validFiles.length === 0) {
-    toast.warning('请选择 .md / .markdown / .txt 格式文件');
-    return;
-  }
-
-  importingMarkdown.value = true;
-  try {
-    const entries: Array<{ filename: string; content: string }> = [];
-    for (const file of validFiles) {
-      if (file.size > 500 * 1024) {
-        toast.warning(`已跳过超大文件：${file.name}（上限 500KB）`);
-        continue;
-      }
-      const text = await file.text();
-      entries.push({ filename: file.name, content: text });
-    }
-    if (entries.length === 0) return;
-
-    const targetCatId = mdImportCategoryId.value !== 'none' ? Number(mdImportCategoryId.value) : null;
-    const { data } = await noteApi.importMarkdown({
-      categoryId: targetCatId && Number.isInteger(targetCatId) ? targetCatId : null,
-      files: entries,
-    });
-    toast.success(`已成功批量导入 ${data.imported} 篇 Markdown 笔记`);
-    await loadNoteCategories();
-    emit('refresh');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '批量导入 Markdown 失败');
-  } finally {
-    importingMarkdown.value = false;
-  }
-}
-
-async function loadNoteCategories() {
-  loadingNoteCategories.value = true;
-  try {
-    const { data } = await noteCategoryApi.getAll();
-    noteCategories.value = (data.categories || []).sort((a: any, b: any) => (a.sort_order || 0) - (b.sort_order || 0));
-    nextTick(initNoteCategorySortable);
-  } catch {
-    toast.error('加载笔记分类失败');
-  } finally {
-    loadingNoteCategories.value = false;
-  }
-}
-
-function openNoteCategoryDialog(cat?: any) {
-  editingNoteCategory.value = cat
-    ? { ...cat }
-    : { name: '', icon: 'Folder' };
-  showNoteCategoryDialog.value = true;
-}
-
-async function saveNoteCategory() {
-  const cat = editingNoteCategory.value;
-  const name = cat.name?.trim();
-  if (!name) {
-    toast.warning('请填写分类名称');
-    return;
-  }
-  try {
-    if (cat.id) {
-      await noteCategoryApi.update(cat.id, { name, icon: cat.icon || 'Folder' });
-      toast.success('笔记分类已修改');
-    } else {
-      await noteCategoryApi.create({ name, icon: cat.icon || 'Folder' });
-      toast.success('笔记分类已创建');
-    }
-    showNoteCategoryDialog.value = false;
-    await loadNoteCategories();
-    emit('refresh');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '保存分类失败');
-  }
-}
-
-async function confirmDeleteNoteCategory(cat: any) {
-  try {
-    await confirmBox(`确定删除笔记分类「${cat.name}」？该分类下的笔记将变为未分类。`, '确认删除');
-    await noteCategoryApi.delete(cat.id);
-    toast.success('已删除笔记分类');
-    await loadNoteCategories();
-    emit('refresh');
-  } catch {}
-}
-
-function initNoteCategorySortable() {
-  nextTick(async () => {
-    if (!noteCategoryListRef.value) return;
-    const SortableLib = await loadSortable();
-    if (noteCategorySortable) noteCategorySortable.destroy();
-    noteCategorySortable = SortableLib.create(noteCategoryListRef.value, {
-      animation: 150,
-      handle: '.note-cat-drag',
-      onEnd: async (evt) => {
-        if (evt.oldIndex === undefined || evt.newIndex === undefined || evt.oldIndex === evt.newIndex) return;
-        const list = [...noteCategories.value];
-        const [moved] = list.splice(evt.oldIndex, 1);
-        list.splice(evt.newIndex, 0, moved);
-        noteCategories.value = list;
-        try {
-          await noteCategoryApi.reorder(list.map((c) => c.id));
-          toast.success('笔记分类排序已保存');
-          emit('refresh');
-        } catch {
-          toast.error('排序保存失败');
-          loadNoteCategories();
-        }
-      },
-    });
-  });
-}
-
 // ==========================================
 // 3.1 传输助手 (Cloudflare R2 对象存储 / 本地存储)
 // ==========================================
@@ -1124,19 +978,10 @@ const uploadingLogo = ref(false);
 const moduleOrderListRef = ref<HTMLElement | null>(null);
 let moduleOrderSortable: Sortable | null = null;
 
-const SEARCH_ENGINE_PRESETS: SearchEngineItem[] = [
-  { id: 'baidu', name: '百度', url: 'https://www.baidu.com/s?wd=' },
-  { id: 'duckduckgo', name: 'DuckDuckGo', url: 'https://duckduckgo.com/?q=' },
-  { id: 'zhihu', name: '知乎', url: 'https://www.zhihu.com/search?type=content&q=' },
-  { id: 'bilibili', name: 'B站', url: 'https://search.bilibili.com/all?keyword=' },
-];
-
 const siteForm = ref({
   siteName: siteStore.siteName,
   siteDesc: siteStore.siteDesc,
   siteLogo: siteStore.siteLogo || '',
-  defaultEngine: siteStore.defaultEngine || 'google',
-  searchEngines: siteStore.searchEngines.map((e) => ({ ...e })) as SearchEngineItem[],
   searchBgMode: siteStore.searchBgMode || 'dynamic',
   searchBgImage: siteStore.searchBgImage || '',
   enableAi: siteStore.enableAi,
@@ -1148,58 +993,7 @@ const siteForm = ref({
   enableClipboard: siteStore.enableClipboard,
   sidebarModuleOrder: [...siteStore.sidebarModuleOrder] as SidebarModuleKey[],
   trashRetentionDays: siteStore.trashRetentionDays,
-  bookmarkViewMode: siteStore.bookmarkViewMode,
 });
-
-function addSearchEngine(preset?: SearchEngineItem) {
-  if (siteForm.value.searchEngines.length >= 10) {
-    toast.warning('最多保留 10 个搜索引擎');
-    return;
-  }
-  if (preset) {
-    if (siteForm.value.searchEngines.some((e) => e.url === preset.url || e.name === preset.name)) {
-      toast.info(`${preset.name} 已在列表中`);
-      return;
-    }
-    const baseId = preset.id;
-    const uniqueId = siteForm.value.searchEngines.some((e) => e.id === baseId)
-      ? `${baseId}_${Date.now().toString(36)}`
-      : baseId;
-    siteForm.value.searchEngines.push({ id: uniqueId, name: preset.name, url: preset.url });
-  } else {
-    siteForm.value.searchEngines.push({
-      id: `custom_${Date.now().toString(36)}`,
-      name: '',
-      url: 'https://',
-    });
-  }
-}
-
-function moveSearchEngine(idx: number, delta: number) {
-  const next = idx + delta;
-  if (next < 0 || next >= siteForm.value.searchEngines.length) return;
-  const list = [...siteForm.value.searchEngines];
-  const [moved] = list.splice(idx, 1);
-  list.splice(next, 0, moved);
-  siteForm.value.searchEngines = list;
-}
-
-function removeSearchEngine(idx: number) {
-  if (siteForm.value.searchEngines.length <= 1) {
-    toast.warning('至少需要保留一个搜索引擎');
-    return;
-  }
-  const removed = siteForm.value.searchEngines[idx];
-  siteForm.value.searchEngines.splice(idx, 1);
-  if (removed && siteForm.value.defaultEngine === removed.id) {
-    siteForm.value.defaultEngine = siteForm.value.searchEngines[0]?.id || 'google';
-  }
-}
-
-function resetSearchEngines() {
-  siteForm.value.searchEngines = DEFAULT_SEARCH_ENGINES.map((e) => ({ ...e }));
-  siteForm.value.defaultEngine = DEFAULT_SEARCH_ENGINES[0].id;
-}
 
 async function initModuleOrderSortable() {
   await nextTick();
@@ -1229,8 +1023,6 @@ watch(
     siteStore.siteName,
     siteStore.siteDesc,
     siteStore.siteLogo,
-    siteStore.defaultEngine,
-    JSON.stringify(siteStore.searchEngines),
     siteStore.searchBgMode,
     siteStore.searchBgImage,
     siteStore.enableAi,
@@ -1242,16 +1034,11 @@ watch(
     siteStore.enableClipboard,
     siteStore.sidebarModuleOrder.join(','),
     siteStore.trashRetentionDays,
-    siteStore.bookmarkViewMode,
   ],
   () => {
     siteForm.value.siteName = siteStore.siteName;
     siteForm.value.siteDesc = siteStore.siteDesc;
     siteForm.value.siteLogo = siteStore.siteLogo || '';
-    siteForm.value.searchEngines = siteStore.searchEngines.map((e) => ({ ...e }));
-    siteForm.value.defaultEngine = siteForm.value.searchEngines.some((e) => e.id === siteStore.defaultEngine)
-      ? siteStore.defaultEngine
-      : (siteForm.value.searchEngines[0]?.id || 'google');
     siteForm.value.searchBgMode = siteStore.searchBgMode || 'dynamic';
     siteForm.value.searchBgImage = siteStore.searchBgImage || '';
     siteForm.value.enableAi = siteStore.enableAi;
@@ -1263,7 +1050,6 @@ watch(
     siteForm.value.enableClipboard = siteStore.enableClipboard;
     siteForm.value.sidebarModuleOrder = [...siteStore.sidebarModuleOrder];
     siteForm.value.trashRetentionDays = siteStore.trashRetentionDays;
-    siteForm.value.bookmarkViewMode = siteStore.bookmarkViewMode;
   },
   { immediate: true }
 );
@@ -1298,42 +1084,13 @@ async function saveSiteSettings() {
   const days = Math.min(365, Math.max(1, Math.round(Number(siteForm.value.trashRetentionDays) || 30)));
   siteForm.value.trashRetentionDays = days;
 
-  // 校验自定义搜索引擎配置
-  const cleanEngines: SearchEngineItem[] = [];
-  for (const item of siteForm.value.searchEngines) {
-    const name = (item.name || '').trim();
-    const url = (item.url || '').trim();
-    if (!name) {
-      toast.error('请填写搜索引擎名称');
-      return;
-    }
-    if (!isValidSearchEngineUrl(url)) {
-      toast.error(`“${name}”的搜索地址必须是有效的 http(s) 链接`);
-      return;
-    }
-    cleanEngines.push({
-      id: /^[a-zA-Z0-9_-]{1,32}$/.test(item.id) ? item.id : `eng_${cleanEngines.length + 1}`,
-      name: name.slice(0, 20),
-      url,
-    });
-  }
-  if (!cleanEngines.length) {
-    toast.error('至少需要保留一个搜索引擎');
-    return;
-  }
-  const effectiveDefaultEngine = cleanEngines.some((e) => e.id === siteForm.value.defaultEngine)
-    ? siteForm.value.defaultEngine
-    : cleanEngines[0].id;
-  siteForm.value.defaultEngine = effectiveDefaultEngine;
-  siteForm.value.searchEngines = cleanEngines;
-
   try {
     await siteStore.saveSettings({
       site_name: siteForm.value.siteName,
       site_desc: siteForm.value.siteDesc,
       site_logo: siteForm.value.siteLogo,
-      default_engine: effectiveDefaultEngine,
-      search_engines: cleanEngines,
+      default_engine: siteStore.defaultEngine,
+      search_engines: siteStore.searchEngines,
       search_bg_mode: siteForm.value.searchBgMode,
       search_bg_image: siteForm.value.searchBgImage,
       enable_ai: siteForm.value.enableAi,
@@ -1345,7 +1102,7 @@ async function saveSiteSettings() {
       enable_clipboard: siteForm.value.enableClipboard,
       sidebar_module_order: siteForm.value.sidebarModuleOrder,
       trash_retention_days: days,
-      bookmark_view_mode: siteForm.value.bookmarkViewMode,
+      bookmark_view_mode: siteStore.bookmarkViewMode,
     });
     toast.success('站点设置已保存并即时生效');
   } catch {
@@ -1546,7 +1303,6 @@ async function handleImportBookmarks(e: Event) {
         await Promise.all([
           siteStore.fetchSettings().catch(() => {}),
           loadBookmarks(),
-          loadNoteCategories(),
           loadStorageSettings(),
         ]);
         emit('refresh');
@@ -1609,9 +1365,6 @@ function loadTabData(t: string) {
         initBookmarkSortable();
       }
     });
-  } else if (t === 'notes') {
-    loadedAdminTabs.add('notes');
-    loadNoteCategories();
   } else if (t === 'site') {
     if (!loadedAdminTabs.has('site')) {
       loadedAdminTabs.add('site');
@@ -2215,117 +1968,6 @@ onMounted(() => {
           </template>
         </TabsContent>
 
-        <!-- Tab: 笔记设置（扁平分段：分类管理 + 批量导入 Markdown） -->
-        <TabsContent value="notes" class="space-y-6 mt-0">
-          <!-- 1. 笔记分类管理 -->
-          <div class="space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-2">
-                <h3 class="text-xs font-semibold text-foreground m-0">笔记分类</h3>
-                <Badge variant="secondary" class="text-[0.625rem] px-1.5 py-0">{{ noteCategories.length }}</Badge>
-              </div>
-              <Button size="sm" class="h-8 gap-1.5 text-xs font-medium cursor-pointer" @click="openNoteCategoryDialog()">
-                <Plus class="h-3.5 w-3.5" />
-                <span>新建分类</span>
-              </Button>
-            </div>
-
-            <!-- 分类列表 (支持拖拽排序) -->
-            <div ref="noteCategoryListRef" class="space-y-1.5">
-              <div
-                v-for="cat in noteCategories"
-                :key="cat.id"
-                class="group flex items-center justify-between px-3 py-2 rounded-lg border border-border/70 bg-background hover:bg-muted/30 transition-colors"
-              >
-                <div class="flex items-center gap-2.5 flex-1 min-w-0 pr-2">
-                  <span class="note-cat-drag text-muted-foreground/60 hover:text-foreground cursor-grab inline-flex items-center p-0.5 rounded hover:bg-muted transition-colors" title="按住拖拽排序">
-                    <GripVertical class="h-3.5 w-3.5" />
-                  </span>
-                  <div class="size-6 rounded-md bg-muted flex items-center justify-center text-foreground/80 shrink-0">
-                    <component :is="mapIcon(cat.icon || 'Folder')" class="size-3.5" />
-                  </div>
-                  <span class="text-xs font-medium text-foreground truncate">{{ cat.name }}</span>
-                  <span v-if="cat.count !== undefined" class="text-[0.6875rem] font-mono text-muted-foreground bg-muted/80 px-1.5 py-0.5 rounded-full">
-                    {{ cat.count }}
-                  </span>
-                </div>
-
-                <div class="flex items-center gap-1 opacity-70 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="text-muted-foreground hover:text-foreground cursor-pointer"
-                    @click.stop="openNoteCategoryDialog(cat)"
-                    title="编辑分类"
-                  >
-                    <Pencil class="h-3.5 w-3.5" />
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    class="text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
-                    @click.stop="confirmDeleteNoteCategory(cat)"
-                    title="删除分类"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <div v-if="noteCategories.length === 0 && !loadingNoteCategories" class="text-center py-8 text-xs text-muted-foreground">
-              暂无笔记分类
-            </div>
-          </div>
-
-          <div class="border-t border-border/60" />
-
-          <!-- 2. 批量导入 Markdown 笔记 -->
-          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div class="space-y-0.5 min-w-0">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Upload class="size-3.5 text-primary shrink-0" />
-                <span>批量导入 Markdown</span>
-              </div>
-              <p class="text-[0.6875rem] text-muted-foreground m-0">
-                支持 .md / .markdown / .txt（单次最多 100 个，单文件 ≤ 500KB）
-              </p>
-            </div>
-            <div class="flex items-center gap-2 shrink-0 flex-wrap sm:flex-nowrap">
-              <Select :model-value="mdImportCategoryId" @update:model-value="mdImportCategoryId = String($event)">
-                <SelectTrigger class="h-8 w-36 text-xs bg-background">
-                  <SelectValue placeholder="导入至分类" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">未分类</SelectItem>
-                  <SelectItem v-for="cat in noteCategories" :key="cat.id" :value="String(cat.id)">
-                    {{ cat.name }}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <input
-                ref="mdImportInputRef"
-                type="file"
-                accept=".md,.markdown,.txt"
-                multiple
-                class="hidden"
-                @change="handleBatchMarkdownImport"
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                class="h-8 text-xs gap-1.5 cursor-pointer"
-                :disabled="importingMarkdown"
-                @click="mdImportInputRef?.click()"
-              >
-                <Loader2 v-if="importingMarkdown" class="size-3.5 animate-spin" />
-                <Upload v-else class="size-3.5" />
-                <span>{{ importingMarkdown ? '导入中...' : '选择文件导入' }}</span>
-              </Button>
-            </div>
-          </div>
-        </TabsContent>
-
         <!-- Tab 3：AI 模型配置（异步懒加载拆包） -->
         <TabsContent value="ai" class="space-y-5 mt-0">
           <AdminAiTab v-if="activeTab === 'ai'" />
@@ -2513,144 +2155,9 @@ onMounted(() => {
 
           <div class="border-t border-border/60" />
 
-          <!-- 2. 导航搜索与引擎 -->
+          <!-- 2. 系统数据策略 -->
           <div class="space-y-4">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-semibold text-foreground m-0">导航搜索与引擎</h3>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                class="h-6 px-2 text-[0.6875rem] gap-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                @click="resetSearchEngines"
-              >
-                <RotateCcw class="size-3" />
-                <span>恢复默认引擎</span>
-              </Button>
-            </div>
-
-            <!-- 搜索引擎列表 -->
-            <div class="space-y-2">
-              <div
-                v-for="(eng, idx) in siteForm.searchEngines"
-                :key="eng.id"
-                class="flex items-center gap-1.5 flex-wrap sm:flex-nowrap"
-              >
-                <Button
-                  type="button"
-                  size="sm"
-                  :variant="siteForm.defaultEngine === eng.id ? 'default' : 'outline'"
-                  class="h-8 px-2 text-[0.6875rem] shrink-0 cursor-pointer"
-                  :title="siteForm.defaultEngine === eng.id ? '当前默认搜索引擎' : '设为默认搜索引擎'"
-                  @click="siteForm.defaultEngine = eng.id"
-                >
-                  {{ siteForm.defaultEngine === eng.id ? '默认' : '设默认' }}
-                </Button>
-                <Input
-                  v-model="eng.name"
-                  placeholder="名称"
-                  class="w-24 sm:w-28 h-8 text-xs bg-background shrink-0"
-                />
-                <Input
-                  v-model="eng.url"
-                  placeholder="https://example.com/search?q="
-                  class="flex-1 min-w-[11.25rem] h-8 text-xs font-mono bg-background"
-                />
-                <div class="flex items-center gap-0.5 shrink-0">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    class="h-7 w-7 cursor-pointer"
-                    :disabled="idx === 0"
-                    title="上移"
-                    @click="moveSearchEngine(idx, -1)"
-                  >
-                    <ArrowUp class="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    class="h-7 w-7 cursor-pointer"
-                    :disabled="idx === siteForm.searchEngines.length - 1"
-                    title="下移"
-                    @click="moveSearchEngine(idx, 1)"
-                  >
-                    <ArrowDown class="size-3.5" />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    class="h-7 w-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                    title="删除"
-                    @click="removeSearchEngine(idx)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-
-              <div class="pt-1 flex flex-wrap items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-                  @click="addSearchEngine()"
-                >
-                  <Plus class="size-3.5" />
-                  <span>新增引擎</span>
-                </Button>
-                <Button
-                  v-for="preset in SEARCH_ENGINE_PRESETS"
-                  :key="preset.id"
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  class="h-6 px-2 text-[0.6875rem] cursor-pointer"
-                  @click="addSearchEngine(preset)"
-                >
-                  + {{ preset.name }}
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <div class="border-t border-border/60" />
-
-          <!-- 3. 模块与显示偏好 -->
-          <div class="space-y-4">
-            <h3 class="text-xs font-semibold text-foreground m-0">模块与显示偏好</h3>
-
-            <!-- 导航书签默认展示视图 -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div class="space-y-0.5">
-                <label class="block text-xs font-medium text-foreground">书签展示视图</label>
-                <p class="text-[0.6875rem] text-muted-foreground m-0">导航首页默认的书签卡片排列密度</p>
-              </div>
-              <Tabs
-                :model-value="siteForm.bookmarkViewMode"
-                class="w-full sm:w-72 shrink-0"
-                @update:model-value="(val) => (siteForm.bookmarkViewMode = val as any)"
-              >
-                <TabsList class="h-8 w-full grid grid-cols-3">
-                  <TabsTrigger value="comfortable" class="text-xs px-2 gap-1 cursor-pointer">
-                    <LayoutGrid class="size-3 shrink-0" />
-                    <span>舒适</span>
-                  </TabsTrigger>
-                  <TabsTrigger value="compact" class="text-xs px-2 gap-1 cursor-pointer">
-                    <Grid3x3 class="size-3 shrink-0" />
-                    <span>紧凑</span>
-                  </TabsTrigger>
-                  <TabsTrigger value="list" class="text-xs px-2 gap-1 cursor-pointer">
-                    <List class="size-3 shrink-0" />
-                    <span>列表</span>
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
+            <h3 class="text-xs font-semibold text-foreground m-0">系统数据策略</h3>
 
             <!-- 回收站保留天数 -->
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
@@ -2844,16 +2351,6 @@ onMounted(() => {
 
             <AdminAutoBackupCard v-if="activeTab === 'site'" />
           </div>
-        </TabsContent>
-
-        <!-- Tab：图床设置 -->
-        <TabsContent value="imgbed" class="space-y-4 mt-0">
-          <AdminImgbedTab v-if="activeTab === 'imgbed'" @changed="emit('refresh')" />
-        </TabsContent>
-
-        <!-- Tab：网盘设置 -->
-        <TabsContent value="drive" class="space-y-4 mt-0">
-          <AdminOpenListTab v-if="activeTab === 'drive'" @changed="emit('refresh')" />
         </TabsContent>
 
         <!-- Tab：通知渠道 -->
@@ -3106,38 +2603,6 @@ onMounted(() => {
       </DialogContent>
     </Dialog>
 
-    <!-- 对话框：笔记分类新建/编辑 -->
-    <Dialog :open="showNoteCategoryDialog" @update:open="showNoteCategoryDialog = $event">
-      <DialogContent class="sm:max-w-[23.75rem]">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2">
-            <NotebookPen class="size-4 text-primary" />
-            <span>{{ editingNoteCategory.id ? '编辑笔记分类' : '新建笔记分类' }}</span>
-          </DialogTitle>
-          <DialogDescription class="sr-only">创建或修改云笔记分类的名称与图标</DialogDescription>
-        </DialogHeader>
-        <div class="space-y-3 py-2 text-xs">
-          <div class="space-y-1.5">
-            <label class="font-medium text-foreground/90">分类名称 <span class="text-destructive">*</span></label>
-            <Input
-              v-model="editingNoteCategory.name"
-              placeholder="输入分类名称..."
-              class="h-8 text-xs"
-              autofocus
-              @keydown.enter.prevent="saveNoteCategory"
-            />
-          </div>
-          <div class="space-y-1.5">
-            <label class="font-medium text-foreground/90">分类图标</label>
-            <IconPicker v-model="editingNoteCategory.icon" title="选择分类图标" />
-          </div>
-        </div>
-        <DialogFooter class="gap-2">
-          <Button variant="outline" size="sm" @click="showNoteCategoryDialog = false">取消</Button>
-          <Button size="sm" :disabled="!editingNoteCategory.name?.trim()" @click="saveNoteCategory">保存</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
     <!-- 书签 30 天回收站弹窗（按需异步挂载） -->
     <AdminBookmarkTrashDialog
       v-if="showBookmarkTrashDialog"

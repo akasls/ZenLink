@@ -137,21 +137,13 @@ function onLoginSuccess(targetView?: string) {
   onChangeAppView(target);
 }
 
-export type AdminTabKey = 'bookmarks' | 'notes' | 'imgbed' | 'drive' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+export type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
 
 function normalizeAdminTab(raw: unknown): { tab: AdminTabKey; bookmarkSub?: 'list' | 'categories' } {
   const s = String(raw || '').trim().toLowerCase();
   switch (s) {
     case 'categories':
       return { tab: 'bookmarks', bookmarkSub: 'categories' };
-    case 'notes':
-    case 'note_categories':
-      return { tab: 'notes' };
-    case 'imgbed':
-      return { tab: 'imgbed' };
-    case 'drive':
-    case 'openlist':
-      return { tab: 'drive' };
     case 'ai':
       return { tab: 'ai' };
     case 'notify':
@@ -677,6 +669,7 @@ onUnmounted(() => {
     @open-note-graph="notesPanelRef?.openGraphDialog()"
     @open-note-shares="notesPanelRef?.openAllNoteSharesDialog()"
     @open-note-trash="notesPanelRef?.openNoteTrash()"
+    @open-note-settings="notesPanelRef?.openSettings()"
     @new-ai-chat="aiChatPanelRef?.createNewConversation()"
     @select-ai-chat="(id) => aiChatPanelRef?.selectConversation(id)"
     @delete-ai-chat="(id) => aiChatPanelRef?.deleteConversation(id)"
@@ -684,6 +677,7 @@ onUnmounted(() => {
     @upload-imgbed="imageHostPanelRef?.triggerUpload()"
     @create-imgbed-category="imageHostPanelRef?.openCreateCategory()"
     @open-imgbed-trash="imageHostPanelRef?.openTrashDialog()"
+    @open-imgbed-settings="imageHostPanelRef?.openSettings()"
     @enter-imgbed-select="imageHostPanelRef?.enterSelectionMode()"
     @search-imgbed="(q) => imageHostPanelRef?.setSearchQuery(q)"
     @select-reminder-filter="(f) => remindersPanelRef?.selectFilter(f)"
@@ -700,6 +694,7 @@ onUnmounted(() => {
     @drive-upload="openListPanelRef?.triggerUpload()"
     @drive-shares="openListPanelRef?.openShareManager()"
     @drive-trash="openListPanelRef?.openTrash()"
+    @drive-settings="openListPanelRef?.openSettings()"
     @search-drive="(q) => openListPanelRef?.setSearchQuery(q)"
     @select-snippet-category="(c) => snippetsPanelRef?.setCategoryFilter(c)"
     @create-snippet="snippetsPanelRef?.openCreate()"
@@ -755,7 +750,6 @@ onUnmounted(() => {
       v-show="currentView === 'openlist'"
       :active="currentView === 'openlist'"
       @state-change="(s) => (driveData = s)"
-      @open-settings="navigateAdminTab('drive')"
     />
     <RemindersPanel
       v-if="visitedViews.reminders"
