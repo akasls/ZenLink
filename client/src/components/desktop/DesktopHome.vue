@@ -557,6 +557,17 @@ onUnmounted(() => {
             <button
               v-if="pluginStore.editMode"
               type="button"
+              class="h-7 px-3 rounded-full bg-white/85 dark:bg-zinc-800/90 text-foreground text-xs font-medium shadow-md inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+              title="按组件尺寸紧凑排列桌面"
+              @click="pluginStore.autoArrangeWidgets()"
+            >
+              <Sparkles class="size-3.5 text-primary" />
+              <span>一键整理</span>
+            </button>
+
+            <button
+              v-if="pluginStore.editMode"
+              type="button"
               class="h-7 px-3 rounded-full bg-primary text-primary-foreground text-xs font-semibold shadow-md inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
               @click="pluginStore.setEditMode(false)"
             >

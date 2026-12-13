@@ -438,6 +438,25 @@ export const usePluginStore = defineStore('plugins', () => {
     }
   }
 
+  function autoArrangeWidgets() {
+    const sizeRank: Record<string, number> = {
+      full: 0,
+      '8x1': 1,
+      '6x1': 2,
+      '4x1': 3,
+      '4x2': 4,
+      '2x2': 5,
+      '2x1': 6,
+      '1x1': 7,
+    };
+    const isTopBar = (pid: string) => pid === 'desktop-clock' || pid === 'desktop-search';
+    const topItems = widgets.value.filter((w) => isTopBar(w.pluginId));
+    const restItems = widgets.value
+      .filter((w) => !isTopBar(w.pluginId))
+      .sort((a, b) => (sizeRank[a.size] ?? 9) - (sizeRank[b.size] ?? 9));
+    reorderWidgets([...topItems, ...restItems]);
+  }
+
   const editMode = ref(false);
   function setEditMode(val: boolean) {
     editMode.value = val;
@@ -464,6 +483,7 @@ export const usePluginStore = defineStore('plugins', () => {
     resizeWidget,
     updateWidgetConfig,
     reorderWidgets,
+    autoArrangeWidgets,
     resetDefaultLayout,
     applyRemotePayload,
   };

@@ -575,6 +575,24 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M41.5 25V38M41.5 38L37 33.5M41.5 38L46 33.5" stroke="#38bdf8" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 32. 幸运决策: Vibrant 4-Slice Fortune Wheel -->
+    <svg v-else-if="normalizedId === 'decision-wheel'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-wheel`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fb7185" />
+          <stop offset="100%" stop-color="#be123c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-wheel)`" />
+      <circle cx="32" cy="33" r="19" fill="white" fill-opacity="0.2" stroke="white" stroke-width="2.2" />
+      <path d="M32 14 A19 19 0 0 1 51 33 L32 33 Z" fill="#fde047" />
+      <path d="M51 33 A19 19 0 0 1 32 52 L32 33 Z" fill="#38bdf8" />
+      <path d="M32 52 A19 19 0 0 1 13 33 L32 33 Z" fill="#34d399" />
+      <path d="M13 33 A19 19 0 0 1 32 14 L32 33 Z" fill="#f43f5e" />
+      <circle cx="32" cy="33" r="5" fill="white" />
+      <path d="M32 9L28 16H36L32 9Z" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
