@@ -6,6 +6,7 @@ import {
   Palette,
   SlidersHorizontal,
   Upload,
+  Download,
   Check,
   RotateCcw,
   Loader2,
@@ -21,6 +22,7 @@ import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
+import { usePluginStore } from '@/stores/plugins';
 import {
   useWallpaperStore,
   WALLPAPER_PRESETS,
@@ -33,6 +35,56 @@ import {
 
 const authStore = useAuthStore();
 const wallpaperStore = useWallpaperStore();
+const pluginStore = usePluginStore();
+const backupImportRef = ref<HTMLInputElement | null>(null);
+
+function exportDesktopThemeBundle() {
+  try {
+    const bundle = {
+      schema: 'zenlink-desktop-bundle-v1',
+      exportedAt: new Date().toISOString(),
+      wallpaper: wallpaperStore.config,
+      widgets: pluginStore.widgets,
+      enabledPluginIds: pluginStore.allPlugins
+        .filter((p) => pluginStore.isPluginEnabled(p.id))
+        .map((p) => p.id),
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `zenlink-desktop-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('已导出桌面布局与主题配置');
+  } catch {
+    toast.error('导出配置失败');
+  }
+}
+
+async function handleImportDesktopBundle(e: Event) {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = JSON.parse(text);
+    if (!parsed || parsed.schema !== 'zenlink-desktop-bundle-v1') {
+      toast.error('无效的桌面配置文件格式');
+      return;
+    }
+    if (parsed.wallpaper && typeof parsed.wallpaper === 'object') {
+      wallpaperStore.updateConfig(parsed.wallpaper);
+    }
+    if (Array.isArray(parsed.widgets) && parsed.widgets.length > 0) {
+      pluginStore.reorderWidgets(parsed.widgets);
+    }
+    toast.success('已成功导入桌面布局与主题配置');
+  } catch {
+    toast.error('解析配置文件失败');
+  }
+}
 
 const activeTab = ref<'presets' | 'thirdparty' | 'custom' | 'effects'>('presets');
 const presetMoodFilter = ref<'all' | 'light' | 'dark'>('all');
@@ -907,6 +959,36 @@ onUnmounted(() => {
               @update:model-value="(v) => v && onSliderPreview('glassOpacity', String(v[0]))"
               @value-commit="(v) => v && onSliderCommit('glassOpacity', String(v[0]))"
             />
+          </div>
+        </div>
+
+        <!-- 桌面主题与排版配置导入/导出 -->
+        <div
+          class="rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-foreground">桌面配置备份与迁移</div>
+            <div class="text-[11px] text-muted-foreground mt-0.5">
+              导出或恢复当前壁纸主题、配色与桌面插件排版（访客与管理员均可用）
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <input
+              ref="backupImportRef"
+              type="file"
+              accept="application/json,.json"
+              class="hidden"
+              @change="handleImportDesktopBundle"
+            />
+            <Button size="sm" variant="outline" class="h-8 px-3 text-xs" @click="exportDesktopThemeBundle">
+              <Download class="size-3.5 mr-1" />
+              导出 JSON
+            </Button>
+            <Button size="sm" variant="secondary" class="h-8 px-3 text-xs" @click="backupImportRef?.click()">
+              <Upload class="size-3.5 mr-1" />
+              导入恢复
+            </Button>
           </div>
         </div>
       </template>

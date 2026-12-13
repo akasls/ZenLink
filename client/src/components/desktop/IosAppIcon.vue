@@ -545,6 +545,22 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <circle cx="48" cy="18" r="3.5" fill="#fef08a" />
     </svg>
 
+    <!-- 30. 调色工坊: Vibrant iOS Color Spectrum Wheel -->
+    <svg v-else-if="normalizedId === 'color-studio'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-cstudio`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f472b6" />
+          <stop offset="50%" stop-color="#8b5cf6" />
+          <stop offset="100%" stop-color="#3b82f6" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-cstudio)`" />
+      <circle cx="32" cy="32" r="19" fill="white" fill-opacity="0.18" />
+      <circle cx="25" cy="27" r="7" fill="#fbbf24" />
+      <circle cx="39" cy="27" r="7" fill="#34d399" />
+      <circle cx="32" cy="39" r="7" fill="#f43f5e" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
