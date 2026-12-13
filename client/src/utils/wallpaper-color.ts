@@ -218,6 +218,34 @@ export interface AdaptiveStyleOverrides {
   fontScale?: 'sm' | 'md' | 'lg';
 }
 
+function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  const sn = s / 100;
+  const ln = l / 100;
+  const c = (1 - Math.abs(2 * ln - 1)) * sn;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = ln - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (h < 60) [r, g, b] = [c, x, 0];
+  else if (h < 120) [r, g, b] = [x, c, 0];
+  else if (h < 180) [r, g, b] = [0, c, x];
+  else if (h < 240) [r, g, b] = [0, x, c];
+  else if (h < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return [Math.round((r + m) * 255), Math.round((g + m) * 255), Math.round((b + m) * 255)];
+}
+
+function getWcagForegroundForHsl(h: number, s: number, l: number): string {
+  const [r, g, b] = hslToRgb(((h % 360) + 360) % 360, s, l);
+  const lin = (c: number) => {
+    const v = c / 255;
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum > 0.36 ? '222 28% 10%' : '0 0% 100%';
+}
+
 export function applyAdaptiveCssVars(
   palette: AdaptivePalette | null,
   useDarkGlass: boolean,
@@ -273,7 +301,7 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--popover', `${h} ${microSat}% 13%`);
     root.style.setProperty('--popover-foreground', `${h} 10% 96%`);
     root.style.setProperty('--primary', `${accentH} ${accentSat}% 58%`);
-    root.style.setProperty('--primary-foreground', `0 0% 100%`);
+    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, 58));
     root.style.setProperty('--secondary', `${h} ${microSat}% 18%`);
     root.style.setProperty('--secondary-foreground', `${h} 10% 94%`);
     root.style.setProperty('--muted', `${h} ${microSat}% 17%`);
@@ -304,7 +332,7 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--popover', `0 0% 100%`);
     root.style.setProperty('--popover-foreground', `222 24% 12%`);
     root.style.setProperty('--primary', `${accentH} ${accentSat}% 48%`);
-    root.style.setProperty('--primary-foreground', `0 0% 100%`);
+    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, 48));
     root.style.setProperty('--secondary', `${h} ${microSat}% 92%`);
     root.style.setProperty('--secondary-foreground', `222 24% 16%`);
     root.style.setProperty('--muted', `${h} ${microSat}% 92%`);
