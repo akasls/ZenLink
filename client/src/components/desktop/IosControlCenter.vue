@@ -15,10 +15,16 @@ import {
   Headphones,
   Play,
   Pause,
+  Layers,
+  Keyboard,
+  CheckCircle2,
+  Wallet,
 } from 'lucide-vue-next';
 import { useWallpaperStore, type AppearanceMode } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useAmbienceStore } from '@/stores/ambience';
+import { useHabitsStore } from '@/stores/habits';
+import { useLedgerStore } from '@/stores/ledger';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { Slider } from '@/components/ui/slider';
 import IosAppIcon from './IosAppIcon.vue';
@@ -35,11 +41,15 @@ const emit = defineEmits<{
   openApp: [viewId: string];
   openWallpaperStudio: [];
   openPluginStore: [];
+  openAppSwitcher: [];
+  openShortcuts: [];
 }>();
 
 const wallpaperStore = useWallpaperStore();
 const pluginStore = usePluginStore();
 const ambienceStore = useAmbienceStore();
+const habitsStore = useHabitsStore();
+const ledgerStore = useLedgerStore();
 
 const ambienceLabel = computed(() => {
   if (ambienceStore.activeTracks.length === 0) return '点击开启自然白噪音';
@@ -384,10 +394,43 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </div>
         </div>
 
-        <!-- Row 5: Recent Opened Apps Switcher -->
+        <!-- Row 5: Today OS Summary Pills -->
+        <div class="grid grid-cols-2 gap-2 mb-2.5">
+          <button
+            type="button"
+            class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.13]' : 'bg-black/[0.045] hover:bg-black/[0.08]'"
+            @click="emit('close'); emit('openApp', 'habits')"
+          >
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-85 truncate">
+              <CheckCircle2 class="size-3.5 text-emerald-500 shrink-0" />
+              <span>习惯</span>
+            </span>
+            <span class="text-[11px] font-bold tabular-nums shrink-0">
+              {{ habitsStore.todayCompletedCount }}/{{ habitsStore.habits.length }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.13]' : 'bg-black/[0.045] hover:bg-black/[0.08]'"
+            @click="emit('close'); emit('openApp', 'ledger')"
+          >
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-medium opacity-85 truncate">
+              <Wallet class="size-3.5 text-pink-500 shrink-0" />
+              <span>今日</span>
+            </span>
+            <span class="text-[11px] font-bold tabular-nums shrink-0">
+              ¥{{ ledgerStore.todayExpense.toFixed(0) }}
+            </span>
+          </button>
+        </div>
+
+        <!-- Row 6: Recent Opened Apps Switcher -->
         <div
           v-if="recentApps.length > 0"
-          class="rounded-[18px] p-2.5"
+          class="rounded-[18px] p-2.5 mb-2.5"
           :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
         >
           <div class="flex items-center gap-1 text-[10.5px] font-medium opacity-65 px-0.5 mb-2">
@@ -410,6 +453,28 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               </span>
             </button>
           </div>
+        </div>
+
+        <!-- Row 7: OS Utilities Footer (App Switcher + Keyboard Shortcuts) -->
+        <div class="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            class="h-8 rounded-[14px] px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+            :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.14] text-white/85' : 'bg-black/[0.045] hover:bg-black/[0.08] text-zinc-700'"
+            @click="emit('close'); emit('openAppSwitcher')"
+          >
+            <Layers class="size-3.5" />
+            <span>多任务 (Alt+Tab)</span>
+          </button>
+          <button
+            type="button"
+            class="h-8 rounded-[14px] px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium transition-colors cursor-pointer"
+            :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.14] text-white/85' : 'bg-black/[0.045] hover:bg-black/[0.08] text-zinc-700'"
+            @click="emit('close'); emit('openShortcuts')"
+          >
+            <Keyboard class="size-3.5" />
+            <span>快捷键 (?)</span>
+          </button>
         </div>
       </section>
     </Transition>
