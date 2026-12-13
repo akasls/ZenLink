@@ -117,7 +117,12 @@ function downloadSvg() {
             v-for="p in PALETTES"
             :key="p.name"
             type="button"
-            class="px-3 py-1 rounded-full text-xs font-medium bg-foreground/[0.06] hover:bg-primary hover:text-primary-foreground cursor-pointer transition-colors"
+            class="px-3 py-1 rounded-full text-xs font-medium cursor-pointer transition-all"
+            :class="
+              bgColor === p.bg && c1 === p.c1 && c2 === p.c2
+                ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.12]'
+            "
             @click="bgColor = p.bg; c1 = p.c1; c2 = p.c2"
           >
             {{ p.name }}
