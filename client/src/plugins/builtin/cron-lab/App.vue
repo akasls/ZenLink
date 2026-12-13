@@ -183,7 +183,7 @@ const filteredHttp = computed(() => {
         <button
           type="button"
           class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'cron' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground'"
+          :class="activeTab === 'cron' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
           @click="activeTab = 'cron'; mobileSidebarOpen = false"
         >
           <Timer class="size-4 shrink-0" />
@@ -196,7 +196,7 @@ const filteredHttp = computed(() => {
         <button
           type="button"
           class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'http' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground'"
+          :class="activeTab === 'http' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
           @click="activeTab = 'http'; mobileSidebarOpen = false"
         >
           <Globe class="size-4 shrink-0" />
