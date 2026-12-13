@@ -856,6 +856,36 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M24 36.5C26 40.5 38 40.5 40 36.5" stroke="white" stroke-width="3" stroke-linecap="round" />
     </svg>
 
+    <!-- 51. JWT 解码器: Fuchsia Purple Token Star -->
+    <svg v-else-if="normalizedId === 'jwt-lab'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-jwt`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#e879f9" />
+          <stop offset="100%" stop-color="#7e22ce" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-jwt)`" />
+      <path d="M32 14V50M16 23L48 41M48 23L16 41" stroke="white" stroke-width="4" stroke-linecap="round" />
+      <circle cx="32" cy="32" r="5" fill="#fde047" />
+    </svg>
+
+    <!-- 52. 大纲笔记: Indigo Structured Outline Tree -->
+    <svg v-else-if="normalizedId === 'outliner'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-outline`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#818cf8" />
+          <stop offset="100%" stop-color="#3730a3" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-outline)`" />
+      <circle cx="17" cy="20" r="3.5" fill="white" />
+      <rect x="25" y="17.5" width="24" height="5" rx="2.5" fill="white" />
+      <circle cx="24" cy="32" r="3" fill="#a5f3fc" />
+      <rect x="31" y="29.5" width="18" height="5" rx="2.5" fill="white" fill-opacity="0.88" />
+      <circle cx="24" cy="44" r="3" fill="#86efac" />
+      <rect x="31" y="41.5" width="15" height="5" rx="2.5" fill="white" fill-opacity="0.78" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
