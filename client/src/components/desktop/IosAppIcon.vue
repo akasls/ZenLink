@@ -739,6 +739,21 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M32 40V45" stroke="#0f172a" stroke-width="2.6" stroke-linecap="round" />
     </svg>
 
+    <!-- 43. 闪卡记忆: Violet Stacked Study Flashcards -->
+    <svg v-else-if="normalizedId === 'flashcards'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-flashc`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#a78bfa" />
+          <stop offset="100%" stop-color="#5b21b6" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-flashc)`" />
+      <rect x="17" y="14" width="34" height="24" rx="5" fill="white" fill-opacity="0.35" transform="rotate(6 34 26)" />
+      <rect x="13" y="21" width="36" height="27" rx="6" fill="white" fill-opacity="0.94" />
+      <rect x="20" y="29" width="22" height="3.5" rx="1.75" fill="#7c3aed" />
+      <rect x="20" y="36" width="14" height="3.5" rx="1.75" fill="#c4b5fd" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

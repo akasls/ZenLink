@@ -158,7 +158,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
     <Transition name="ios-cc-panel">
       <section
         v-if="open"
-        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] rounded-[28px] p-3.5 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
+        class="fixed top-12 right-3 sm:right-6 z-[81] w-[calc(100vw-24px)] max-w-[336px] max-h-[calc(100dvh-64px)] overflow-y-auto overscroll-contain rounded-[28px] p-3.5 shadow-[0_24px_64px_-12px_rgba(0,0,0,0.42)] backdrop-blur-2xl select-none transition-colors"
         :class="
           isDark
             ? 'bg-[#1c1c1e]/86 text-white ring-1 ring-white/[0.14]'
