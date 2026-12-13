@@ -1043,6 +1043,35 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M19 25H26M19 25V31M45 39H38M45 39V33" stroke="#fde047" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 65. 四象限矩阵: 4-Color Eisenhower Quadrant Grid -->
+    <svg v-else-if="normalizedId === 'eisenhower'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-eh`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#1e293b" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-eh)`" />
+      <rect x="12" y="12" width="18" height="18" rx="5" fill="#f43f5e" />
+      <rect x="34" y="12" width="18" height="18" rx="5" fill="#38bdf8" />
+      <rect x="12" y="34" width="18" height="18" rx="5" fill="#fbbf24" />
+      <rect x="34" y="34" width="18" height="18" rx="5" fill="#64748b" />
+    </svg>
+
+    <!-- 66. 图标工坊: Vibrant Rose-Violet Squircle Sparkle -->
+    <svg v-else-if="normalizedId === 'icon-maker'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-im`" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f43f5e" />
+          <stop offset="55%" stop-color="#a855f7" />
+          <stop offset="100%" stop-color="#3b82f6" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-im)`" />
+      <rect x="15" y="15" width="34" height="34" rx="9" fill="white" fill-opacity="0.2" stroke="white" stroke-width="2.6" />
+      <path d="M32 21L34.8 29.2L43 32L34.8 34.8L32 43L29.2 34.8L21 32L29.2 29.2L32 21Z" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
