@@ -989,6 +989,34 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="24" y="36" width="16" height="3.2" rx="1.6" fill="#be185d" />
     </svg>
 
+    <!-- 61. 睡眠周期: Midnight Indigo Crescent Moon & Stars -->
+    <svg v-else-if="normalizedId === 'sleep-cycle'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-sc`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4338ca" />
+          <stop offset="100%" stop-color="#0f172a" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-sc)`" />
+      <path d="M38 15C27 16 19 25 20 36C21 46 31 53 42 50C35 48 30 41 30 33C30 25 33 19 38 15Z" fill="#fde047" />
+      <circle cx="44" cy="22" r="2.2" fill="white" />
+      <circle cx="49" cy="31" r="1.5" fill="white" fill-opacity="0.8" />
+    </svg>
+
+    <!-- 62. 表格工坊: Apple Numbers Green Grid Bars -->
+    <svg v-else-if="normalizedId === 'table-builder'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-tb`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#4ade80" />
+          <stop offset="100%" stop-color="#15803d" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-tb)`" />
+      <rect x="13" y="16" width="38" height="32" rx="6" fill="white" fill-opacity="0.95" />
+      <rect x="13" y="16" width="38" height="9" rx="4" fill="#16a34a" fill-opacity="0.25" />
+      <path d="M13 25H51M13 36H51M26 16V48M39 16V48" stroke="#15803d" stroke-width="2" stroke-opacity="0.45" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
