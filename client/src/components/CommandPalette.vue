@@ -341,10 +341,88 @@ const quickActions = computed<CommandItem[]>(() => {
   return list;
 });
 
+function safeEvalMath(raw: string): number | null {
+  const cleaned = raw.trim().replace(/^=\s*/, '').replace(/[×x]/gi, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+  if (!cleaned || cleaned.length > 80) return null;
+  if (!/^[0-9.+\-*/%^()]+$/.test(cleaned)) return null;
+  if (!/[+\-*/%^]/.test(cleaned)) return null;
+
+  let pos = 0;
+  function peek() { return cleaned[pos] || ''; }
+  function parseExpr(): number {
+    let left = parseTerm();
+    while (peek() === '+' || peek() === '-') {
+      const op = cleaned[pos++];
+      const right = parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  }
+  function parseTerm(): number {
+    let left = parsePow();
+    while (peek() === '*' || peek() === '/' || peek() === '%') {
+      const op = cleaned[pos++];
+      const right = parsePow();
+      if (op === '*') left *= right;
+      else if (op === '/') left = right === 0 ? NaN : left / right;
+      else left = right === 0 ? NaN : left % right;
+    }
+    return left;
+  }
+  function parsePow(): number {
+    let base = parseUnary();
+    if (peek() === '^') {
+      pos++;
+      const exp = parsePow();
+      base = Math.pow(base, exp);
+    }
+    return base;
+  }
+  function parseUnary(): number {
+    if (peek() === '+') { pos++; return parseUnary(); }
+    if (peek() === '-') { pos++; return -parseUnary(); }
+    if (peek() === '(') {
+      pos++;
+      const val = parseExpr();
+      if (cleaned[pos++] !== ')') return NaN;
+      return val;
+    }
+    const start = pos;
+    while (/[0-9.]/.test(peek())) pos++;
+    if (pos === start) return NaN;
+    return Number(cleaned.slice(start, pos));
+  }
+  const val = parseExpr();
+  if (pos !== cleaned.length || !Number.isFinite(val)) return null;
+  return Math.round(val * 1e10) / 1e10;
+}
+
 const results = computed<CommandItem[]>(() => {
   const rawQuery = query.value;
   const q = rawQuery.trim().toLowerCase();
   const out: CommandItem[] = [];
+
+  // 0.0 Spotlight 即时数学计算（零 eval，严格 CSP 安全）
+  const mathVal = safeEvalMath(rawQuery);
+  if (mathVal !== null) {
+    const formatted = String(mathVal);
+    out.push({
+      id: 'spotlight-math',
+      group: 'quick_create',
+      title: `= ${formatted}`,
+      subtitle: `即时计算：${rawQuery.trim().replace(/^=\s*/, '')}`,
+      badge: 'Enter 复制结果',
+      run: async () => {
+        try {
+          await navigator.clipboard.writeText(formatted);
+          toast.success(`已复制计算结果 ${formatted}`);
+        } catch {
+          toast.error('复制失败');
+        }
+        close();
+      },
+    });
+  }
 
   // 0. 快捷新建指令（todo / sub / clip / note / bm）
   if (authStore.isLoggedIn) {

@@ -649,6 +649,20 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <path d="M16 44L27 33L35 41L41 35L49 44" stroke="white" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" />
     </svg>
 
+    <!-- 37. 极简看板: Apple Blue 3-Column Kanban -->
+    <svg v-else-if="normalizedId === 'kanban'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-kanban`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#60a5fa" />
+          <stop offset="100%" stop-color="#1d4ed8" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-kanban)`" />
+      <rect x="12" y="15" width="11" height="34" rx="4" fill="white" fill-opacity="0.92" />
+      <rect x="26.5" y="15" width="11" height="24" rx="4" fill="white" fill-opacity="0.92" />
+      <rect x="41" y="15" width="11" height="17" rx="4" fill="#86efac" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else
