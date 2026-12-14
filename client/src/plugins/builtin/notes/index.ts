@@ -4,7 +4,7 @@ import { definePlugin } from '../../types';
 export default definePlugin({
   id: 'notes',
   name: '在线笔记',
-  description: 'Markdown 知识库、手写画板、大纲笔记、双链图谱与端到端加密笔记工作台',
+  description: 'Markdown 知识库、手写画板、手记日记、双链图谱与端到端加密笔记工作台',
   category: 'workspace',
   version: '1.0.0',
   icon: SquarePen,

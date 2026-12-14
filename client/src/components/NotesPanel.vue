@@ -10,7 +10,7 @@ const NotesAllSharesView = defineAsyncComponent(() => import('@/components/Notes
 const NotesCategoryManageDialog = defineAsyncComponent(() => import('@/components/NotesCategoryManageDialog.vue'));
 const AdminNotesTab = defineAsyncComponent(() => import('@/components/AdminNotesTab.vue'));
 const SketchpadView = defineAsyncComponent(() => import('@/plugins/modules/sketchpad.vue'));
-const OutlinerView = defineAsyncComponent(() => import('@/plugins/modules/outliner.vue'));
+const JournalView = defineAsyncComponent(() => import('@/plugins/modules/journal.vue'));
 import { PluginSubViewHeader } from '@/plugins/sdk';
 import {
   isE2EECiphertext,
@@ -309,7 +309,7 @@ const loadingHistory = ref(false);
 const showAllSharesDialog = ref(false);
 const showNotesSettings = ref(false);
 const showSketchpad = ref(false);
-const showOutliner = ref(false);
+const showJournal = ref(false);
 
 function clearNoteSubViews() {
   showGraphDialog.value = false;
@@ -317,7 +317,7 @@ function clearNoteSubViews() {
   showNoteTrashDialog.value = false;
   showNotesSettings.value = false;
   showSketchpad.value = false;
-  showOutliner.value = false;
+  showJournal.value = false;
 }
 
 function openAllNoteSharesDialog() {
@@ -335,9 +335,9 @@ function openSketchpad() {
   showSketchpad.value = true;
 }
 
-function openOutliner() {
+function openJournal() {
   clearNoteSubViews();
-  showOutliner.value = true;
+  showJournal.value = true;
 }
 
 function handleNotesSettingsRefresh() {
@@ -1645,7 +1645,7 @@ defineExpose({
   openNoteTrash,
   openSettings: openNotesSettings,
   openSketchpad,
-  openOutliner,
+  openJournal,
   deleteNote,
   loadNotes,
   loadTags,
@@ -2052,7 +2052,7 @@ watch(
 <template>
   <div
     class="relative flex-1 flex flex-col w-full min-w-0 max-w-full bg-transparent text-foreground"
-    :class="selectedNote || showGraphDialog || showAllSharesDialog || showNoteTrashDialog || showNotesSettings || showSketchpad || showOutliner ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
+    :class="selectedNote || showGraphDialog || showAllSharesDialog || showNoteTrashDialog || showNotesSettings || showSketchpad || showJournal ? 'h-full max-h-full overflow-hidden' : 'min-h-full overflow-x-hidden'"
   >
       <!-- 1. 顶部控制栏（仅在阅读/编辑具体笔记时显示，列表态零顶栏） -->
       <div
@@ -3093,12 +3093,12 @@ watch(
       <SketchpadView class="flex-1 min-h-0" />
     </div>
 
-    <!-- 大纲笔记（内嵌右侧内容区） -->
+    <!-- 手记日记（内嵌右侧内容区） -->
     <div
-      v-if="showOutliner"
+      v-if="showJournal"
       class="zen-suite-pane absolute inset-0 z-20 bg-background flex flex-col overflow-hidden"
     >
-      <OutlinerView class="flex-1 min-h-0" />
+      <JournalView class="flex-1 min-h-0" />
     </div>
 
     <!-- 笔记模板弹窗（按需异步加载，编辑时直接套用填充当前笔记） -->

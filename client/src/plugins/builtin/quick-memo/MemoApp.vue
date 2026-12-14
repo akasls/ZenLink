@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, nextTick, inject, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic, BookHeart } from 'lucide-vue-next';
+import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic } from 'lucide-vue-next';
 import { useMemoStore } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -8,12 +8,11 @@ import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
 
 const VoiceMemoView = defineAsyncComponent(() => import('@/plugins/modules/voice-memo.vue'));
-const JournalView = defineAsyncComponent(() => import('@/plugins/modules/journal.vue'));
 
 const memoStore = useMemoStore();
 const searchQuery = ref('');
 const mobileListOpen = ref(false);
-const activeSubView = ref<'memo' | 'voice' | 'journal' | 'trash'>('memo');
+const activeSubView = ref<'memo' | 'voice' | 'trash'>('memo');
 const titleInputRef = ref<HTMLInputElement | null>(null);
 const contentTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const copiedMemo = ref(false);
@@ -302,7 +301,7 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Bottom-Left Sub-Views: Voice Memo, Journal, Trash -->
+      <!-- Bottom-Left Sub-Views: Voice Memo, Trash -->
       <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <button
           type="button"
@@ -316,19 +315,6 @@ defineExpose({
         >
           <Mic class="size-3.5 opacity-80" />
           <span>语音备忘</span>
-        </button>
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
-          :class="
-            activeSubView === 'journal'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-              : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-          "
-          @click="activeSubView = 'journal'; mobileListOpen = false"
-        >
-          <BookHeart class="size-3.5 opacity-80" />
-          <span>手记日记</span>
         </button>
         <button
           type="button"
@@ -351,10 +337,9 @@ defineExpose({
       </div>
     </aside>
 
-    <!-- Right Column: Voice Memo / Journal / Inline Trash / Pure Clean Writing Canvas -->
+    <!-- Right Column: Voice Memo / Inline Trash / Pure Clean Writing Canvas -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
       <VoiceMemoView v-if="activeSubView === 'voice'" class="zen-suite-pane flex-1 min-h-0" />
-      <JournalView v-else-if="activeSubView === 'journal'" class="zen-suite-pane flex-1 min-h-0" />
 
       <!-- Inline Trash View (no nested modal dialog, no back button, no title icon) -->
       <div v-else-if="activeSubView === 'trash'" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">

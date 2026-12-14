@@ -24,10 +24,10 @@ export default definePlugin({
       defaultSize: '2x2',
       allowMultiple: false,
       defaultConfig: {
-        title: '习惯打卡',
+        title: '健康与习惯',
       },
       configSchema: [
-        { key: 'title', label: '显示名称', type: 'text', placeholder: '习惯打卡' },
+        { key: 'title', label: '显示名称', type: 'text', placeholder: '健康与习惯' },
       ],
     },
   },

@@ -24,10 +24,10 @@ export default definePlugin({
       defaultSize: '2x1',
       allowMultiple: false,
       defaultConfig: {
-        title: '图片工坊',
+        title: '设计与图片工坊',
       },
       configSchema: [
-        { key: 'title', label: '显示名称', type: 'text', placeholder: '图片工坊' },
+        { key: 'title', label: '显示名称', type: 'text', placeholder: '设计与图片工坊' },
       ],
     },
   },

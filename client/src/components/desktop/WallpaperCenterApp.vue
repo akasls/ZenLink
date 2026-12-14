@@ -19,7 +19,6 @@ import {
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Switch } from '@/components/ui/switch';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
@@ -29,8 +28,8 @@ import { useSiteStore } from '@/stores/site';
 import {
   useWallpaperStore,
   WALLPAPER_PRESETS,
+  type MyWallpaperItem,
   type RotationMode,
-  type RotationSource,
   type AppearanceMode,
   type WidgetRadiusMode,
   type FontScaleMode,
@@ -105,92 +104,79 @@ async function handleImportDesktopBundle(e: Event) {
   }
 }
 
-const activeTab = ref<'presets' | 'thirdparty' | 'favorites' | 'custom' | 'effects'>('presets');
+const activeTab = ref<'favorites' | 'presets' | 'thirdparty' | 'custom' | 'effects'>('favorites');
 
-interface FavoriteWallpaper {
-  id: string;
-  label: string;
-  mode: 'preset' | 'bing' | 'custom_url' | 'uploaded' | 'solid';
-  presetId?: string;
-  bingIndex?: number;
-  customUrl?: string;
-  solidColor?: string;
-  previewUrl?: string;
+const myWallpapers = computed(() => wallpaperStore.myWallpapers);
+
+function buildPresetLibraryItem(preset: (typeof WALLPAPER_PRESETS)[number]): MyWallpaperItem {
+  return {
+    id: `preset:${preset.id}`,
+    label: preset.name,
+    mode: 'preset',
+    presetId: preset.id,
+    previewUrl: preset.imageUrl || undefined,
+  };
 }
 
-function getFavKey() {
-  return authStore.isLoggedIn ? 'zl_wp_favs_v1' : 'zl_wp_favs_guest_v1';
+function buildBingLibraryItem(item: { index: number; title?: string; thumbUrl?: string }): MyWallpaperItem {
+  return {
+    id: `bing:${item.index}`,
+    label: item.title || `Bing 每日壁纸 #${item.index + 1}`,
+    mode: 'bing',
+    bingIndex: item.index,
+    previewUrl: item.thumbUrl || `/api/settings/wallpapers/bing-image/${item.index}`,
+  };
 }
 
-function loadFavorites(): FavoriteWallpaper[] {
-  try {
-    const raw = localStorage.getItem(getFavKey());
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
+function buildUrlLibraryItem(url: string, label: string, mode: 'custom_url' | 'uploaded' = 'custom_url', previewUrl?: string): MyWallpaperItem {
+  return {
+    id: `${mode}:${url}`,
+    label,
+    mode,
+    customUrl: url,
+    previewUrl: previewUrl || url,
+  };
 }
 
-const favorites = ref<FavoriteWallpaper[]>(loadFavorites());
-
-function persistFavorites() {
-  try {
-    localStorage.setItem(getFavKey(), JSON.stringify(favorites.value.slice(0, 30)));
-  } catch {}
+function toggleLibraryItem(item: MyWallpaperItem) {
+  const added = wallpaperStore.toggleInMyLibrary(item);
+  toast.success(added ? `已加入我的壁纸库「${item.label}」` : `已从我的壁纸库移除「${item.label}」`);
 }
-
-watch(
-  () => authStore.isLoggedIn,
-  () => {
-    favorites.value = loadFavorites();
-  }
-);
 
 function saveCurrentToFavorites() {
   const c = wallpaperStore.config;
-  const sig = `${c.mode}:${c.presetId}:${c.bingIndex}:${c.customUrl}:${c.solidColor}`;
-  if (favorites.value.some((f) => f.id === sig)) {
-    toast.info('当前壁纸已在收藏夹中');
-    return;
+  let item: MyWallpaperItem;
+  if (c.mode === 'preset') {
+    item = buildPresetLibraryItem(wallpaperStore.activePreset);
+  } else if (c.mode === 'bing') {
+    const bing = wallpaperStore.bingItems.find((b) => b.index === c.bingIndex);
+    item = buildBingLibraryItem({ index: c.bingIndex, title: bing?.title, thumbUrl: bing?.thumbUrl });
+  } else if (c.mode === 'solid') {
+    item = {
+      id: `solid:${c.solidColor}`,
+      label: `纯色 ${c.solidColor}`,
+      mode: 'solid',
+      solidColor: c.solidColor,
+    };
+  } else {
+    item = buildUrlLibraryItem(c.customUrl, '自定义高清壁纸', c.mode, wallpaperStore.activeImageUrl || c.customUrl);
   }
-  const label =
-    c.mode === 'preset'
-      ? wallpaperStore.activePreset.name
-      : c.mode === 'bing'
-        ? `Bing 每日壁纸 #${c.bingIndex + 1}`
-        : c.mode === 'solid'
-          ? `纯色 ${c.solidColor}`
-          : '自定义高清壁纸';
-  favorites.value.unshift({
-    id: sig,
-    label,
-    mode: c.mode,
-    presetId: c.presetId,
-    bingIndex: c.bingIndex,
-    customUrl: c.customUrl,
-    solidColor: c.solidColor,
-    previewUrl: wallpaperStore.activeImageUrl || undefined,
-  });
-  persistFavorites();
-  toast.success(`已收藏「${label}」`);
+  const added = wallpaperStore.addToMyLibrary(item);
+  if (added) {
+    toast.success(`已加入我的壁纸库「${item.label}」`);
+  } else {
+    toast.info('当前壁纸已在我的壁纸库中');
+  }
 }
 
-function applyFavorite(fav: FavoriteWallpaper) {
-  wallpaperStore.updateConfig({
-    mode: fav.mode,
-    presetId: fav.presetId ?? wallpaperStore.config.presetId,
-    bingIndex: fav.bingIndex ?? wallpaperStore.config.bingIndex,
-    customUrl: fav.customUrl ?? wallpaperStore.config.customUrl,
-    solidColor: fav.solidColor ?? wallpaperStore.config.solidColor,
-  });
+function applyFavorite(fav: MyWallpaperItem) {
+  wallpaperStore.applyMyWallpaper(fav);
   toast.success(`已切换壁纸「${fav.label}」`);
 }
 
 function removeFavorite(id: string) {
-  favorites.value = favorites.value.filter((f) => f.id !== id);
-  persistFavorites();
+  wallpaperStore.removeFromMyLibrary(id);
+  toast.success('已从我的壁纸库移除');
 }
 const presetMoodFilter = ref<'all' | 'light' | 'dark'>('all');
 const urlInput = ref(wallpaperStore.config.customUrl || '');
@@ -259,11 +245,11 @@ onMounted(() => {
 });
 
 const NAV_ITEMS = [
+  { id: 'favorites', label: '我的壁纸库', icon: Heart },
   { id: 'presets', label: '默认壁纸', icon: Sparkles },
   { id: 'thirdparty', label: '第三方壁纸', icon: ImageIcon },
-  { id: 'favorites', label: '我的收藏', icon: Heart },
   { id: 'custom', label: '上传与纯色', icon: Palette },
-  { id: 'effects', label: '轮换与效果', icon: SlidersHorizontal },
+  { id: 'effects', label: '外观与轮换', icon: SlidersHorizontal },
 ] as const;
 
 const SOLID_SWATCHES = [
@@ -291,12 +277,6 @@ const ROTATION_INTERVALS = [
   { value: 1440, label: '每天' },
 ];
 
-const ROTATION_SOURCES: Array<{ id: RotationSource; label: string }> = [
-  { id: 'all', label: '全部壁纸库' },
-  { id: 'bing', label: '仅 Bing 每日' },
-  { id: 'presets', label: '仅默认壁纸' },
-];
-
 const APPEARANCE_MODES: Array<{ id: AppearanceMode; label: string }> = [
   { id: 'auto', label: '跟随壁纸' },
   { id: 'light', label: '浅色模式' },
@@ -316,12 +296,13 @@ const FONT_SCALE_OPTIONS: Array<{ id: FontScaleMode; label: string }> = [
 ];
 
 const ACCENT_PRESETS = [
-  { hex: '', label: '自适应' },
   { hex: '#3b82f6', label: '海蓝' },
-  { hex: '#10b981', label: '翠绿' },
-  { hex: '#f59e0b', label: '琥珀' },
-  { hex: '#f43f5e', label: '珊瑚红' },
+  { hex: '#6366f1', label: '靛蓝' },
   { hex: '#8b5cf6', label: '紫罗兰' },
+  { hex: '#f43f5e', label: '珊瑚红' },
+  { hex: '#f97316', label: '活力橙' },
+  { hex: '#f59e0b', label: '琥珀' },
+  { hex: '#10b981', label: '翠绿' },
   { hex: '#06b6d4', label: '青黛' },
 ];
 
@@ -356,7 +337,8 @@ function applyCustomUrl() {
     return;
   }
   wallpaperStore.updateConfig({ mode: 'custom_url', customUrl: val });
-  toast.success('已应用自定义壁纸');
+  wallpaperStore.addToMyLibrary(buildUrlLibraryItem(val, '自定义外链壁纸', 'custom_url', val));
+  toast.success('已应用并加入「我的壁纸库」');
 }
 
 async function handleFileUpload(e: Event) {
@@ -372,6 +354,7 @@ async function handleFileUpload(e: Event) {
     toast.error('壁纸大小不能超过 10MB');
     return;
   }
+  const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 20) || '本地上传壁纸';
   uploading.value = true;
   try {
     if (authStore.isLoggedIn) {
@@ -379,7 +362,8 @@ async function handleFileUpload(e: Event) {
       if (data?.url) {
         urlInput.value = data.url;
         wallpaperStore.updateConfig({ mode: 'uploaded', customUrl: data.url });
-        toast.success('壁纸已上传并同步保存');
+        wallpaperStore.addToMyLibrary(buildUrlLibraryItem(data.url, cleanName, 'uploaded', data.url));
+        toast.success('壁纸已上传并加入「我的壁纸库」');
         return;
       }
     }
@@ -393,7 +377,8 @@ async function handleFileUpload(e: Event) {
       if (result) {
         urlInput.value = result;
         wallpaperStore.updateConfig({ mode: 'uploaded', customUrl: result }, false);
-        toast.success('已应用本地预览壁纸');
+        wallpaperStore.addToMyLibrary(buildUrlLibraryItem(result, cleanName, 'uploaded', result));
+        toast.success('已应用并加入「我的壁纸库」');
       }
     };
     reader.readAsDataURL(file);
@@ -405,8 +390,12 @@ async function handleFileUpload(e: Event) {
 }
 
 function handleRotateNow() {
-  wallpaperStore.rotateWallpaper(true);
-  toast.success('已随机切换壁纸并重新自适应配色');
+  const ok = wallpaperStore.rotateWallpaper(true);
+  if (ok) {
+    toast.success('已从「我的壁纸库」随机切换壁纸');
+  } else {
+    toast.info('我的壁纸库为空，请先收藏或上传壁纸到壁纸库');
+  }
 }
 
 function resetAll() {
@@ -558,10 +547,11 @@ onUnmounted(() => {
         </div>
 
         <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            <button
+            <div
               v-for="item in wallpaperStore.bingItems"
               :key="item.index"
-              type="button"
+              role="button"
+              tabindex="0"
               class="group relative h-32 rounded-2xl overflow-hidden border text-left transition-all active:scale-[0.985] cursor-pointer"
               :aria-label="`选择 Bing 壁纸 ${item.title || item.index + 1}`"
               :class="
@@ -577,17 +567,30 @@ onUnmounted(() => {
                 class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                 loading="lazy"
               />
+              <button
+                type="button"
+                class="absolute top-2 left-2 z-20 size-7 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+                :class="
+                  wallpaperStore.isInMyLibrary(`bing:${item.index}`)
+                    ? 'bg-rose-500 text-white shadow'
+                    : 'bg-black/45 text-white/85 hover:bg-black/65 opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
+                "
+                :title="wallpaperStore.isInMyLibrary(`bing:${item.index}`) ? '移出我的壁纸库' : '加入我的壁纸库'"
+                @click.stop="toggleLibraryItem(buildBingLibraryItem(item))"
+              >
+                <Heart class="size-3.5" :class="wallpaperStore.isInMyLibrary(`bing:${item.index}`) ? 'fill-current' : ''" />
+              </button>
               <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/75 via-black/35 to-transparent p-2.5 pt-6">
                 <div class="text-xs font-medium text-white truncate">{{ item.title || `Bing #${item.index + 1}` }}</div>
                 <div v-if="item.date" class="text-[10px] text-white/70 font-mono tabular-nums">{{ formatBingDate(item.date) }}</div>
               </div>
-            <span
-              v-if="wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index"
-              class="absolute top-2 right-2 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow"
-            >
-              <Check class="size-3" />
-            </span>
-          </button>
+              <span
+                v-if="wallpaperStore.config.mode === 'bing' && wallpaperStore.config.bingIndex === item.index"
+                class="absolute top-2 right-2 size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow"
+              >
+                <Check class="size-3" />
+              </span>
+            </div>
         </div>
         <!-- Picsum 公开高清图库 -->
         <div class="pt-3 border-t space-y-3" :style="{ borderColor: 'var(--zen-glass-border)' }">
@@ -608,10 +611,11 @@ onUnmounted(() => {
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            <button
+            <div
               v-for="item in currentPicsumList"
               :key="item.id"
-              type="button"
+              role="button"
+              tabindex="0"
               class="group relative aspect-video rounded-2xl overflow-hidden border text-left transition-all cursor-pointer bg-muted/40"
               :class="
                 wallpaperStore.config.mode === 'custom_url' && wallpaperStore.config.customUrl === item.full
@@ -627,6 +631,19 @@ onUnmounted(() => {
                 decoding="async"
                 class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
+              <button
+                type="button"
+                class="absolute top-2 left-2 z-20 size-7 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+                :class="
+                  wallpaperStore.isInMyLibrary(`custom_url:${item.full}`)
+                    ? 'bg-rose-500 text-white shadow'
+                    : 'bg-black/45 text-white/85 hover:bg-black/65 opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
+                "
+                :title="wallpaperStore.isInMyLibrary(`custom_url:${item.full}`) ? '移出我的壁纸库' : '加入我的壁纸库'"
+                @click.stop="toggleLibraryItem(buildUrlLibraryItem(item.full, item.title, 'custom_url', item.thumb))"
+              >
+                <Heart class="size-3.5" :class="wallpaperStore.isInMyLibrary(`custom_url:${item.full}`) ? 'fill-current' : ''" />
+              </button>
               <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
               <div class="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between gap-2">
                 <div class="text-xs font-semibold text-white truncate">{{ item.title }}</div>
@@ -637,7 +654,7 @@ onUnmounted(() => {
                   <Check class="size-3" />
                 </span>
               </div>
-            </button>
+            </div>
           </div>
         </div>
       </template>
@@ -672,10 +689,11 @@ onUnmounted(() => {
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-          <button
+          <div
             v-for="preset in filteredPresets"
             :key="preset.id"
-            type="button"
+            role="button"
+            tabindex="0"
             class="group relative h-28 rounded-2xl overflow-hidden border text-left p-3.5 flex flex-col justify-between transition-all cursor-pointer"
             :class="
               wallpaperStore.config.mode === 'preset' && wallpaperStore.config.presetId === preset.id
@@ -703,12 +721,21 @@ onUnmounted(() => {
               "
             />
             <div class="relative z-10 flex items-center justify-between gap-2">
-              <span
-                class="text-[10px] px-2 py-0.5 rounded-full font-medium backdrop-blur-sm"
-                :class="preset.mood === 'light' ? 'bg-white/70 text-zinc-900' : 'bg-black/35 text-white'"
+              <button
+                type="button"
+                class="size-6 rounded-full backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+                :class="
+                  wallpaperStore.isInMyLibrary(`preset:${preset.id}`)
+                    ? 'bg-rose-500 text-white shadow'
+                    : preset.mood === 'light'
+                      ? 'bg-white/75 text-zinc-700 hover:bg-white opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
+                      : 'bg-black/40 text-white/90 hover:bg-black/60 opacity-85 sm:opacity-0 sm:group-hover:opacity-100'
+                "
+                :title="wallpaperStore.isInMyLibrary(`preset:${preset.id}`) ? '移出我的壁纸库' : '加入我的壁纸库'"
+                @click.stop="toggleLibraryItem(buildPresetLibraryItem(preset))"
               >
-                {{ preset.mood === 'light' ? '浅色自适应' : '深色自适应' }}
-              </span>
+                <Heart class="size-3" :class="wallpaperStore.isInMyLibrary(`preset:${preset.id}`) ? 'fill-current' : ''" />
+              </button>
               <span
                 v-if="wallpaperStore.config.mode === 'preset' && wallpaperStore.config.presetId === preset.id"
                 class="size-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow"
@@ -724,30 +751,50 @@ onUnmounted(() => {
                 {{ preset.subtitle }}
               </div>
             </div>
-          </button>
+          </div>
         </div>
       </template>
 
-      <!-- TAB 2.5: 我的壁纸收藏 -->
+      <!-- TAB: 我的壁纸库（收藏与上传的壁纸均在此管理，轮换仅在此库内进行） -->
       <template v-else-if="activeTab === 'favorites'">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 class="text-sm font-semibold text-foreground m-0">我的壁纸收藏</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">一键回切你喜爱的壁纸配置（访客与管理员独立隔离）</p>
+            <h3 class="text-sm font-semibold text-foreground m-0">
+              我的壁纸库
+              <span class="text-xs font-mono text-muted-foreground ml-1">({{ myWallpapers.length }})</span>
+            </h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">
+              开启随机或定时轮换时，仅在「我的壁纸库」内的壁纸之间切换
+            </p>
           </div>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer" @click="saveCurrentToFavorites">
-            <Heart class="size-3.5 text-rose-500" />
-            收藏当前壁纸
-          </Button>
+          <div class="flex items-center gap-1.5">
+            <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer" @click="saveCurrentToFavorites">
+              <Heart class="size-3.5 text-rose-500" />
+              <span>收藏当前</span>
+            </Button>
+            <Button size="sm" class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer" @click="activeTab = 'custom'">
+              <Upload class="size-3.5" />
+              <span>上传壁纸</span>
+            </Button>
+          </div>
         </div>
 
-        <div v-if="favorites.length === 0" class="py-16 text-center text-xs text-muted-foreground rounded-2xl border border-dashed" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          还没有收藏壁纸，点击右上角「收藏当前壁纸」即可保存心仪画布
+        <div
+          v-if="myWallpapers.length === 0"
+          class="py-16 px-4 text-center text-xs text-muted-foreground rounded-2xl border border-dashed space-y-3"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div>我的壁纸库还是空的</div>
+          <div class="text-[11px] opacity-80">可在「默认壁纸 / 第三方壁纸」点击卡片左上角红心加入，或直接上传本地壁纸</div>
+          <div class="flex items-center justify-center gap-2 pt-1">
+            <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="activeTab = 'presets'">去挑选默认壁纸</Button>
+            <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="activeTab = 'thirdparty'">逛逛第三方图库</Button>
+          </div>
         </div>
 
         <div v-else class="grid grid-cols-2 sm:grid-cols-3 gap-3">
           <div
-            v-for="fav in favorites"
+            v-for="fav in myWallpapers"
             :key="fav.id"
             class="group relative h-32 rounded-2xl overflow-hidden border cursor-pointer flex flex-col justify-end p-3 transition-transform hover:-translate-y-0.5"
             :style="{
@@ -766,8 +813,8 @@ onUnmounted(() => {
             <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
             <button
               type="button"
-              class="absolute top-2 right-2 z-20 size-6 rounded-full bg-black/50 hover:bg-rose-500 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all cursor-pointer"
-              title="移除收藏"
+              class="absolute top-2 right-2 z-20 size-6 rounded-full bg-black/50 hover:bg-rose-500 text-white flex items-center justify-center opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              title="移出我的壁纸库"
               @click.stop="removeFavorite(fav.id)"
             >
               <Trash2 class="size-3" />
@@ -891,8 +938,8 @@ onUnmounted(() => {
           <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-foreground">主题强调色</span>
-              <span class="text-[11px] text-muted-foreground">
-                {{ wallpaperStore.config.accentColor ? wallpaperStore.config.accentColor : '跟随壁纸自动提取' }}
+              <span class="text-[11px] font-mono text-muted-foreground">
+                {{ wallpaperStore.config.accentColor || '#3b82f6' }}
               </span>
             </div>
             <div class="flex items-center flex-wrap gap-2 p-1">
@@ -969,19 +1016,17 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="flex items-center justify-between pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-            <div>
-              <div class="text-xs font-semibold text-foreground">组件与窗口跟随壁纸自适应配色</div>
-              <div class="text-[11px] text-muted-foreground mt-0.5">实时提取壁纸主色相与明暗，全站自动协调换肤</div>
-            </div>
-            <Switch
-              :checked="wallpaperStore.config.adaptiveColor"
-              @update:checked="(v: boolean) => wallpaperStore.updateConfig({ adaptiveColor: v })"
-            />
-          </div>
-
           <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-            <div class="text-xs font-semibold text-foreground">壁纸轮换模式</div>
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-semibold text-foreground">壁纸轮换模式</div>
+              <button
+                type="button"
+                class="text-[11px] text-primary hover:underline cursor-pointer"
+                @click="activeTab = 'favorites'"
+              >
+                仅在「我的壁纸库」轮换（{{ myWallpapers.length }} 张）
+              </button>
+            </div>
             <div class="grid grid-cols-3 gap-2">
               <button
                 v-for="rm in ROTATION_MODES"
@@ -1000,28 +1045,8 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-if="wallpaperStore.config.rotationMode !== 'fixed'" class="space-y-3 pt-1">
+          <div v-if="wallpaperStore.config.rotationMode === 'interval'" class="space-y-3 pt-1">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="text-xs text-muted-foreground">轮换壁纸来源</span>
-              <div class="flex items-center gap-1.5">
-                <button
-                  v-for="src in ROTATION_SOURCES"
-                  :key="src.id"
-                  type="button"
-                  class="px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer transition-colors"
-                  :class="
-                    wallpaperStore.config.rotationSource === src.id
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-border/80 text-muted-foreground hover:text-foreground'
-                  "
-                  @click="wallpaperStore.updateConfig({ rotationSource: src.id })"
-                >
-                  {{ src.label }}
-                </button>
-              </div>
-            </div>
-
-            <div v-if="wallpaperStore.config.rotationMode === 'interval'" class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-xs text-muted-foreground">轮换间隔</span>
               <div class="flex items-center gap-1.5 flex-wrap">
                 <button

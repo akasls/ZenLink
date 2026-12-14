@@ -247,9 +247,9 @@ function getWcagForegroundForHsl(h: number, s: number, l: number): string {
 }
 
 export function applyAdaptiveCssVars(
-  palette: AdaptivePalette | null,
+  _palette: AdaptivePalette | null,
   useDarkGlass: boolean,
-  enabled: boolean,
+  _enabled: boolean,
   overrides?: AdaptiveStyleOverrides
 ): void {
   if (typeof document === 'undefined') return;
@@ -262,19 +262,17 @@ export function applyAdaptiveCssVars(
   const glassAlpha = clamp((overrides?.glassOpacity ?? 94) / 100, 0.55, 1);
   const windowAlpha = clamp(glassAlpha + 0.04, 0.65, 0.99);
 
-  const h = enabled && palette ? palette.hue : 211;
-  const rawS = enabled && palette ? palette.sat : 78;
-  // Subtle micro-tint for clean Apple-grade neutral surfaces (never muddy colored soup)
-  const microSat = enabled && palette ? clamp(Math.round(rawS * 0.22), 4, 12) : 6;
-  // Crisp, vibrant accent color (custom override or wallpaper-adaptive)
-  const customHex = overrides?.accentColor && /^#[0-9a-fA-F]{6}$/.test(overrides.accentColor) ? overrides.accentColor : '';
-  let accentH = enabled && palette ? rgbToHsl(...hexToRgb(palette.accentHex))[0] : 211;
-  let accentSat = enabled && palette ? clamp(Math.round(Math.max(rawS * 1.05, 62)), 62, 86) : 84;
-  if (customHex) {
-    const [ah, as] = rgbToHsl(...hexToRgb(customHex));
-    accentH = Math.round(ah);
-    accentSat = clamp(Math.round(as), 36, 92);
-  }
+  // Clean Apple-grade neutral surfaces (never auto-shifted by wallpaper hue)
+  const h = 215;
+  const microSat = 6;
+  // Explicit user-selected theme accent color (defaults to Apple Blue #3b82f6)
+  const customHex =
+    overrides?.accentColor && /^#[0-9a-fA-F]{6}$/.test(overrides.accentColor)
+      ? overrides.accentColor
+      : '#3b82f6';
+  const [ah, as] = rgbToHsl(...hexToRgb(customHex));
+  const accentH = Math.round(ah);
+  const accentSat = clamp(Math.round(as), 36, 92);
 
   const signature = `${useDarkGlass ? 'd' : 'l'}:${h}:${microSat}:${accentH}:${accentSat}:${glassAlpha.toFixed(2)}:${overrides?.widgetRadius || 'standard'}:${overrides?.fontScale || 'md'}`;
   if (signature === lastAppliedCssSignature) return;

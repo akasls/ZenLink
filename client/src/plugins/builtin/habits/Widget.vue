@@ -59,7 +59,7 @@ function openHabits() {
       </div>
       <div class="min-w-0">
         <div class="text-xs font-semibold truncate">
-          {{ config?.title || '习惯打卡' }}
+          {{ config?.title || '健康与习惯' }}
         </div>
         <div class="text-[10.5px] text-muted-foreground tabular-nums mt-0.5 truncate">
           今日 {{ store.todayCompletedCount }}/{{ store.habits.length }}
@@ -95,7 +95,7 @@ function openHabits() {
       class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex items-center justify-between shrink-0"
     >
       <div class="flex items-center gap-1.5 min-w-0">
-        <span class="text-xs font-semibold truncate">{{ config?.title || '习惯打卡' }}</span>
+        <span class="text-xs font-semibold truncate">{{ config?.title || '健康与习惯' }}</span>
         <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 tabular-nums font-medium">
           {{ store.todayCompletedCount }}/{{ store.habits.length }}
         </span>
@@ -156,7 +156,7 @@ function openHabits() {
       class="zen-widget-header h-9 px-4 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex items-center justify-between shrink-0"
     >
       <div class="flex items-center gap-2">
-        <span class="text-xs font-semibold">{{ config?.title || '习惯打卡' }}</span>
+        <span class="text-xs font-semibold">{{ config?.title || '健康与习惯' }}</span>
         <span class="text-[10px] px-1.5 py-0.5 rounded-full bg-white/20 tabular-nums font-medium">
           今日 {{ store.todayCompletedCount }}/{{ store.habits.length }} · {{ store.todayProgress }}%
         </span>

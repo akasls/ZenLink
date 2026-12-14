@@ -24,10 +24,10 @@ export default definePlugin({
       defaultSize: '2x2',
       allowMultiple: false,
       defaultConfig: {
-        title: '极简看板',
+        title: '效率工作台',
       },
       configSchema: [
-        { key: 'title', label: '显示名称', type: 'text', placeholder: '极简看板' },
+        { key: 'title', label: '显示名称', type: 'text', placeholder: '效率工作台' },
       ],
     },
   },

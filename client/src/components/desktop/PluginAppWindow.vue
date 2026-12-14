@@ -41,7 +41,7 @@ import {
   Layers,
   Settings,
   PenTool,
-  ListTree,
+  BookHeart,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -90,7 +90,7 @@ const emit = defineEmits<{
   openNoteTrash: [];
   openNoteSettings: [];
   openNoteSketchpad: [];
-  openNoteOutliner: [];
+  openNoteJournal: [];
   newAiChat: [];
   selectAiChat: [id: string];
   deleteAiChat: [id: string];
@@ -212,6 +212,38 @@ function handleHeaderDblClick(e: MouseEvent) {
 }
 
 const activeBottomView = ref<string | null>(null);
+
+const hasPluginSettingsBtn = computed(
+  () => props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView)
+);
+
+const isPluginSettingsActive = computed(
+  () =>
+    (props.activeView === 'notes' && activeBottomView.value === 'note-settings') ||
+    (props.activeView === 'imgbed' && activeBottomView.value === 'img-settings') ||
+    (props.activeView === 'openlist' && activeBottomView.value === 'drive-settings')
+);
+
+const pluginSettingsTitle = computed(() => {
+  if (props.activeView === 'notes') return '笔记设置';
+  if (props.activeView === 'imgbed') return '图床配置';
+  if (props.activeView === 'openlist') return '网盘挂载';
+  return '插件设置';
+});
+
+function handleOpenPluginSettings() {
+  mobileListOpen.value = false;
+  if (props.activeView === 'notes') {
+    activeBottomView.value = 'note-settings';
+    emit('openNoteSettings');
+  } else if (props.activeView === 'imgbed') {
+    activeBottomView.value = 'img-settings';
+    emit('openImgbedSettings');
+  } else if (props.activeView === 'openlist') {
+    activeBottomView.value = 'drive-settings';
+    emit('driveSettings');
+  }
+}
 
 watch(
   () => props.activeView,
@@ -364,7 +396,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-0 sm:p-5"
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-2.5 sm:p-5"
     @mousedown.self="emit('close')"
   >
     <div
@@ -372,16 +404,16 @@ onUnmounted(() => {
       aria-modal="true"
       :aria-label="windowTitle"
       data-zen-window-shell="true"
-      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border-0 sm:border overflow-hidden transition-[width,height,max-width,border-radius] duration-200"
+      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
         useDarkSurface && !isImmersiveApp ? 'dark' : '',
         maximized
-          ? 'w-full h-full rounded-none sm:rounded-xl'
+          ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : isImmersiveApp
-            ? 'w-full h-full sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-none sm:rounded-2xl'
+            ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-2xl'
             : activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
-              ? 'w-full h-full sm:max-w-[64rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-none sm:rounded-2xl'
-              : 'w-full h-full sm:max-w-[78rem] sm:h-[88vh] sm:max-h-[88dvh] rounded-none sm:rounded-2xl',
+              ? 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[64rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-2xl'
+              : 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[78rem] sm:h-[88vh] sm:max-h-[88dvh] rounded-2xl',
       ]"
     >
       <!-- Immersive App Floating Top-Right Controls (Weather) -->
@@ -445,8 +477,24 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <!-- Right: Maximize (desktop only) + Close Circular Controls -->
+        <!-- Right: Plugin Settings (when applicable) + Maximize (desktop only) + Close Circular Controls -->
         <div class="flex items-center gap-2 shrink-0">
+          <button
+            v-if="hasPluginSettingsBtn"
+            type="button"
+            class="size-7 rounded-full active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+            :class="
+              isPluginSettingsActive
+                ? 'bg-primary text-primary-foreground shadow-sm'
+                : 'bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground'
+            "
+            :title="pluginSettingsTitle"
+            :aria-label="pluginSettingsTitle"
+            @click="handleOpenPluginSettings"
+          >
+            <Settings class="size-3.5" />
+          </button>
+
           <button
             v-if="activeView === 'admin' && isLoggedIn"
             type="button"
@@ -640,14 +688,14 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  activeBottomView === 'note-outliner'
+                  activeBottomView === 'note-journal'
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
                 "
-                @click="activeBottomView = 'note-outliner'; emit('openNoteOutliner'); mobileListOpen = false"
+                @click="activeBottomView = 'note-journal'; emit('openNoteJournal'); mobileListOpen = false"
               >
-                <ListTree class="size-3.5 opacity-80" />
-                <span>大纲笔记</span>
+                <BookHeart class="size-3.5 opacity-80" />
+                <span>手记日记</span>
               </button>
               <button
                 type="button"
@@ -674,20 +722,6 @@ onUnmounted(() => {
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
-              </button>
-              <button
-                v-if="isLoggedIn"
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  activeBottomView === 'note-settings'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-                "
-                @click="activeBottomView = 'note-settings'; emit('openNoteSettings'); mobileListOpen = false"
-              >
-                <Settings class="size-3.5 opacity-80" />
-                <span>笔记设置</span>
               </button>
             </div>
           </template>
@@ -1071,20 +1105,6 @@ onUnmounted(() => {
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
               </button>
-              <button
-                v-if="isLoggedIn"
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  activeBottomView === 'drive-settings'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-                "
-                @click="activeBottomView = 'drive-settings'; emit('driveSettings'); mobileListOpen = false"
-              >
-                <Settings class="size-3.5 opacity-80" />
-                <span>网盘挂载</span>
-              </button>
             </div>
           </template>
 
@@ -1180,20 +1200,6 @@ onUnmounted(() => {
               >
                 <Recycle class="size-3.5 opacity-80" />
                 <span>回收站</span>
-              </button>
-              <button
-                v-if="isLoggedIn"
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  activeBottomView === 'img-settings'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-                "
-                @click="activeBottomView = 'img-settings'; emit('openImgbedSettings'); mobileListOpen = false"
-              >
-                <Settings class="size-3.5 opacity-80" />
-                <span>图床配置</span>
               </button>
             </div>
           </template>

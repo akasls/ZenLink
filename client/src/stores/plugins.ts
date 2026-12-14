@@ -153,6 +153,15 @@ export const DEFAULT_DESKTOP_WIDGETS: DesktopWidgetInstance[] = [
   },
 ];
 
+const LEGACY_WIDGET_TITLES: Record<string, string[]> = {
+  habits: ['习惯打卡'],
+  kanban: ['极简看板'],
+  'image-tools': ['图片工坊', '本地图片工坊'],
+  calculator: ['轻量计算器'],
+  'speed-reader': ['专注速读'],
+  'desktop-clock': ['桌面时钟'],
+};
+
 function normalizeLayout(raw: unknown): DesktopWidgetInstance[] | null {
   let list: unknown[] | null = null;
   if (typeof raw === 'string') {
@@ -185,15 +194,20 @@ function normalizeLayout(raw: unknown): DesktopWidgetInstance[] | null {
       allowedSizes.has(obj.size) && pluginSizes.includes(obj.size)
         ? obj.size
         : plugin.capabilities.widget.defaultSize;
+    const mergedConfig = {
+      ...(plugin.capabilities.widget.defaultConfig || {}),
+      ...(obj.config && typeof obj.config === 'object' ? obj.config : {}),
+    };
+    const legacyTitles = LEGACY_WIDGET_TITLES[pluginId];
+    if (legacyTitles && typeof mergedConfig.title === 'string' && legacyTitles.includes(mergedConfig.title)) {
+      mergedConfig.title = plugin.name;
+    }
     seen.add(id);
     result.push({
       id,
       pluginId,
       size,
-      config: {
-        ...(plugin.capabilities.widget.defaultConfig || {}),
-        ...(obj.config && typeof obj.config === 'object' ? obj.config : {}),
-      },
+      config: mergedConfig,
     });
   }
   return result;

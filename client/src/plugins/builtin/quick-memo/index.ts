@@ -4,7 +4,7 @@ import { definePlugin } from '../../types';
 export default definePlugin({
   id: 'quick-memo',
   name: '备忘录',
-  description: '集成文字备忘、语音备忘录与每日手记日记的双栏轻量记录应用',
+  description: '集成文字备忘与语音备忘录的双栏轻量记录应用',
   category: 'productivity',
   version: '2.0.0',
   icon: StickyNote,

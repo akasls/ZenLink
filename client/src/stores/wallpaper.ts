@@ -157,6 +157,17 @@ export const WALLPAPER_PRESETS: WallpaperPreset[] = [
   },
 ];
 
+export interface MyWallpaperItem {
+  id: string;
+  label: string;
+  mode: WallpaperMode;
+  presetId?: string;
+  bingIndex?: number;
+  customUrl?: string;
+  solidColor?: string;
+  previewUrl?: string;
+}
+
 export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   mode: 'preset',
   presetId: 'alpine-dawn',
@@ -168,9 +179,9 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   rotationMode: 'fixed',
   rotationIntervalMinutes: 30,
   rotationSource: 'all',
-  adaptiveColor: true,
+  adaptiveColor: false,
   appearanceMode: 'auto',
-  accentColor: '',
+  accentColor: '#3b82f6',
   widgetRadius: 'standard',
   glassOpacity: 94,
   fontScale: 'md',
@@ -188,6 +199,23 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
 
 const AUTH_STORAGE_KEY = 'zl_wallpaper_config_v1';
 const GUEST_STORAGE_KEY = 'zl_wallpaper_config_guest_v1';
+const AUTH_MY_WALLPAPERS_KEY = 'zl_my_wallpapers_v1';
+const GUEST_MY_WALLPAPERS_KEY = 'zl_my_wallpapers_guest_v1';
+const LEGACY_AUTH_FAVS_KEY = 'zl_wp_favs_v1';
+const LEGACY_GUEST_FAVS_KEY = 'zl_wp_favs_guest_v1';
+
+function loadLocalMyWallpapers(forAuth = hasAuthToken()): MyWallpaperItem[] {
+  try {
+    const primaryKey = forAuth ? AUTH_MY_WALLPAPERS_KEY : GUEST_MY_WALLPAPERS_KEY;
+    const legacyKey = forAuth ? LEGACY_AUTH_FAVS_KEY : LEGACY_GUEST_FAVS_KEY;
+    const raw = localStorage.getItem(primaryKey) ?? localStorage.getItem(legacyKey);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 60) : [];
+  } catch {
+    return [];
+  }
+}
 
 function hasAuthToken(): boolean {
   try {
@@ -271,7 +299,7 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
     : DEFAULT_WALLPAPER_CONFIG.appearanceMode;
   const accentColor = typeof obj.accentColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(obj.accentColor)
     ? obj.accentColor
-    : '';
+    : DEFAULT_WALLPAPER_CONFIG.accentColor;
   const widgetRadius: WidgetRadiusMode = ['compact', 'standard', 'soft'].includes(obj.widgetRadius)
     ? obj.widgetRadius
     : DEFAULT_WALLPAPER_CONFIG.widgetRadius;
@@ -293,7 +321,7 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
     rotationMode,
     rotationIntervalMinutes,
     rotationSource,
-    adaptiveColor: obj.adaptiveColor !== false,
+    adaptiveColor: false,
     appearanceMode,
     accentColor,
     widgetRadius,
@@ -324,6 +352,7 @@ function loadLocalConfig(forAuth = hasAuthToken()): WallpaperConfig {
 export const useWallpaperStore = defineStore('wallpaper', () => {
   const authStore = useAuthStore();
   const config = ref<WallpaperConfig>(loadLocalConfig(authStore.isLoggedIn));
+  const myWallpapers = ref<MyWallpaperItem[]>(loadLocalMyWallpapers(authStore.isLoggedIn));
   let lastRemoteSnapshot: WallpaperConfig | null = null;
   const cleanMode = ref(false);
   const bingItems = ref<BingWallpaperItem[]>([]);
@@ -447,12 +476,59 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     }, 350);
   }
 
+  function persistMyWallpapers() {
+    try {
+      const key = authStore.isLoggedIn ? AUTH_MY_WALLPAPERS_KEY : GUEST_MY_WALLPAPERS_KEY;
+      localStorage.setItem(key, JSON.stringify(myWallpapers.value.slice(0, 60)));
+    } catch {}
+  }
+
+  function isInMyLibrary(id: string): boolean {
+    return myWallpapers.value.some((w) => w.id === id);
+  }
+
+  function addToMyLibrary(item: MyWallpaperItem): boolean {
+    if (myWallpapers.value.some((w) => w.id === item.id)) return false;
+    myWallpapers.value = [item, ...myWallpapers.value].slice(0, 60);
+    persistMyWallpapers();
+    return true;
+  }
+
+  function removeFromMyLibrary(id: string) {
+    myWallpapers.value = myWallpapers.value.filter((w) => w.id !== id);
+    persistMyWallpapers();
+  }
+
+  function toggleInMyLibrary(item: MyWallpaperItem): boolean {
+    if (isInMyLibrary(item.id)) {
+      removeFromMyLibrary(item.id);
+      return false;
+    }
+    addToMyLibrary(item);
+    return true;
+  }
+
+  function applyMyWallpaper(item: MyWallpaperItem, syncRemote = true) {
+    extractedPalette.value = null;
+    updateConfig(
+      {
+        mode: item.mode,
+        presetId: item.presetId ?? config.value.presetId,
+        bingIndex: item.bingIndex ?? config.value.bingIndex,
+        customUrl: item.customUrl ?? config.value.customUrl,
+        solidColor: item.solidColor ?? config.value.solidColor,
+      },
+      syncRemote
+    );
+  }
+
   watch(
     () => authStore.isLoggedIn,
     (logged) => {
       // 登录/退出切换时立即取消未发出的同步请求，并切换至对应作用域的本地缓存，防止访客与管理员数据互相覆盖
       cancelPendingSync();
       extractedPalette.value = null;
+      myWallpapers.value = loadLocalMyWallpapers(logged);
       if (logged) {
         config.value = loadLocalConfig(true);
       } else if (hasGuestWallpaperOverride()) {
@@ -488,36 +564,22 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     img.src = `/api/settings/wallpapers/bing-image/${nextIdx}`;
   }
 
-  function rotateWallpaper(syncRemote = false) {
-    const source = config.value.rotationSource;
-    const candidates: Array<{ mode: WallpaperMode; presetId?: string; bingIndex?: number }> = [];
+  function rotateWallpaper(syncRemote = false): boolean {
+    const library = myWallpapers.value;
+    if (library.length === 0) return false;
 
-    if (source === 'presets' || source === 'all') {
-      for (const p of WALLPAPER_PRESETS) {
-        candidates.push({ mode: 'preset', presetId: p.id });
-      }
-    }
-    if (source === 'bing' || source === 'all') {
-      const bingCount = bingItems.value.length > 0 ? bingItems.value.length : 8;
-      for (let i = 0; i < bingCount; i++) {
-        candidates.push({ mode: 'bing', bingIndex: i });
-      }
-    }
-    if (candidates.length === 0) return;
-
-    const filtered = candidates.filter((c) => {
-      if (c.mode !== config.value.mode) return true;
-      if (c.mode === 'preset') return c.presetId !== config.value.presetId;
-      if (c.mode === 'bing') return c.bingIndex !== config.value.bingIndex;
-      return true;
+    const currentSig = `${config.value.mode}:${config.value.presetId}:${config.value.bingIndex}:${config.value.customUrl}:${config.value.solidColor}`;
+    const filtered = library.filter((item) => {
+      const itemSig = `${item.mode}:${item.presetId ?? config.value.presetId}:${item.bingIndex ?? config.value.bingIndex}:${item.customUrl ?? config.value.customUrl}:${item.solidColor ?? config.value.solidColor}`;
+      return itemSig !== currentSig;
     });
-    const pool = filtered.length > 0 ? filtered : candidates;
+    const pool = filtered.length > 0 ? filtered : library;
     const picked = pool[Math.floor(Math.random() * pool.length)];
-    extractedPalette.value = null;
-    updateConfig(picked, syncRemote);
+    applyMyWallpaper(picked, syncRemote);
     if (picked.mode === 'bing' && typeof picked.bingIndex === 'number') {
       prefetchNextBingWallpaper(picked.bingIndex);
     }
+    return true;
   }
 
   function setupRotationTimer() {
@@ -592,6 +654,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
 
   return {
     config,
+    myWallpapers,
     cleanMode,
     bingItems,
     loadingBing,
@@ -603,6 +666,11 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     applyImageAdaptivePalette,
     clearExtractedPalette,
     fetchBingWallpapers,
+    isInMyLibrary,
+    addToMyLibrary,
+    removeFromMyLibrary,
+    toggleInMyLibrary,
+    applyMyWallpaper,
     rotateWallpaper,
     initRotation,
     updateConfig,

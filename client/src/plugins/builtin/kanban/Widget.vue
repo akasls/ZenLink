@@ -82,7 +82,7 @@ const activeCards = computed(() =>
     @click="emit('openApp', 'kanban')"
   >
     <div class="min-w-0">
-      <div class="text-xs font-semibold truncate">{{ config?.title || '极简看板' }}</div>
+      <div class="text-xs font-semibold truncate">{{ config?.title || '效率工作台' }}</div>
       <div class="flex items-center gap-2 text-[10.5px] text-muted-foreground tabular-nums mt-0.5">
         <span>待办 {{ counts.todo }}</span>
         <span class="text-blue-500 font-semibold">进行 {{ counts.doing }}</span>
@@ -101,7 +101,7 @@ const activeCards = computed(() =>
     @click="emit('openApp', 'kanban')"
   >
     <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-blue-500 to-indigo-600 text-white flex items-center justify-between shrink-0">
-      <span class="text-xs font-semibold truncate">{{ config?.title || '极简看板' }}</span>
+      <span class="text-xs font-semibold truncate">{{ config?.title || '效率工作台' }}</span>
       <span class="text-[10px] text-white/85 tabular-nums">进行 {{ counts.doing }} · 待办 {{ counts.todo }}</span>
     </div>
 

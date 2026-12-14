@@ -464,21 +464,22 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
       <rect x="31" y="14" width="2" height="36" rx="1" fill="#ef4444" />
     </svg>
 
-    <!-- 77. 极简 2048: Golden Amber Tile Grid -->
-    <svg v-else-if="normalizedId === 'zen-2048'" viewBox="0 0 64 64" class="size-full block" fill="none">
+    <!-- 24. 幸运决策: Vibrant iOS Wheel of Fortune -->
+    <svg v-else-if="normalizedId === 'decision-wheel'" viewBox="0 0 64 64" class="size-full block" fill="none">
       <defs>
-        <linearGradient :id="`${iconUid}-2048`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-          <stop offset="0%" stop-color="#fbbf24" />
-          <stop offset="100%" stop-color="#d97706" />
+        <linearGradient :id="`${iconUid}-dw`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#f472b6" />
+          <stop offset="100%" stop-color="#db2777" />
         </linearGradient>
       </defs>
-      <rect width="64" height="64" :fill="`url(#${iconUid}-2048)`" />
-      <rect x="11" y="11" width="19" height="19" rx="5" fill="white" fill-opacity="0.92" />
-      <rect x="34" y="11" width="19" height="19" rx="5" fill="white" fill-opacity="0.45" />
-      <rect x="11" y="34" width="19" height="19" rx="5" fill="white" fill-opacity="0.45" />
-      <rect x="34" y="34" width="19" height="19" rx="5" fill="#f43f5e" />
-      <text x="20.5" y="24.5" text-anchor="middle" fill="#b45309" font-family="sans-serif" font-weight="800" font-size="11">2</text>
-      <text x="43.5" y="47.5" text-anchor="middle" fill="white" font-family="sans-serif" font-weight="800" font-size="11">8</text>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-dw)`" />
+      <circle cx="32" cy="34" r="20" fill="white" fill-opacity="0.22" />
+      <path d="M32 34 L32 16 A18 18 0 0 1 50 34 Z" fill="#fbbf24" />
+      <path d="M32 34 L50 34 A18 18 0 0 1 32 52 Z" fill="#34d399" />
+      <path d="M32 34 L32 52 A18 18 0 0 1 14 34 Z" fill="#38bdf8" />
+      <path d="M32 34 L14 34 A18 18 0 0 1 32 16 Z" fill="#f43f5e" />
+      <circle cx="32" cy="34" r="6" fill="white" />
+      <path d="M32 18 L28.5 11 H35.5 Z" fill="white" />
     </svg>
 
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
