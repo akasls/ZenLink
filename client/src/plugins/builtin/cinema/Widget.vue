@@ -9,7 +9,7 @@ defineProps<{
   config: Record<string, any>;
 }>();
 
-const emit = defineEmits<{ openApp: [] }>();
+const emit = defineEmits<{ openApp: [viewId: string] }>();
 const hotMovies = ref<Array<{ id: string; title: string; rate: string; cover: string }>>([]);
 
 onMounted(async () => {
@@ -31,7 +31,7 @@ onMounted(async () => {
   <div
     class="h-full w-full flex flex-col justify-between p-3.5 select-none cursor-pointer relative overflow-hidden text-white"
     style="background: linear-gradient(145deg, #271710 0%, #171316 60%, #101014 100%)"
-    @click="emit('openApp')"
+    @click="emit('openApp', 'cinema')"
   >
     <div class="flex items-center justify-between gap-2">
       <div class="flex items-center gap-2 min-w-0">

@@ -307,6 +307,7 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
 let skipNextHomeRouteSync = false;
 
 function onChangeAppView(v: string, payload?: PluginOpenPayload) {
+  if (!v) return;
   cancelPendingPayloadDispatch();
   if (!authStore.token && !canGuestAccessView(v)) {
     onOpenLogin(v);

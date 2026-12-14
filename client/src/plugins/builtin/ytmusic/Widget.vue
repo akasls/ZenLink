@@ -8,7 +8,7 @@ defineProps<{
   config: Record<string, any>;
 }>();
 
-const emit = defineEmits<{ openApp: [] }>();
+const emit = defineEmits<{ openApp: [viewId: string] }>();
 const music = useYtMusicStore();
 </script>
 
@@ -16,7 +16,7 @@ const music = useYtMusicStore();
   <div
     class="h-full w-full flex flex-col justify-between p-3.5 select-none cursor-pointer relative overflow-hidden text-white"
     style="background: linear-gradient(145deg, #2b1320 0%, #191421 55%, #121216 100%)"
-    @click="emit('openApp')"
+    @click="emit('openApp', 'ytmusic')"
   >
     <img
       v-if="music.currentTrack"
