@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, defineAsyncComponent } from 'vue';
+import { ref, computed, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
 import {
   Search,
   Plus,
@@ -49,6 +49,21 @@ const pluginStore = usePluginStore();
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const query = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
+
+function handleCenterKeydown(e: KeyboardEvent) {
+  const target = e.target as HTMLElement | null;
+  const isTyping =
+    target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+  if (e.key === '/' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', handleCenterKeydown));
+onUnmounted(() => window.removeEventListener('keydown', handleCenterKeydown));
 const activeCategory = ref<'all' | 'enabled' | 'custom' | 'workspace' | 'productivity' | 'utility' | 'media'>('all');
 const showPlayground = ref(false);
 const playgroundPackage = ref<Record<string, any> | null>(null);
@@ -368,11 +383,12 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
         <div class="relative flex-1 min-w-0">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            ref="searchInputRef"
             v-model="query"
             type="text"
-            placeholder="搜索插件..."
+            placeholder="搜索插件... (/)"
             aria-label="搜索插件"
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] focus:ring-2 focus:ring-primary/25 transition-all"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
             @keydown.esc.stop="query ? (query = '') : ($event.target as HTMLInputElement).blur()"
           />
           <button

@@ -16,5 +16,5 @@ const TOOLS: SuiteToolItem[] = [
 </script>
 
 <template>
-  <PluginSuiteShell :tools="TOOLS" default-tool-id="calculator" :active="active" />
+  <PluginSuiteShell suite-key="calculator" :tools="TOOLS" default-tool-id="calculator" :active="active" />
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   Braces,
   Binary,
@@ -30,33 +30,17 @@ const TOOLS: Array<{ id: ToolId; name: string; desc: string; icon: any }> = [
 const props = defineProps<{ active?: boolean }>();
 
 const activeTool = ref<ToolId>('json');
-const mobileSidebarOpen = ref(false);
 const { now } = useClockTick(true);
 
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
+function handleCoreTabEvent(e: Event) {
+  const tab = (e as CustomEvent<{ tab?: ToolId }>).detail?.tab;
+  if (tab && TOOLS.some((t) => t.id === tab)) {
+    activeTool.value = tab;
+  }
+}
 
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
+onMounted(() => window.addEventListener('zenlink:devtools-core-tab', handleCoreTabEvent));
+onUnmounted(() => window.removeEventListener('zenlink:devtools-core-tab', handleCoreTabEvent));
 
 async function copyText(val: string) {
   if (!val) return;

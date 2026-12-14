@@ -52,10 +52,18 @@ const SHORTCUTS = [
   { id: 'json', label: 'JSON', icon: Braces, color: 'text-indigo-500' },
   { id: 'base64', label: 'Base64', icon: Binary, color: 'text-sky-500' },
   { id: 'timestamp', label: '时间戳', icon: Clock, color: 'text-amber-500' },
-  { id: 'password', label: '强密码', icon: KeyRound, color: 'text-emerald-500' },
+  { id: 'generator', label: '强密码', icon: KeyRound, color: 'text-emerald-500' },
   { id: 'regex', label: '正则', icon: Regex, color: 'text-rose-500' },
   { id: 'color', label: '色值', icon: Palette, color: 'text-violet-500' },
 ];
+
+function openShortcutTool(coreTabId: string) {
+  emit('openApp', 'devtools');
+  setTimeout(() => {
+    window.dispatchEvent(new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'devtools', toolId: 'core' } }));
+    window.dispatchEvent(new CustomEvent('zenlink:devtools-core-tab', { detail: { tab: coreTabId } }));
+  }, 60);
+}
 </script>
 
 <template>
@@ -103,7 +111,7 @@ const SHORTCUTS = [
         :key="item.id"
         type="button"
         class="rounded-xl bg-muted/50 hover:bg-muted/80 p-2 flex flex-col items-start justify-between transition-colors cursor-pointer"
-        @click.stop="emit('openApp', 'devtools')"
+        @click.stop="openShortcutTool(item.id)"
       >
         <component :is="item.icon" class="size-4" :class="item.color" />
         <span class="text-[11px] font-medium">{{ item.label }}</span>
@@ -143,7 +151,7 @@ const SHORTCUTS = [
         :key="item.id"
         type="button"
         class="rounded-xl bg-muted/45 hover:bg-muted/80 px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer text-left"
-        @click.stop="emit('openApp', 'devtools')"
+        @click.stop="openShortcutTool(item.id)"
       >
         <component :is="item.icon" class="size-4 shrink-0" :class="item.color" />
         <span class="text-xs font-medium truncate">{{ item.label }}</span>

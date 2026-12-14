@@ -179,81 +179,67 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- 顶部手记切换条（消除备忘录内三栏挤压，释放完整写作画布） -->
     <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
-      aria-hidden="true"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Left Sidebar -->
-    <aside
-      class="w-60 sm:w-64 border-r flex-col shrink-0 overflow-hidden z-20"
-      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center gap-2 shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="p-3 flex items-center gap-2 shrink-0">
-        <div class="relative flex-1 min-w-0">
-          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="搜索手记或标签..."
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
-            @click="searchQuery = ''"
-          >
-            <X class="size-2.5" />
-          </button>
-        </div>
+      <div class="relative w-36 sm:w-44 shrink-0">
+        <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          v-model="searchQuery"
+          type="text"
+          placeholder="搜索手记..."
+          class="w-full h-7 pl-8 pr-6 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+        />
         <button
+          v-if="searchQuery"
           type="button"
-          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
-          title="新建手记"
-          @click="createEntry"
+          class="absolute right-1.5 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+          @click="searchQuery = ''"
         >
-          <Plus class="size-4 stroke-[2.4]" />
+          <X class="size-2.5" />
         </button>
       </div>
 
-      <div class="flex-1 overflow-y-auto px-2 pb-3 space-y-1">
+      <div class="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
         <div
           v-for="item in filteredEntries"
           :key="item.id"
-          class="group rounded-xl px-3 py-2.5 cursor-pointer transition-colors"
-          :class="activeId === item.id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.05]'"
-          @click="activeId = item.id; mobileSidebarOpen = false"
+          class="group h-7 pl-2.5 pr-1.5 rounded-full inline-flex items-center gap-1.5 shrink-0 cursor-pointer text-xs"
+          :class="
+            activeId === item.id
+              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="activeId = item.id"
         >
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-xs font-semibold truncate">
-              {{ item.mood }} {{ item.title.trim() || '无标题手记' }}
-            </span>
-            <button
-              type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full flex items-center justify-center shrink-0 cursor-pointer transition-all"
-              :class="activeId === item.id ? 'hover:bg-black/15 text-primary-foreground' : 'hover:bg-destructive/15 text-muted-foreground hover:text-destructive'"
-              title="删除"
-              @click.stop="deleteEntry(item.id)"
-            >
-              <Trash2 class="size-3" />
-            </button>
-          </div>
-          <div class="text-[11px] truncate mt-0.5" :class="activeId === item.id ? 'opacity-85' : 'text-muted-foreground'">
-            {{ item.content.trim().slice(0, 48) || '空白内容' }}
-          </div>
-          <div class="text-[10px] tabular-nums mt-0.5" :class="activeId === item.id ? 'opacity-70' : 'text-muted-foreground/70'">
-            {{ item.date }}
-          </div>
+          <span class="max-w-[9rem] truncate">{{ item.mood }} {{ item.title.trim() || '无标题手记' }}</span>
+          <button
+            type="button"
+            class="opacity-60 group-hover:opacity-100 size-4 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+            :class="activeId === item.id ? 'hover:bg-black/15 text-primary-foreground' : 'hover:bg-destructive/15 text-muted-foreground hover:text-destructive'"
+            title="删除"
+            @click.stop="deleteEntry(item.id)"
+          >
+            <Trash2 class="size-2.5" />
+          </button>
         </div>
       </div>
-    </aside>
 
-    <!-- Right Editor -->
+      <button
+        type="button"
+        class="h-7 px-2.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 inline-flex items-center gap-1 text-xs font-medium shrink-0 cursor-pointer shadow-xs transition-all"
+        title="新建手记"
+        @click="createEntry"
+      >
+        <Plus class="size-3.5 stroke-[2.4]" />
+        <span class="hidden sm:inline">新建</span>
+      </button>
+    </div>
+
+    <!-- Full-Width Editor -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
       <div v-if="activeEntry" class="flex-1 min-h-0 flex flex-col px-5 sm:px-8 pt-5 pb-4 gap-3">
         <!-- Mood & Date Strip -->

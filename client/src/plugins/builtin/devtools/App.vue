@@ -57,10 +57,11 @@ const TOOLS: SuiteToolItem[] = [
 
 <template>
   <PluginSuiteShell
+    suite-key="devtools"
     :tools="TOOLS"
     default-tool-id="core"
     :active="active"
     searchable
-    search-placeholder="搜索 20+ 开发工具..."
+    search-placeholder="搜索 20+ 开发工具... (/)"
   />
 </template>

@@ -1023,7 +1023,7 @@ onUnmounted(() => {
             searchQuery.trim()
               ? '未找到匹配图片'
               : profilesLoaded && enabledProfilesCount === 0
-                ? '暂无已启用上传渠道，请先前往「系统设置 → 图床设置」启用'
+                ? '暂无已启用上传渠道，请先前往左侧「图床配置」启用'
                 : '暂无图片，点击左侧上传按钮、直接拖入页面或 Ctrl+V 粘贴上传'
           }}
         </span>
@@ -1036,6 +1036,14 @@ onUnmounted(() => {
             @click="searchQuery = ''"
           >
             清空搜索
+          </Button>
+          <Button
+            v-else-if="profilesLoaded && enabledProfilesCount === 0"
+            size="sm"
+            class="h-7 px-3 text-xs cursor-pointer"
+            @click="openSettings"
+          >
+            前往图床配置
           </Button>
           <Button
             v-else-if="!profilesLoaded || enabledProfilesCount > 0"

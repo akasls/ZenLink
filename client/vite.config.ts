@@ -67,7 +67,16 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
+        globIgnores: ['**/mod-*.js'],
         runtimeCaching: [
+          {
+            urlPattern: /\/assets\/mod-.*\.js$/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'zenlink-plugin-modules',
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
           {
             urlPattern: /^\/api\/favicon/i,
             handler: 'CacheFirst',
@@ -106,6 +115,12 @@ export default defineConfig({
     chunkSizeWarningLimit: 800,
     rollupOptions: {
       output: {
+        chunkFileNames(chunkInfo) {
+          if (chunkInfo.facadeModuleId && /[\\/]plugins[\\/]modules[\\/]/.test(chunkInfo.facadeModuleId)) {
+            return 'assets/mod-[name]-[hash].js';
+          }
+          return 'assets/[name]-[hash].js';
+        },
         manualChunks(id) {
           if (id.includes('node_modules')) {
             if (/node_modules[\\/](vue|@vue|pinia|vue-router)[\\/]/.test(id)) {

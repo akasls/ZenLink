@@ -14,5 +14,5 @@ const TOOLS: SuiteToolItem[] = [
 </script>
 
 <template>
-  <PluginSuiteShell :tools="TOOLS" default-tool-id="world-clock" :active="active" />
+  <PluginSuiteShell suite-key="desktop-clock" :tools="TOOLS" default-tool-id="world-clock" :active="active" />
 </template>

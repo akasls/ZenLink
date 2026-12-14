@@ -13,5 +13,5 @@ const TOOLS: SuiteToolItem[] = [
 </script>
 
 <template>
-  <PluginSuiteShell :tools="TOOLS" default-tool-id="kanban" :active="active" />
+  <PluginSuiteShell suite-key="kanban" :tools="TOOLS" default-tool-id="kanban" :active="active" />
 </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, provide, onUnmounted, type Component } from 'vue';
+import { ref, computed, watch, inject, provide, onMounted, onUnmounted, type Component } from 'vue';
 import { Search, X } from 'lucide-vue-next';
 
 export interface SuiteToolItem {
@@ -13,6 +13,7 @@ export interface SuiteToolItem {
 const props = withDefaults(
   defineProps<{
     tools: SuiteToolItem[];
+    suiteKey?: string;
     defaultToolId?: string;
     active?: boolean;
     searchable?: boolean;
@@ -21,13 +22,31 @@ const props = withDefaults(
   {
     active: true,
     searchable: false,
-    searchPlaceholder: '搜索工具...',
+    searchPlaceholder: '搜索工具... (按 / 聚焦)',
   }
 );
 
-const activeToolId = ref<string>(props.defaultToolId || props.tools[0]?.id || '');
+function loadInitialToolId(): string {
+  if (props.suiteKey) {
+    try {
+      const saved = localStorage.getItem(`zl_suite_tool_${props.suiteKey}`);
+      if (saved && props.tools.some((t) => t.id === saved)) return saved;
+    } catch {}
+  }
+  return props.defaultToolId || props.tools[0]?.id || '';
+}
+
+const activeToolId = ref<string>(loadInitialToolId());
 const searchQuery = ref('');
+const searchInputRef = ref<HTMLInputElement | null>(null);
 const mobileSidebarOpen = ref(false);
+
+watch(activeToolId, (id) => {
+  if (!props.suiteKey || !id) return;
+  try {
+    localStorage.setItem(`zl_suite_tool_${props.suiteKey}`, id);
+  } catch {}
+});
 
 const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
   'zenWindowMobileSidebar',
@@ -52,10 +71,6 @@ watch(
   },
   { immediate: true }
 );
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 const filteredTools = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
@@ -87,6 +102,52 @@ function selectTool(id: string) {
   activeToolId.value = id;
   mobileSidebarOpen.value = false;
 }
+
+function stepTool(delta: number) {
+  const list = filteredTools.value;
+  if (list.length === 0) return;
+  const idx = list.findIndex((t) => t.id === activeToolId.value);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + list.length) % list.length;
+  activeToolId.value = list[nextIdx].id;
+}
+
+function handleSuiteSelectEvent(e: Event) {
+  const detail = (e as CustomEvent<{ suiteKey?: string; toolId?: string }>).detail;
+  if (!detail || detail.suiteKey !== props.suiteKey || !detail.toolId) return;
+  if (props.tools.some((t) => t.id === detail.toolId)) {
+    activeToolId.value = detail.toolId;
+    mobileSidebarOpen.value = false;
+  }
+}
+
+function handleSuiteKeydown(e: KeyboardEvent) {
+  if (props.active === false) return;
+  const target = e.target as HTMLElement | null;
+  const isTyping =
+    target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+
+  if (e.key === '/' && !isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && props.searchable) {
+    e.preventDefault();
+    searchInputRef.value?.focus();
+    searchInputRef.value?.select();
+    return;
+  }
+  if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    stepTool(e.key === 'ArrowDown' ? 1 : -1);
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('zenlink:suite-select', handleSuiteSelectEvent);
+  window.addEventListener('keydown', handleSuiteKeydown);
+});
+
+onUnmounted(() => {
+  mobileSidebarHost?.register(null);
+  window.removeEventListener('zenlink:suite-select', handleSuiteSelectEvent);
+  window.removeEventListener('keydown', handleSuiteKeydown);
+});
 </script>
 
 <template>
@@ -114,10 +175,14 @@ function selectTool(id: string) {
         <div class="relative">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
+            ref="searchInputRef"
             v-model="searchQuery"
             type="text"
             :placeholder="searchPlaceholder"
             class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1] transition-all"
+            @keydown.down.prevent="stepTool(1)"
+            @keydown.up.prevent="stepTool(-1)"
+            @keydown.escape="searchQuery = ''; searchInputRef?.blur()"
           />
           <button
             v-if="searchQuery"

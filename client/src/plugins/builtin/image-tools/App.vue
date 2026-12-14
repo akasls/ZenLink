@@ -17,5 +17,5 @@ const TOOLS: SuiteToolItem[] = [
 </script>
 
 <template>
-  <PluginSuiteShell :tools="TOOLS" default-tool-id="image-tools" :active="active" />
+  <PluginSuiteShell suite-key="image-tools" :tools="TOOLS" default-tool-id="image-tools" :active="active" />
 </template>

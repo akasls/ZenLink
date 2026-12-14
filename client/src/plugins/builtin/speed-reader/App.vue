@@ -14,5 +14,5 @@ const TOOLS: SuiteToolItem[] = [
 </script>
 
 <template>
-  <PluginSuiteShell :tools="TOOLS" default-tool-id="speed-reader" :active="active" />
+  <PluginSuiteShell suite-key="speed-reader" :tools="TOOLS" default-tool-id="speed-reader" :active="active" />
 </template>
