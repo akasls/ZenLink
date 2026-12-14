@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onUnmounted } from 'vue';
-import { bookmarkApi, noteApi, remindersApi, clipboardApi, searchApi, type GlobalSearchResult } from '@/api';
+import { noteApi, searchApi, type GlobalSearchResult } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
@@ -46,11 +46,6 @@ interface CommandItem {
   run: () => void | Promise<void>;
 }
 
-interface ParsedQuickCmd {
-  kind: 'todo' | 'sub' | 'clip' | 'note' | 'bm';
-  payload: string;
-}
-
 const props = defineProps<{
   open: boolean;
   bookmarks: any[];
@@ -77,7 +72,6 @@ const query = ref('');
 const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
-const executing = ref(false);
 const searching = ref(false);
 
 const remoteResults = ref<GlobalSearchResult>({
@@ -147,7 +141,7 @@ watch(query, (val) => {
     searchTimer = null;
   }
   const trimmed = val.trim();
-  if (!trimmed || (authStore.isLoggedIn && parseQuickCommand(val))) {
+  if (!trimmed) {
     cancelPendingSearch();
     searching.value = false;
     resetRemoteResults();
@@ -161,28 +155,6 @@ watch(query, (val) => {
 onUnmounted(() => {
   cancelPendingSearch();
 });
-
-const quickPrefixHints = computed(() => {
-  if (!authStore.isLoggedIn) return [];
-  const items: Array<{ prefix: string; label: string; example: string }> = [];
-  if (siteStore.enableReminders) {
-    items.push({ prefix: 'todo ', label: 'todo 建待办', example: 'todo 明天上午10点交宽带' });
-    items.push({ prefix: 'sub ', label: 'sub 记订阅', example: 'sub Netflix 每月 45元' });
-  }
-  if (siteStore.enableClipboard) {
-    items.push({ prefix: 'clip ', label: 'clip 发闪传', example: 'clip 临时验证码 842190' });
-  }
-  if (siteStore.enableNotes) {
-    items.push({ prefix: 'note ', label: 'note 记笔记', example: 'note 会议纪要 :: 讨论重点...' });
-  }
-  items.push({ prefix: 'bm ', label: 'bm 存书签', example: 'bm https://github.com GitHub' });
-  return items;
-});
-
-function applyPrefix(prefix: string) {
-  query.value = prefix;
-  nextTick(() => inputRef.value?.focus());
-}
 
 function buildMatchSnippet(rawText: string, keyword: string, maxLen = 78): string {
   const clean = String(rawText || '')
@@ -199,37 +171,6 @@ function buildMatchSnippet(rawText: string, keyword: string, maxLen = 78): strin
   const start = Math.max(0, idx - half);
   const end = Math.min(clean.length, start + maxLen);
   return `${start > 0 ? '…' : ''}${clean.slice(start, end)}${end < clean.length ? '…' : ''}`;
-}
-
-const QUICK_CMD_RULES: ReadonlyArray<{ kind: ParsedQuickCmd['kind']; re: RegExp }> = [
-  { kind: 'todo', re: /^(?:todo|t|待办)\s+([\s\S]+)$/i },
-  { kind: 'sub', re: /^(?:sub|订阅)\s+([\s\S]+)$/i },
-  { kind: 'clip', re: /^(?:clip|c|闪传)\s+([\s\S]+)$/i },
-  { kind: 'note', re: /^(?:note|n|笔记)\s+([\s\S]+)$/i },
-  { kind: 'bm', re: /^(?:bm|bookmark|书签)\s+([\s\S]+)$/i },
-];
-
-function parseQuickCommand(raw: string): ParsedQuickCmd | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  for (const r of QUICK_CMD_RULES) {
-    const m = trimmed.match(r.re);
-    if (m && m[1].trim()) {
-      return { kind: r.kind, payload: m[1].trim() };
-    }
-  }
-  return null;
-}
-
-function normalizeQuickUrl(rawUrl: string): string | null {
-  const candidate = /^https?:\/\//i.test(rawUrl) ? rawUrl : `https://${rawUrl}`;
-  try {
-    const parsed = new URL(candidate);
-    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.includes('.')) {
-      return parsed.toString();
-    }
-  } catch {}
-  return null;
 }
 
 watch(
@@ -472,117 +413,6 @@ const results = computed<CommandItem[]>(() => {
     });
   }
 
-  // 0. 快捷新建指令（todo / sub / clip / note / bm）
-  if (authStore.isLoggedIn) {
-    const quick = parseQuickCommand(rawQuery);
-    if (quick) {
-      if ((quick.kind === 'todo' || quick.kind === 'sub') && siteStore.enableReminders) {
-        const isSub = quick.kind === 'sub';
-        out.push({
-          id: `quick-${quick.kind}`,
-          group: 'quick_create',
-          title: isSub ? `新建订阅：${quick.payload}` : `新建待办：${quick.payload}`,
-          subtitle: '支持自然语言识别时间与费用（如：明天10点 / 每月 45元）',
-          badge: 'Enter 立即创建',
-          run: async () => {
-            if (executing.value) return;
-            executing.value = true;
-            try {
-              const { data } = await remindersApi.quickCreate({
-                text: quick.payload,
-                type: isSub ? 'subscription' : 'todo',
-              });
-              toast.success(isSub ? `已创建订阅「${data.reminder.title}」` : `已创建待办「${data.reminder.title}」`);
-              emit('created', 'reminders');
-              close();
-            } catch (err: any) {
-              toast.error(err?.response?.data?.error || '创建失败');
-            } finally {
-              executing.value = false;
-            }
-          },
-        });
-      } else if (quick.kind === 'clip' && siteStore.enableClipboard) {
-        out.push({
-          id: 'quick-clip',
-          group: 'quick_create',
-          title: `发送闪传：${quick.payload.slice(0, 48)}${quick.payload.length > 48 ? '…' : ''}`,
-          subtitle: '立即同步至跨设备闪传（默认永久有效）',
-          badge: 'Enter 立即发送',
-          run: async () => {
-            if (executing.value) return;
-            executing.value = true;
-            try {
-              await clipboardApi.createText({ content: quick.payload });
-              toast.success('已发送到云闪传');
-              emit('created', 'clipboard');
-              close();
-            } catch (err: any) {
-              toast.error(err?.response?.data?.error || '发送闪传失败');
-            } finally {
-              executing.value = false;
-            }
-          },
-        });
-      } else if (quick.kind === 'note' && siteStore.enableNotes) {
-        const sepIdx = quick.payload.indexOf('::');
-        const noteTitle = (sepIdx > 0 ? quick.payload.slice(0, sepIdx) : quick.payload.slice(0, 40)).trim() || '速记笔记';
-        const noteBody = sepIdx > 0 ? quick.payload.slice(sepIdx + 2).trim() : quick.payload;
-        out.push({
-          id: 'quick-note',
-          group: 'quick_create',
-          title: `新建云笔记：${noteTitle}`,
-          subtitle: sepIdx > 0 ? noteBody.slice(0, 60) : '可使用「note 标题 :: 正文」拆分标题与正文',
-          badge: 'Enter 创建并打开',
-          run: async () => {
-            if (executing.value) return;
-            executing.value = true;
-            try {
-              const { data } = await noteApi.create({ title: noteTitle, content: noteBody });
-              toast.success(`已创建笔记「${noteTitle}」`);
-              emit('created', 'notes');
-              emit('navigate', 'notes');
-              if (data?.note) {
-                setTimeout(() => emit('openNote', data.note), 120);
-              }
-              close();
-            } catch (err: any) {
-              toast.error(err?.response?.data?.error || '创建笔记失败');
-            } finally {
-              executing.value = false;
-            }
-          },
-        });
-      } else if (quick.kind === 'bm') {
-        const parts = quick.payload.split(/\s+/);
-        const targetUrl = normalizeQuickUrl(parts[0] || '');
-        const customTitle = parts.slice(1).join(' ').trim();
-        out.push({
-          id: 'quick-bm',
-          group: 'quick_create',
-          title: targetUrl ? `收藏书签：${customTitle || targetUrl}` : `请输入有效网址（如 bm https://github.com GitHub）`,
-          subtitle: targetUrl || '将保存至网址导航，可附带自定义名称',
-          badge: targetUrl ? 'Enter 立即收藏' : '格式提示',
-          run: async () => {
-            if (!targetUrl || executing.value) return;
-            executing.value = true;
-            try {
-              const titleToSave = customTitle || new URL(targetUrl).hostname;
-              await bookmarkApi.create({ title: titleToSave, url: targetUrl });
-              toast.success(`已收藏书签「${titleToSave}」`);
-              emit('created', 'bookmarks');
-              close();
-            } catch (err: any) {
-              toast.error(err?.response?.data?.error || '收藏书签失败');
-            } finally {
-              executing.value = false;
-            }
-          },
-        });
-      }
-    }
-  }
-
   // 1. 书签匹配
   const bmMatches = (props.bookmarks || [])
     .filter((b) => {
@@ -764,14 +594,14 @@ function handleKeydown(e: KeyboardEvent) {
         class="flex items-center border-b px-4 h-[3.25rem] gap-2.5"
         :style="{ borderColor: 'var(--zen-glass-border)' }"
       >
-        <Loader2 v-if="executing || searching" class="h-4 w-4 text-primary animate-spin shrink-0" />
+        <Loader2 v-if="searching" class="h-4 w-4 text-primary animate-spin shrink-0" />
         <Search v-else class="h-4 w-4 text-muted-foreground shrink-0" />
         <input
           ref="inputRef"
           v-model="query"
           type="text"
           aria-label="全局快速搜索"
-          placeholder="搜索应用、书签与笔记，或输入 todo / clip / note 快捷新建..."
+          placeholder="搜索应用、书签、笔记与待办..."
           class="flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70"
           @keydown="handleKeydown"
         />
@@ -787,28 +617,6 @@ function handleKeydown(e: KeyboardEvent) {
         <kbd class="hidden sm:inline-flex h-5 items-center rounded-md border border-border/70 bg-foreground/[0.05] px-1.5 font-mono text-[0.625rem] text-muted-foreground shrink-0">
           ESC
         </kbd>
-      </div>
-
-      <!-- 快捷新建指令提示条（点击自动填充前缀） -->
-      <div
-        v-if="quickPrefixHints.length > 0 && !query.trim()"
-        class="flex items-center gap-1.5 px-3.5 py-2 border-b overflow-x-auto scrollbar-none"
-        :style="{ borderColor: 'var(--zen-glass-border)', backgroundColor: 'var(--zen-window-card)' }"
-      >
-        <span class="text-[0.625rem] text-muted-foreground shrink-0 inline-flex items-center gap-1">
-          <Zap class="h-3 w-3 text-primary" />
-          <span>快捷指令:</span>
-        </span>
-        <button
-          v-for="hint in quickPrefixHints"
-          :key="hint.prefix"
-          type="button"
-          class="shrink-0 rounded-md border border-border/70 bg-foreground/[0.04] hover:bg-foreground/10 active:scale-95 px-2 py-0.5 text-[0.65625rem] font-mono text-foreground/85 transition-all cursor-pointer"
-          :title="`示例：${hint.example}`"
-          @click="applyPrefix(hint.prefix)"
-        >
-          {{ hint.label }}
-        </button>
       </div>
 
       <div ref="listRef" class="max-h-[58vh] overflow-y-auto p-1.5 scrollbar-none">

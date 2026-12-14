@@ -14,6 +14,7 @@ import {
   getBingWallpaperImage,
   BingWallpaperError,
 } from '../services/bing-wallpaper-service.js';
+import { safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import {
   isSafeImageSettingUrl,
   DEFAULT_SIDEBAR_ORDER,
@@ -343,6 +344,103 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       mime: detected.mime,
       size: buf.length,
     });
+  });
+
+  // 2.1.5 下载并本地缓存第三方壁纸（SSRF 安全校验 + 魔数校验 + SHA-256 去重，加速切换）
+  const cacheWallpaperSchema = z.object({
+    url: z.string().trim().max(2048).optional(),
+    bingIndex: z.number().int().min(0).max(7).optional(),
+  });
+
+  fastify.post('/api/settings/wallpaper/cache', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = cacheWallpaperSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '参数不合法' });
+    }
+    const { url, bingIndex } = parsed.data;
+    if (bingIndex === undefined && !url) {
+      return reply.status(400).send({ error: '请提供壁纸 URL 或 Bing 索引' });
+    }
+
+    const findExisting = async (hashPrefix: string): Promise<string | null> => {
+      for (const ext of ['jpg', 'webp', 'png', 'gif', 'jpeg']) {
+        const candidate = `${hashPrefix}.${ext}`;
+        try {
+          await stat(join(WALLPAPER_DIR, candidate));
+          return candidate;
+        } catch {
+          // continue
+        }
+      }
+      return null;
+    };
+
+    try {
+      await mkdir(WALLPAPER_DIR, { recursive: true });
+
+      if (bingIndex !== undefined) {
+        const dayStamp = new Date().toISOString().slice(0, 10);
+        const hash = crypto.createHash('sha256').update(`bing:${dayStamp}:${bingIndex}`).digest('hex').slice(0, 32);
+        const existing = await findExisting(hash);
+        if (existing) {
+          return reply.send({ success: true, url: `/api/settings/wallpaper/${existing}`, cached: true });
+        }
+        const { buf } = await getBingWallpaperImage(String(bingIndex), false);
+        const detected = detectWallpaperImageType(buf);
+        if (!detected) {
+          return reply.status(400).send({ error: 'Bing 壁纸格式校验失败' });
+        }
+        const filename = `${hash}.${detected.ext}`;
+        await writeFile(join(WALLPAPER_DIR, filename), buf);
+        return reply.send({
+          success: true,
+          url: `/api/settings/wallpaper/${filename}`,
+          mime: detected.mime,
+          size: buf.length,
+          cached: false,
+        });
+      }
+
+      const targetUrl = (url || '').trim();
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        return reply.status(400).send({ error: '仅支持缓存 HTTP/HTTPS 远程壁纸' });
+      }
+      const hash = crypto.createHash('sha256').update(`remote:${targetUrl}`).digest('hex').slice(0, 32);
+      const existing = await findExisting(hash);
+      if (existing) {
+        return reply.send({ success: true, url: `/api/settings/wallpaper/${existing}`, cached: true });
+      }
+
+      const res = await safeFetch(targetUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+      });
+      if (!res.ok) {
+        return reply.status(502).send({ error: `拉取壁纸失败（HTTP ${res.status}）` });
+      }
+      const buf = await getBoundedResponseBuffer(res, 10 * 1024 * 1024);
+      const detected = detectWallpaperImageType(buf);
+      if (!detected) {
+        return reply.status(400).send({ error: '目标链接不是有效的图片格式' });
+      }
+      const filename = `${hash}.${detected.ext}`;
+      await writeFile(join(WALLPAPER_DIR, filename), buf);
+      return reply.send({
+        success: true,
+        url: `/api/settings/wallpaper/${filename}`,
+        mime: detected.mime,
+        size: buf.length,
+        cached: false,
+      });
+    } catch (err: any) {
+      const msg = String(err?.message || '');
+      if (/SSRF|私有|内网|协议|地址|非法|Blocked/i.test(msg)) {
+        return reply.status(400).send({ error: msg || '禁止访问该壁纸地址' });
+      }
+      if (err instanceof BingWallpaperError) {
+        return reply.status(err.statusCode).send({ error: err.message });
+      }
+      return reply.status(502).send({ error: '缓存壁纸到本地失败，请稍后重试' });
+    }
   });
 
   // 2.2 访问已上传壁纸（严格文件名白名单正则，杜绝路径穿越）

@@ -36,7 +36,6 @@ import DesktopHome from '@/components/desktop/DesktopHome.vue';
 const PluginAppWindow = defineAsyncComponent(() => import('@/components/desktop/PluginAppWindow.vue'));
 const PluginCenterApp = defineAsyncComponent(() => import('@/components/desktop/PluginCenterApp.vue'));
 const WallpaperCenterApp = defineAsyncComponent(() => import('@/components/desktop/WallpaperCenterApp.vue'));
-const IosAppSwitcher = defineAsyncComponent(() => import('@/components/desktop/IosAppSwitcher.vue'));
 const IosShortcutsOverlay = defineAsyncComponent(() => import('@/components/desktop/IosShortcutsOverlay.vue'));
 const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
 const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditBookmarkDialog.vue'));
@@ -63,7 +62,6 @@ const pluginStore = usePluginStore();
 
 const showLoginDialog = ref(false);
 const showCommandPalette = ref(false);
-const showAppSwitcher = ref(false);
 const showShortcutsOverlay = ref(false);
 const pendingTargetView = ref<string>('');
 
@@ -352,26 +350,12 @@ function closePluginWindow() {
   }
 }
 
-function closeBackgroundView(viewId: string) {
-  visitedViews[viewId] = false;
-  recentViews.value = recentViews.value.filter((x) => x !== viewId);
-  if (currentView.value === viewId) {
-    closePluginWindow();
-  }
-}
-
-// 快捷键：⌘K (Spotlight), ⌘1 (桌面), ⌘2-8 (插件应用动态映射), ⌘, (系统设置), Alt+Tab (多任务切换), ? (快捷键速查)
+// 快捷键：⌘K (Spotlight), ⌘1 (桌面), ⌘2-8 (插件应用动态映射), ⌘, (系统设置), ? (快捷键速查)
 function handleGlobalShortcuts(e: KeyboardEvent) {
   const targetEl = e.target as HTMLElement | null;
   const isTyping =
     targetEl &&
     (targetEl.tagName === 'INPUT' || targetEl.tagName === 'TEXTAREA' || targetEl.isContentEditable);
-
-  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'Tab') {
-    e.preventDefault();
-    showAppSwitcher.value = !showAppSwitcher.value;
-    return;
-  }
 
   if (!isTyping && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '?') {
     e.preventDefault();
@@ -633,7 +617,6 @@ onUnmounted(() => {
     @open-admin="onChangeAppView('admin')"
     @open-login="onOpenLogin"
     @open-command-palette="showCommandPalette = true"
-    @open-app-switcher="showAppSwitcher = true"
     @open-shortcuts="showShortcutsOverlay = true"
     @open-plugin-store="onChangeAppView('plugins')"
     @open-wallpaper-studio="onChangeAppView('wallpapers')"
@@ -659,7 +642,6 @@ onUnmounted(() => {
       :drive-data="driveData"
       :snippet-data="snippetData"
       @close="closePluginWindow"
-      @open-app-switcher="showAppSwitcher = true"
     @select-admin-tab="(tab) => navigateAdminTab(tab)"
     @create-note="notesPanelRef?.createNote()"
     @select-note="(n) => notesPanelRef?.selectNote(n)"
@@ -820,15 +802,6 @@ onUnmounted(() => {
       else if (mod === 'reminders') remindersPanelRef?.reload?.();
       else if (mod === 'clipboard') clipboardPanelRef?.loadItems?.();
     }"
-  />
-  <IosAppSwitcher
-    :open="showAppSwitcher"
-    :open-views="recentViews"
-    :active-view="currentView"
-    @close="showAppSwitcher = false"
-    @select-view="(v) => onChangeAppView(v)"
-    @close-view="closeBackgroundView"
-    @go-home="onChangeAppView('home')"
   />
   <IosShortcutsOverlay
     :open="showShortcutsOverlay"

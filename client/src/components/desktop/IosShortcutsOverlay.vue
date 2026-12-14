@@ -16,8 +16,6 @@ const SHORTCUT_GROUPS = [
     items: [
       { keys: ['Ctrl / ⌘', 'K'], label: '打开 Spotlight 全局搜索' },
       { keys: ['Alt', 'C'], label: '打开 / 关闭 iOS 控制中心' },
-      { keys: ['Alt', 'L'], label: '进入 iOS 待机锁屏 (StandBy)' },
-      { keys: ['Alt', 'Tab'], label: '打开多任务应用切换器' },
       { keys: ['?'], label: '显示 / 隐藏键盘快捷键速查' },
     ],
   },

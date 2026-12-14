@@ -6,16 +6,12 @@ import {
   Sparkles,
   Shuffle,
   SlidersHorizontal,
-  Lock,
   Palette,
   Blocks,
-  Droplets,
-  Contrast,
   Clock,
   Headphones,
   Play,
   Pause,
-  Layers,
   Keyboard,
   CheckCircle2,
   Wallet,
@@ -28,7 +24,6 @@ import { useHabitsStore } from '@/stores/habits';
 import { useLedgerStore } from '@/stores/ledger';
 import { useEyeCareStore } from '@/stores/eyecare';
 import { getAppPluginByViewId } from '@/plugins/registry';
-import { Slider } from '@/components/ui/slider';
 import IosAppIcon from './IosAppIcon.vue';
 import { toast } from '@/components/ui/sonner';
 
@@ -39,11 +34,9 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   close: [];
-  openStandby: [];
   openApp: [viewId: string];
   openWallpaperStudio: [];
   openPluginStore: [];
-  openAppSwitcher: [];
   openShortcuts: [];
 }>();
 
@@ -59,36 +52,12 @@ const ambienceLabel = computed(() => {
   return ambienceStore.activeTracks.map((t) => t.name.slice(0, 2)).join(' · ');
 });
 
-const focusModeActive = computed(() => ambienceStore.playing || eyeCareStore.reminderActive);
-
-function toggleFocusMode() {
-  if (focusModeActive.value) {
-    if (ambienceStore.playing) ambienceStore.togglePlay();
-    if (eyeCareStore.reminderActive) eyeCareStore.toggleReminder();
-    toast.success('已退出专注模式');
-  } else {
-    if (!ambienceStore.playing) ambienceStore.togglePlay();
-    if (!eyeCareStore.reminderActive) eyeCareStore.toggleReminder();
-    toast.success('已开启专注模式（白噪音 + 20-20-20 护眼）');
-  }
-}
-
 const isDark = computed(() => !wallpaperStore.isLightWallpaper);
 
 const APPEARANCE_OPTIONS: Array<{ value: AppearanceMode; label: string; icon: any }> = [
   { value: 'auto', label: '自动', icon: Sparkles },
   { value: 'light', label: '浅色', icon: Sun },
   { value: 'dark', label: '深色', icon: Moon },
-];
-
-const ACCENT_DOTS = [
-  { hex: '', label: '自适应' },
-  { hex: '#007aff', label: 'iOS 蓝' },
-  { hex: '#34c759', label: '翠绿' },
-  { hex: '#ff9500', label: '暖橙' },
-  { hex: '#ff2d55', label: '莓红' },
-  { hex: '#af52de', label: '薰衣草' },
-  { hex: '#5ac8fa', label: '天青' },
 ];
 
 const recentApps = computed(() =>
@@ -102,20 +71,13 @@ const recentApps = computed(() =>
     .slice(0, 4)
 );
 
-const blurModel = computed({
-  get: () => [wallpaperStore.config.blur],
-  set: (v: number[]) => wallpaperStore.updateConfig({ blur: Math.round(v[0] ?? 0) }),
-});
-
-const overlayModel = computed({
-  get: () => [Math.round(wallpaperStore.config.overlayOpacity)],
-  set: (v: number[]) =>
-    wallpaperStore.updateConfig({ overlayOpacity: Math.round(v[0] ?? 0) }),
-});
-
 function handleRotateWallpaper() {
-  wallpaperStore.rotateWallpaper(true);
-  toast.success('已切换壁纸');
+  const ok = wallpaperStore.rotateWallpaper(true);
+  if (ok) {
+    toast.success('已从我的壁纸库切换壁纸');
+  } else {
+    toast.info('我的壁纸库为空，请先收藏或上传壁纸');
+  }
 }
 
 function handleToggleEditMode() {
@@ -124,9 +86,19 @@ function handleToggleEditMode() {
   emit('close');
 }
 
-function handleStandby() {
+function handleOpenAmbience() {
+  try {
+    localStorage.setItem('zl_suite_tool_pomodoro', 'ambience');
+  } catch {}
   emit('close');
-  emit('openStandby');
+  emit('openApp', 'pomodoro');
+  setTimeout(() => {
+    window.dispatchEvent(
+      new CustomEvent('zenlink:suite-select', {
+        detail: { suiteKey: 'pomodoro', toolId: 'ambience' },
+      })
+    );
+  }, 40);
 }
 
 function handleOpenRecent(viewId: string) {
@@ -183,9 +155,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             class="h-8 rounded-[14px] flex items-center justify-center gap-1.5 text-[12px] font-medium transition-all cursor-pointer"
             :class="
               wallpaperStore.config.appearanceMode === opt.value
-                ? isDark
-                  ? 'bg-white text-zinc-950 shadow-sm'
-                  : 'bg-white text-zinc-950 shadow-sm'
+                ? 'bg-white text-zinc-950 shadow-sm'
                 : isDark
                   ? 'text-white/70 hover:text-white'
                   : 'text-zinc-600 hover:text-zinc-950'
@@ -249,7 +219,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
             </span>
             <div class="min-w-0">
               <div class="text-[12.5px] font-semibold leading-tight truncate">换张壁纸</div>
-              <div class="text-[10.5px] opacity-65 truncate">即刻刷新氛围</div>
+              <div class="text-[10.5px] opacity-65 truncate">我的壁纸库</div>
             </div>
           </button>
 
@@ -293,115 +263,22 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
                 ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
                 : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
             "
-            @click="handleStandby"
-          >
-            <span
-              class="size-8 rounded-full flex items-center justify-center shrink-0"
-              :class="isDark ? 'bg-sky-500/25 text-sky-300' : 'bg-sky-500/15 text-sky-600'"
-            >
-              <Lock class="size-4" />
-            </span>
-            <div class="min-w-0">
-              <div class="text-[12.5px] font-semibold leading-tight truncate">待机锁屏</div>
-              <div class="text-[10.5px] opacity-65 truncate">Alt + L</div>
-            </div>
-          </button>
-        </div>
-
-        <div class="grid grid-cols-2 gap-2 mb-2.5">
-          <button
-            type="button"
-            class="h-9 rounded-[14px] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer"
-            :class="
-              isDark
-                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
-                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
-            "
-            title="主题样式"
             @click="emit('close'); emit('openWallpaperStudio')"
           >
-            <Palette class="size-3.5 opacity-85" />
-            <span class="text-[11.5px] font-medium">主题样式</span>
-          </button>
-          <button
-            type="button"
-            class="h-9 rounded-[14px] inline-flex items-center justify-center gap-1.5 transition-all active:scale-[0.97] cursor-pointer"
-            :class="
-              isDark
-                ? 'bg-white/[0.09] hover:bg-white/[0.14] text-white'
-                : 'bg-black/[0.05] hover:bg-black/[0.08] text-zinc-900'
-            "
-            title="插件中心"
-            @click="emit('close'); emit('openPluginStore')"
-          >
-            <Blocks class="size-3.5 opacity-85" />
-            <span class="text-[11.5px] font-medium">插件中心</span>
-          </button>
-        </div>
-
-        <!-- Row 3: Wallpaper Blur & Dim Sliders -->
-        <div
-          class="rounded-[16px] p-2.5 space-y-2 mb-2"
-          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
-        >
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="inline-flex items-center gap-1.5 font-medium opacity-85">
-                <Droplets class="size-3.5" />
-                壁纸景深模糊
-              </span>
-              <span class="tabular-nums opacity-65">{{ wallpaperStore.config.blur }}px</span>
-            </div>
-            <Slider v-model="blurModel" :min="0" :max="24" :step="1" />
-          </div>
-
-          <div class="space-y-1.5">
-            <div class="flex items-center justify-between text-[11px]">
-              <span class="inline-flex items-center gap-1.5 font-medium opacity-85">
-                <Contrast class="size-3.5" />
-                壁纸遮罩暗度
-              </span>
-              <span class="tabular-nums opacity-65">
-                {{ Math.round(wallpaperStore.config.overlayOpacity) }}%
-              </span>
-            </div>
-            <Slider v-model="overlayModel" :min="0" :max="70" :step="5" />
-          </div>
-        </div>
-
-        <!-- Row 3.4: iOS Focus Mode One-Tap Pill -->
-        <button
-          type="button"
-          class="w-full rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2 transition-all active:scale-[0.98] cursor-pointer text-left"
-          :class="
-            focusModeActive
-              ? 'bg-indigo-500 text-white shadow-sm'
-              : isDark
-                ? 'bg-white/[0.08] hover:bg-white/[0.13] text-white'
-                : 'bg-black/[0.045] hover:bg-black/[0.08] text-zinc-900'
-          "
-          @click="toggleFocusMode"
-        >
-          <div class="flex items-center gap-2.5 min-w-0">
             <span
               class="size-8 rounded-full flex items-center justify-center shrink-0"
-              :class="focusModeActive ? 'bg-white/25 text-white' : 'bg-indigo-500/20 text-indigo-500'"
+              :class="isDark ? 'bg-pink-500/25 text-pink-300' : 'bg-pink-500/15 text-pink-600'"
             >
-              <Moon class="size-4" />
+              <Palette class="size-4" />
             </span>
             <div class="min-w-0">
-              <div class="text-[12px] font-semibold leading-tight">专注模式 (Focus)</div>
-              <div class="text-[10.5px] opacity-70 truncate">
-                {{ focusModeActive ? '白噪音 + 护眼提醒运行中' : '一键联动白噪音与 20-20-20 护眼' }}
-              </div>
+              <div class="text-[12.5px] font-semibold leading-tight truncate">主题样式</div>
+              <div class="text-[10.5px] opacity-65 truncate">壁纸与外观</div>
             </div>
-          </div>
-          <span class="text-[11px] font-semibold shrink-0 opacity-85">
-            {{ focusModeActive ? '开启' : '关闭' }}
-          </span>
-        </button>
+          </button>
+        </div>
 
-        <!-- Row 3.5: iOS Now Playing / Ambient Sound Mini Bar -->
+        <!-- Row 3: Ambient Sound Mini Bar -->
         <div
           class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2"
           :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
@@ -409,7 +286,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           <button
             type="button"
             class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
-            @click="emit('close'); emit('openApp', 'ambience')"
+            @click="handleOpenAmbience"
           >
             <span
               class="size-8 rounded-xl flex items-center justify-center shrink-0 text-white"
@@ -442,40 +319,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </button>
         </div>
 
-        <!-- Row 4: Accent Color Quick Dots -->
-        <div
-          class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2"
-          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
-        >
-          <span class="text-[11.5px] font-medium opacity-80 shrink-0">强调色</span>
-          <div class="flex items-center gap-1.5">
-            <button
-              v-for="dot in ACCENT_DOTS"
-              :key="dot.label"
-              type="button"
-              class="size-5 rounded-full transition-transform hover:scale-110 active:scale-95 cursor-pointer flex items-center justify-center"
-              :style="
-                dot.hex
-                  ? { background: dot.hex }
-                  : {
-                      background:
-                        'conic-gradient(from 0deg, #ff3b30, #ff9500, #ffcc00, #34c759, #007aff, #af52de, #ff3b30)',
-                    }
-              "
-              :class="
-                (wallpaperStore.config.accentColor || '') === dot.hex
-                  ? isDark
-                    ? 'ring-2 ring-white ring-offset-2 ring-offset-[#262629]'
-                    : 'ring-2 ring-zinc-900 ring-offset-2 ring-offset-white'
-                  : 'opacity-85 hover:opacity-100'
-              "
-              :title="dot.label"
-              @click="wallpaperStore.updateConfig({ accentColor: dot.hex })"
-            />
-          </div>
-        </div>
-
-        <!-- Row 5: Today OS Summary Pills -->
+        <!-- Row 4: Today Summary Pills -->
         <div class="grid grid-cols-2 gap-2 mb-2">
           <button
             type="button"
@@ -508,7 +352,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </button>
         </div>
 
-        <!-- Row 6: Recent Opened Apps Switcher -->
+        <!-- Row 5: Recent Opened Apps -->
         <div
           v-if="recentApps.length > 0"
           class="rounded-[16px] px-2.5 py-2 mb-2"
@@ -536,16 +380,16 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
           </div>
         </div>
 
-        <!-- Row 7: OS Utilities Footer (App Switcher + Keyboard Shortcuts) -->
+        <!-- Row 6: Footer (Plugin Store + Keyboard Shortcuts) -->
         <div class="grid grid-cols-2 gap-2">
           <button
             type="button"
             class="h-8 rounded-[14px] px-2.5 inline-flex items-center justify-center gap-1.5 text-[11px] font-medium transition-colors cursor-pointer"
             :class="isDark ? 'bg-white/[0.08] hover:bg-white/[0.14] text-white/85' : 'bg-black/[0.045] hover:bg-black/[0.08] text-zinc-700'"
-            @click="emit('close'); emit('openAppSwitcher')"
+            @click="emit('close'); emit('openPluginStore')"
           >
-            <Layers class="size-3.5" />
-            <span>多任务 (Alt+Tab)</span>
+            <Blocks class="size-3.5" />
+            <span>插件中心</span>
           </button>
           <button
             type="button"

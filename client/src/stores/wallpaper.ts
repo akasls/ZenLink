@@ -487,10 +487,77 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     return myWallpapers.value.some((w) => w.id === id);
   }
 
+  const preloadedUrls = new Set<string>();
+
+  function preloadImageUrl(url?: string) {
+    if (!url || typeof Image === 'undefined' || preloadedUrls.has(url)) return;
+    if (url.startsWith('data:')) return;
+    preloadedUrls.add(url);
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+  }
+
+  function preloadMyWallpapers() {
+    for (const item of myWallpapers.value.slice(0, 12)) {
+      if (item.mode === 'uploaded' && item.customUrl) {
+        preloadImageUrl(item.customUrl);
+      } else if (item.mode === 'custom_url' && item.customUrl) {
+        preloadImageUrl(item.customUrl);
+      } else if (item.mode === 'preset' && item.presetId) {
+        const p = WALLPAPER_PRESETS.find((x) => x.id === item.presetId);
+        if (p?.imageUrl) preloadImageUrl(p.imageUrl);
+      } else if (item.previewUrl) {
+        preloadImageUrl(item.previewUrl);
+      }
+    }
+  }
+
+  async function cacheLibraryItemToLocal(item: MyWallpaperItem): Promise<MyWallpaperItem> {
+    if (!authStore.isLoggedIn) return item;
+    // 已经是本地缓存或上传的壁纸无需重复下载
+    if (item.mode === 'uploaded' && item.customUrl?.startsWith('/api/settings/wallpaper/')) {
+      preloadImageUrl(item.customUrl);
+      return item;
+    }
+    const payload =
+      item.mode === 'bing' && typeof item.bingIndex === 'number'
+        ? { bingIndex: item.bingIndex }
+        : item.mode === 'custom_url' && item.customUrl && /^https?:\/\//i.test(item.customUrl)
+          ? { url: item.customUrl }
+          : null;
+    if (!payload) return item;
+
+    try {
+      const { data } = await settingsApi.cacheWallpaper(payload);
+      if (data?.url) {
+        preloadImageUrl(data.url);
+        const updated: MyWallpaperItem = {
+          ...item,
+          mode: 'uploaded',
+          customUrl: data.url,
+          previewUrl: data.url,
+        };
+        const idx = myWallpapers.value.findIndex((w) => w.id === item.id);
+        if (idx !== -1) {
+          const next = [...myWallpapers.value];
+          next[idx] = updated;
+          myWallpapers.value = next;
+          persistMyWallpapers();
+        }
+        return updated;
+      }
+    } catch {
+      // 缓存失败时回退使用原远程地址，不阻塞用户操作
+    }
+    return item;
+  }
+
   function addToMyLibrary(item: MyWallpaperItem): boolean {
     if (myWallpapers.value.some((w) => w.id === item.id)) return false;
     myWallpapers.value = [item, ...myWallpapers.value].slice(0, 60);
     persistMyWallpapers();
+    void cacheLibraryItemToLocal(item);
     return true;
   }
 
@@ -602,6 +669,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   function initRotation() {
     if (rotationBootstrapped) return;
     rotationBootstrapped = true;
+    preloadMyWallpapers();
     if (config.value.mode === 'bing' || config.value.rotationSource !== 'presets') {
       fetchBingWallpapers();
     }
@@ -671,6 +739,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     removeFromMyLibrary,
     toggleInMyLibrary,
     applyMyWallpaper,
+    cacheLibraryItemToLocal,
+    preloadMyWallpapers,
     rotateWallpaper,
     initRotation,
     updateConfig,

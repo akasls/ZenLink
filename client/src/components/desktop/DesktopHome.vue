@@ -48,7 +48,6 @@ const emit = defineEmits<{
   openAdmin: [];
   openLogin: [targetView?: string];
   openCommandPalette: [];
-  openAppSwitcher: [];
   openShortcuts: [];
   openPluginStore: [];
   openWallpaperStudio: [];
@@ -833,11 +832,9 @@ onUnmounted(() => {
       :open="controlCenterOpen"
       :recent-views="recentViews || []"
       @close="controlCenterOpen = false"
-      @open-standby="standbyOpen = true"
       @open-app="(v) => emit('openApp', v)"
       @open-wallpaper-studio="emit('openWallpaperStudio')"
       @open-plugin-store="emit('openPluginStore')"
-      @open-app-switcher="emit('openAppSwitcher')"
       @open-shortcuts="emit('openShortcuts')"
     />
     <IosStandByOverlay

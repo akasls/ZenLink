@@ -111,7 +111,7 @@ const SIZE_BADGE: Record<WidgetSize, string> = {
 };
 
 const availablePlugins = computed(() => {
-  const list = pluginStore.allPlugins.filter((p) => p.id !== 'plugin-folder');
+  const list = pluginStore.allPlugins.filter((p) => p.id !== 'plugin-folder' && p.id !== 'settings');
   if (authStore.isLoggedIn) return list;
   return list.filter((p) => {
     const app = p.capabilities.app;

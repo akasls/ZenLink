@@ -40,6 +40,19 @@ const hasActivity = computed(
     stopwatchStore.swRunning ||
     Boolean(runningTimer.value)
 );
+function openAmbienceView() {
+  try {
+    localStorage.setItem('zl_suite_tool_pomodoro', 'ambience');
+  } catch {}
+  emit('openApp', 'pomodoro');
+  setTimeout(() => {
+    window.dispatchEvent(
+      new CustomEvent('zenlink:suite-select', {
+        detail: { suiteKey: 'pomodoro', toolId: 'ambience' },
+      })
+    );
+  }, 40);
+}
 </script>
 
 <template>
@@ -83,7 +96,7 @@ const hasActivity = computed(
           type="button"
           class="inline-flex items-center gap-1.5 text-[11px] font-medium text-sky-300 hover:text-sky-200 cursor-pointer transition-colors"
           title="打开白噪音混音台"
-          @click="emit('openApp', 'ambience')"
+          @click="openAmbienceView"
         >
           <Headphones class="size-3.5 shrink-0" />
           <span class="hidden md:inline truncate max-w-[72px]">白噪音</span>

@@ -480,6 +480,11 @@ export const settingsApi = {
       timeout: 30000,
     });
   },
+  cacheWallpaper(data: { url?: string; bingIndex?: number }) {
+    return api.post<{ success: boolean; url: string; cached?: boolean }>('/settings/wallpaper/cache', data, {
+      timeout: 30000,
+    });
+  },
   getBingWallpapers() {
     return api.get<{ items: BingWallpaperItem[] }>('/settings/wallpapers/bing', { timeout: 12000 });
   },
