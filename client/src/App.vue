@@ -4,7 +4,6 @@ import { bootstrapApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { useEyeCareStore } from '@/stores/eyecare';
-import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue';
 
@@ -26,7 +25,6 @@ onMounted(async () => {
 <template>
   <TooltipProvider :delay-duration="200">
     <router-view />
-    <Toaster richColors position="bottom-center" />
     <ConfirmDialog />
     <!-- Global iOS Night Shift Warm Eye-Care Filter -->
     <div

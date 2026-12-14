@@ -58,6 +58,10 @@ const SHORTCUTS = [
 ];
 
 function openShortcutTool(coreTabId: string) {
+  try {
+    localStorage.setItem('zl_suite_tool_devtools', 'core');
+    sessionStorage.setItem('zl_devtools_core_tab', coreTabId);
+  } catch {}
   emit('openApp', 'devtools');
   setTimeout(() => {
     window.dispatchEvent(new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'devtools', toolId: 'core' } }));

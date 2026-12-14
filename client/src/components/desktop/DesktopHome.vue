@@ -22,7 +22,6 @@ import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import IosControlCenter from './IosControlCenter.vue';
 import IosStandByOverlay from './IosStandByOverlay.vue';
-import IosDynamicIsland from './IosDynamicIsland.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
@@ -552,11 +551,6 @@ onUnmounted(() => {
             <span class="truncate">{{ currentQuote }}</span>
           </button>
 
-          <!-- Center: iOS Dynamic Island Live Activity (only visible when ambience / eye-care / timer is running) -->
-          <div class="hidden sm:flex items-center justify-center shrink-0">
-            <IosDynamicIsland @open-app="(viewId) => emit('openApp', viewId)" />
-          </div>
-
           <!-- Right: Edit Done OR Settings Icon -->
           <div class="flex items-center gap-2 shrink-0">
             <button
@@ -612,14 +606,6 @@ onUnmounted(() => {
             </button>
           </div>
         </header>
-
-        <!-- Mobile Floating iPhone Dynamic Island (only visible on <sm when a Live Activity is running) -->
-        <div
-          v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
-          class="sm:hidden flex justify-center px-3 pt-1 pb-1 shrink-0"
-        >
-          <IosDynamicIsland @open-app="(viewId) => emit('openApp', viewId)" />
-        </div>
 
         <div
           class="w-full px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"

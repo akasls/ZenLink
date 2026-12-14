@@ -37,6 +37,7 @@ const PluginAppWindow = defineAsyncComponent(() => import('@/components/desktop/
 const PluginCenterApp = defineAsyncComponent(() => import('@/components/desktop/PluginCenterApp.vue'));
 const WallpaperCenterApp = defineAsyncComponent(() => import('@/components/desktop/WallpaperCenterApp.vue'));
 const IosShortcutsOverlay = defineAsyncComponent(() => import('@/components/desktop/IosShortcutsOverlay.vue'));
+import IosDynamicIsland from '@/components/desktop/IosDynamicIsland.vue';
 const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
 const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditBookmarkDialog.vue'));
 const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.vue'));
@@ -804,4 +805,5 @@ onUnmounted(() => {
     :open="showShortcutsOverlay"
     @close="showShortcutsOverlay = false"
   />
+  <IosDynamicIsland @open-app="onChangeAppView" />
 </template>

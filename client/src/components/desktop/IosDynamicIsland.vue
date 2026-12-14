@@ -1,10 +1,27 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Headphones, Pause, Play, Eye, Timer, Flame, X } from 'lucide-vue-next';
+import {
+  Headphones,
+  Pause,
+  Play,
+  SkipForward,
+  Music,
+  Eye,
+  Timer,
+  Flame,
+  X,
+  CheckCircle2,
+  AlertCircle,
+  AlertTriangle,
+  Info,
+  Loader2,
+} from 'lucide-vue-next';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useEyeCareStore } from '@/stores/eyecare';
 import { useStopwatchStore } from '@/stores/stopwatch';
 import { usePomodoroStore } from '@/stores/pomodoro';
+import { useYtMusicStore } from '@/stores/ytmusic';
+import { activeIslandToast, dismissIslandToast } from '@/stores/island-toast';
 
 const emit = defineEmits<{
   openApp: [viewId: string];
@@ -14,6 +31,7 @@ const ambienceStore = useAmbienceStore();
 const eyeCareStore = useEyeCareStore();
 const stopwatchStore = useStopwatchStore();
 const pomodoroStore = usePomodoroStore();
+const ytMusicStore = useYtMusicStore();
 
 const runningTimer = computed(() => stopwatchStore.timers.find((t) => t.running) ?? null);
 
@@ -32,14 +50,17 @@ const runningTimerText = computed(() => {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 });
 
-const hasActivity = computed(
+const hasLiveActivity = computed(
   () =>
+    Boolean(ytMusicStore.currentTrack && (ytMusicStore.playing || ytMusicStore.loadingTrack)) ||
     pomodoroStore.running ||
     ambienceStore.playing ||
     eyeCareStore.reminderActive ||
     stopwatchStore.swRunning ||
     Boolean(runningTimer.value)
 );
+
+const hasActivity = computed(() => Boolean(activeIslandToast.value) || hasLiveActivity.value);
 function openAmbienceView() {
   try {
     localStorage.setItem('zl_suite_tool_pomodoro', 'ambience');
@@ -56,14 +77,88 @@ function openAmbienceView() {
 </script>
 
 <template>
-  <Transition name="ios-island">
-    <div
-      v-if="hasActivity"
-      class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0b0b0d]/95 text-white ring-1 ring-white/15 shadow-[0_10px_28px_-6px_rgba(0,0,0,0.55)] backdrop-blur-xl select-none max-w-full overflow-hidden"
-      role="status"
-      aria-label="灵动岛实时活动"
-    >
-      <!-- 0. Pomodoro Live Activity -->
+  <Teleport to="body">
+    <div class="fixed top-2 left-1/2 -translate-x-1/2 z-[130] pointer-events-none flex justify-center w-max max-w-[calc(100vw-24px)]">
+      <Transition name="ios-island">
+        <div
+          v-if="hasActivity"
+          class="pointer-events-auto inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#0b0b0d]/95 text-white ring-1 ring-white/15 shadow-[0_12px_32px_-6px_rgba(0,0,0,0.62)] backdrop-blur-2xl select-none max-w-full overflow-hidden"
+          role="status"
+          aria-live="polite"
+          aria-label="灵动岛"
+        >
+          <!-- Toast Notification Priority Pill -->
+          <div
+            v-if="activeIslandToast"
+            class="inline-flex items-center gap-2 min-w-0 cursor-pointer"
+            @click="dismissIslandToast(activeIslandToast.id)"
+          >
+            <CheckCircle2 v-if="activeIslandToast.type === 'success'" class="size-3.5 text-emerald-400 shrink-0" />
+            <AlertCircle v-else-if="activeIslandToast.type === 'error'" class="size-3.5 text-rose-400 shrink-0" />
+            <AlertTriangle v-else-if="activeIslandToast.type === 'warning'" class="size-3.5 text-amber-400 shrink-0" />
+            <Loader2 v-else-if="activeIslandToast.type === 'loading'" class="size-3.5 text-sky-400 animate-spin shrink-0" />
+            <Info v-else class="size-3.5 text-sky-400 shrink-0" />
+            <span class="text-[12px] font-medium text-white/95 truncate max-w-[260px] sm:max-w-[380px]">
+              {{ activeIslandToast.message }}
+            </span>
+          </div>
+
+          <span
+            v-if="activeIslandToast && hasLiveActivity"
+            class="w-px h-3 bg-white/15 shrink-0"
+          />
+
+          <!-- 0.0 YouTube Music Live Activity -->
+          <div
+            v-if="ytMusicStore.currentTrack && (ytMusicStore.playing || ytMusicStore.loadingTrack)"
+            class="inline-flex items-center gap-1.5 min-w-0"
+          >
+            <button
+              type="button"
+              class="inline-flex items-center gap-1.5 text-[11px] font-medium text-rose-300 hover:text-rose-200 cursor-pointer transition-colors min-w-0"
+              title="打开 YouTube Music"
+              @click="emit('openApp', 'ytmusic')"
+            >
+              <img
+                :src="ytMusicStore.currentTrack.thumbnail"
+                alt=""
+                class="size-4 rounded-sm object-cover shrink-0"
+              />
+              <span class="truncate max-w-[110px] sm:max-w-[160px] text-white/95">
+                {{ ytMusicStore.currentTrack.title }}
+              </span>
+              <span v-if="ytMusicStore.playing" class="inline-flex items-end gap-[2px] h-3 shrink-0" aria-hidden="true">
+                <span class="w-[2px] bg-rose-400 rounded-full island-bar-1" />
+                <span class="w-[2px] bg-rose-300 rounded-full island-bar-2" />
+                <span class="w-[2px] bg-rose-400 rounded-full island-bar-3" />
+              </span>
+              <Music v-else class="size-3 shrink-0 animate-pulse" />
+            </button>
+            <button
+              type="button"
+              class="size-5 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
+              :title="ytMusicStore.playing ? '暂停音乐' : '播放音乐'"
+              @click="ytMusicStore.togglePlay()"
+            >
+              <Pause v-if="ytMusicStore.playing" class="size-2.5 fill-current" />
+              <Play v-else class="size-2.5 fill-current" />
+            </button>
+            <button
+              type="button"
+              class="size-5 rounded-full bg-white/12 hover:bg-white/22 flex items-center justify-center text-white cursor-pointer transition-colors shrink-0"
+              title="下一曲"
+              @click="ytMusicStore.nextTrack()"
+            >
+              <SkipForward class="size-2.5 fill-current" />
+            </button>
+          </div>
+
+          <span
+            v-if="ytMusicStore.currentTrack && (ytMusicStore.playing || ytMusicStore.loadingTrack) && (pomodoroStore.running || ambienceStore.playing || eyeCareStore.reminderActive || stopwatchStore.swRunning || runningTimer)"
+            class="w-px h-3 bg-white/15 shrink-0"
+          />
+
+          <!-- 0. Pomodoro Live Activity -->
       <div v-if="pomodoroStore.running" class="inline-flex items-center gap-1.5">
         <button
           type="button"
@@ -166,8 +261,10 @@ function openAmbienceView() {
           {{ runningTimer ? runningTimerText : swText }}
         </span>
       </button>
+        </div>
+      </Transition>
     </div>
-  </Transition>
+  </Teleport>
 </template>
 
 <style scoped>

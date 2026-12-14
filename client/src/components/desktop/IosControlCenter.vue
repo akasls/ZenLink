@@ -12,6 +12,9 @@ import {
   Headphones,
   Play,
   Pause,
+  SkipBack,
+  SkipForward,
+  Music,
   Keyboard,
   CheckCircle2,
   Wallet,
@@ -23,6 +26,7 @@ import { useAmbienceStore } from '@/stores/ambience';
 import { useHabitsStore } from '@/stores/habits';
 import { useLedgerStore } from '@/stores/ledger';
 import { useEyeCareStore } from '@/stores/eyecare';
+import { useYtMusicStore } from '@/stores/ytmusic';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import IosAppIcon from './IosAppIcon.vue';
 import { toast } from '@/components/ui/sonner';
@@ -46,6 +50,7 @@ const ambienceStore = useAmbienceStore();
 const habitsStore = useHabitsStore();
 const ledgerStore = useLedgerStore();
 const eyeCareStore = useEyeCareStore();
+const ytMusicStore = useYtMusicStore();
 
 const ambienceLabel = computed(() => {
   if (ambienceStore.activeTracks.length === 0) return '点击开启自然白噪音';
@@ -276,6 +281,70 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
               <div class="text-[10.5px] opacity-65 truncate">壁纸与外观</div>
             </div>
           </button>
+        </div>
+
+        <!-- Row 2.8: YouTube Music Now Playing Bar -->
+        <div
+          v-if="ytMusicStore.currentTrack"
+          class="rounded-[16px] px-3 py-2 flex items-center justify-between gap-2 mb-2"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
+        >
+          <button
+            type="button"
+            class="flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer"
+            @click="emit('close'); emit('openApp', 'ytmusic')"
+          >
+            <img
+              :src="ytMusicStore.currentTrack.thumbnail"
+              :alt="ytMusicStore.currentTrack.title"
+              class="size-9 rounded-xl object-cover shrink-0 shadow-xs"
+            />
+            <div class="min-w-0">
+              <div class="text-[12px] font-semibold leading-tight truncate">
+                {{ ytMusicStore.currentTrack.title }}
+              </div>
+              <div class="text-[10.5px] opacity-65 truncate flex items-center gap-1 mt-0.5">
+                <Music class="size-2.5 text-rose-500 shrink-0" />
+                <span class="truncate">{{ ytMusicStore.currentTrack.artist }}</span>
+              </div>
+            </div>
+          </button>
+          <div class="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              class="size-7 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+              :class="isDark ? 'hover:bg-white/15 text-white/85' : 'hover:bg-black/10 text-zinc-700'"
+              title="上一曲"
+              @click="ytMusicStore.prevTrack()"
+            >
+              <SkipBack class="size-3.5 fill-current" />
+            </button>
+            <button
+              type="button"
+              class="size-8 rounded-full flex items-center justify-center transition-transform active:scale-95 cursor-pointer"
+              :class="
+                ytMusicStore.playing
+                  ? 'bg-rose-500 text-white'
+                  : isDark
+                    ? 'bg-white/[0.14] text-white'
+                    : 'bg-white text-zinc-900 shadow-xs'
+              "
+              :title="ytMusicStore.playing ? '暂停' : '播放'"
+              @click="ytMusicStore.togglePlay()"
+            >
+              <Pause v-if="ytMusicStore.playing" class="size-3.5 fill-current" />
+              <Play v-else class="size-3.5 fill-current ml-0.5" />
+            </button>
+            <button
+              type="button"
+              class="size-7 rounded-full flex items-center justify-center transition-colors cursor-pointer"
+              :class="isDark ? 'hover:bg-white/15 text-white/85' : 'hover:bg-black/10 text-zinc-700'"
+              title="下一曲"
+              @click="ytMusicStore.nextTrack()"
+            >
+              <SkipForward class="size-3.5 fill-current" />
+            </button>
+          </div>
         </div>
 
         <!-- Row 3: Ambient Sound Mini Bar -->

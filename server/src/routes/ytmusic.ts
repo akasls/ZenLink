@@ -1,0 +1,502 @@
+import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { z } from 'zod';
+import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+
+export interface YtTrackItem {
+  videoId: string;
+  title: string;
+  artist: string;
+  duration: number;
+  durationText: string;
+  thumbnail: string;
+}
+
+const DEFAULT_PIPED_INSTANCES = [
+  'https://api.piped.private.coffee',
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+];
+
+const DEFAULT_INVIDIOUS_INSTANCES = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+];
+
+const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]{10,64}$/;
+
+const streamUrlCache = new Map<string, { url: string; mime: string; expiresAt: number }>();
+const STREAM_CACHE_TTL_MS = 18 * 60 * 1000;
+
+function formatDuration(sec: number): string {
+  const s = Math.max(0, Math.floor(Number(sec) || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${m}:${String(rem).padStart(2, '0')}`;
+}
+
+function parseDurationText(raw?: string): number {
+  if (!raw) return 0;
+  const parts = raw.trim().split(':').map((n) => Number(n));
+  if (parts.some((n) => !Number.isFinite(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+
+function extractVideoIdFromUrl(raw: string): string | null {
+  if (VIDEO_ID_RE.test(raw)) return raw;
+  try {
+    const u = new URL(raw);
+    const v = u.searchParams.get('v');
+    if (v && VIDEO_ID_RE.test(v)) return v;
+    const seg = u.pathname.split('/').filter(Boolean);
+    if (u.hostname.includes('youtu.be') && seg[0] && VIDEO_ID_RE.test(seg[0])) return seg[0];
+    if ((seg[0] === 'shorts' || seg[0] === 'embed' || seg[0] === 'watch') && seg[1] && VIDEO_ID_RE.test(seg[1])) {
+      return seg[1];
+    }
+  } catch {}
+  return null;
+}
+
+function extractPlaylistIdFromUrl(raw: string): string | null {
+  if (PLAYLIST_ID_RE.test(raw) && !raw.includes('http')) return raw;
+  try {
+    const u = new URL(raw);
+    const list = u.searchParams.get('list');
+    if (list && PLAYLIST_ID_RE.test(list)) return list;
+  } catch {}
+  return null;
+}
+
+function extractYtInitialData(html: string): any | null {
+  const markers = ['var ytInitialData = ', 'window["ytInitialData"] = ', 'ytInitialData = '];
+  for (const marker of markers) {
+    const idx = html.indexOf(marker);
+    if (idx === -1) continue;
+    const start = html.indexOf('{', idx + marker.length);
+    if (start === -1) continue;
+    let depth = 0;
+    let inStr = false;
+    let escaped = false;
+    for (let i = start; i < html.length && i < start + 1_500_000; i++) {
+      const ch = html[i];
+      if (inStr) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') depth++;
+        else if (ch === '}') {
+          depth--;
+          if (depth === 0) {
+            try {
+              return JSON.parse(html.slice(start, i + 1));
+            } catch {
+              return null;
+            }
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function walkCollect(node: any, key: string, out: any[], limit = 40) {
+  if (!node || typeof node !== 'object' || out.length >= limit) return;
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      if (out.length >= limit) break;
+      walkCollect(item, key, out, limit);
+    }
+    return;
+  }
+  if (node[key] && typeof node[key] === 'object') {
+    out.push(node[key]);
+  }
+  for (const val of Object.values(node)) {
+    if (out.length >= limit) break;
+    if (val && typeof val === 'object') walkCollect(val, key, out, limit);
+  }
+}
+
+function readYtText(obj: any): string {
+  if (!obj) return '';
+  if (typeof obj === 'string') return obj;
+  if (typeof obj.simpleText === 'string') return obj.simpleText;
+  if (Array.isArray(obj.runs)) return obj.runs.map((r: any) => r?.text || '').join('');
+  return '';
+}
+
+async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackItem[]> {
+  const bases = customBase && /^https:\/\//i.test(customBase)
+    ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
+    : DEFAULT_PIPED_INSTANCES;
+
+  for (const base of bases) {
+    try {
+      const url = `${base}/search?q=${encodeURIComponent(q)}&filter=music_songs`;
+      const res = await safeFetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const text = await getBoundedResponseText(res, 512 * 1024);
+      const data = JSON.parse(text);
+      const rawItems = Array.isArray(data?.items) ? data.items : [];
+      const tracks: YtTrackItem[] = [];
+      for (const it of rawItems) {
+        const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
+        if (!vid) continue;
+        const dur = Number(it?.duration) || 0;
+        tracks.push({
+          videoId: vid,
+          title: String(it?.title || '未知曲目').trim(),
+          artist: String(it?.uploaderName || 'YouTube Music').trim(),
+          duration: dur > 0 ? dur : 0,
+          durationText: dur > 0 ? formatDuration(dur) : '',
+          thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        });
+        if (tracks.length >= 25) break;
+      }
+      if (tracks.length > 0) return tracks;
+    } catch {
+      // try next instance
+    }
+  }
+  return [];
+}
+
+async function searchViaYoutubeHtml(q: string): Promise<YtTrackItem[]> {
+  const res = await safeFetch(
+    `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-CN`,
+    {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+    }
+  );
+  if (!res.ok) return [];
+  const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
+  const initial = extractYtInitialData(html);
+  if (!initial) return [];
+
+  const renderers: any[] = [];
+  walkCollect(initial, 'videoRenderer', renderers, 30);
+  const seen = new Set<string>();
+  const tracks: YtTrackItem[] = [];
+
+  for (const r of renderers) {
+    const vid = String(r?.videoId || '');
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+    seen.add(vid);
+    const title = readYtText(r?.title).trim();
+    if (!title) continue;
+    const artist = readYtText(r?.ownerText || r?.longBylineText || r?.shortBylineText).trim() || 'YouTube';
+    const durText = readYtText(r?.lengthText).trim();
+    const dur = parseDurationText(durText);
+    tracks.push({
+      videoId: vid,
+      title,
+      artist,
+      duration: dur,
+      durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
+      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+    });
+    if (tracks.length >= 25) break;
+  }
+  return tracks;
+}
+
+async function fetchPlaylistViaYoutubeHtml(listId: string): Promise<{ title: string; tracks: YtTrackItem[] }> {
+  const res = await safeFetch(
+    `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}&hl=zh-CN`,
+    {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+      },
+    }
+  );
+  if (!res.ok) return { title: '导入的歌单', tracks: [] };
+  const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
+  const initial = extractYtInitialData(html);
+  if (!initial) return { title: '导入的歌单', tracks: [] };
+
+  const title =
+    String(initial?.metadata?.playlistMetadataRenderer?.title || '').trim() ||
+    readYtText(initial?.header?.playlistHeaderRenderer?.title).trim() ||
+    'YouTube 歌单';
+
+  const renderers: any[] = [];
+  walkCollect(initial, 'playlistVideoRenderer', renderers, 80);
+  const seen = new Set<string>();
+  const tracks: YtTrackItem[] = [];
+
+  for (const r of renderers) {
+    const vid = String(r?.videoId || '');
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+    seen.add(vid);
+    const t = readYtText(r?.title).trim();
+    if (!t || t === '[Deleted video]' || t === '[Private video]') continue;
+    const artist = readYtText(r?.shortBylineText).trim() || 'YouTube';
+    const durText = readYtText(r?.lengthText).trim();
+    const dur = Number(r?.lengthSeconds) || parseDurationText(durText);
+    tracks.push({
+      videoId: vid,
+      title: t,
+      artist,
+      duration: dur,
+      durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
+      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+    });
+  }
+  return { title, tracks };
+}
+
+async function resolveAudioStreamUrl(videoId: string, customBase?: string): Promise<{ url: string; mime: string } | null> {
+  const now = Date.now();
+  const cached = streamUrlCache.get(videoId);
+  if (cached && cached.expiresAt > now) {
+    return { url: cached.url, mime: cached.mime };
+  }
+
+  const pipedBases = customBase && /^https:\/\//i.test(customBase)
+    ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
+    : DEFAULT_PIPED_INSTANCES;
+
+  for (const base of pipedBases) {
+    try {
+      const res = await safeFetch(`${base}/streams/${videoId}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const text = await getBoundedResponseText(res, 1024 * 1024);
+      const data = JSON.parse(text);
+      const streams: any[] = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
+      // 优先选择 mp4/m4a（浏览器兼容性最好），其次 webm/opus
+      const sorted = [...streams]
+        .filter((s) => typeof s?.url === 'string' && /^https:\/\//i.test(s.url))
+        .sort((a, b) => {
+          const aMp4 = String(a.mimeType || '').includes('mp4') ? 1 : 0;
+          const bMp4 = String(b.mimeType || '').includes('mp4') ? 1 : 0;
+          if (aMp4 !== bMp4) return bMp4 - aMp4;
+          return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+        });
+      if (sorted[0]) {
+        const mime = String(sorted[0].mimeType || 'audio/mp4').split(';')[0].trim();
+        const entry = { url: sorted[0].url, mime, expiresAt: now + STREAM_CACHE_TTL_MS };
+        if (streamUrlCache.size > 100) {
+          const firstKey = streamUrlCache.keys().next().value;
+          if (firstKey) streamUrlCache.delete(firstKey);
+        }
+        streamUrlCache.set(videoId, entry);
+        return { url: entry.url, mime: entry.mime };
+      }
+    } catch {
+      // try next instance
+    }
+  }
+
+  for (const base of DEFAULT_INVIDIOUS_INSTANCES) {
+    try {
+      const res = await safeFetch(`${base}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+      });
+      if (!res.ok) continue;
+      const text = await getBoundedResponseText(res, 1024 * 1024);
+      const data = JSON.parse(text);
+      const formats: any[] = Array.isArray(data?.adaptiveFormats) ? data.adaptiveFormats : [];
+      const audioOnly = formats
+        .filter((f) => typeof f?.url === 'string' && /^https:\/\//i.test(f.url) && String(f?.type || '').startsWith('audio/'))
+        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+      if (audioOnly[0]) {
+        const mime = String(audioOnly[0].type || 'audio/mp4').split(';')[0].trim();
+        const entry = { url: audioOnly[0].url, mime, expiresAt: now + STREAM_CACHE_TTL_MS };
+        streamUrlCache.set(videoId, entry);
+        return { url: entry.url, mime: entry.mime };
+      }
+    } catch {
+      // try next instance
+    }
+  }
+
+  return null;
+}
+
+const playlistSchema = z.object({
+  url: z.string().trim().min(4).max(1024),
+  pipedApi: z.string().trim().max(256).optional(),
+});
+
+export default async function ytmusicRoutes(fastify: FastifyInstance) {
+  // 1. 搜索 YouTube Music 曲目
+  fastify.get('/api/ytmusic/search', async (request: FastifyRequest, reply: FastifyReply) => {
+    const query = request.query as { q?: string; pipedApi?: string };
+    const q = String(query?.q || '').trim();
+    if (!q || q.length > 120) {
+      return reply.status(400).send({ error: '请输入有效的搜索关键词' });
+    }
+    try {
+      let items = await searchViaPiped(q, query.pipedApi);
+      if (items.length === 0) {
+        items = await searchViaYoutubeHtml(q);
+      }
+      return reply.header('Cache-Control', 'public, max-age=300').send({ items });
+    } catch {
+      return reply.status(502).send({ error: '搜索 YouTube Music 失败，请检查服务端网络连通性' });
+    }
+  });
+
+  // 2. 解析导入 YouTube / YouTube Music 歌单或单曲 URL
+  fastify.post('/api/ytmusic/playlist', async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = playlistSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '请输入有效的 YouTube / YouTube Music 链接' });
+    }
+    const { url, pipedApi } = parsed.data;
+    const listId = extractPlaylistIdFromUrl(url);
+    const singleVid = extractVideoIdFromUrl(url);
+
+    if (!listId && !singleVid) {
+      return reply.status(400).send({ error: '未识别到有效的 YouTube 歌单或视频 ID' });
+    }
+
+    try {
+      if (listId) {
+        // 先尝试 Piped API 解析歌单
+        const bases = pipedApi && /^https:\/\//i.test(pipedApi)
+          ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
+          : DEFAULT_PIPED_INSTANCES;
+        for (const base of bases) {
+          try {
+            const res = await safeFetch(`${base}/playlists/${encodeURIComponent(listId)}`, {
+              headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+            });
+            if (!res.ok) continue;
+            const text = await getBoundedResponseText(res, 1024 * 1024);
+            const data = JSON.parse(text);
+            const related: any[] = Array.isArray(data?.relatedStreams) ? data.relatedStreams : [];
+            const tracks: YtTrackItem[] = [];
+            for (const it of related) {
+              const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
+              if (!vid) continue;
+              const dur = Number(it?.duration) || 0;
+              tracks.push({
+                videoId: vid,
+                title: String(it?.title || '未知曲目').trim(),
+                artist: String(it?.uploaderName || 'YouTube Music').trim(),
+                duration: dur > 0 ? dur : 0,
+                durationText: dur > 0 ? formatDuration(dur) : '',
+                thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+              });
+            }
+            if (tracks.length > 0) {
+              return reply.send({
+                playlistId: listId,
+                title: String(data?.name || 'YouTube 歌单').trim(),
+                tracks,
+              });
+            }
+          } catch {
+            // fallback next
+          }
+        }
+        // 回退直接解析 YouTube 公开歌单页
+        const fallback = await fetchPlaylistViaYoutubeHtml(listId);
+        if (fallback.tracks.length === 0) {
+          return reply.status(404).send({ error: '未能从该歌单解析出公开曲目，请确认歌单为公开可见' });
+        }
+        return reply.send({
+          playlistId: listId,
+          title: fallback.title,
+          tracks: fallback.tracks,
+        });
+      }
+
+      // 单曲 URL 解析（via oEmbed 无鉴权官方接口）
+      const oembedRes = await safeFetch(
+        `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${singleVid}`)}&format=json`,
+        { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }
+      );
+      let title = `YouTube 音频 (${singleVid})`;
+      let artist = 'YouTube Music';
+      if (oembedRes.ok) {
+        const text = await getBoundedResponseText(oembedRes, 64 * 1024);
+        const info = JSON.parse(text);
+        if (info?.title) title = String(info.title).trim();
+        if (info?.author_name) artist = String(info.author_name).trim();
+      }
+      return reply.send({
+        playlistId: `single-${singleVid}`,
+        title,
+        tracks: [
+          {
+            videoId: singleVid!,
+            title,
+            artist,
+            duration: 0,
+            durationText: '',
+            thumbnail: `https://i.ytimg.com/vi/${singleVid}/hqdefault.jpg`,
+          },
+        ],
+      });
+    } catch {
+      return reply.status(502).send({ error: '解析 YouTube 歌单失败，请稍后重试' });
+    }
+  });
+
+  // 3. 无广告同源音频流代理（支持 Range 拖拽进度条，严格符合 CSP connect-src/media-src 'self'）
+  fastify.get('/api/ytmusic/stream/:videoId', async (request: FastifyRequest, reply: FastifyReply) => {
+    const { videoId } = request.params as { videoId?: string };
+    const { pipedApi } = request.query as { pipedApi?: string };
+    if (!videoId || !VIDEO_ID_RE.test(videoId)) {
+      return reply.status(400).send({ error: '非法视频 ID' });
+    }
+
+    const resolved = await resolveAudioStreamUrl(videoId, pipedApi);
+    if (!resolved) {
+      return reply.status(502).send({ error: '未能解析该曲目的无广告音频流，请尝试更换音频节点' });
+    }
+
+    const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
+    try {
+      const upstream = await safeFetch(resolved.url, {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+      });
+      if (!upstream.ok && upstream.status !== 206) {
+        streamUrlCache.delete(videoId);
+        return reply.status(502).send({ error: `音频流上游异常 (HTTP ${upstream.status})` });
+      }
+      const contentType = upstream.headers.get('content-type') || resolved.mime || 'audio/mp4';
+      const contentLength = upstream.headers.get('content-length');
+      const contentRange = upstream.headers.get('content-range');
+
+      reply
+        .code(upstream.status === 206 ? 206 : 200)
+        .header('Content-Type', contentType)
+        .header('Accept-Ranges', 'bytes')
+        .header('Cache-Control', 'private, max-age=600')
+        .header('X-Content-Type-Options', 'nosniff');
+      if (contentLength) reply.header('Content-Length', contentLength);
+      if (contentRange) reply.header('Content-Range', contentRange);
+
+      const { Readable } = await import('stream');
+      if (upstream.body) {
+        return reply.send(Readable.fromWeb(upstream.body as any));
+      }
+      const arr = Buffer.from(await upstream.arrayBuffer());
+      return reply.send(arr);
+    } catch {
+      streamUrlCache.delete(videoId);
+      return reply.status(502).send({ error: '音频流传输中断' });
+    }
+  });
+}

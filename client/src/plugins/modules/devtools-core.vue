@@ -29,17 +29,35 @@ const TOOLS: Array<{ id: ToolId; name: string; desc: string; icon: any }> = [
 
 const props = defineProps<{ active?: boolean }>();
 
-const activeTool = ref<ToolId>('json');
+function consumeInitialTab(): ToolId {
+  try {
+    const pending = sessionStorage.getItem('zl_devtools_core_tab') as ToolId | null;
+    if (pending && TOOLS.some((t) => t.id === pending)) {
+      sessionStorage.removeItem('zl_devtools_core_tab');
+      return pending;
+    }
+  } catch {}
+  return 'json';
+}
+
+const activeTool = ref<ToolId>(consumeInitialTab());
 const { now } = useClockTick(true);
 
 function handleCoreTabEvent(e: Event) {
   const tab = (e as CustomEvent<{ tab?: ToolId }>).detail?.tab;
   if (tab && TOOLS.some((t) => t.id === tab)) {
     activeTool.value = tab;
+    try {
+      sessionStorage.removeItem('zl_devtools_core_tab');
+    } catch {}
   }
 }
 
-onMounted(() => window.addEventListener('zenlink:devtools-core-tab', handleCoreTabEvent));
+onMounted(() => {
+  const pending = consumeInitialTab();
+  if (pending !== 'json') activeTool.value = pending;
+  window.addEventListener('zenlink:devtools-core-tab', handleCoreTabEvent);
+});
 onUnmounted(() => window.removeEventListener('zenlink:devtools-core-tab', handleCoreTabEvent));
 
 async function copyText(val: string) {
