@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from './auth';
+import { getLunarInfo } from '@/utils/lunar';
 
 export type CountdownCategory = 'anniversary' | 'holiday' | 'life' | 'work' | 'goal' | 'other';
 export type CountdownRepeat = 'none' | 'yearly' | 'monthly';
@@ -61,7 +62,73 @@ export const COUNTDOWN_COVERS: Record<CountdownCoverId, { label: string; backgro
 
 const AUTH_STORAGE_KEY = 'zl_countdown_events_v1';
 const GUEST_STORAGE_KEY = 'zl_countdown_events_guest_v1';
+const CN_HOLIDAYS_SEEDED_KEY = 'zl_countdown_cn_holidays_v1';
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+function findNextLunarHolidayDate(targetMonth: string, targetDay: string): string | null {
+  const today = getTodayStart();
+  for (let offset = 0; offset <= 385; offset++) {
+    const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset);
+    const info = getLunarInfo(d);
+    if (info.monthText === targetMonth && info.dayText === targetDay) {
+      return toYmd(d);
+    }
+  }
+  return null;
+}
+
+function buildChineseHolidayEvents(): CountdownEvent[] {
+  const today = getTodayStart();
+  const year = today.getFullYear();
+
+  const solar: Array<{ id: string; title: string; month: number; day: number; coverId: CountdownCoverId }> = [
+    { id: 'cd-cn-newyear', title: '元旦', month: 1, day: 1, coverId: 'moonlight' },
+    { id: 'cd-cn-qingming', title: '清明节', month: 4, day: 5, coverId: 'aurora' },
+    { id: 'cd-cn-labor', title: '劳动节', month: 5, day: 1, coverId: 'ocean' },
+    { id: 'cd-cn-national', title: '国庆节', month: 10, day: 1, coverId: 'sunset' },
+  ];
+
+  const lunar: Array<{ id: string; title: string; lunarMonth: string; lunarDay: string; coverId: CountdownCoverId; note: string }> = [
+    { id: 'cd-cn-spring', title: '春节', lunarMonth: '正月', lunarDay: '初一', coverId: 'rose', note: '农历正月初一' },
+    { id: 'cd-cn-lantern', title: '元宵节', lunarMonth: '正月', lunarDay: '十五', coverId: 'sunset', note: '农历正月十五' },
+    { id: 'cd-cn-dragonboat', title: '端午节', lunarMonth: '五月', lunarDay: '初五', coverId: 'aurora', note: '农历五月初五' },
+    { id: 'cd-cn-qixi', title: '七夕节', lunarMonth: '七月', lunarDay: '初七', coverId: 'rose', note: '农历七月初七' },
+    { id: 'cd-cn-midautumn', title: '中秋节', lunarMonth: '八月', lunarDay: '十五', coverId: 'moonlight', note: '农历八月十五' },
+    { id: 'cd-cn-chongyang', title: '重阳节', lunarMonth: '九月', lunarDay: '初九', coverId: 'sunset', note: '农历九月初九' },
+  ];
+
+  const out: CountdownEvent[] = [];
+  for (const s of solar) {
+    const mm = String(s.month).padStart(2, '0');
+    const dd = String(s.day).padStart(2, '0');
+    out.push({
+      id: s.id,
+      title: s.title,
+      targetDate: `${year}-${mm}-${dd}`,
+      category: 'holiday',
+      repeat: 'yearly',
+      pinned: false,
+      coverId: s.coverId,
+      note: '中国法定节假日',
+    });
+  }
+  for (const l of lunar) {
+    const nextDate = findNextLunarHolidayDate(l.lunarMonth, l.lunarDay);
+    if (nextDate) {
+      out.push({
+        id: l.id,
+        title: l.title,
+        targetDate: nextDate,
+        category: 'holiday',
+        repeat: 'none',
+        pinned: false,
+        coverId: l.coverId,
+        note: l.note,
+      });
+    }
+  }
+  return out;
+}
 
 function toYmd(d: Date): string {
   const y = d.getFullYear();
@@ -127,19 +194,24 @@ export function computeCountdownMetrics(ev: CountdownEvent) {
 
 function buildDefaultEvents(): CountdownEvent[] {
   const now = new Date();
-  const nextYear = now.getFullYear() + 1;
   const plus5 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 5);
   const plus45 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 45);
+  const holidays = buildChineseHolidayEvents();
+  if (holidays.length > 0) {
+    // 置顶距离最近的一个中国节日
+    let nearestIdx = 0;
+    let nearestDays = Infinity;
+    holidays.forEach((h, i) => {
+      const m = computeCountdownMetrics(h);
+      if (!m.isPast && m.absDays < nearestDays) {
+        nearestDays = m.absDays;
+        nearestIdx = i;
+      }
+    });
+    holidays[nearestIdx].pinned = true;
+  }
   return [
-    {
-      id: 'cd-new-year',
-      title: '新年',
-      targetDate: `${nextYear}-01-01`,
-      category: 'holiday',
-      repeat: 'yearly',
-      pinned: true,
-      coverId: 'moonlight',
-    },
+    ...holidays,
     {
       id: 'cd-anniversary',
       title: '重要纪念日',
@@ -161,6 +233,43 @@ function buildDefaultEvents(): CountdownEvent[] {
   ];
 }
 
+function mergeChineseHolidaysIfNeeded(list: CountdownEvent[], isAuth: boolean): CountdownEvent[] {
+  const flagKey = `${CN_HOLIDAYS_SEEDED_KEY}_${isAuth ? 'auth' : 'guest'}`;
+  const holidays = buildChineseHolidayEvents();
+  const holidayById = new Map(holidays.map((h) => [h.id, h]));
+
+  // 自动将已过期的农历节日顺延到下一年的农历日期
+  const todayStr = toYmd(getTodayStart());
+  let changed = false;
+  const refreshed = list.map((ev) => {
+    const fresh = holidayById.get(ev.id);
+    if (fresh && ev.repeat === 'none' && ev.targetDate < todayStr) {
+      changed = true;
+      return { ...ev, targetDate: fresh.targetDate };
+    }
+    return ev;
+  });
+
+  try {
+    if (!localStorage.getItem(flagKey)) {
+      const existingTitles = new Set(refreshed.map((e) => e.title.trim()));
+      const existingIds = new Set(refreshed.map((e) => e.id));
+      for (const h of holidays) {
+        if (!existingIds.has(h.id) && !existingTitles.has(h.title)) {
+          refreshed.push(h);
+          changed = true;
+        }
+      }
+      localStorage.setItem(flagKey, '1');
+    }
+    if (changed) {
+      localStorage.setItem(isAuth ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY, JSON.stringify(refreshed));
+    }
+  } catch {}
+
+  return refreshed;
+}
+
 function loadFromStorage(isAuth: boolean): CountdownEvent[] {
   try {
     const raw = localStorage.getItem(isAuth ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY);
@@ -168,14 +277,18 @@ function loadFromStorage(isAuth: boolean): CountdownEvent[] {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
         const validCovers = new Set(Object.keys(COUNTDOWN_COVERS));
-        return parsed
+        const normalized = parsed
           .filter((e) => e && typeof e.id === 'string' && typeof e.title === 'string' && typeof e.targetDate === 'string')
           .map((e) => ({
             ...e,
             coverId: validCovers.has(e.coverId) ? e.coverId : 'moonlight',
           }));
+        return mergeChineseHolidaysIfNeeded(normalized, isAuth);
       }
     }
+  } catch {}
+  try {
+    localStorage.setItem(`${CN_HOLIDAYS_SEEDED_KEY}_${isAuth ? 'auth' : 'guest'}`, '1');
   } catch {}
   return buildDefaultEvents();
 }

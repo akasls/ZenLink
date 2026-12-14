@@ -1,22 +1,212 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, inject, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
-import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic } from 'lucide-vue-next';
-import { useMemoStore } from '@/stores/memos';
+import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
+import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic, Square, Play, Pause } from 'lucide-vue-next';
+import { useMemoStore, type MemoVoiceClip } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
 
-const VoiceMemoView = defineAsyncComponent(() => import('@/plugins/modules/voice-memo.vue'));
-
 const memoStore = useMemoStore();
 const searchQuery = ref('');
 const mobileListOpen = ref(false);
-const activeSubView = ref<'memo' | 'voice' | 'trash'>('memo');
+const activeSubView = ref<'memo' | 'trash'>('memo');
 const titleInputRef = ref<HTMLInputElement | null>(null);
 const contentTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const copiedMemo = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
+// ==================== 内嵌语音备忘（语音转文字 + 语音片段录制） ====================
+const isRecordingVoice = ref(false);
+const voiceSeconds = ref(0);
+const interimTranscript = ref('');
+const playingClipId = ref<string | null>(null);
+let voiceTimer: ReturnType<typeof setInterval> | null = null;
+let speechRec: any = null;
+let mediaRecorder: MediaRecorder | null = null;
+let mediaStream: MediaStream | null = null;
+let audioChunks: Blob[] = [];
+let clipAudioEl: HTMLAudioElement | null = null;
+
+function formatVoiceDuration(sec: number): string {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function appendDictatedText(text: string) {
+  const cleaned = text.trim();
+  if (!cleaned) return;
+  if (!currentMemo.value) {
+    memoStore.createMemo({ title: '语音备忘', content: cleaned });
+    return;
+  }
+  const prev = currentMemo.value.content || '';
+  const sep = prev && !prev.endsWith('\n') && !prev.endsWith(' ') ? ' ' : '';
+  memoStore.updateMemo(currentMemo.value.id, { content: prev + sep + cleaned });
+}
+
+function stopVoiceRecording() {
+  if (!isRecordingVoice.value) return;
+  isRecordingVoice.value = false;
+  interimTranscript.value = '';
+  if (voiceTimer) {
+    clearInterval(voiceTimer);
+    voiceTimer = null;
+  }
+  if (speechRec) {
+    try { speechRec.stop(); } catch {}
+    speechRec = null;
+  }
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+    try { mediaRecorder.stop(); } catch {}
+  } else if (mediaStream) {
+    mediaStream.getTracks().forEach((t) => t.stop());
+    mediaStream = null;
+  }
+}
+
+async function startVoiceRecording() {
+  if (isRecordingVoice.value) {
+    stopVoiceRecording();
+    return;
+  }
+  activeSubView.value = 'memo';
+  if (!currentMemo.value) {
+    memoStore.createMemo({ title: '语音备忘', content: '' });
+  }
+
+  const targetMemoId = currentMemo.value?.id || memoStore.activeMemo?.id || '';
+  const SpeechCtor = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  let startedAny = false;
+
+  // 1. 尝试启动浏览器原生中文语音转文字
+  if (SpeechCtor) {
+    try {
+      const rec = new SpeechCtor();
+      rec.lang = 'zh-CN';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (event: any) => {
+        let interim = '';
+        let finalText = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          const res = event.results[i];
+          if (res.isFinal) finalText += res[0]?.transcript || '';
+          else interim += res[0]?.transcript || '';
+        }
+        interimTranscript.value = interim;
+        if (finalText.trim()) {
+          appendDictatedText(finalText);
+        }
+      };
+      rec.onerror = () => {
+        interimTranscript.value = '';
+      };
+      rec.onend = () => {
+        interimTranscript.value = '';
+      };
+      rec.start();
+      speechRec = rec;
+      startedAny = true;
+    } catch {
+      speechRec = null;
+    }
+  }
+
+  // 2. 同时尝试录制本地音频片段附加到当前备忘录
+  if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioChunks = [];
+      const mr = new MediaRecorder(mediaStream);
+      const startedAt = Date.now();
+      mr.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      };
+      mr.onstop = () => {
+        const elapsed = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+        const blob = new Blob(audioChunks, { type: mr.mimeType || 'audio/webm' });
+        mediaStream?.getTracks().forEach((t) => t.stop());
+        mediaStream = null;
+        mediaRecorder = null;
+        if (blob.size > 0 && blob.size <= 1.8 * 1024 * 1024 && targetMemoId) {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+            if (!dataUrl) return;
+            const memo = memoStore.memos.find((m) => m.id === targetMemoId);
+            if (!memo) return;
+            const clip: MemoVoiceClip = {
+              id: `vc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              dataUrl,
+              duration: elapsed,
+              createdAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
+            };
+            const nextClips = [...(memo.voiceClips || []), clip].slice(-8);
+            memoStore.updateMemo(targetMemoId, { voiceClips: nextClips });
+            toast.success('语音备忘已保存至当前备忘录');
+          };
+          reader.readAsDataURL(blob);
+        }
+      };
+      mr.start();
+      mediaRecorder = mr;
+      startedAny = true;
+    } catch {
+      if (!startedAny) {
+        toast.error('无法访问麦克风，请检查浏览器麦克风权限');
+        return;
+      }
+    }
+  }
+
+  if (!startedAny) {
+    toast.warning('当前浏览器暂不支持语音录入');
+    return;
+  }
+
+  isRecordingVoice.value = true;
+  voiceSeconds.value = 0;
+  voiceTimer = setInterval(() => {
+    voiceSeconds.value += 1;
+    if (voiceSeconds.value >= 120) {
+      stopVoiceRecording();
+    }
+  }, 1000);
+}
+
+function togglePlayVoiceClip(clip: MemoVoiceClip) {
+  if (playingClipId.value === clip.id && clipAudioEl) {
+    clipAudioEl.pause();
+    playingClipId.value = null;
+    return;
+  }
+  if (clipAudioEl) {
+    clipAudioEl.pause();
+    clipAudioEl = null;
+  }
+  const audio = new Audio(clip.dataUrl);
+  clipAudioEl = audio;
+  playingClipId.value = clip.id;
+  audio.onended = () => {
+    if (playingClipId.value === clip.id) playingClipId.value = null;
+  };
+  audio.play().catch(() => {
+    playingClipId.value = null;
+    toast.error('播放语音片段失败');
+  });
+}
+
+function removeVoiceClip(clipId: string) {
+  if (!currentMemo.value) return;
+  if (playingClipId.value === clipId && clipAudioEl) {
+    clipAudioEl.pause();
+    playingClipId.value = null;
+  }
+  const next = (currentMemo.value.voiceClips || []).filter((c) => c.id !== clipId);
+  memoStore.updateMemo(currentMemo.value.id, { voiceClips: next });
+}
 
 const currentMemoLineCount = computed(() => {
   const c = currentMemo.value?.content || '';
@@ -102,6 +292,11 @@ onMounted(() => {
   window.addEventListener('keydown', handleMemoKeydown);
 });
 onUnmounted(() => {
+  stopVoiceRecording();
+  if (clipAudioEl) {
+    clipAudioEl.pause();
+    clipAudioEl = null;
+  }
   windowMobileSidebar?.register(null);
   window.removeEventListener('keydown', handleMemoKeydown);
   if (copiedTimer) clearTimeout(copiedTimer);
@@ -301,21 +496,8 @@ defineExpose({
         </div>
       </div>
 
-      <!-- Bottom-Left Sub-Views: Voice Memo, Trash -->
+      <!-- Bottom-Left Sub-View: Trash -->
       <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <button
-          type="button"
-          class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
-          :class="
-            activeSubView === 'voice'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-              : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-          "
-          @click="activeSubView = 'voice'; mobileListOpen = false"
-        >
-          <Mic class="size-3.5 opacity-80" />
-          <span>语音备忘</span>
-        </button>
         <button
           type="button"
           class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
@@ -337,12 +519,10 @@ defineExpose({
       </div>
     </aside>
 
-    <!-- Right Column: Voice Memo / Inline Trash / Pure Clean Writing Canvas -->
+    <!-- Right Column: Inline Trash / Pure Clean Writing Canvas with Embedded Voice Memo -->
     <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-      <VoiceMemoView v-if="activeSubView === 'voice'" class="zen-suite-pane flex-1 min-h-0" />
-
       <!-- Inline Trash View (no nested modal dialog, no back button, no title icon) -->
-      <div v-else-if="activeSubView === 'trash'" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">
+      <div v-if="activeSubView === 'trash'" class="flex-1 min-h-0 flex flex-col px-4 sm:px-6 pt-4 sm:pt-5 pb-4 gap-3">
         <PluginSubViewHeader title="备忘录回收站" :count="memoStore.trashedMemos.length">
           <template #actions>
             <Button
@@ -404,6 +584,65 @@ defineExpose({
             @input="onTitleInput"
             @keydown.enter.prevent="contentTextareaRef?.focus()"
           />
+          <button
+            type="button"
+            class="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 shrink-0 transition-all active:scale-95 cursor-pointer"
+            :class="
+              isRecordingVoice
+                ? 'bg-rose-500 text-white shadow-sm'
+                : 'bg-foreground/[0.07] hover:bg-foreground/[0.12] text-foreground'
+            "
+            :title="isRecordingVoice ? '停止语音备忘' : '直接说话记录语音备忘'"
+            @click="startVoiceRecording"
+          >
+            <Square v-if="isRecordingVoice" class="size-3 fill-current" />
+            <Mic v-else class="size-3.5 text-primary" />
+            <span class="tabular-nums">{{ isRecordingVoice ? formatVoiceDuration(voiceSeconds) : '语音备忘' }}</span>
+          </button>
+        </div>
+
+        <!-- 实时语音转写提示条 -->
+        <div
+          v-if="isRecordingVoice"
+          class="mb-2.5 px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-center gap-2 text-xs text-rose-600 dark:text-rose-300 shrink-0"
+        >
+          <span class="size-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+          <span class="truncate flex-1">
+            {{ interimTranscript ? `正在识别：${interimTranscript}` : '正在聆听，可直接说话转文字并同步录制语音片段...' }}
+          </span>
+        </div>
+
+        <!-- 已录制的语音片段列表 -->
+        <div
+          v-if="currentMemo.voiceClips && currentMemo.voiceClips.length > 0"
+          class="mb-3 flex items-center gap-2 flex-wrap shrink-0"
+        >
+          <div
+            v-for="clip in currentMemo.voiceClips"
+            :key="clip.id"
+            class="inline-flex items-center gap-1.5 pl-1.5 pr-2 py-1 rounded-full border text-xs bg-foreground/[0.04]"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+          >
+            <button
+              type="button"
+              class="size-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90"
+              :title="playingClipId === clip.id ? '暂停' : '播放语音'"
+              @click="togglePlayVoiceClip(clip)"
+            >
+              <Pause v-if="playingClipId === clip.id" class="size-3 fill-current" />
+              <Play v-else class="size-3 fill-current ml-0.5" />
+            </button>
+            <span class="font-mono tabular-nums text-[11px] text-foreground/90">{{ formatVoiceDuration(clip.duration) }}</span>
+            <span class="text-[10px] text-muted-foreground">{{ clip.createdAt }}</span>
+            <button
+              type="button"
+              class="size-4 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center cursor-pointer"
+              title="删除语音片段"
+              @click="removeVoiceClip(clip.id)"
+            >
+              <X class="size-2.5" />
+            </button>
+          </div>
         </div>
 
         <textarea

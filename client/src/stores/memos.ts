@@ -2,10 +2,18 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from './auth';
 
+export interface MemoVoiceClip {
+  id: string;
+  dataUrl: string;
+  duration: number;
+  createdAt: string;
+}
+
 export interface MemoItem {
   id: string;
   title: string;
   content: string;
+  voiceClips?: MemoVoiceClip[];
   createdAt: string;
   updatedAt: string;
 }
@@ -160,11 +168,12 @@ export const useMemoStore = defineStore('memos', () => {
     return item;
   }
 
-  function updateMemo(id: string, patch: { title?: string; content?: string }) {
+  function updateMemo(id: string, patch: { title?: string; content?: string; voiceClips?: MemoVoiceClip[] }) {
     const target = memos.value.find((m) => m.id === id);
     if (!target) return;
     if (patch.title !== undefined) target.title = patch.title;
     if (patch.content !== undefined) target.content = patch.content;
+    if (patch.voiceClips !== undefined) target.voiceClips = patch.voiceClips;
     target.updatedAt = formatNow();
     persist(false);
   }

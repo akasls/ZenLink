@@ -892,10 +892,43 @@ defineExpose({
 
 let panelUnmounted = false;
 
+// ==================== 网盘右键菜单（文件/文件夹 & 空白区域） ====================
+const driveCtxMenu = ref<{
+  open: boolean;
+  x: number;
+  y: number;
+  entry: OpenListEntry | null;
+}>({ open: false, x: 0, y: 0, entry: null });
+
+function openDriveContextMenu(e: MouseEvent, entry: OpenListEntry | null) {
+  if (showShareManagerView.value || showDriveSettings.value) return;
+  const menuW = 196;
+  const menuH = entry ? 240 : 196;
+  const x = Math.min(Math.max(8, e.clientX), Math.max(8, window.innerWidth - menuW - 8));
+  const y = Math.min(Math.max(8, e.clientY), Math.max(8, window.innerHeight - menuH - 8));
+  driveCtxMenu.value = { open: true, x, y, entry };
+}
+
+function closeDriveContextMenu() {
+  if (driveCtxMenu.value.open) {
+    driveCtxMenu.value.open = false;
+  }
+}
+
+function onDriveCtxKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && driveCtxMenu.value.open) {
+    closeDriveContextMenu();
+  }
+}
+
 onMounted(async () => {
   lastAutoRefreshAt = Date.now();
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onWindowFocusRefresh);
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('click', closeDriveContextMenu);
+    window.addEventListener('keydown', onDriveCtxKeydown);
   }
   await loadDirectory('/', 1, false);
   if (!panelUnmounted && drives.value.length > 0 && currentPath.value === '/') {
@@ -909,6 +942,10 @@ onUnmounted(() => {
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', onWindowFocusRefresh);
   }
+  if (typeof window !== 'undefined') {
+    window.removeEventListener('click', closeDriveContextMenu);
+    window.removeEventListener('keydown', onDriveCtxKeydown);
+  }
 });
 </script>
 
@@ -919,6 +956,7 @@ onUnmounted(() => {
     @dragover="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
+    @contextmenu.prevent="openDriveContextMenu($event, null)"
   >
     <!-- 拖拽上传遮罩（管理员或开放访客上传的网盘可用） -->
     <div
@@ -1278,6 +1316,7 @@ onUnmounted(() => {
               v-for="item in displayEntries"
               :key="item.name"
               class="grid grid-cols-[minmax(0,1fr)_4rem_4rem] sm:grid-cols-[minmax(0,1fr)_5.5rem_9.5rem_7.75rem] items-center px-3 sm:px-3.5 py-2 hover:bg-muted/40 transition-colors group"
+              @contextmenu.prevent.stop="openDriveContextMenu($event, item)"
             >
               <button
                 type="button"
@@ -1389,6 +1428,7 @@ onUnmounted(() => {
             :key="item.name"
             class="group rounded-2xl border border-border/55 bg-card/85 hover:bg-card hover:border-border hover:-translate-y-0.5 hover:shadow-sm active:scale-[0.99] transition-all overflow-hidden flex flex-col cursor-pointer"
             @click="handleEntryClick(item)"
+            @contextmenu.prevent.stop="openDriveContextMenu($event, item)"
           >
             <div class="aspect-[4/3] bg-foreground/[0.03] flex items-center justify-center relative overflow-hidden">
               <img
@@ -1991,5 +2031,125 @@ onUnmounted(() => {
         </div>
       </DialogContent>
     </Dialog>
+
+    <!-- 网盘右键菜单（iOS 毛玻璃浮层，支持文件/文件夹项及空白处右键） -->
+    <Teleport to="body">
+      <div
+        v-if="driveCtxMenu.open"
+        class="fixed z-[95] min-w-[184px] rounded-2xl border p-1.5 shadow-2xl backdrop-blur-2xl select-none text-xs"
+        :style="{
+          left: `${driveCtxMenu.x}px`,
+          top: `${driveCtxMenu.y}px`,
+          backgroundColor: 'var(--zen-window-bg)',
+          borderColor: 'var(--zen-glass-border)',
+        }"
+        @click.stop
+        @contextmenu.prevent
+      >
+        <template v-if="driveCtxMenu.entry">
+          <button
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="handleEntryClick(driveCtxMenu.entry); closeDriveContextMenu()"
+          >
+            <Eye class="size-3.5 opacity-80" />
+            <span>{{ driveCtxMenu.entry.is_dir ? '打开文件夹' : '预览文件' }}</span>
+          </button>
+          <template v-if="!driveCtxMenu.entry.is_dir && canDownload">
+            <button
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+              @click="downloadEntry(joinPath(currentPath, driveCtxMenu.entry.name)); closeDriveContextMenu()"
+            >
+              <Download class="size-3.5 opacity-80" />
+              <span>下载文件</span>
+            </button>
+            <button
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+              @click="copyDirectLinkForEntry(joinPath(currentPath, driveCtxMenu.entry.name)); closeDriveContextMenu()"
+            >
+              <Copy class="size-3.5 opacity-80" />
+              <span>复制直链</span>
+            </button>
+          </template>
+          <template v-if="authStore.isLoggedIn && currentPath !== '/'">
+            <div class="my-1 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }" />
+            <button
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+              @click="openShareDialogFor({ path: joinPath(currentPath, driveCtxMenu.entry.name), name: driveCtxMenu.entry.display_name || driveCtxMenu.entry.name, isDir: driveCtxMenu.entry.is_dir }); closeDriveContextMenu()"
+            >
+              <Share2 class="size-3.5 opacity-80" />
+              <span>创建分享</span>
+            </button>
+            <button
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+              @click="openRename(driveCtxMenu.entry); closeDriveContextMenu()"
+            >
+              <Pencil class="size-3.5 opacity-80" />
+              <span>重命名</span>
+            </button>
+            <div class="my-1 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }" />
+            <button
+              type="button"
+              class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-destructive hover:bg-destructive/10 transition-colors cursor-pointer text-left"
+              @click="handleDeleteEntry(driveCtxMenu.entry); closeDriveContextMenu()"
+            >
+              <Trash2 class="size-3.5" />
+              <span>删除</span>
+            </button>
+          </template>
+        </template>
+
+        <template v-else>
+          <button
+            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="openMkdir(); closeDriveContextMenu()"
+          >
+            <FolderPlus class="size-3.5 opacity-80" />
+            <span>新建文件夹</span>
+          </button>
+          <button
+            v-if="canUpload && configured && currentPath !== '/'"
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="triggerUpload(); closeDriveContextMenu()"
+          >
+            <Upload class="size-3.5 opacity-80" />
+            <span>上传文件</span>
+          </button>
+          <button
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="loadDirectory(currentPath, page, true); closeDriveContextMenu()"
+          >
+            <RefreshCw class="size-3.5 opacity-80" />
+            <span>刷新当前目录</span>
+          </button>
+          <button
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="viewMode = viewMode === 'list' ? 'grid' : 'list'; closeDriveContextMenu()"
+          >
+            <LayoutGrid v-if="viewMode === 'list'" class="size-3.5 opacity-80" />
+            <List v-else class="size-3.5 opacity-80" />
+            <span>{{ viewMode === 'list' ? '切换为网格视图' : '切换为列表视图' }}</span>
+          </button>
+          <button
+            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            type="button"
+            class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
+            @click="openShareCurrentFolder(); closeDriveContextMenu()"
+          >
+            <Share2 class="size-3.5 opacity-80" />
+            <span>分享当前目录</span>
+          </button>
+        </template>
+      </div>
+    </Teleport>
   </div>
 </template>

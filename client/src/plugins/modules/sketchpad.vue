@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import { Pen, Highlighter, Eraser, Undo2, Trash2, Download, Grid } from 'lucide-vue-next';
+import { Pen, Highlighter, Eraser, Undo2, Trash2, Download, Grid, Check, X } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+const props = defineProps<{ active?: boolean; embedMode?: boolean }>();
+const emit = defineEmits<{
+  insert: [dataUrl: string];
+  close: [];
+}>();
 
 type ToolType = 'pen' | 'highlighter' | 'eraser';
 type PaperType = 'dots' | 'white' | 'dark';
@@ -179,22 +183,34 @@ function handleClear() {
   toast.success('画布已清空');
 }
 
-function handleExport() {
+function buildExportDataUrl(): string | null {
   const canvas = canvasRef.value;
-  if (!canvas) return;
+  if (!canvas) return null;
   const tmp = document.createElement('canvas');
   tmp.width = canvas.width;
   tmp.height = canvas.height;
   const tctx = tmp.getContext('2d');
-  if (!tctx) return;
+  if (!tctx) return null;
   tctx.fillStyle = paper.value === 'dark' ? '#111827' : '#ffffff';
   tctx.fillRect(0, 0, tmp.width, tmp.height);
   tctx.drawImage(canvas, 0, 0);
+  return tmp.toDataURL('image/png');
+}
+
+function handleExport() {
+  const url = buildExportDataUrl();
+  if (!url) return;
   const link = document.createElement('a');
   link.download = `zenlink-sketch-${Date.now()}.png`;
-  link.href = tmp.toDataURL('image/png');
+  link.href = url;
   link.click();
   toast.success('已导出 PNG 图片');
+}
+
+function handleInsertToNote() {
+  const url = buildExportDataUrl();
+  if (!url) return;
+  emit('insert', url);
 }
 
 function cyclePaper() {
@@ -314,11 +330,29 @@ onUnmounted(() => {
           <Trash2 class="size-3.5" />
         </button>
         <button
+          v-if="embedMode"
+          type="button"
+          class="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+          @click="handleInsertToNote"
+        >
+          <Check class="size-3.5" />插入笔记
+        </button>
+        <button
+          v-else
           type="button"
           class="h-8 px-3 rounded-full bg-primary text-primary-foreground text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
           @click="handleExport"
         >
           <Download class="size-3.5" />导出
+        </button>
+        <button
+          v-if="embedMode"
+          type="button"
+          class="size-8 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center transition-colors cursor-pointer"
+          title="收起画板"
+          @click="emit('close')"
+        >
+          <X class="size-3.5" />
         </button>
       </div>
     </div>

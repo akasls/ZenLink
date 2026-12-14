@@ -37,10 +37,7 @@ import {
   CalendarPlus,
   CalendarDays,
   Network,
-  CheckSquare,
   Settings,
-  PenTool,
-  BookHeart,
 } from 'lucide-vue-next';
 import { getAppPluginByViewId } from '@/plugins/registry';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -87,8 +84,6 @@ const emit = defineEmits<{
   openNoteShares: [];
   openNoteTrash: [];
   openNoteSettings: [];
-  openNoteSketchpad: [];
-  openNoteJournal: [];
   newAiChat: [];
   selectAiChat: [id: string];
   deleteAiChat: [id: string];
@@ -97,7 +92,6 @@ const emit = defineEmits<{
   createImgbedCategory: [];
   openImgbedTrash: [];
   openImgbedSettings: [];
-  enterImgbedSelect: [];
   searchImgbed: [q: string];
   selectReminderFilter: [f: string];
   createReminder: [];
@@ -663,32 +657,6 @@ onUnmounted(() => {
                 type="button"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
                 :class="
-                  activeBottomView === 'note-sketchpad'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-                "
-                @click="activeBottomView = 'note-sketchpad'; emit('openNoteSketchpad'); mobileListOpen = false"
-              >
-                <PenTool class="size-3.5 opacity-80" />
-                <span>手写画板</span>
-              </button>
-              <button
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
-                  activeBottomView === 'note-journal'
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                    : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
-                "
-                @click="activeBottomView = 'note-journal'; emit('openNoteJournal'); mobileListOpen = false"
-              >
-                <BookHeart class="size-3.5 opacity-80" />
-                <span>手记日记</span>
-              </button>
-              <button
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-                :class="
                   activeBottomView === 'note-shares'
                     ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
                     : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'
@@ -1168,14 +1136,6 @@ onUnmounted(() => {
               </button>
             </div>
             <div class="p-2 border-t shrink-0 space-y-0.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
-              <button
-                type="button"
-                class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06] transition-colors cursor-pointer text-left"
-                @click="activeBottomView = null; emit('enterImgbedSelect'); mobileListOpen = false"
-              >
-                <CheckSquare class="size-3.5 opacity-80" />
-                <span>批量多选</span>
-              </button>
               <button
                 type="button"
                 class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"

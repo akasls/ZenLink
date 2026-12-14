@@ -110,8 +110,8 @@ const hourlyPoints = computed(() => {
   const maxV = Math.max(...vals, hourlyTab.value === 'temp' ? vals[0] + 2 : 10);
   const minV = Math.min(...vals, hourlyTab.value === 'temp' ? vals[0] - 2 : 0);
   const span = Math.max(1, maxV - minV);
-  const topY = 26;
-  const botY = 66;
+  const topY = 18;
+  const botY = 52;
   const pts = list.map((h, idx) => {
     const v = vals[idx];
     const x = idx * HOURLY_COL_W + HOURLY_COL_W / 2;
@@ -143,7 +143,7 @@ async function handleCitySearch() {
 
 <template>
   <div
-    class="relative flex-1 min-h-0 h-full overflow-y-auto text-white select-none px-5 sm:px-7 pt-3.5 pb-6 flex flex-col gap-5"
+    class="relative flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden text-white select-none px-5 sm:px-6 pt-3 pb-3.5 flex flex-col justify-between gap-3"
     :style="{ background: skyGradient }"
   >
     <!-- Soft Atmospheric Cloud Glow -->
@@ -243,12 +243,12 @@ async function handleCitySearch() {
     <!-- Main Weather Dashboard (Matching Reference Screenshot 2) -->
     <template v-else-if="w">
       <!-- Hero Temperature & Metrics -->
-      <div class="relative z-10 space-y-3">
-        <div class="flex items-center gap-5 flex-wrap">
-          <span class="text-6xl sm:text-7xl font-light tracking-tighter tabular-nums leading-none">
+      <div class="relative z-10 space-y-2 shrink-0">
+        <div class="flex items-center gap-4 flex-wrap">
+          <span class="text-5xl sm:text-6xl font-light tracking-tighter tabular-nums leading-none">
             {{ w.current.temp }}°
           </span>
-          <div class="space-y-1.5">
+          <div class="space-y-1">
             <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-xs font-medium">
               <Leaf class="size-3 text-emerald-300" />
               <span>{{ w.current.aqiLevel }} / {{ w.current.aqi }}</span>
@@ -261,11 +261,11 @@ async function handleCitySearch() {
           </div>
         </div>
 
-        <p class="text-xs sm:text-sm text-white/85 m-0">
+        <p class="text-xs text-white/85 m-0">
           {{ w.current.advice }}
         </p>
 
-        <div class="flex items-center gap-x-5 gap-y-1.5 flex-wrap text-xs text-white/80 tabular-nums">
+        <div class="flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-white/85 tabular-nums">
           <span>温度 {{ w.current.tempMin }}°~{{ w.current.tempMax }}°</span>
           <span>体感 {{ w.current.feelsLike }}°</span>
           <span>湿度 {{ w.current.humidity }}%</span>
@@ -277,7 +277,7 @@ async function handleCitySearch() {
       </div>
 
       <!-- 24-Hour Weather Curve Card -->
-      <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 p-4 space-y-3">
+      <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2 shrink-0">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-white/95">24 小时天气趋势</span>
           <div class="inline-flex items-center rounded-full bg-white/15 p-0.5">
@@ -327,7 +327,7 @@ async function handleCitySearch() {
             </div>
 
             <!-- SVG Trend Polyline -->
-            <svg :width="hourlyPoints.width" height="82" class="block overflow-visible mt-1">
+            <svg :width="hourlyPoints.width" height="66" class="block overflow-visible mt-0.5">
               <polyline
                 fill="none"
                 stroke="rgba(255,255,255,0.78)"
@@ -355,7 +355,7 @@ async function handleCitySearch() {
       </section>
 
       <!-- 7-Day Forecast Card -->
-      <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 p-4 space-y-3">
+      <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2 shrink-0">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-xs font-semibold text-white/95">7 日天气预报</span>
           <span v-if="w.daily[selectedDayIdx]" class="text-[11px] text-white/80 tabular-nums">
@@ -367,7 +367,7 @@ async function handleCitySearch() {
             v-for="(d, idx) in w.daily"
             :key="d.date"
             type="button"
-            class="rounded-xl p-2.5 flex flex-col items-center gap-1.5 text-center transition-all active:scale-[0.98] cursor-pointer"
+            class="rounded-xl px-2 py-2 flex flex-col items-center gap-1 text-center transition-all active:scale-[0.98] cursor-pointer"
             :class="selectedDayIdx === idx ? 'bg-white/25 ring-1 ring-white/40 shadow-sm' : 'bg-white/[0.06] hover:bg-white/15'"
             @click="selectedDayIdx = idx"
           >
