@@ -54,7 +54,7 @@ COPY --from=builder /app/server/dist ./server/dist
 COPY --from=builder /app/server/src/db/schema.sql ./server/dist/db/schema.sql
 
 # 创建数据存储、图标缓存与上传目录并赋予 node 用户权限
-RUN mkdir -p /app/server/data /app/server/data/favicons /app/server/data/favicons_private /app/server/data/uploads /app/server/data/imgbed /app/server/data/clipboard /app/server/data/backups && \
+RUN mkdir -p /app/server/data /app/server/data/favicons /app/server/data/favicons_private /app/server/data/uploads /app/server/data/imgbed /app/server/data/clipboard /app/server/data/backups /app/server/data/wallpapers && \
     chmod 700 /app/server/data/favicons_private /app/server/data/backups && \
     chown -R node:node /app
 

@@ -414,43 +414,53 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
 
     try {
       if (listId) {
-        // 先尝试 Piped API 解析歌单
-        const bases = pipedApi && /^https:\/\//i.test(pipedApi)
+        // 先并发竞速健康 Piped 节点解析歌单
+        const allBases = pipedApi && /^https:\/\//i.test(pipedApi)
           ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
           : DEFAULT_PIPED_INSTANCES;
-        for (const base of bases) {
-          try {
-            const res = await safeFetch(`${base}/playlists/${encodeURIComponent(listId)}`, {
-              headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-            });
-            if (!res.ok) continue;
-            const text = await getBoundedResponseText(res, 1024 * 1024);
-            const data = JSON.parse(text);
-            const related: any[] = Array.isArray(data?.relatedStreams) ? data.relatedStreams : [];
-            const tracks: YtTrackItem[] = [];
-            for (const it of related) {
-              const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
-              if (!vid) continue;
-              const dur = Number(it?.duration) || 0;
-              tracks.push({
-                videoId: vid,
-                title: String(it?.title || '未知曲目').trim(),
-                artist: String(it?.uploaderName || 'YouTube Music').trim(),
-                duration: dur > 0 ? dur : 0,
-                durationText: dur > 0 ? formatDuration(dur) : '',
-                thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-              });
-            }
-            if (tracks.length > 0) {
-              return reply.send({
-                playlistId: listId,
-                title: String(data?.name || 'YouTube 歌单').trim(),
-                tracks,
-              });
-            }
-          } catch {
-            // fallback next
-          }
+        const bases = getHealthyBases(allBases);
+        try {
+          const pipedResult = await Promise.any(
+            bases.map(async (base) => {
+              try {
+                const res = await safeFetch(`${base}/playlists/${encodeURIComponent(listId)}`, {
+                  headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+                  signal: AbortSignal.timeout(6500),
+                });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const text = await getBoundedResponseText(res, 1024 * 1024);
+                const data = JSON.parse(text);
+                const related: any[] = Array.isArray(data?.relatedStreams) ? data.relatedStreams : [];
+                const tracks: YtTrackItem[] = [];
+                for (const it of related) {
+                  const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
+                  if (!vid) continue;
+                  const dur = Number(it?.duration) || 0;
+                  tracks.push({
+                    videoId: vid,
+                    title: String(it?.title || '未知曲目').trim(),
+                    artist: String(it?.uploaderName || 'YouTube Music').trim(),
+                    duration: dur > 0 ? dur : 0,
+                    durationText: dur > 0 ? formatDuration(dur) : '',
+                    thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                  });
+                }
+                if (tracks.length === 0) throw new Error('empty');
+                markNodeHealthy(base);
+                return {
+                  playlistId: listId,
+                  title: String(data?.name || 'YouTube 歌单').trim(),
+                  tracks,
+                };
+              } catch (err) {
+                markNodeFailed(base);
+                throw err;
+              }
+            })
+          );
+          return reply.send(pipedResult);
+        } catch {
+          // 所有 Piped 节点失败时回退直接解析 YouTube 公开歌单页
         }
         // 回退直接解析 YouTube 公开歌单页
         const fallback = await fetchPlaylistViaYoutubeHtml(listId);
@@ -467,7 +477,10 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       // 单曲 URL 解析（via oEmbed 无鉴权官方接口）
       const oembedRes = await safeFetch(
         `https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${singleVid}`)}&format=json`,
-        { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+          signal: AbortSignal.timeout(8000),
+        }
       );
       let title = `YouTube 音频 (${singleVid})`;
       let artist = 'YouTube Music';

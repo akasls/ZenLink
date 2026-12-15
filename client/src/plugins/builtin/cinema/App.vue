@@ -135,6 +135,20 @@ const searchQuery = ref('');
 const searchingVod = ref(false);
 const vodResults = ref<CinemaVodItem[]>([]);
 const lastSearchKeyword = ref('');
+const selectedSourceFilter = ref('全部');
+
+const availableResultSources = computed(() => {
+  const counts = new Map<string, number>();
+  for (const r of vodResults.value) {
+    counts.set(r.sourceName, (counts.get(r.sourceName) || 0) + 1);
+  }
+  return Array.from(counts.entries()).map(([name, count]) => ({ name, count }));
+});
+
+const filteredVodResults = computed(() => {
+  if (selectedSourceFilter.value === '全部') return vodResults.value;
+  return vodResults.value.filter((v) => v.sourceName === selectedSourceFilter.value);
+});
 
 // Player state
 const activeVod = ref<CinemaVodItem | null>(null);
@@ -302,6 +316,7 @@ async function searchCmsVod(keyword?: string) {
 
   searchQuery.value = kw;
   lastSearchKeyword.value = kw;
+  selectedSourceFilter.value = '全部';
   activeTab.value = 'search';
   activeVod.value = null;
   destroyHls();
@@ -496,14 +511,41 @@ watch(activeTag, () => {
   }
 });
 
+function consumePendingSearch(explicitTitle?: string) {
+  let kw = explicitTitle?.trim() || '';
+  if (!kw) {
+    try {
+      kw = sessionStorage.getItem('zl_cinema_pending_search') || '';
+      if (kw) sessionStorage.removeItem('zl_cinema_pending_search');
+    } catch {}
+  } else {
+    try {
+      sessionStorage.removeItem('zl_cinema_pending_search');
+    } catch {}
+  }
+  if (kw) {
+    void searchCmsVod(kw);
+    return true;
+  }
+  return false;
+}
+
+function onExternalCinemaSearch(e: Event) {
+  const title = (e as CustomEvent<{ title?: string }>)?.detail?.title;
+  if (title) consumePendingSearch(title);
+}
+
 onMounted(() => {
-  fetchDouban();
+  const jumped = consumePendingSearch();
+  if (!jumped) fetchDouban();
   window.addEventListener('keydown', onPlayerKeydown);
+  window.addEventListener('zenlink:cinema-search', onExternalCinemaSearch);
 });
 
 onUnmounted(() => {
   saveWatchProgress(true);
   window.removeEventListener('keydown', onPlayerKeydown);
+  window.removeEventListener('zenlink:cinema-search', onExternalCinemaSearch);
   destroyHls();
 });
 </script>
@@ -821,12 +863,42 @@ onUnmounted(() => {
           </div>
 
           <div v-else class="space-y-3">
-            <div class="text-xs text-muted-foreground">
-              搜索「<span class="text-foreground font-semibold">{{ lastSearchKeyword }}</span>」共找到 {{ vodResults.length }} 条资源
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="text-xs text-muted-foreground">
+                搜索「<span class="text-foreground font-semibold">{{ lastSearchKeyword }}</span>」共找到 {{ vodResults.length }} 条资源
+              </div>
+              <div v-if="availableResultSources.length > 1" class="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    selectedSourceFilter === '全部'
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/70 bg-card text-foreground/80 hover:bg-foreground/[0.06]'
+                  "
+                  @click="selectedSourceFilter = '全部'"
+                >
+                  全部 ({{ vodResults.length }})
+                </button>
+                <button
+                  v-for="s in availableResultSources"
+                  :key="s.name"
+                  type="button"
+                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    selectedSourceFilter === s.name
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/70 bg-card text-foreground/80 hover:bg-foreground/[0.06]'
+                  "
+                  @click="selectedSourceFilter = s.name"
+                >
+                  {{ s.name }} ({{ s.count }})
+                </button>
+              </div>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div
-                v-for="vod in vodResults"
+                v-for="vod in filteredVodResults"
                 :key="`${vod.sourceName}-${vod.vodId}`"
                 class="group rounded-2xl border p-3 flex gap-3 hover:border-primary/60 transition-all cursor-pointer"
                 :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"

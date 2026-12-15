@@ -12,6 +12,16 @@ defineProps<{
 const emit = defineEmits<{ openApp: [viewId: string] }>();
 const hotMovies = ref<Array<{ id: string; title: string; rate: string; cover: string }>>([]);
 
+function openAndSearchMovie(title: string) {
+  try {
+    sessionStorage.setItem('zl_cinema_pending_search', title);
+  } catch {}
+  emit('openApp', 'cinema');
+  setTimeout(() => {
+    window.dispatchEvent(new CustomEvent('zenlink:cinema-search', { detail: { title } }));
+  }, 50);
+}
+
 onMounted(async () => {
   try {
     const { data } = await api.get<{ items: Array<{ id: string; title: string; rate: string; cover: string }> }>(
@@ -49,7 +59,9 @@ onMounted(async () => {
       <div
         v-for="m in hotMovies.slice(0, size === '4x2' ? 4 : 2)"
         :key="m.id || m.title"
-        class="rounded-xl bg-white/[0.08] px-2 py-1.5 flex items-center gap-2 min-w-0"
+        class="rounded-xl bg-white/[0.08] hover:bg-white/[0.16] transition-colors px-2 py-1.5 flex items-center gap-2 min-w-0"
+        :title="`点击搜源播放「${m.title}」`"
+        @click.stop="openAndSearchMovie(m.title)"
       >
         <img
           :src="m.cover"
