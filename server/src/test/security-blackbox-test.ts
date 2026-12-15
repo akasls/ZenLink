@@ -4276,6 +4276,13 @@ async function runSecurityAudit() {
       payload: { url: 'http://127.0.0.1:8080/internal' },
     });
     assertEqual(badPl.statusCode, 400, '非 YouTube 歌单/视频链接必须返回 400');
+
+    const badCh = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/channel-playlists',
+      payload: { channel: 'http://127.0.0.1:3000/api/health' },
+    });
+    assertEqual(badCh.statusCode, 400, '非 YouTube 频道地址必须返回 400');
   });
 
   await runSecTest('[CINEMA-SEC] 豆瓣海报白名单防盗链代理防 SSRF 与域名绕过拦截', async () => {

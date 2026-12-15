@@ -38,6 +38,7 @@ const PluginCenterApp = defineAsyncComponent(() => import('@/components/desktop/
 const WallpaperCenterApp = defineAsyncComponent(() => import('@/components/desktop/WallpaperCenterApp.vue'));
 const IosShortcutsOverlay = defineAsyncComponent(() => import('@/components/desktop/IosShortcutsOverlay.vue'));
 import IosDynamicIsland from '@/components/desktop/IosDynamicIsland.vue';
+import YtMusicEmbedHost from '@/components/desktop/YtMusicEmbedHost.vue';
 const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
 const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditBookmarkDialog.vue'));
 const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.vue'));
@@ -807,4 +808,5 @@ onUnmounted(() => {
     @close="showShortcutsOverlay = false"
   />
   <IosDynamicIsland @open-app="onChangeAppView" />
+  <YtMusicEmbedHost />
 </template>

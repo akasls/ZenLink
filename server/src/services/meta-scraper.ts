@@ -312,7 +312,7 @@ function stripSensitiveHeaders(headers: RequestInit['headers'] | undefined): Req
 /**
  * 读取运维通过环境变量显式配置的出站代理（遵循 NO_PROXY），仅在通过 SSRF 校验后使用
  */
-function getConfiguredProxyUrl(target: URL): string | null {
+function getConfiguredProxyUrl(target: URL): { url: string; isSocks: boolean } | null {
   const noProxyRaw = process.env.NO_PROXY || process.env.no_proxy || '';
   if (noProxyRaw.trim()) {
     const host = target.hostname.toLowerCase();
@@ -325,13 +325,16 @@ function getConfiguredProxyUrl(target: URL): string | null {
   }
   const raw =
     target.protocol === 'https:'
-      ? process.env.HTTPS_PROXY || process.env.https_proxy || process.env.HTTP_PROXY || process.env.http_proxy
-      : process.env.HTTP_PROXY || process.env.http_proxy;
+      ? process.env.HTTPS_PROXY || process.env.https_proxy || process.env.ALL_PROXY || process.env.all_proxy || process.env.HTTP_PROXY || process.env.http_proxy
+      : process.env.HTTP_PROXY || process.env.http_proxy || process.env.ALL_PROXY || process.env.all_proxy;
   if (!raw || !raw.trim()) return null;
   try {
     const u = new URL(raw.trim());
     if (u.protocol === 'http:' || u.protocol === 'https:') {
-      return u.toString();
+      return { url: u.toString(), isSocks: false };
+    }
+    if (['socks4:', 'socks4a:', 'socks5:', 'socks5h:'].includes(u.protocol)) {
+      return { url: u.toString(), isSocks: true };
     }
   } catch {}
   return null;
@@ -360,15 +363,16 @@ export async function safeFetch(url: string, options: RequestInit = {}, maxRedir
       throw new Error(`SSRF Blocked: forbidden hostname ${hostname}`);
     }
 
-    let addresses: { address: string; family: number }[];
+    const proxyCfg = getConfiguredProxyUrl(parsed);
     const directIpFamily = net.isIP(hostname);
+    let addresses: { address: string; family: number }[] = [];
     if (directIpFamily) {
       if (isPrivateIp(hostname)) {
         throw new Error(`SSRF Blocked: forbidden private IP ${hostname}`);
       }
       addresses = [{ address: hostname, family: directIpFamily }];
-    } else {
-      // 严格解析 DNS 并逐一校验所有解析得到的 IP
+    } else if (!proxyCfg) {
+      // 无代理直连时严格解析 DNS 并逐一校验所有解析得到的 IP
       addresses = await dns.lookup(hostname, { all: true });
       if (!addresses || addresses.length === 0) {
         throw new Error(`SSRF Blocked: DNS resolution failed for ${hostname}`);
@@ -381,42 +385,49 @@ export async function safeFetch(url: string, options: RequestInit = {}, maxRedir
       }
     }
 
-    // 锁定已验证通过的公网 IP 列表（IPv4 优先，兼顾双栈环境稳定性），杜绝底层二次解析遭受 TOCTOU DNS Rebinding 逃逸
-    const validatedAddresses = [...addresses]
-      .map((a) => ({
-        address: a.address,
-        family: net.isIP(a.address) === 6 ? 6 : 4,
-      }))
-      .sort((a, b) => a.family - b.family);
-    const primaryAddr = validatedAddresses[0];
-
-    const proxyUrl = getConfiguredProxyUrl(parsed);
-    const dispatcher = proxyUrl
-      ? new ProxyAgent(proxyUrl)
-      : new Agent({
-          keepAliveTimeout: 1000,
-          keepAliveMaxTimeout: 1000,
-          connect: {
-            lookup: (_h, opt: any, cb: any) => {
-              if (opt && opt.all) {
-                cb(null, validatedAddresses);
-              } else {
-                cb(null, primaryAddr.address, primaryAddr.family);
-              }
-            },
-          },
-        });
-
     let res: Response;
-    try {
+    if (proxyCfg?.isSocks) {
+      // SOCKS 代理已通过协议/主机名/直接 IP SSRF 校验，交由 Node 原生代理栈发包
       res = await (globalThis.fetch as any)(currentUrl, {
         ...currentOptions,
         redirect: 'manual',
-        dispatcher,
       });
-    } finally {
-      // 优雅释放连接池（不中断正在进行的响应流）
-      dispatcher.close().catch(() => {});
+    } else {
+      // 锁定已验证通过的公网 IP 列表（IPv4 优先，兼顾双栈环境稳定性），杜绝底层二次解析遭受 TOCTOU DNS Rebinding 逃逸
+      const validatedAddresses = [...addresses]
+        .map((a) => ({
+          address: a.address,
+          family: net.isIP(a.address) === 6 ? 6 : 4,
+        }))
+        .sort((a, b) => a.family - b.family);
+      const primaryAddr = validatedAddresses[0];
+
+      const dispatcher = proxyCfg
+        ? new ProxyAgent(proxyCfg.url)
+        : new Agent({
+            keepAliveTimeout: 1000,
+            keepAliveMaxTimeout: 1000,
+            connect: {
+              lookup: (_h, opt: any, cb: any) => {
+                if (opt && opt.all) {
+                  cb(null, validatedAddresses);
+                } else {
+                  cb(null, primaryAddr.address, primaryAddr.family);
+                }
+              },
+            },
+          });
+
+      try {
+        res = await (globalThis.fetch as any)(currentUrl, {
+          ...currentOptions,
+          redirect: 'manual',
+          dispatcher,
+        });
+      } finally {
+        // 优雅释放连接池（不中断正在进行的响应流）
+        dispatcher.close().catch(() => {});
+      }
     }
 
     if ([301, 302, 303, 307, 308].includes(res.status)) {

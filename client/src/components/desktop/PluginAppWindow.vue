@@ -206,20 +206,26 @@ function handleHeaderDblClick(e: MouseEvent) {
 const activeBottomView = ref<string | null>(null);
 
 const hasPluginSettingsBtn = computed(
-  () => props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView)
+  () =>
+    ['cinema', 'ytmusic'].includes(props.activeView) ||
+    (props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView))
 );
 
 const isPluginSettingsActive = computed(
   () =>
     (props.activeView === 'notes' && activeBottomView.value === 'note-settings') ||
     (props.activeView === 'imgbed' && activeBottomView.value === 'img-settings') ||
-    (props.activeView === 'openlist' && activeBottomView.value === 'drive-settings')
+    (props.activeView === 'openlist' && activeBottomView.value === 'drive-settings') ||
+    (props.activeView === 'cinema' && activeBottomView.value === 'cinema-settings') ||
+    (props.activeView === 'ytmusic' && activeBottomView.value === 'ytmusic-settings')
 );
 
 const pluginSettingsTitle = computed(() => {
   if (props.activeView === 'notes') return '笔记设置';
   if (props.activeView === 'imgbed') return '图床配置';
   if (props.activeView === 'openlist') return '网盘挂载';
+  if (props.activeView === 'cinema') return '播放源设置';
+  if (props.activeView === 'ytmusic') return '音乐设置';
   return '插件设置';
 });
 
@@ -234,6 +240,14 @@ function handleOpenPluginSettings() {
   } else if (props.activeView === 'openlist') {
     activeBottomView.value = 'drive-settings';
     emit('driveSettings');
+  } else if (props.activeView === 'cinema' || props.activeView === 'ytmusic') {
+    const key = `${props.activeView}-settings`;
+    activeBottomView.value = activeBottomView.value === key ? null : key;
+    window.dispatchEvent(
+      new CustomEvent('zenlink:plugin-settings-toggle', {
+        detail: { viewId: props.activeView, open: activeBottomView.value === key },
+      })
+    );
   }
 }
 

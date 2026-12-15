@@ -7,7 +7,6 @@ import {
   Tv,
   Play,
   Star,
-  Server,
   Plus,
   Trash2,
   Loader2,
@@ -67,7 +66,7 @@ interface CinemaVodItem {
   groups: CinemaPlayGroup[];
 }
 
-const SOURCES_KEY = 'zl_cinema_cms_sources_v1';
+const SOURCES_KEY = 'zl_cinema_cms_sources_v2';
 const HISTORY_KEY = 'zl_cinema_history_v1';
 
 interface CinemaHistoryEntry {
@@ -88,10 +87,11 @@ interface SourcePingResult {
 }
 
 const DEFAULT_CMS_SOURCES: CmsSource[] = [
-  { id: 'src-ffzy', name: '非凡资源', apiUrl: 'https://cj.ffzyapi.com/api.php/provide/vod/', enabled: true },
-  { id: 'src-lzzy', name: '量子资源', apiUrl: 'https://cj.lziapi.com/api.php/provide/vod/', enabled: true },
   { id: 'src-bfzy', name: '暴风资源', apiUrl: 'https://bfzyapi.com/api.php/provide/vod/', enabled: true },
-  { id: 'src-hwba', name: '华为吧资源', apiUrl: 'https://cj.hwba.live/api.php/provide/vod/', enabled: true },
+  { id: 'src-ryzy', name: '如意资源', apiUrl: 'https://cj.rycjapi.com/api.php/provide/vod/', enabled: true },
+  { id: 'src-jszy', name: '极速资源', apiUrl: 'https://jszyapi.com/api.php/provide/vod/', enabled: true },
+  { id: 'src-wjzy', name: '无尽资源', apiUrl: 'https://api.wujinapi.me/api.php/provide/vod/', enabled: true },
+  { id: 'src-ffzy', name: '非凡资源', apiUrl: 'https://ffzy5.tv/api.php/provide/vod/', enabled: true },
 ];
 
 function loadSources(): CmsSource[] {
@@ -535,17 +535,33 @@ function onExternalCinemaSearch(e: Event) {
   if (title) consumePendingSearch(title);
 }
 
+const lastNonSettingsTab = ref<'movie' | 'tv' | 'search' | 'history'>('movie');
+
+function onPluginSettingsToggle(e: Event) {
+  const detail = (e as CustomEvent<{ viewId?: string; open?: boolean }>)?.detail;
+  if (detail?.viewId !== 'cinema') return;
+  if (activeTab.value === 'sources') {
+    activeTab.value = lastNonSettingsTab.value;
+  } else {
+    lastNonSettingsTab.value = activeTab.value;
+    saveWatchProgress(true);
+    activeTab.value = 'sources';
+  }
+}
+
 onMounted(() => {
   const jumped = consumePendingSearch();
   if (!jumped) fetchDouban();
   window.addEventListener('keydown', onPlayerKeydown);
   window.addEventListener('zenlink:cinema-search', onExternalCinemaSearch);
+  window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
 });
 
 onUnmounted(() => {
   saveWatchProgress(true);
   window.removeEventListener('keydown', onPlayerKeydown);
   window.removeEventListener('zenlink:cinema-search', onExternalCinemaSearch);
+  window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   destroyHls();
 });
 </script>
@@ -636,32 +652,7 @@ onUnmounted(() => {
           </span>
           <span v-if="historyList.length > 0" class="text-[10px] font-mono opacity-80">{{ historyList.length }}</span>
         </button>
-
-        <button
-          type="button"
-          class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-          :class="activeTab === 'sources' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-          @click="switchTab('sources')"
-        >
-          <Server class="size-3.5 shrink-0" />
-          <span>资源站</span>
-        </button>
       </nav>
-
-      <div class="hidden md:block p-2 border-t shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <button
-          type="button"
-          class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-          :class="activeTab === 'sources' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/80 hover:text-foreground hover:bg-foreground/[0.06]'"
-          @click="activeTab = 'sources'"
-        >
-          <span class="flex items-center gap-2">
-            <Server class="size-3.5 opacity-80" />
-            <span>苹果 CMS 资源站</span>
-          </span>
-          <span class="text-[10px] font-mono opacity-75">{{ sources.filter((s) => s.enabled).length }}</span>
-        </button>
-      </div>
     </aside>
 
     <!-- Main Content -->

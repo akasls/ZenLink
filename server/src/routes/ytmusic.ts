@@ -379,6 +379,128 @@ const playlistSchema = z.object({
   pipedApi: z.string().trim().max(256).optional(),
 });
 
+const channelPlaylistsSchema = z.object({
+  channel: z.string().trim().min(2).max(512),
+});
+
+export interface YtChannelPlaylistSummary {
+  playlistId: string;
+  title: string;
+  trackCountText: string;
+  thumbnail: string;
+  url: string;
+}
+
+function normalizeYoutubeChannelPlaylistsUrl(raw: string): string | null {
+  const input = raw.trim();
+  if (!input) return null;
+  if (/^@[a-zA-Z0-9._-]{2,64}$/.test(input)) {
+    return `https://www.youtube.com/${input}/playlists?hl=zh-CN`;
+  }
+  if (/^UC[a-zA-Z0-9_-]{20,30}$/.test(input)) {
+    return `https://www.youtube.com/channel/${input}/playlists?hl=zh-CN`;
+  }
+  try {
+    const u = new URL(input.startsWith('http') ? input : `https://${input}`);
+    const host = u.hostname.toLowerCase();
+    if (!/(^|\.)youtube\.com$/i.test(host)) return null;
+    const segs = u.pathname.split('/').filter(Boolean);
+    if (segs.length === 0) return null;
+    if (segs[0].startsWith('@')) {
+      return `https://www.youtube.com/${segs[0]}/playlists?hl=zh-CN`;
+    }
+    if (segs[0] === 'channel' && segs[1] && /^UC[a-zA-Z0-9_-]{10,40}$/.test(segs[1])) {
+      return `https://www.youtube.com/channel/${segs[1]}/playlists?hl=zh-CN`;
+    }
+    if ((segs[0] === 'c' || segs[0] === 'user') && segs[1]) {
+      return `https://www.youtube.com/${segs[0]}/${encodeURIComponent(segs[1])}/playlists?hl=zh-CN`;
+    }
+  } catch {}
+  return null;
+}
+
+async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
+  channelTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+}> {
+  const res = await safeFetch(channelUrl, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+    },
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
+  const initial = extractYtInitialData(html);
+  if (!initial) {
+    return { channelTitle: 'YouTube 频道', playlists: [] };
+  }
+
+  const channelTitle =
+    String(initial?.metadata?.channelMetadataRenderer?.title || '').trim() ||
+    String(initial?.header?.pageHeaderRenderer?.pageTitle || '').trim() ||
+    'YouTube 频道';
+
+  const seen = new Set<string>();
+  const playlists: YtChannelPlaylistSummary[] = [];
+
+  // 1. 兼容新版 lockupViewModel（2025/2026 YouTube 频道歌单卡片）
+  const lockups: any[] = [];
+  walkCollect(initial, 'lockupViewModel', lockups, 60);
+  for (const lk of lockups) {
+    const pid = String(lk?.contentId || '');
+    if (!PLAYLIST_ID_RE.test(pid) || seen.has(pid)) continue;
+    const title = String(lk?.metadata?.lockupMetadataViewModel?.title?.content || '').trim();
+    if (!title) continue;
+    seen.add(pid);
+    const thumbSources =
+      lk?.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+    const thumb = String(thumbSources[thumbSources.length - 1]?.url || '').trim();
+    let countText = '';
+    const overlays = lk?.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.overlays || [];
+    for (const ov of overlays) {
+      const badges = ov?.thumbnailOverlayBadgeViewModel?.thumbnailBadges || [];
+      for (const b of badges) {
+        const t = String(b?.thumbnailBadgeViewModel?.text || '').trim();
+        if (t) countText = t;
+      }
+    }
+    playlists.push({
+      playlistId: pid,
+      title,
+      trackCountText: countText,
+      thumbnail: thumb,
+      url: `https://music.youtube.com/playlist?list=${pid}`,
+    });
+  }
+
+  // 2. 兼容传统 gridPlaylistRenderer
+  const grids: any[] = [];
+  walkCollect(initial, 'gridPlaylistRenderer', grids, 60);
+  for (const gp of grids) {
+    const pid = String(gp?.playlistId || '');
+    if (!PLAYLIST_ID_RE.test(pid) || seen.has(pid)) continue;
+    const title = readYtText(gp?.title).trim();
+    if (!title) continue;
+    seen.add(pid);
+    const thumbs = gp?.thumbnail?.thumbnails || [];
+    const thumb = String(thumbs[thumbs.length - 1]?.url || '').trim();
+    const countText = readYtText(gp?.videoCountShortText || gp?.videoCountText).trim();
+    playlists.push({
+      playlistId: pid,
+      title,
+      trackCountText: countText,
+      thumbnail: thumb,
+      url: `https://music.youtube.com/playlist?list=${pid}`,
+    });
+  }
+
+  return { channelTitle, playlists };
+}
+
 export default async function ytmusicRoutes(fastify: FastifyInstance) {
   // 1. 搜索 YouTube Music 曲目
   fastify.get('/api/ytmusic/search', async (request: FastifyRequest, reply: FastifyReply) => {
@@ -506,6 +628,27 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       });
     } catch {
       return reply.status(502).send({ error: '解析 YouTube 歌单失败，请稍后重试' });
+    }
+  });
+
+  // 2.5 采集指定 YouTube / YouTube Music 用户的公开歌单列表
+  fastify.post('/api/ytmusic/channel-playlists', async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = channelPlaylistsSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '请输入有效的 YouTube 频道链接、@handle 或频道 ID' });
+    }
+    const targetUrl = normalizeYoutubeChannelPlaylistsUrl(parsed.data.channel);
+    if (!targetUrl) {
+      return reply.status(400).send({ error: '无法识别该 YouTube 频道地址，请使用 @handle 或 youtube.com/@xxx / channel/UC... 链接' });
+    }
+    try {
+      const data = await fetchChannelPlaylistsViaHtml(targetUrl);
+      if (data.playlists.length === 0) {
+        return reply.status(404).send({ error: `未在频道「${data.channelTitle}」找到公开歌单，请确认该用户有公开创建的歌单` });
+      }
+      return reply.send(data);
+    } catch {
+      return reply.status(502).send({ error: '采集 YouTube 用户歌单失败，请检查网络连接' });
     }
   });
 

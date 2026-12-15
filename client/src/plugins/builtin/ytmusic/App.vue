@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import {
   Search,
   Play,
@@ -18,17 +18,26 @@ import {
   Music,
   Sparkles,
   Server,
+  UserSearch,
+  Download,
+  Check,
   X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
-import { useYtMusicStore, type YtTrack } from '@/stores/ytmusic';
+import {
+  useYtMusicStore,
+  type YtTrack,
+  type YtChannelPlaylistSummary,
+  type YtEngineMode,
+} from '@/stores/ytmusic';
 
 const music = useYtMusicStore();
 
-const activeView = ref<'discover' | 'favorites' | 'playlist'>('discover');
+const activeView = ref<'discover' | 'favorites' | 'playlist' | 'settings'>('discover');
+const lastNonSettingsView = ref<'discover' | 'favorites' | 'playlist'>('discover');
 const selectedPlaylistId = ref<string>('');
 const searchQuery = ref('');
 const searching = ref(false);
@@ -36,9 +45,14 @@ const searchResults = ref<YtTrack[]>([]);
 const hasSearched = ref(false);
 
 const showImportBar = ref(false);
-const showNodeBar = ref(false);
 const playlistUrlInput = ref('');
 const pipedApiInput = ref(music.pipedApi || '');
+const channelInput = ref(music.savedChannel || '');
+const fetchingChannel = ref(false);
+const channelTitle = ref('');
+const channelPlaylists = ref<YtChannelPlaylistSummary[]>([]);
+const importingPlaylistId = ref<string | null>(null);
+const importingAllChannel = ref(false);
 const importing = ref(false);
 
 function handleSavePipedNode() {
@@ -48,16 +62,96 @@ function handleSavePipedNode() {
     return;
   }
   music.setPipedApi(raw);
-  showNodeBar.value = false;
-  toast.success(raw ? '已保存自定义 Piped 音频节点' : '已恢复默认多节点竞速解析');
+  toast.success(raw ? '已保存自定义 Piped 音频节点' : '已恢复默认解析策略');
 }
 
 function handleResetPipedNode() {
   pipedApiInput.value = '';
   music.setPipedApi('');
-  showNodeBar.value = false;
-  toast.success('已恢复默认多节点竞速解析');
+  toast.success('已清除自定义节点');
 }
+
+function handleSelectEngine(mode: YtEngineMode) {
+  music.setEngineMode(mode);
+  toast.success(
+    mode === 'embed'
+      ? '已切换为直连内嵌播放引擎（最稳定）'
+      : mode === 'stream'
+        ? '已切换为仅无广告音频流（Piped）'
+        : '已切换为自动智能播放模式'
+  );
+}
+
+async function handleFetchChannelPlaylists() {
+  const ch = channelInput.value.trim();
+  if (!ch || fetchingChannel.value) return;
+  fetchingChannel.value = true;
+  try {
+    const res = await music.fetchChannelPlaylists(ch);
+    channelTitle.value = res.channelTitle;
+    channelPlaylists.value = res.playlists;
+    toast.success(`已从「${res.channelTitle}」采集到 ${res.playlists.length} 个公开歌单`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '采集用户歌单失败');
+  } finally {
+    fetchingChannel.value = false;
+  }
+}
+
+async function handleImportSingleChannelPlaylist(item: YtChannelPlaylistSummary) {
+  if (importingPlaylistId.value) return;
+  importingPlaylistId.value = item.playlistId;
+  try {
+    const pl = await music.importPlaylistByUrl(item.url);
+    selectedPlaylistId.value = pl.id;
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || err?.message || `导入「${item.title}」失败`);
+  } finally {
+    importingPlaylistId.value = null;
+  }
+}
+
+async function handleImportAllChannelPlaylists() {
+  if (importingAllChannel.value || channelPlaylists.value.length === 0) return;
+  importingAllChannel.value = true;
+  let okCount = 0;
+  try {
+    for (const item of channelPlaylists.value.slice(0, 10)) {
+      if (music.playlists.some((p) => p.sourceUrl === item.url)) {
+        okCount++;
+        continue;
+      }
+      try {
+        await music.importPlaylistByUrl(item.url);
+        okCount++;
+      } catch {}
+    }
+    toast.success(`已完成采集：成功导入 ${okCount} 个歌单`);
+  } finally {
+    importingAllChannel.value = false;
+  }
+}
+
+function onPluginSettingsToggle(e: Event) {
+  const detail = (e as CustomEvent<{ viewId?: string }>)?.detail;
+  if (detail?.viewId !== 'ytmusic') return;
+  if (activeView.value === 'settings') {
+    activeView.value = lastNonSettingsView.value;
+  } else {
+    lastNonSettingsView.value = activeView.value;
+    pipedApiInput.value = music.pipedApi || '';
+    channelInput.value = music.savedChannel || '';
+    activeView.value = 'settings';
+  }
+}
+
+onMounted(() => {
+  window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+});
+
+onUnmounted(() => {
+  window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+});
 
 const HOT_QUERIES = ['周杰伦', '陈奕迅', 'Lofi Hip Hop', '久石让', 'City Pop', '林俊杰'];
 
@@ -164,18 +258,9 @@ function handleToggleFav(track: YtTrack) {
             type="button"
             class="size-8 rounded-full bg-rose-500 text-white hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
             title="导入 YouTube 歌单 URL"
-            @click="showImportBar = !showImportBar; showNodeBar = false"
+            @click="showImportBar = !showImportBar"
           >
             <Link2 class="size-3.5" />
-          </button>
-          <button
-            type="button"
-            class="relative size-8 rounded-full border border-border/70 bg-card text-foreground/80 hover:text-foreground hover:bg-foreground/[0.08] flex items-center justify-center shrink-0 cursor-pointer transition-all"
-            title="自定义音频解析节点 (Piped API)"
-            @click="showNodeBar = !showNodeBar; showImportBar = false; pipedApiInput = music.pipedApi || ''"
-          >
-            <Server class="size-3.5" />
-            <span v-if="music.pipedApi" class="absolute top-1 right-1 size-1.5 rounded-full bg-emerald-500" />
           </button>
         </div>
 
@@ -255,34 +340,158 @@ function handleToggleFav(track: YtTrack) {
           </Button>
         </div>
 
-        <!-- Collapsible Custom Audio Node Settings -->
-        <div
-          v-if="showNodeBar"
-          class="px-4 sm:px-6 py-3 border-b flex flex-wrap items-center gap-2 shrink-0"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <Input
-            v-model="pipedApiInput"
-            placeholder="自定义 Piped API 节点（留空则使用内置多节点竞速，如 https://api.piped.private.coffee）"
-            class="flex-1 min-w-[220px] h-8 text-xs font-mono"
-            @keyup.enter="handleSavePipedNode"
-          />
-          <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" @click="handleSavePipedNode">
-            保存节点
-          </Button>
-          <Button
-            v-if="music.pipedApi || pipedApiInput"
-            size="sm"
-            variant="outline"
-            class="h-8 px-2.5 text-xs cursor-pointer"
-            @click="handleResetPipedNode"
+        <!-- Settings View (Triggered by Top-Right Gear Button) -->
+        <div v-if="activeView === 'settings'" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <div>
+            <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">
+              采集指定 YouTube / YouTube Music 用户的公开歌单，以及配置音频播放引擎与解析节点
+            </p>
+          </div>
+
+          <!-- 1. 采集用户歌单 -->
+          <div
+            class="rounded-2xl border p-4 space-y-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
           >
-            恢复默认
-          </Button>
+            <div class="flex items-center gap-2">
+              <UserSearch class="size-4 text-primary shrink-0" />
+              <div>
+                <div class="text-xs font-semibold text-foreground">采集 YouTube / YouTube Music 用户歌单</div>
+                <div class="text-[11px] text-muted-foreground">
+                  支持输入频道 @handle（如 @LofiGirl）、频道 ID（UC...）或完整频道主页链接
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <Input
+                v-model="channelInput"
+                placeholder="例如：@LofiGirl 或 https://music.youtube.com/channel/UC..."
+                class="flex-1 min-w-[220px] h-8 text-xs"
+                @keyup.enter="handleFetchChannelPlaylists"
+              />
+              <Button
+                size="sm"
+                class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
+                :disabled="fetchingChannel || !channelInput.trim()"
+                @click="handleFetchChannelPlaylists"
+              >
+                <Loader2 v-if="fetchingChannel" class="size-3.5 animate-spin" />
+                <Download v-else class="size-3.5" />
+                <span>{{ fetchingChannel ? '采集中...' : '采集用户歌单' }}</span>
+              </Button>
+            </div>
+
+            <div v-if="channelPlaylists.length > 0" class="pt-2 border-t space-y-2.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-medium text-foreground">
+                  「{{ channelTitle }}」公开歌单 ({{ channelPlaylists.length }})
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+                  :disabled="importingAllChannel"
+                  @click="handleImportAllChannelPlaylists"
+                >
+                  <Loader2 v-if="importingAllChannel" class="size-3 animate-spin" />
+                  <span>{{ importingAllChannel ? '批量导入中...' : '一键导入前 10 个' }}</span>
+                </Button>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
+                <div
+                  v-for="item in channelPlaylists"
+                  :key="item.playlistId"
+                  class="rounded-xl border p-2 flex items-center gap-2.5"
+                  :style="{ borderColor: 'var(--zen-glass-border)' }"
+                >
+                  <div class="size-10 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center">
+                    <img v-if="item.thumbnail" :src="item.thumbnail" :alt="item.title" class="w-full h-full object-cover" loading="lazy" />
+                    <ListMusic v-else class="size-4 text-muted-foreground" />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs font-medium text-foreground truncate">{{ item.title }}</div>
+                    <div class="text-[10px] text-muted-foreground truncate">{{ item.trackCountText || item.playlistId }}</div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 px-2 text-[11px] shrink-0 cursor-pointer"
+                    :disabled="importingPlaylistId === item.playlistId"
+                    @click="handleImportSingleChannelPlaylist(item)"
+                  >
+                    <Loader2 v-if="importingPlaylistId === item.playlistId" class="size-3 animate-spin" />
+                    <Check v-else-if="music.playlists.some((p) => p.sourceUrl === item.url)" class="size-3 text-emerald-500" />
+                    <span v-else>导入</span>
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. 播放引擎与解析节点设置 -->
+          <div
+            class="rounded-2xl border p-4 space-y-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="flex items-center gap-2">
+              <Server class="size-4 text-primary shrink-0" />
+              <div>
+                <div class="text-xs font-semibold text-foreground">播放引擎与 Piped 解析节点</div>
+                <div class="text-[11px] text-muted-foreground">
+                  当公共代理节点受 YouTube 人机验证限制时，自动模式会无缝切换至直连内嵌引擎确保稳定出声
+                </div>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <button
+                v-for="opt in [
+                  { id: 'auto', label: '自动智能（推荐）' },
+                  { id: 'embed', label: '直连内嵌引擎（最稳定）' },
+                  { id: 'stream', label: '仅音频流（Piped）' },
+                ]"
+                :key="opt.id"
+                type="button"
+                class="h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+                :class="
+                  music.engineMode === opt.id
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'border-border/70 bg-card text-foreground/85 hover:bg-foreground/[0.06]'
+                "
+                @click="handleSelectEngine(opt.id as YtEngineMode)"
+              >
+                {{ opt.label }}
+              </button>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-1">
+              <Input
+                v-model="pipedApiInput"
+                placeholder="自定义 Piped API 节点（选填，如 https://api.piped.private.coffee）"
+                class="flex-1 min-w-[220px] h-8 text-xs font-mono"
+                @keyup.enter="handleSavePipedNode"
+              />
+              <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" @click="handleSavePipedNode">
+                保存节点
+              </Button>
+              <Button
+                v-if="music.pipedApi || pipedApiInput"
+                size="sm"
+                variant="outline"
+                class="h-8 px-2.5 text-xs cursor-pointer"
+                @click="handleResetPipedNode"
+              >
+                清除
+              </Button>
+            </div>
+          </div>
         </div>
 
         <!-- Track List Body -->
-        <div class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+        <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 class="text-sm font-semibold text-foreground m-0">
