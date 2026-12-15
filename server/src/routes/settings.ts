@@ -492,7 +492,8 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   // 2.3 Bing 每日壁纸列表与同源代理（已抽离至 services/bing-wallpaper-service.ts）
   fastify.get('/api/settings/wallpapers/bing', async (_request: FastifyRequest, reply: FastifyReply) => {
     const items = await getBingWallpapers();
-    return reply.header('Cache-Control', 'public, max-age=1800').send({ items });
+    const cacheHeader = items.length > 0 ? 'public, max-age=1800' : 'no-store';
+    return reply.header('Cache-Control', cacheHeader).send({ items });
   });
 
   fastify.get('/api/settings/wallpapers/bing-image/:index', async (request: FastifyRequest, reply: FastifyReply) => {

@@ -485,8 +485,11 @@ export const settingsApi = {
       timeout: 30000,
     });
   },
-  getBingWallpapers() {
-    return api.get<{ items: BingWallpaperItem[] }>('/settings/wallpapers/bing', { timeout: 12000 });
+  getBingWallpapers(force = false) {
+    return api.get<{ items: BingWallpaperItem[] }>('/settings/wallpapers/bing', {
+      params: force ? { _t: Date.now() } : undefined,
+      timeout: 12000,
+    });
   },
   getWeather(city?: string) {
     return api.get<WeatherData>('/settings/weather', {

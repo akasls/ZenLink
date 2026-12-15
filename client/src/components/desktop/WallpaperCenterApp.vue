@@ -869,6 +869,23 @@ onUnmounted(() => {
             <span>正在加载 Bing 每日壁纸...</span>
           </div>
 
+          <div
+            v-else-if="wallpaperStore.bingItems.length === 0"
+            class="py-16 px-4 text-center text-xs text-muted-foreground rounded-2xl border border-dashed space-y-2.5"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div>暂未获取到 Bing 每日壁纸</div>
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-3 text-xs gap-1.5 cursor-pointer"
+              @click="wallpaperStore.fetchBingWallpapers(true)"
+            >
+              <RefreshCw class="size-3" />
+              <span>重新加载</span>
+            </Button>
+          </div>
+
           <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
             <div
               v-for="item in wallpaperStore.bingItems"

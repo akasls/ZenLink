@@ -613,7 +613,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (loadingBing.value || (!force && bingItems.value.length > 0)) return;
     loadingBing.value = true;
     try {
-      const { data } = await settingsApi.getBingWallpapers();
+      const { data } = await settingsApi.getBingWallpapers(force);
       bingItems.value = Array.isArray(data?.items) ? data.items : [];
     } catch {
       // keep existing items on transient failure
