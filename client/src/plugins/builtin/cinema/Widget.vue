@@ -49,7 +49,7 @@ onMounted(async () => {
           <Clapperboard class="size-3.5 text-white" />
         </span>
         <span class="text-xs font-semibold truncate text-white/95">
-          {{ config?.title || '豆瓣观影' }}
+          {{ config?.title && config.title !== '豆瓣观影' ? config.title : '在线观影' }}
         </span>
       </div>
       <span class="text-[10px] text-orange-300/90 font-medium shrink-0">热映榜</span>

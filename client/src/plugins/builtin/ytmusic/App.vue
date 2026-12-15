@@ -607,70 +607,113 @@ function handleToggleFav(track: YtTrack) {
         </div>
 
         <!-- Track List Body -->
-        <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
-          <!-- Login / Error Status Banner -->
+        <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+          <!-- Error Status Banner (Only shown when a specific track fails to resolve) -->
           <div
-            v-if="(!music.cookieConfigured && !music.pipedApi) || music.errorMsg"
-            class="rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
-            :class="
-              music.errorMsg
-                ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-            "
+            v-if="music.errorMsg"
+            class="rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
           >
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <KeyRound class="size-4 shrink-0" />
-              <span class="text-xs leading-snug">
-                {{
-                  music.errorMsg ||
-                  '当前未配置 YouTube Cookie，点击播放可能因 YouTube 人机验证失败。请先在设置中配置 Cookie 后即可纯音频无广告畅听。'
-                }}
-              </span>
+              <span class="text-xs leading-snug">{{ music.errorMsg }}</span>
             </div>
             <Button
               size="sm"
               class="h-7 px-3 text-xs shrink-0 cursor-pointer"
               @click="openSettingsPanel"
             >
-              去配置 Cookie
+              前往设置
             </Button>
+          </div>
+
+          <!-- Apple Music Style Featured / Now Playing Hero Banner -->
+          <div
+            v-if="displayedTracks.length > 0"
+            class="relative rounded-3xl overflow-hidden border p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-sm"
+            :style="{
+              backgroundColor: 'var(--zen-window-card)',
+              borderColor: 'var(--zen-glass-border)',
+            }"
+          >
+            <img
+              v-if="(music.currentTrack || displayedTracks[0])?.thumbnail"
+              :src="(music.currentTrack || displayedTracks[0]).thumbnail"
+              alt=""
+              class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none select-none"
+            />
+            <div class="absolute inset-0 bg-gradient-to-r from-background/80 via-background/55 to-background/30 pointer-events-none" />
+
+            <div class="relative z-10 size-20 sm:size-24 rounded-2xl overflow-hidden bg-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15">
+              <img
+                :src="(music.currentTrack || displayedTracks[0]).thumbnail"
+                :alt="(music.currentTrack || displayedTracks[0]).title"
+                class="w-full h-full object-cover"
+              />
+            </div>
+
+            <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-semibold">
+                  {{ music.playing ? '正在播放' : activeView === 'favorites' ? '我的收藏' : activeView === 'playlist' ? '导入歌单' : '精选推荐' }}
+                </span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
+                  {{ music.cookieConfigured ? '已登录原版音源' : '免登录纯音频直连' }}
+                </span>
+              </div>
+              <h3 class="text-base sm:text-lg font-bold text-foreground truncate m-0 leading-tight">
+                {{ (music.currentTrack || displayedTracks[0]).title }}
+              </h3>
+              <p class="text-xs text-muted-foreground truncate m-0">
+                {{ (music.currentTrack || displayedTracks[0]).artist }} · 共 {{ displayedTracks.length }} 首曲目 · 无广告后台播放
+              </p>
+              <div class="flex items-center gap-2 pt-1 flex-wrap">
+                <Button
+                  size="sm"
+                  class="h-8 px-4 text-xs gap-1.5 rounded-full shadow-sm cursor-pointer"
+                  @click="
+                    music.currentTrack
+                      ? music.togglePlay()
+                      : music.playTrack(displayedTracks[0], displayedTracks)
+                  "
+                >
+                  <Loader2 v-if="music.loadingTrack" class="size-3.5 animate-spin" />
+                  <Pause v-else-if="music.playing" class="size-3.5 fill-current" />
+                  <Play v-else class="size-3.5 fill-current" />
+                  <span>{{ music.playing ? '暂停播放' : music.currentTrack ? '继续播放' : '播放全部' }}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-8 px-3 text-xs gap-1.5 rounded-full cursor-pointer"
+                  @click="music.playTrack(displayedTracks[0], displayedTracks)"
+                >
+                  <ListMusic class="size-3.5" />
+                  <span>从头播列表</span>
+                </Button>
+              </div>
+            </div>
           </div>
 
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div>
-              <h3 class="text-sm font-semibold text-foreground m-0">
-                <template v-if="activeView === 'favorites'">我的收藏 ({{ music.favorites.length }})</template>
-                <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
-                <template v-else-if="hasSearched">搜索「{{ searchQuery }}」({{ searchResults.length }})</template>
-                <template v-else>精选电台与推荐</template>
-              </h3>
-              <p class="text-xs text-muted-foreground m-0 mt-0.5">
-                纯净无广告音频流播放，关闭窗口后可在灵动岛与控制中心继续控制
-              </p>
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">
+              <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
+              <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
+              <template v-else-if="hasSearched">搜索「{{ searchQuery }}」({{ searchResults.length }})</template>
+              <template v-else>热门推荐曲目</template>
+            </h4>
+
+            <!-- Hot Search Pills -->
+            <div v-if="activeView === 'discover'" class="flex items-center gap-1.5 flex-wrap">
+              <button
+                v-for="tag in HOT_QUERIES"
+                :key="tag"
+                type="button"
+                class="px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
+                @click="handleSearch(tag)"
+              >
+                {{ tag }}
+              </button>
             </div>
-
-            <Button
-              v-if="displayedTracks.length > 0"
-              size="sm"
-              class="h-7 px-3 text-xs gap-1.5 rounded-full cursor-pointer"
-              @click="music.playTrack(displayedTracks[0], displayedTracks)"
-            >
-              <Play class="size-3 fill-current" />
-              <span>播放全部</span>
-            </Button>
-          </div>
-
-          <!-- Hot Search Pills -->
-          <div v-if="activeView === 'discover'" class="flex items-center gap-1.5 flex-wrap">
-            <button
-              v-for="tag in HOT_QUERIES"
-              :key="tag"
-              type="button"
-              class="px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
-              @click="handleSearch(tag)"
-            >
-              {{ tag }}
-            </button>
           </div>
 
           <div v-if="searching" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
@@ -680,22 +723,35 @@ function handleToggleFav(track: YtTrack) {
 
           <div v-else-if="displayedTracks.length === 0" class="py-16 text-center text-xs text-muted-foreground space-y-2">
             <Music class="size-8 mx-auto opacity-30" />
-            <div>{{ activeView === 'favorites' ? '还没有收藏歌曲，点击任意曲目红心即可收藏' : '暂无曲目，请搜索歌曲或导入歌单链接' }}</div>
+            <div>{{ activeView === 'favorites' ? '还没有收藏歌曲，点击任意曲目红心即可收藏' : '暂无曲目，请搜索歌曲或在右上角设置导入歌单' }}</div>
           </div>
 
-          <div v-else class="space-y-1.5">
+          <div v-else class="space-y-1">
             <div
-              v-for="track in displayedTracks"
+              v-for="(track, idx) in displayedTracks"
               :key="track.videoId"
-              class="group flex items-center gap-3 p-2.5 rounded-2xl border transition-all cursor-pointer"
+              class="group flex items-center gap-3 px-3 py-2 rounded-2xl border transition-all cursor-pointer"
               :class="
                 music.currentTrack?.videoId === track.videoId
-                  ? 'border-primary/60 bg-primary/[0.09]'
-                  : 'border-transparent hover:border-border/70 hover:bg-card'
+                  ? 'border-primary/50 bg-primary/[0.10] shadow-xs'
+                  : 'border-transparent hover:border-border/60 hover:bg-card'
               "
               @click="music.playTrack(track, displayedTracks)"
             >
-              <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0">
+              <div class="w-5 text-center shrink-0">
+                <span
+                  v-if="music.currentTrack?.videoId === track.videoId && music.playing"
+                  class="inline-flex items-end justify-center gap-[2px] h-3.5"
+                >
+                  <span class="w-[2.5px] h-2 bg-primary rounded-full animate-pulse" />
+                  <span class="w-[2.5px] h-3.5 bg-primary rounded-full animate-pulse [animation-delay:120ms]" />
+                  <span class="w-[2.5px] h-2.5 bg-primary rounded-full animate-pulse [animation-delay:240ms]" />
+                </span>
+                <span v-else class="text-[11px] font-mono tabular-nums text-muted-foreground/75">
+                  {{ String(idx + 1).padStart(2, '0') }}
+                </span>
+              </div>
+              <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0 shadow-xs">
                 <img :src="track.thumbnail" :alt="track.title" class="w-full h-full object-cover" loading="lazy" />
                 <div
                   class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"

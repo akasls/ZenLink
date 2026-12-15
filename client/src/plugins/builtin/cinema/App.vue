@@ -18,6 +18,8 @@ import {
   History,
   Activity,
   SkipForward,
+  ArrowUpDown,
+  Gauge,
 } from 'lucide-vue-next';
 import api from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -154,7 +156,23 @@ const filteredVodResults = computed(() => {
 const activeVod = ref<CinemaVodItem | null>(null);
 const activeGroupIdx = ref(0);
 const activeEpisodeIdx = ref(0);
+const playbackRate = ref<number>(1);
+const episodeDescOrder = ref(false);
+const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
 const videoRef = ref<HTMLVideoElement | null>(null);
+
+const displayedEpisodes = computed(() => {
+  const eps = activeGroup.value?.episodes || [];
+  const indexed = eps.map((ep, idx) => ({ ep, idx }));
+  return episodeDescOrder.value ? indexed.reverse() : indexed;
+});
+
+function setPlaybackRate(rate: number) {
+  playbackRate.value = rate;
+  if (videoRef.value) {
+    videoRef.value.playbackRate = rate;
+  }
+}
 const playerError = ref('');
 let hlsInstance: HlsType | null = null;
 let pendingResumeSec = 0;
@@ -397,6 +415,7 @@ async function playCurrentEpisode() {
       hls.loadSource(proxiedUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        video.playbackRate = playbackRate.value;
         video.play().catch(() => {});
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
@@ -635,7 +654,7 @@ onUnmounted(() => {
           @click="switchTab('movie')"
         >
           <Film class="size-3.5 shrink-0" />
-          <span>豆瓣电影</span>
+          <span>热门电影</span>
         </button>
 
         <button
@@ -719,12 +738,65 @@ onUnmounted(() => {
           <div>暂未获取到豆瓣片单，可直接在左侧搜索影片名称观影</div>
         </div>
 
-        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+        <div v-else class="space-y-4">
+          <!-- Cinema Featured Spotlight Hero Card -->
+          <div
+            v-if="doubanItems[0]"
+            class="relative rounded-3xl overflow-hidden border p-4 sm:p-5 flex items-center gap-4 shadow-sm cursor-pointer group"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            @click="searchCmsVod(doubanItems[0].title)"
+          >
+            <img
+              :src="doubanItems[0].cover"
+              alt=""
+              referrerpolicy="no-referrer"
+              class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none"
+            />
+            <div class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/60 to-background/25 pointer-events-none" />
+
+            <div class="relative z-10 w-16 sm:w-20 aspect-[2/3] rounded-2xl overflow-hidden bg-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15">
+              <img
+                :src="doubanItems[0].cover"
+                :alt="doubanItems[0].title"
+                referrerpolicy="no-referrer"
+                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+              />
+            </div>
+
+            <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 text-[10px] font-semibold">
+                  今日热推 · {{ activeTag }}
+                </span>
+                <span
+                  v-if="doubanItems[0].rate"
+                  class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold inline-flex items-center gap-0.5 tabular-nums"
+                >
+                  <Star class="size-2.5 fill-current" />
+                  {{ doubanItems[0].rate }}
+                </span>
+              </div>
+              <h3 class="text-base sm:text-lg font-bold text-foreground truncate m-0">
+                {{ doubanItems[0].title }}
+              </h3>
+              <p class="text-xs text-muted-foreground m-0 truncate">
+                点击直接多源聚合检索高清线路，支持断点续播与倍速播放
+              </p>
+              <div class="pt-1">
+                <span class="inline-flex items-center gap-1.5 h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium shadow-sm group-hover:opacity-95 transition-opacity">
+                  <Play class="size-3.5 fill-current" />
+                  <span>立即搜源播放</span>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
           <button
             v-for="item in doubanItems"
             :key="item.id || item.title"
             type="button"
-            class="group text-left rounded-2xl overflow-hidden border bg-card hover:border-primary/60 hover:-translate-y-0.5 transition-all cursor-pointer flex flex-col"
+            class="group text-left rounded-2xl overflow-hidden border bg-card hover:border-primary/60 hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer flex flex-col"
             :style="{ borderColor: 'var(--zen-glass-border)' }"
             :title="`点击搜索「${item.title}」在线观影`"
             @click="searchCmsVod(item.title)"
@@ -761,6 +833,7 @@ onUnmounted(() => {
               <div class="text-xs font-semibold text-foreground truncate">{{ item.title }}</div>
             </div>
           </button>
+          </div>
         </div>
       </template>
 
@@ -797,45 +870,71 @@ onUnmounted(() => {
           </div>
 
           <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-            <!-- Left: Single-Screen Constrained Player -->
-            <div
-              class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-2xl overflow-hidden bg-black relative border"
-              :style="{ borderColor: 'var(--zen-glass-border)' }"
-            >
-              <video
-                ref="videoRef"
-                controls
-                playsinline
-                class="w-full h-full object-contain bg-black"
-                @timeupdate="saveWatchProgress(false)"
-                @pause="saveWatchProgress(true)"
-                @ended="onVideoEnded"
-              />
+            <!-- Left: Single-Screen Constrained Player + Speed Bar -->
+            <div class="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
               <div
-                v-if="playerError"
-                class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2.5 p-4 text-center text-xs text-white/90"
+                class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-2xl overflow-hidden bg-black relative border shadow-lg"
+                :style="{ borderColor: 'var(--zen-glass-border)' }"
               >
-                <div>{{ playerError }}</div>
-                <div class="flex items-center gap-2 flex-wrap justify-center">
-                  <button
-                    v-if="alternativeVod"
-                    type="button"
-                    class="px-3 py-1.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-xs font-medium cursor-pointer"
-                    @click="switchToAlternativeVod"
-                  >
-                    切换「{{ alternativeVod.sourceName }}」试播
-                  </button>
-                  <a
-                    v-if="activeEpisode"
-                    :href="activeEpisode.url"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
-                  >
-                    <ExternalLink class="size-3" />
-                    <span>外部打开链接</span>
-                  </a>
+                <video
+                  ref="videoRef"
+                  controls
+                  playsinline
+                  class="w-full h-full object-contain bg-black"
+                  @timeupdate="saveWatchProgress(false)"
+                  @pause="saveWatchProgress(true)"
+                  @ended="onVideoEnded"
+                />
+                <div
+                  v-if="playerError"
+                  class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2.5 p-4 text-center text-xs text-white/90"
+                >
+                  <div>{{ playerError }}</div>
+                  <div class="flex items-center gap-2 flex-wrap justify-center">
+                    <button
+                      v-if="alternativeVod"
+                      type="button"
+                      class="px-3 py-1.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-xs font-medium cursor-pointer"
+                      @click="switchToAlternativeVod"
+                    >
+                      切换「{{ alternativeVod.sourceName }}」试播
+                    </button>
+                    <a
+                      v-if="activeEpisode"
+                      :href="activeEpisode.url"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+                    >
+                      <ExternalLink class="size-3" />
+                      <span>外部打开链接</span>
+                    </a>
+                  </div>
                 </div>
+              </div>
+
+              <!-- Compact Playback Controls Footer (Speed + Shortcut Hints) -->
+              <div class="flex items-center justify-between gap-2 flex-wrap px-1 shrink-0 text-[11px] text-muted-foreground">
+                <div class="flex items-center gap-1">
+                  <Gauge class="size-3.5 mr-0.5 opacity-75" />
+                  <button
+                    v-for="r in PLAYBACK_RATES"
+                    :key="r"
+                    type="button"
+                    class="h-6 px-2 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
+                    :class="
+                      playbackRate === r
+                        ? 'bg-primary text-primary-foreground font-semibold'
+                        : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.12]'
+                    "
+                    @click="setPlaybackRate(r)"
+                  >
+                    {{ r }}x
+                  </button>
+                </div>
+                <span class="hidden xl:inline text-[10px] opacity-75">
+                  Space 暂停 · ←/→ 快退快进 · F 全屏
+                </span>
               </div>
             </div>
 
@@ -846,9 +945,21 @@ onUnmounted(() => {
             >
               <div class="flex items-center justify-between gap-2 shrink-0">
                 <span class="text-xs font-semibold text-foreground">选集与线路</span>
-                <span v-if="activeGroup" class="text-[11px] font-mono text-muted-foreground">
-                  {{ activeEpisodeIdx + 1 }} / {{ activeGroup.episodes.length }}
-                </span>
+                <div class="flex items-center gap-1.5">
+                  <span v-if="activeGroup" class="text-[11px] font-mono text-muted-foreground">
+                    {{ activeEpisodeIdx + 1 }} / {{ activeGroup.episodes.length }}
+                  </span>
+                  <button
+                    v-if="activeGroup && activeGroup.episodes.length > 1"
+                    type="button"
+                    class="h-6 px-2 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[10px] text-foreground/85 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    :title="episodeDescOrder ? '切换为正序' : '切换为倒序'"
+                    @click="episodeDescOrder = !episodeDescOrder"
+                  >
+                    <ArrowUpDown class="size-2.5" />
+                    <span>{{ episodeDescOrder ? '倒序' : '正序' }}</span>
+                  </button>
+                </div>
               </div>
 
               <div class="flex items-center gap-1.5 flex-wrap shrink-0">
@@ -873,18 +984,18 @@ onUnmounted(() => {
                 class="flex-1 min-h-0 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-3 gap-1.5 content-start pr-0.5"
               >
                 <button
-                  v-for="(ep, ei) in activeGroup.episodes"
-                  :key="ep.name + ei"
+                  v-for="row in displayedEpisodes"
+                  :key="row.ep.name + row.idx"
                   type="button"
                   class="h-8 px-2 rounded-xl text-xs font-medium border truncate transition-colors cursor-pointer"
                   :class="
-                    activeEpisodeIdx === ei
+                    activeEpisodeIdx === row.idx
                       ? 'bg-primary text-primary-foreground border-primary shadow-xs'
                       : 'border-border/70 bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]'
                   "
-                  @click="selectEpisode(ei)"
+                  @click="selectEpisode(row.idx)"
                 >
-                  {{ ep.name }}
+                  {{ row.ep.name }}
                 </button>
               </div>
 

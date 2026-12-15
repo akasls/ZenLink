@@ -8,6 +8,7 @@ data/
 server/data/*.db
 server/data/*.db.*
 server/data/.jwt_secret
+server/data/.enc_key
 server/data/.initial_admin_password
 server/data/favicons/*
 server/data/favicons_private
@@ -17,7 +18,11 @@ server/data/drive/
 server/data/software/
 server/data/software_media/
 server/data/backups/
+server/data/wallpapers/
 server/data/uploads/*
+extension/
+exports/
+docs/
 *.bak
 *.tmp
 client/dist

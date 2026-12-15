@@ -3,8 +3,8 @@ import { definePlugin } from '../../types';
 
 export default definePlugin({
   id: 'cinema',
-  name: '豆瓣观影',
-  description: '豆瓣高分影片与剧集推荐，点击影片直连苹果 CMS 资源站聚合检索并内置 HLS 在线播放',
+  name: '在线观影',
+  description: '热门电影与剧集推荐，多源苹果 CMS 聚合检索与高清流畅在线观影',
   category: 'media',
   version: '1.0.0',
   icon: Clapperboard,
@@ -24,10 +24,10 @@ export default definePlugin({
       defaultSize: '2x2',
       allowMultiple: false,
       defaultConfig: {
-        title: '豆瓣观影',
+        title: '在线观影',
       },
       configSchema: [
-        { key: 'title', label: '显示名称', type: 'text', placeholder: '豆瓣观影' },
+        { key: 'title', label: '显示名称', type: 'text', placeholder: '在线观影' },
       ],
     },
   },

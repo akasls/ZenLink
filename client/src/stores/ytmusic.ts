@@ -40,8 +40,24 @@ const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
   {
+    videoId: 'DYptgVvkVLQ',
+    title: '晴天',
+    artist: '周杰伦',
+    duration: 269,
+    durationText: '4:29',
+    thumbnail: 'https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg',
+  },
+  {
+    videoId: 'bu7nU9Mhpyo',
+    title: '告白气球',
+    artist: '周杰伦',
+    duration: 215,
+    durationText: '3:35',
+    thumbnail: 'https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg',
+  },
+  {
     videoId: 'lTRiuFIWV54',
-    title: '1 A.M Study Session — lofi hip hop / chill beats',
+    title: '1 A.M Study Session — lofi hip hop',
     artist: 'Lofi Girl',
     duration: 3684,
     durationText: '1:01:24',
@@ -49,7 +65,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
   },
   {
     videoId: '_tV5LEBDs7w',
-    title: 'Cozy Winter — lofi hip hop / study beats',
+    title: 'Cozy Winter — lofi hip hop',
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
@@ -57,7 +73,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
   },
   {
     videoId: 'DWcJFNfaw9c',
-    title: '2 A.M Study Session — lofi hip hop / chill beats',
+    title: '2 A.M Study Session — chill beats',
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
@@ -152,8 +168,8 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       loadingTrack.value = false;
       playing.value = false;
       const msg = cookieConfigured.value
-        ? '音频流加载失败，YouTube Cookie 可能已过期，请在右上角设置中更新或测试解析'
-        : '需要登录 YouTube Cookie 才能解析播放，请点击右上角齿轮图标配置 Cookie';
+        ? '音频流加载失败，请切换曲目或在右上角设置中检查 YouTube Cookie'
+        : '该曲目暂未匹配到免登录音源，可在右上角设置中配置 YouTube Cookie 获取原版音源';
       errorMsg.value = msg;
       toast.warning(msg);
     });
@@ -268,8 +284,12 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     currentTime.value = 0;
     duration.value = track.duration || 0;
 
-    const params = pipedApi.value ? `?pipedApi=${encodeURIComponent(pipedApi.value)}` : '';
-    el.src = `/api/ytmusic/stream/${encodeURIComponent(track.videoId)}${params}`;
+    const qs = new URLSearchParams();
+    if (track.title) qs.set('title', track.title);
+    if (track.artist) qs.set('artist', track.artist);
+    if (pipedApi.value) qs.set('pipedApi', pipedApi.value);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    el.src = `/api/ytmusic/stream/${encodeURIComponent(track.videoId)}${suffix}`;
     el.load();
     updateMediaSession(track);
 

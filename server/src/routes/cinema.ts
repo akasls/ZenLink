@@ -74,6 +74,40 @@ const DOUBAN_CACHE_TTL_MS = 15 * 60 * 1000;
 const doubanCache = new Map<string, { expiresAt: number; items: DoubanSubjectItem[] }>();
 // 按 CDN 域名记忆最优拉流路径（direct 优先避免海外代理被国内视频 CDN 403 拦截，失败自动切 proxy）
 const hlsHostRouteCache = new Map<string, { mode: 'direct' | 'proxy'; expiresAt: number }>();
+const cinemaFanoutRateMap = new Map<string, { count: number; resetAt: number }>();
+const CINEMA_FANOUT_LIMIT_PER_MIN = 30;
+
+function checkCinemaFanoutRate(ip: string): boolean {
+  const now = Date.now();
+  if (cinemaFanoutRateMap.size > 2000) {
+    for (const [k, v] of cinemaFanoutRateMap.entries()) {
+      if (v.resetAt <= now) cinemaFanoutRateMap.delete(k);
+    }
+    if (cinemaFanoutRateMap.size > 2000) cinemaFanoutRateMap.clear();
+  }
+  const rec = cinemaFanoutRateMap.get(ip);
+  if (!rec || rec.resetAt <= now) {
+    cinemaFanoutRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= CINEMA_FANOUT_LIMIT_PER_MIN) return false;
+  rec.count++;
+  return true;
+}
+
+const cinemaCacheCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of doubanCache.entries()) {
+    if (v.expiresAt <= now) doubanCache.delete(k);
+  }
+  for (const [k, v] of hlsHostRouteCache.entries()) {
+    if (v.expiresAt <= now) hlsHostRouteCache.delete(k);
+  }
+  for (const [k, v] of cinemaFanoutRateMap.entries()) {
+    if (v.resetAt <= now) cinemaFanoutRateMap.delete(k);
+  }
+}, 60_000);
+cinemaCacheCleanupTimer.unref();
 
 async function fetchHlsSmart(targetUrl: string, headers: Record<string, string>): Promise<Response> {
   let host = '';
@@ -328,8 +362,12 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 2. 苹果 CMS v10 多资源站聚合搜索（SSRF 防护 + 并发容错）
+  // 2. 苹果 CMS v10 多资源站聚合搜索（SSRF 防护 + 并发容错 + 单 IP 限流）
   fastify.post('/api/cinema/search', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkCinemaFanoutRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '搜索过于频繁，请稍后再试' });
+    }
     const parsed = searchSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '请提供有效的影片名称与苹果 CMS 资源站地址' });
@@ -388,6 +426,10 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
 
   // 2.5 苹果 CMS 资源站并发连通性与延迟测速
   fastify.post('/api/cinema/ping', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkCinemaFanoutRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '测速过于频繁，请稍后再试' });
+    }
     const parsed = pingSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '请提供有效的资源站列表' });
