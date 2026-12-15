@@ -1,7 +1,137 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Readable } from 'stream';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import { writeFile, unlink } from 'fs/promises';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import crypto from 'crypto';
 import { z } from 'zod';
+import dbHelper from '../db/index.js';
+import { requireAuth } from '../middleware/auth.js';
+import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+
+const execFileAsync = promisify(execFile);
+const YTMUSIC_COOKIE_SETTING_KEY = 'internal_ytmusic_cookies';
+
+let ytDlpAvailableCache: boolean | null = null;
+async function checkYtDlpAvailable(): Promise<boolean> {
+  if (ytDlpAvailableCache !== null) return ytDlpAvailableCache;
+  try {
+    await execFileAsync('yt-dlp', ['--version'], { timeout: 4000 });
+    ytDlpAvailableCache = true;
+  } catch {
+    ytDlpAvailableCache = false;
+  }
+  return ytDlpAvailableCache;
+}
+
+/**
+ * 将 Netscape cookies.txt 或浏览器 Cookie 请求头统一标准化为 Netscape cookies.txt，同时提取 Cookie 请求头与有效条数
+ */
+function normalizeYouTubeCookies(rawInput: string): { netscape: string; header: string; count: number } {
+  const raw = rawInput.trim();
+  if (!raw) return { netscape: '', header: '', count: 0 };
+
+  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const netscapeLines: string[] = ['# Netscape HTTP Cookie File'];
+  const pairs: string[] = [];
+
+  // 判断是否为 Netscape 制表符格式（每行至少 7 列）
+  const looksNetscape = lines.some((l) => !l.startsWith('#') && l.split('\t').length >= 7);
+  if (looksNetscape) {
+    for (const line of lines) {
+      if (line.startsWith('#')) continue;
+      const parts = line.split('\t');
+      if (parts.length < 7) continue;
+      const domain = parts[0].trim();
+      const name = parts[5].trim();
+      const value = parts.slice(6).join('\t').trim();
+      if (!name || !value) continue;
+      if (!/(youtube\.com|google\.com|youtu\.be)$/i.test(domain.replace(/^\./, ''))) continue;
+      netscapeLines.push(`${domain}\t${parts[1]}\t${parts[2]}\t${parts[3]}\t${parts[4]}\t${name}\t${value}`);
+      pairs.push(`${name}=${value}`);
+    }
+  } else {
+    // 浏览器 DevTools 复制的 Cookie 请求头：SAPISID=xxx; __Secure-3PSID=yyy; ...
+    const cleaned = raw.replace(/^cookie\s*:\s*/i, '');
+    const segs = cleaned.split(';').map((s) => s.trim()).filter(Boolean);
+    const expiry = String(Math.floor(Date.now() / 1000) + 365 * 86400);
+    for (const seg of segs) {
+      const eq = seg.indexOf('=');
+      if (eq <= 0) continue;
+      const name = seg.slice(0, eq).trim();
+      const value = seg.slice(eq + 1).trim();
+      if (!name || !value || /[\r\n\t]/.test(name) || /[\r\n\t]/.test(value)) continue;
+      netscapeLines.push(`.youtube.com\tTRUE\t/\tTRUE\t${expiry}\t${name}\t${value}`);
+      pairs.push(`${name}=${value}`);
+    }
+  }
+
+  return {
+    netscape: pairs.length > 0 ? netscapeLines.join('\n') + '\n' : '',
+    header: pairs.join('; '),
+    count: pairs.length,
+  };
+}
+
+function loadStoredYouTubeCookies(): { netscape: string; header: string; count: number } {
+  try {
+    const row = dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]) as
+      | { value?: string }
+      | undefined;
+    if (!row?.value) return { netscape: '', header: '', count: 0 };
+    const plain = decryptAtRest(row.value);
+    return normalizeYouTubeCookies(plain);
+  } catch {
+    return { netscape: '', header: '', count: 0 };
+  }
+}
+
+async function resolveAudioViaYtDlp(videoId: string): Promise<{ url: string; mime: string } | null> {
+  if (!(await checkYtDlpAvailable())) return null;
+  const cookies = loadStoredYouTubeCookies();
+  let tmpCookiePath: string | null = null;
+  try {
+    const args: string[] = [
+      '-f',
+      'bestaudio[ext=m4a]/bestaudio[acodec*=mp4a]/bestaudio',
+      '--print',
+      '%(ext)s %(url)s',
+      '--no-playlist',
+      '--no-warnings',
+      '--socket-timeout',
+      '12',
+    ];
+    if (cookies.netscape) {
+      tmpCookiePath = join(tmpdir(), `zl-ytm-${crypto.randomBytes(8).toString('hex')}.txt`);
+      await writeFile(tmpCookiePath, cookies.netscape, { mode: 0o600, encoding: 'utf8' });
+      args.push('--cookies', tmpCookiePath);
+    }
+    args.push(`https://www.youtube.com/watch?v=${videoId}`);
+
+    const { stdout } = await execFileAsync('yt-dlp', args, { timeout: 22000, maxBuffer: 512 * 1024 });
+    const firstLine = String(stdout || '')
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .find((l) => l.includes('https://'));
+    if (!firstLine) return null;
+    const spaceIdx = firstLine.indexOf(' ');
+    const ext = spaceIdx > 0 ? firstLine.slice(0, spaceIdx).toLowerCase() : 'm4a';
+    const audioUrl = spaceIdx > 0 ? firstLine.slice(spaceIdx + 1).trim() : firstLine;
+    if (!/^https:\/\//i.test(audioUrl)) return null;
+    const mime =
+      ext === 'webm' ? 'audio/webm' : ext === 'opus' || ext === 'ogg' ? 'audio/ogg' : 'audio/mp4';
+    return { url: audioUrl, mime };
+  } catch {
+    return null;
+  } finally {
+    if (tmpCookiePath) {
+      await unlink(tmpCookiePath).catch(() => {});
+    }
+  }
+}
 
 export interface YtTrackItem {
   videoId: string;
@@ -313,7 +443,13 @@ async function resolveAudioStreamUrl(videoId: string, customBase?: string): Prom
     return { url: entry.url, mime: entry.mime };
   };
 
-  // 并行竞速 Piped + Invidious 健康节点，首响应即返回
+  // 优先使用本地 yt-dlp（自动携带已在设置中加密保存的 YouTube Cookie，纯音频直链无广告）
+  const ytDlpRes = await resolveAudioViaYtDlp(videoId);
+  if (ytDlpRes) {
+    return cacheResult(ytDlpRes.url, ytDlpRes.mime);
+  }
+
+  // 回退：并行竞速 Piped + Invidious 健康节点，首响应即返回
   const tasks: Promise<{ url: string; mime: string }>[] = [
     ...pipedBases.map(async (base) => {
       try {
@@ -501,7 +637,58 @@ async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
   return { channelTitle, playlists };
 }
 
+const cookieSaveSchema = z.object({
+  cookies: z.string().trim().min(10).max(200_000),
+});
+
 export default async function ytmusicRoutes(fastify: FastifyInstance) {
+  // 0. YouTube Cookie 登录态管理（AES-256-GCM 静态加密，永不向前端回显明文 Cookie）
+  fastify.get('/api/ytmusic/cookie-status', async (_request: FastifyRequest, reply: FastifyReply) => {
+    const stored = loadStoredYouTubeCookies();
+    const hasYtDlp = await checkYtDlpAvailable();
+    return reply.send({
+      configured: stored.count > 0,
+      cookieCount: stored.count,
+      hasYtDlp,
+    });
+  });
+
+  fastify.post('/api/ytmusic/cookie', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = cookieSaveSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '请粘贴有效的 YouTube Cookie 内容（Netscape cookies.txt 或浏览器 Cookie 请求头）' });
+    }
+    const normalized = normalizeYouTubeCookies(parsed.data.cookies);
+    if (normalized.count === 0 || !normalized.netscape) {
+      return reply.status(400).send({ error: '未解析到有效的 YouTube Cookie 字段，请确认已复制完整 Cookie' });
+    }
+    const encrypted = encryptAtRest(normalized.netscape);
+    dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
+      YTMUSIC_COOKIE_SETTING_KEY,
+      encrypted,
+    ]);
+    streamUrlCache.clear();
+    return reply.send({ configured: true, cookieCount: normalized.count });
+  });
+
+  fastify.delete('/api/ytmusic/cookie', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+    dbHelper.run('DELETE FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]);
+    streamUrlCache.clear();
+    return reply.send({ configured: false, cookieCount: 0 });
+  });
+
+  fastify.post('/api/ytmusic/cookie/test', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+    streamUrlCache.delete('lTRiuFIWV54');
+    const resolved = await resolveAudioStreamUrl('lTRiuFIWV54');
+    if (resolved) {
+      return reply.send({ ok: true, message: '音频流解析成功，可以正常无广告播放！' });
+    }
+    return reply.send({
+      ok: false,
+      message: '当前未能解析出音频流，请检查 YouTube Cookie 是否有效未过期，或填写可用的自定义 Piped 节点',
+    });
+  });
+
   // 1. 搜索 YouTube Music 曲目
   fastify.get('/api/ytmusic/search', async (request: FastifyRequest, reply: FastifyReply) => {
     const query = request.query as { q?: string; pipedApi?: string };

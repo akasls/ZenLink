@@ -21,19 +21,21 @@ import {
   UserSearch,
   Download,
   Check,
+  KeyRound,
   X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from '@/stores/auth';
 import {
   useYtMusicStore,
   type YtTrack,
   type YtChannelPlaylistSummary,
-  type YtEngineMode,
 } from '@/stores/ytmusic';
 
+const authStore = useAuthStore();
 const music = useYtMusicStore();
 
 const activeView = ref<'discover' | 'favorites' | 'playlist' | 'settings'>('discover');
@@ -47,6 +49,9 @@ const hasSearched = ref(false);
 const playlistUrlInput = ref('');
 const pipedApiInput = ref(music.pipedApi || '');
 const channelInput = ref(music.savedChannel || '');
+const cookieInput = ref('');
+const savingCookie = ref(false);
+const testingCookie = ref(false);
 const fetchingChannel = ref(false);
 const channelTitle = ref('');
 const channelPlaylists = ref<YtChannelPlaylistSummary[]>([]);
@@ -70,15 +75,50 @@ function handleResetPipedNode() {
   toast.success('已清除自定义节点');
 }
 
-function handleSelectEngine(mode: YtEngineMode) {
-  music.setEngineMode(mode);
-  toast.success(
-    mode === 'embed'
-      ? '已切换为直连内嵌播放引擎（最稳定）'
-      : mode === 'stream'
-        ? '已切换为仅无广告音频流（Piped）'
-        : '已切换为自动智能播放模式'
-  );
+async function handleSaveCookies() {
+  const raw = cookieInput.value.trim();
+  if (!raw || savingCookie.value) return;
+  savingCookie.value = true;
+  try {
+    const res = await music.saveCookies(raw);
+    cookieInput.value = '';
+    toast.success(`已加密保存 YouTube Cookie (${res.cookieCount} 条)`);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存 Cookie 失败，请确认已登录管理员账户');
+  } finally {
+    savingCookie.value = false;
+  }
+}
+
+async function handleClearCookies() {
+  if (savingCookie.value) return;
+  savingCookie.value = true;
+  try {
+    await music.clearCookies();
+    cookieInput.value = '';
+    toast.success('已清除 YouTube Cookie');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '清除 Cookie 失败');
+  } finally {
+    savingCookie.value = false;
+  }
+}
+
+async function handleTestCookies() {
+  if (testingCookie.value) return;
+  testingCookie.value = true;
+  try {
+    const res = await music.testCookies();
+    if (res.ok) {
+      toast.success(res.message);
+    } else {
+      toast.warning(res.message);
+    }
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '连通性测试失败');
+  } finally {
+    testingCookie.value = false;
+  }
 }
 
 async function handleFetchChannelPlaylists() {
@@ -145,6 +185,7 @@ function onPluginSettingsToggle(e: Event) {
 }
 
 onMounted(() => {
+  void music.fetchCookieStatus();
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
 });
 
@@ -330,7 +371,80 @@ function handleToggleFav(track: YtTrack) {
             </p>
           </div>
 
-          <!-- 0. 导入歌单 / 单曲 URL -->
+          <!-- 0. YouTube Cookie 登录（纯音频无广告播放） -->
+          <div
+            class="rounded-2xl border p-4 space-y-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2 min-w-0">
+                <KeyRound class="size-4 text-amber-500 shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-foreground">YouTube Cookie 登录</div>
+                  <div class="text-[11px] text-muted-foreground">
+                    纯音频直连无广告播放（不显示视频画面）。粘贴浏览器导出的 Netscape cookies.txt 或 Cookie 请求头，服务端 AES-256 加密保存
+                  </div>
+                </div>
+              </div>
+              <span
+                class="px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0"
+                :class="
+                  music.cookieConfigured
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                "
+              >
+                {{ music.cookieConfigured ? `已登录 (${music.cookieCount} 条 Cookie)` : '未登录' }}
+              </span>
+            </div>
+
+            <div v-if="!authStore.isLoggedIn" class="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 rounded-xl px-3 py-2">
+              请先登录 ZenLink 管理员账户，再保存或清除 YouTube Cookie。
+            </div>
+
+            <template v-else>
+              <textarea
+                v-model="cookieInput"
+                rows="3"
+                placeholder="粘贴 Netscape cookies.txt 全文，或从浏览器 F12 复制 YouTube 请求头中的 Cookie 字符串..."
+                class="w-full rounded-xl border bg-background/60 px-3 py-2 text-xs font-mono text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary resize-y"
+                :style="{ borderColor: 'var(--zen-glass-border)' }"
+              />
+              <div class="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
+                  :disabled="savingCookie || !cookieInput.trim()"
+                  @click="handleSaveCookies"
+                >
+                  <Loader2 v-if="savingCookie" class="size-3.5 animate-spin" />
+                  <span>{{ music.cookieConfigured ? '更新 Cookie' : '保存 Cookie' }}</span>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
+                  :disabled="testingCookie"
+                  @click="handleTestCookies"
+                >
+                  <Loader2 v-if="testingCookie" class="size-3.5 animate-spin" />
+                  <span>{{ testingCookie ? '测试中...' : '测试音频解析' }}</span>
+                </Button>
+                <Button
+                  v-if="music.cookieConfigured"
+                  size="sm"
+                  variant="outline"
+                  class="h-8 px-3 text-xs text-destructive hover:text-destructive cursor-pointer"
+                  :disabled="savingCookie"
+                  @click="handleClearCookies"
+                >
+                  清除 Cookie
+                </Button>
+              </div>
+            </template>
+          </div>
+
+          <!-- 1. 导入歌单 / 单曲 URL -->
           <div
             class="rounded-2xl border p-4 space-y-3"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
@@ -445,7 +559,7 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <!-- 2. 播放引擎与解析节点设置 -->
+          <!-- 3. 自定义 Piped 解析节点（选填备用） -->
           <div
             class="rounded-2xl border p-4 space-y-3"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
@@ -453,32 +567,11 @@ function handleToggleFav(track: YtTrack) {
             <div class="flex items-center gap-2">
               <Server class="size-4 text-primary shrink-0" />
               <div>
-                <div class="text-xs font-semibold text-foreground">播放引擎与 Piped 解析节点</div>
+                <div class="text-xs font-semibold text-foreground">自定义 Piped 解析节点（选填备用）</div>
                 <div class="text-[11px] text-muted-foreground">
-                  当公共代理节点受 YouTube 人机验证限制时，自动模式会无缝切换至直连内嵌引擎确保稳定出声
+                  当服务端未安装 yt-dlp 时，可通过自建或可用的 Piped API 节点解析无广告音频流
                 </div>
               </div>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              <button
-                v-for="opt in [
-                  { id: 'auto', label: '自动智能（推荐）' },
-                  { id: 'embed', label: '直连内嵌引擎（最稳定）' },
-                  { id: 'stream', label: '仅音频流（Piped）' },
-                ]"
-                :key="opt.id"
-                type="button"
-                class="h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
-                :class="
-                  music.engineMode === opt.id
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'border-border/70 bg-card text-foreground/85 hover:bg-foreground/[0.06]'
-                "
-                @click="handleSelectEngine(opt.id as YtEngineMode)"
-              >
-                {{ opt.label }}
-              </button>
             </div>
 
             <div class="flex flex-wrap items-center gap-2 pt-1">

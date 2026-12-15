@@ -4283,6 +4283,42 @@ async function runSecurityAudit() {
       payload: { channel: 'http://127.0.0.1:3000/api/health' },
     });
     assertEqual(badCh.statusCode, 400, '非 YouTube 频道地址必须返回 400');
+
+    const anonCookieSave = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/cookie',
+      payload: { cookies: 'SAPISID=test_secret_value; SID=abc123' },
+    });
+    assertEqual(anonCookieSave.statusCode, 401, '未鉴权保存 YouTube Cookie 必须返回 401');
+
+    const anonCookieDel = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/ytmusic/cookie',
+    });
+    assertEqual(anonCookieDel.statusCode, 401, '未鉴权清除 YouTube Cookie 必须返回 401');
+
+    const okSave = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/cookie',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { cookies: 'SAPISID=super_secret_yt_cookie; __Secure-3PSID=xyz789' },
+    });
+    assertEqual(okSave.statusCode, 200, '管理员保存 YouTube Cookie 应成功');
+    try {
+      const statusRes = await fastify.inject({ method: 'GET', url: '/api/ytmusic/cookie-status' });
+      assertEqual(statusRes.statusCode, 200, 'cookie-status 返回 200');
+      assert(!statusRes.body.includes('super_secret_yt_cookie'), 'cookie-status 绝不可泄露明文 Cookie');
+      assertEqual(JSON.parse(statusRes.body).configured, true, 'cookie-status 应报告已配置');
+
+      const pubSettings = await fastify.inject({ method: 'GET', url: '/api/settings' });
+      assert(!pubSettings.body.includes('super_secret_yt_cookie') && !pubSettings.body.includes('internal_ytmusic_cookies'), '公开 settings 绝不可泄露 YouTube Cookie');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: '/api/ytmusic/cookie',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
   });
 
   await runSecTest('[CINEMA-SEC] 豆瓣海报白名单防盗链代理防 SSRF 与域名绕过拦截', async () => {

@@ -160,6 +160,7 @@ const NO_STORE_API_PREFIXES = [
   '/api/ai/settings',
   '/api/imgbed/profiles',
   '/api/reminders/notify-settings',
+  '/api/ytmusic/cookie',
 ];
 
 // 全局现代安全标头（强化 CSP、HSTS、COOP、防嗅探、防点击劫持与敏感接口禁缓存）
@@ -174,7 +175,7 @@ fastify.addHook('onSend', async (request, reply) => {
   if (!reply.hasHeader('content-security-policy')) {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
     );
   }
 

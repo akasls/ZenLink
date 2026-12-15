@@ -22,7 +22,6 @@ export interface YtPlaylist {
 }
 
 export type RepeatMode = 'list' | 'one' | 'shuffle';
-export type YtEngineMode = 'auto' | 'embed' | 'stream';
 
 export interface YtChannelPlaylistSummary {
   playlistId: string;
@@ -37,7 +36,6 @@ const GUEST_PLAYLISTS_KEY = 'zl_ytmusic_playlists_guest_v1';
 const AUTH_FAVS_KEY = 'zl_ytmusic_favs_v1';
 const GUEST_FAVS_KEY = 'zl_ytmusic_favs_guest_v1';
 const PIPED_API_KEY = 'zl_ytmusic_piped_api_v1';
-const ENGINE_MODE_KEY = 'zl_ytmusic_engine_mode_v1';
 const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
@@ -88,8 +86,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     loadJson(authStore.isLoggedIn ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, [])
   );
   const pipedApi = ref<string>(loadJson(PIPED_API_KEY, ''));
-  const engineMode = ref<YtEngineMode>(loadJson(ENGINE_MODE_KEY, 'auto'));
   const savedChannel = ref<string>(loadJson(CHANNEL_SOURCE_KEY, ''));
+  const cookieConfigured = ref(false);
+  const cookieCount = ref(0);
+  const hasYtDlp = ref(false);
 
   const queue = ref<YtTrack[]>([...CURATED_DEMO_TRACKS]);
   const currentIndex = ref<number>(-1);
@@ -100,49 +100,6 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   const volume = ref(0.8);
   const repeatMode = ref<RepeatMode>('list');
   const errorMsg = ref('');
-
-  // Dual-engine state: 'stream' (direct HTML5 audio via Piped/Invidious) vs 'embed' (YouTube NoCookie IFrame engine)
-  const activeEngine = ref<'stream' | 'embed'>('embed');
-  const embedVideoId = ref<string>('');
-  const embedLoadKey = ref<number>(0);
-  const embedCommandSeq = ref<number>(0);
-  const lastEmbedCommand = ref<{ func: string; args: unknown[] } | null>(null);
-
-  function dispatchEmbedCommand(func: string, args: unknown[] = []) {
-    lastEmbedCommand.value = { func, args };
-    embedCommandSeq.value += 1;
-  }
-
-  function syncEmbedProgress(cur: number, dur?: number) {
-    if (activeEngine.value !== 'embed') return;
-    currentTime.value = Math.max(0, cur);
-    if (typeof dur === 'number' && Number.isFinite(dur) && dur > 0) {
-      duration.value = dur;
-    }
-  }
-
-  function syncEmbedState(ytState: number) {
-    if (activeEngine.value !== 'embed') return;
-    // YT.PlayerState: -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
-    if (ytState === 1) {
-      playing.value = true;
-      loadingTrack.value = false;
-      errorMsg.value = '';
-    } else if (ytState === 2) {
-      playing.value = false;
-      loadingTrack.value = false;
-    } else if (ytState === 3) {
-      loadingTrack.value = true;
-    } else if (ytState === 0) {
-      playing.value = false;
-      if (repeatMode.value === 'one') {
-        dispatchEmbedCommand('seekTo', [0, true]);
-        dispatchEmbedCommand('playVideo');
-      } else {
-        nextTrack();
-      }
-    }
-  }
 
   const currentTrack = computed<YtTrack | null>(() => {
     if (currentIndex.value < 0 || currentIndex.value >= queue.value.length) return null;
@@ -192,15 +149,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       }
     });
     el.addEventListener('error', () => {
-      if (activeEngine.value !== 'stream') return;
-      if (engineMode.value === 'auto' && currentTrack.value) {
-        // 音频流上游不可用时自动无缝切换至直连内嵌播放引擎
-        startEmbedPlayback(currentTrack.value);
-        return;
-      }
       loadingTrack.value = false;
       playing.value = false;
-      errorMsg.value = '音频流加载失败，请在右上角设置中切换播放引擎或更换 Piped 节点';
+      errorMsg.value = cookieConfigured.value
+        ? '音频流加载失败，请在右上角设置中更新 YouTube Cookie 或切换曲目'
+        : '需要登录验证才能播放，请在右上角设置中配置 YouTube Cookie';
     });
 
     audioEl = el;
@@ -232,13 +185,6 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
-  function setEngineMode(mode: YtEngineMode) {
-    engineMode.value = mode;
-    try {
-      localStorage.setItem(ENGINE_MODE_KEY, JSON.stringify(mode));
-    } catch {}
-  }
-
   function setSavedChannel(channel: string) {
     savedChannel.value = channel.trim();
     try {
@@ -246,19 +192,33 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
-  function startEmbedPlayback(track: YtTrack) {
-    if (audioEl) {
-      audioEl.pause();
-      audioEl.removeAttribute('src');
-    }
-    activeEngine.value = 'embed';
-    loadingTrack.value = true;
-    errorMsg.value = '';
-    currentTime.value = 0;
-    duration.value = track.duration || 0;
-    embedVideoId.value = track.videoId;
-    embedLoadKey.value += 1;
-    updateMediaSession(track);
+  async function fetchCookieStatus() {
+    try {
+      const { data } = await api.get<{ configured: boolean; cookieCount: number; hasYtDlp: boolean }>(
+        '/ytmusic/cookie-status'
+      );
+      cookieConfigured.value = Boolean(data?.configured);
+      cookieCount.value = Number(data?.cookieCount) || 0;
+      hasYtDlp.value = Boolean(data?.hasYtDlp);
+    } catch {}
+  }
+
+  async function saveCookies(cookies: string) {
+    const { data } = await api.post<{ configured: boolean; cookieCount: number }>('/ytmusic/cookie', { cookies });
+    cookieConfigured.value = Boolean(data?.configured);
+    cookieCount.value = Number(data?.cookieCount) || 0;
+    return data;
+  }
+
+  async function clearCookies() {
+    await api.delete('/ytmusic/cookie');
+    cookieConfigured.value = false;
+    cookieCount.value = 0;
+  }
+
+  async function testCookies(): Promise<{ ok: boolean; message: string }> {
+    const { data } = await api.post<{ ok: boolean; message: string }>('/ytmusic/cookie/test', {}, { timeout: 28000 });
+    return data;
   }
 
   watch(
@@ -299,17 +259,6 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       }
     }
 
-    // 若用户选择直连内嵌引擎，或自动模式下未配置自定义 Piped 节点，直接走高可用内嵌播放引擎
-    const shouldUseEmbedDirectly =
-      engineMode.value === 'embed' || (engineMode.value === 'auto' && !pipedApi.value);
-
-    if (shouldUseEmbedDirectly) {
-      startEmbedPlayback(track);
-      return;
-    }
-
-    embedVideoId.value = '';
-    activeEngine.value = 'stream';
     const el = ensureAudio();
     if (!el) return;
     loadingTrack.value = true;
@@ -330,24 +279,14 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   }
 
   function togglePlay() {
+    const el = ensureAudio();
+    if (!el) return;
     if (!currentTrack.value) {
       if (queue.value.length > 0) {
         void playTrack(queue.value[0]);
       }
       return;
     }
-    if (activeEngine.value === 'embed') {
-      if (playing.value) {
-        dispatchEmbedCommand('pauseVideo');
-        playing.value = false;
-      } else {
-        dispatchEmbedCommand('playVideo');
-        playing.value = true;
-      }
-      return;
-    }
-    const el = ensureAudio();
-    if (!el) return;
     if (el.paused) {
       el.play().catch(() => {});
     } else {
@@ -375,25 +314,17 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   }
 
   function seek(sec: number) {
-    if (!Number.isFinite(sec)) return;
-    const clamped = Math.max(0, Math.min(sec, duration.value || sec));
-    currentTime.value = clamped;
-    if (activeEngine.value === 'embed') {
-      dispatchEmbedCommand('seekTo', [clamped, true]);
-      return;
-    }
     const el = ensureAudio();
-    if (!el) return;
+    if (!el || !Number.isFinite(sec)) return;
+    const clamped = Math.max(0, Math.min(sec, duration.value || sec));
     el.currentTime = clamped;
+    currentTime.value = clamped;
   }
 
   function setVolume(v: number) {
     const clamped = Math.max(0, Math.min(1, v));
     volume.value = clamped;
     if (audioEl) audioEl.volume = clamped;
-    if (activeEngine.value === 'embed') {
-      dispatchEmbedCommand('setVolume', [Math.round(clamped * 100)]);
-    }
   }
 
   function cycleRepeatMode() {
@@ -405,10 +336,6 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     if (audioEl) {
       audioEl.pause();
       audioEl.currentTime = 0;
-    }
-    if (activeEngine.value === 'embed') {
-      dispatchEmbedCommand('stopVideo');
-      embedVideoId.value = '';
     }
     playing.value = false;
     loadingTrack.value = false;
@@ -486,13 +413,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     playlists,
     favorites,
     pipedApi,
-    engineMode,
     savedChannel,
-    activeEngine,
-    embedVideoId,
-    embedLoadKey,
-    embedCommandSeq,
-    lastEmbedCommand,
+    cookieConfigured,
+    cookieCount,
+    hasYtDlp,
     queue,
     currentIndex,
     currentTrack,
@@ -505,10 +429,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     errorMsg,
     curatedTracks: CURATED_DEMO_TRACKS,
     setPipedApi,
-    setEngineMode,
     setSavedChannel,
-    syncEmbedProgress,
-    syncEmbedState,
+    fetchCookieStatus,
+    saveCookies,
+    clearCookies,
+    testCookies,
     playTrack,
     togglePlay,
     nextTrack,
