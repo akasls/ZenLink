@@ -168,7 +168,7 @@ fastify.addHook('onSend', async (request, reply) => {
   reply.header('X-Frame-Options', 'SAMEORIGIN');
   reply.header('X-XSS-Protection', '1; mode=block');
   reply.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-  reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  reply.header('Permissions-Policy', 'camera=(), microphone=(self), geolocation=()');
   reply.header('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
   reply.header('X-Permitted-Cross-Domain-Policies', 'none');
   if (!reply.hasHeader('content-security-policy')) {

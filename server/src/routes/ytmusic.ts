@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { Readable } from 'stream';
 import { z } from 'zod';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 
@@ -27,6 +28,24 @@ const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]{10,64}$/;
 
 const streamUrlCache = new Map<string, { url: string; mime: string; expiresAt: number }>();
 const STREAM_CACHE_TTL_MS = 18 * 60 * 1000;
+
+// 节点短时熔断冷却（5 分钟），避免失效公共节点拖慢每次搜索与切歌
+const NODE_COOLDOWN_MS = 5 * 60 * 1000;
+const nodeCooldownMap = new Map<string, number>();
+
+function getHealthyBases(bases: string[]): string[] {
+  const now = Date.now();
+  const healthy = bases.filter((b) => (nodeCooldownMap.get(b) || 0) <= now);
+  return healthy.length > 0 ? healthy : bases;
+}
+
+function markNodeFailed(base: string) {
+  nodeCooldownMap.set(base, Date.now() + NODE_COOLDOWN_MS);
+}
+
+function markNodeHealthy(base: string) {
+  nodeCooldownMap.delete(base);
+}
 
 function formatDuration(sec: number): string {
   const s = Math.max(0, Math.floor(Number(sec) || 0));
@@ -133,41 +152,54 @@ function readYtText(obj: any): string {
 }
 
 async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackItem[]> {
-  const bases = customBase && /^https:\/\//i.test(customBase)
+  const allBases = customBase && /^https:\/\//i.test(customBase)
     ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
     : DEFAULT_PIPED_INSTANCES;
+  const bases = getHealthyBases(allBases);
 
-  for (const base of bases) {
-    try {
-      const url = `${base}/search?q=${encodeURIComponent(q)}&filter=music_songs`;
-      const res = await safeFetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const text = await getBoundedResponseText(res, 512 * 1024);
-      const data = JSON.parse(text);
-      const rawItems = Array.isArray(data?.items) ? data.items : [];
-      const tracks: YtTrackItem[] = [];
-      for (const it of rawItems) {
-        const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
-        if (!vid) continue;
-        const dur = Number(it?.duration) || 0;
-        tracks.push({
-          videoId: vid,
-          title: String(it?.title || '未知曲目').trim(),
-          artist: String(it?.uploaderName || 'YouTube Music').trim(),
-          duration: dur > 0 ? dur : 0,
-          durationText: dur > 0 ? formatDuration(dur) : '',
-          thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-        });
-        if (tracks.length >= 25) break;
-      }
-      if (tracks.length > 0) return tracks;
-    } catch {
-      // try next instance
-    }
+  try {
+    return await Promise.any(
+      bases.map(async (base) => {
+        try {
+          const url = `${base}/search?q=${encodeURIComponent(q)}&filter=music_songs`;
+          const res = await safeFetch(url, {
+            headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+            signal: AbortSignal.timeout(6000),
+          });
+          if (!res.ok) {
+            markNodeFailed(base);
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const text = await getBoundedResponseText(res, 512 * 1024);
+          const data = JSON.parse(text);
+          const rawItems = Array.isArray(data?.items) ? data.items : [];
+          const tracks: YtTrackItem[] = [];
+          for (const it of rawItems) {
+            const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
+            if (!vid) continue;
+            const dur = Number(it?.duration) || 0;
+            tracks.push({
+              videoId: vid,
+              title: String(it?.title || '未知曲目').trim(),
+              artist: String(it?.uploaderName || 'YouTube Music').trim(),
+              duration: dur > 0 ? dur : 0,
+              durationText: dur > 0 ? formatDuration(dur) : '',
+              thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+            });
+            if (tracks.length >= 25) break;
+          }
+          if (tracks.length === 0) throw new Error('empty');
+          markNodeHealthy(base);
+          return tracks;
+        } catch (err) {
+          markNodeFailed(base);
+          throw err;
+        }
+      })
+    );
+  } catch {
+    return [];
   }
-  return [];
 }
 
 async function searchViaYoutubeHtml(q: string): Promise<YtTrackItem[]> {
@@ -265,67 +297,81 @@ async function resolveAudioStreamUrl(videoId: string, customBase?: string): Prom
     return { url: cached.url, mime: cached.mime };
   }
 
-  const pipedBases = customBase && /^https:\/\//i.test(customBase)
+  const allPiped = customBase && /^https:\/\//i.test(customBase)
     ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
     : DEFAULT_PIPED_INSTANCES;
+  const pipedBases = getHealthyBases(allPiped);
+  const invidiousBases = getHealthyBases(DEFAULT_INVIDIOUS_INSTANCES);
 
-  for (const base of pipedBases) {
-    try {
-      const res = await safeFetch(`${base}/streams/${videoId}`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const text = await getBoundedResponseText(res, 1024 * 1024);
-      const data = JSON.parse(text);
-      const streams: any[] = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
-      // 优先选择 mp4/m4a（浏览器兼容性最好），其次 webm/opus
-      const sorted = [...streams]
-        .filter((s) => typeof s?.url === 'string' && /^https:\/\//i.test(s.url))
-        .sort((a, b) => {
-          const aMp4 = String(a.mimeType || '').includes('mp4') ? 1 : 0;
-          const bMp4 = String(b.mimeType || '').includes('mp4') ? 1 : 0;
-          if (aMp4 !== bMp4) return bMp4 - aMp4;
-          return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+  const cacheResult = (url: string, mime: string) => {
+    const entry = { url, mime, expiresAt: Date.now() + STREAM_CACHE_TTL_MS };
+    if (streamUrlCache.size > 100) {
+      const firstKey = streamUrlCache.keys().next().value;
+      if (firstKey) streamUrlCache.delete(firstKey);
+    }
+    streamUrlCache.set(videoId, entry);
+    return { url: entry.url, mime: entry.mime };
+  };
+
+  // 并行竞速 Piped + Invidious 健康节点，首响应即返回
+  const tasks: Promise<{ url: string; mime: string }>[] = [
+    ...pipedBases.map(async (base) => {
+      try {
+        const res = await safeFetch(`${base}/streams/${videoId}`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+          signal: AbortSignal.timeout(6500),
         });
-      if (sorted[0]) {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await getBoundedResponseText(res, 1024 * 1024);
+        const data = JSON.parse(text);
+        const streams: any[] = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
+        const sorted = [...streams]
+          .filter((s) => typeof s?.url === 'string' && /^https:\/\//i.test(s.url))
+          .sort((a, b) => {
+            const aMp4 = String(a.mimeType || '').includes('mp4') ? 1 : 0;
+            const bMp4 = String(b.mimeType || '').includes('mp4') ? 1 : 0;
+            if (aMp4 !== bMp4) return bMp4 - aMp4;
+            return (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0);
+          });
+        if (!sorted[0]) throw new Error('no audio stream');
+        markNodeHealthy(base);
         const mime = String(sorted[0].mimeType || 'audio/mp4').split(';')[0].trim();
-        const entry = { url: sorted[0].url, mime, expiresAt: now + STREAM_CACHE_TTL_MS };
-        if (streamUrlCache.size > 100) {
-          const firstKey = streamUrlCache.keys().next().value;
-          if (firstKey) streamUrlCache.delete(firstKey);
-        }
-        streamUrlCache.set(videoId, entry);
-        return { url: entry.url, mime: entry.mime };
+        return { url: sorted[0].url, mime };
+      } catch (err) {
+        markNodeFailed(base);
+        throw err;
       }
-    } catch {
-      // try next instance
-    }
-  }
-
-  for (const base of DEFAULT_INVIDIOUS_INSTANCES) {
-    try {
-      const res = await safeFetch(`${base}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {
-        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-      });
-      if (!res.ok) continue;
-      const text = await getBoundedResponseText(res, 1024 * 1024);
-      const data = JSON.parse(text);
-      const formats: any[] = Array.isArray(data?.adaptiveFormats) ? data.adaptiveFormats : [];
-      const audioOnly = formats
-        .filter((f) => typeof f?.url === 'string' && /^https:\/\//i.test(f.url) && String(f?.type || '').startsWith('audio/'))
-        .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
-      if (audioOnly[0]) {
+    }),
+    ...invidiousBases.map(async (base) => {
+      try {
+        const res = await safeFetch(`${base}/api/v1/videos/${videoId}?fields=adaptiveFormats`, {
+          headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+          signal: AbortSignal.timeout(6500),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const text = await getBoundedResponseText(res, 1024 * 1024);
+        const data = JSON.parse(text);
+        const formats: any[] = Array.isArray(data?.adaptiveFormats) ? data.adaptiveFormats : [];
+        const audioOnly = formats
+          .filter((f) => typeof f?.url === 'string' && /^https:\/\//i.test(f.url) && String(f?.type || '').startsWith('audio/'))
+          .sort((a, b) => (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0));
+        if (!audioOnly[0]) throw new Error('no audio format');
+        markNodeHealthy(base);
         const mime = String(audioOnly[0].type || 'audio/mp4').split(';')[0].trim();
-        const entry = { url: audioOnly[0].url, mime, expiresAt: now + STREAM_CACHE_TTL_MS };
-        streamUrlCache.set(videoId, entry);
-        return { url: entry.url, mime: entry.mime };
+        return { url: audioOnly[0].url, mime };
+      } catch (err) {
+        markNodeFailed(base);
+        throw err;
       }
-    } catch {
-      // try next instance
-    }
-  }
+    }),
+  ];
 
-  return null;
+  try {
+    const winner = await Promise.any(tasks);
+    return cacheResult(winner.url, winner.mime);
+  } catch {
+    return null;
+  }
 }
 
 const playlistSchema = z.object({
@@ -488,7 +534,6 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       if (contentLength) reply.header('Content-Length', contentLength);
       if (contentRange) reply.header('Content-Range', contentRange);
 
-      const { Readable } = await import('stream');
       if (upstream.body) {
         return reply.send(Readable.fromWeb(upstream.body as any));
       }

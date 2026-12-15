@@ -1,6 +1,39 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
+import { Readable } from 'stream';
 import { z } from 'zod';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+
+const HLS_SIGN_SECRET = crypto.randomBytes(32);
+const HLS_SIGN_TTL_SEC = 6 * 3600;
+const MAX_HLS_SEGMENT_BYTES = 25 * 1024 * 1024;
+
+function computeHlsSig(targetUrl: string, exp: string): string {
+  return crypto
+    .createHmac('sha256', HLS_SIGN_SECRET)
+    .update(`${exp}\n${targetUrl}`)
+    .digest('base64url');
+}
+
+function buildSignedHlsUrl(targetUrl: string): string {
+  const exp = String(Math.floor(Date.now() / 1000) + HLS_SIGN_TTL_SEC);
+  const sig = computeHlsSig(targetUrl, exp);
+  return `/api/cinema/hls?url=${encodeURIComponent(targetUrl)}&exp=${exp}&sig=${sig}`;
+}
+
+function verifyHlsSig(targetUrl: string, exp?: string, sig?: string): boolean {
+  if (!exp || !sig || !/^\d{10,12}$/.test(exp)) return false;
+  const expNum = Number(exp);
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!Number.isFinite(expNum) || expNum < nowSec || expNum > nowSec + HLS_SIGN_TTL_SEC + 60) {
+    return false;
+  }
+  const expected = computeHlsSig(targetUrl, exp);
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
 
 export interface DoubanSubjectItem {
   id: string;
@@ -14,6 +47,7 @@ export interface DoubanSubjectItem {
 export interface CinemaEpisode {
   name: string;
   url: string;
+  proxyUrl?: string;
   isM3u8: boolean;
 }
 
@@ -71,7 +105,12 @@ function parseAppleCmsPlayGroups(playFromRaw: string, playUrlRaw: string): Cinem
       }
       if (!/^https?:\/\//i.test(epUrl)) continue;
       const isM3u8 = /\.m3u8(\?|$)/i.test(epUrl) || epUrl.toLowerCase().includes('m3u8');
-      episodes.push({ name: epName || `第 ${episodes.length + 1} 集`, url: epUrl, isM3u8 });
+      episodes.push({
+        name: epName || `第 ${episodes.length + 1} 集`,
+        url: epUrl,
+        ...(isM3u8 ? { proxyUrl: buildSignedHlsUrl(epUrl) } : {}),
+        isM3u8,
+      });
     }
     if (episodes.length > 0) {
       groups.push({ name: groupName, episodes });
@@ -94,7 +133,7 @@ function rewriteM3u8Content(content: string, baseUrl: string): string {
     try {
       const resolved = new URL(cleaned, baseUrl).toString();
       if (!/^https?:\/\//i.test(resolved)) return cleaned;
-      return `/api/cinema/hls?url=${encodeURIComponent(resolved)}`;
+      return buildSignedHlsUrl(resolved);
     } catch {
       return cleaned;
     }
@@ -119,6 +158,19 @@ const searchSchema = z.object({
   sources: z
     .array(
       z.object({
+        name: z.string().trim().min(1).max(40),
+        apiUrl: z.string().trim().url().max(500),
+      })
+    )
+    .min(1)
+    .max(10),
+});
+
+const pingSchema = z.object({
+  sources: z
+    .array(
+      z.object({
+        id: z.string().trim().min(1).max(64),
         name: z.string().trim().min(1).max(40),
         apiUrl: z.string().trim().url().max(500),
       })
@@ -241,6 +293,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
               'User-Agent': 'Mozilla/5.0 ZenLink/1.0',
               Accept: 'application/json, text/plain, */*',
             },
+            signal: AbortSignal.timeout(8000),
           });
           if (!res.ok) {
             failedSources.push(src.name);
@@ -278,22 +331,65 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     return reply.send({ results, failedSources });
   });
 
-  // 3. HLS (.m3u8 / .ts) 同源安全代理（防 SSRF + 零 CSP 放宽 + 解决第三方资源站 CORS）
+  // 2.5 苹果 CMS 资源站并发连通性与延迟测速
+  fastify.post('/api/cinema/ping', async (request: FastifyRequest, reply: FastifyReply) => {
+    const parsed = pingSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return reply.status(400).send({ error: '请提供有效的资源站列表' });
+    }
+    const results = await Promise.all(
+      parsed.data.sources.map(async (src) => {
+        const started = Date.now();
+        try {
+          const sep = src.apiUrl.includes('?') ? '&' : '?';
+          const res = await safeFetch(`${src.apiUrl}${sep}ac=list&pg=1`, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 ZenLink/1.0',
+              Accept: 'application/json, text/plain, */*',
+            },
+            signal: AbortSignal.timeout(5000),
+          });
+          const latencyMs = Date.now() - started;
+          if (!res.ok) {
+            return { id: src.id, ok: false, latencyMs, status: res.status };
+          }
+          const text = await getBoundedResponseText(res, 64 * 1024);
+          let validJson = false;
+          try {
+            const j = JSON.parse(text);
+            validJson = Array.isArray(j?.list) || typeof j?.code !== 'undefined';
+          } catch {}
+          return { id: src.id, ok: validJson, latencyMs, status: res.status };
+        } catch {
+          return { id: src.id, ok: false, latencyMs: Date.now() - started, status: 0 };
+        }
+      })
+    );
+    return reply.send({ results });
+  });
+
+  // 3. HLS (.m3u8 / .ts) 同源签名安全流式代理（HMAC 签名防开放代理滥用 + SSRF 防护 + 零 CSP 放宽 + 流式零缓冲）
   fastify.get('/api/cinema/hls', async (request: FastifyRequest, reply: FastifyReply) => {
-    const { url } = request.query as { url?: string };
+    const { url, exp, sig } = request.query as { url?: string; exp?: string; sig?: string };
     const targetUrl = String(url || '').trim();
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl) || targetUrl.length > 2048) {
       return reply.status(400).send({ error: '非法视频流地址' });
     }
+    if (!verifyHlsSig(targetUrl, exp, sig)) {
+      return reply.status(403).send({ error: '视频流访问签名无效或已过期' });
+    }
 
+    const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
     try {
       const upstream = await safeFetch(targetUrl, {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
           Accept: '*/*',
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
         },
+        signal: AbortSignal.timeout(15000),
       });
-      if (!upstream.ok) {
+      if (!upstream.ok && upstream.status !== 206) {
         return reply.status(502).send({ error: `视频流上游异常 (HTTP ${upstream.status})` });
       }
       const ct = (upstream.headers.get('content-type') || '').toLowerCase();
@@ -312,12 +408,28 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
           .send(rewritten);
       }
 
-      const buf = await getBoundedResponseBuffer(upstream, 25 * 1024 * 1024);
-      return reply
+      const contentLengthHeader = upstream.headers.get('content-length');
+      const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
+      if (contentLength > MAX_HLS_SEGMENT_BYTES) {
+        try { await upstream.body?.cancel(); } catch {}
+        return reply.status(413).send({ error: '视频分片体积超过限制' });
+      }
+
+      const contentRange = upstream.headers.get('content-range');
+      reply
+        .code(upstream.status === 206 ? 206 : 200)
         .header('Content-Type', ct || 'video/mp2t')
+        .header('Accept-Ranges', 'bytes')
         .header('Cache-Control', 'private, max-age=600')
-        .header('X-Content-Type-Options', 'nosniff')
-        .send(buf);
+        .header('X-Content-Type-Options', 'nosniff');
+      if (contentLengthHeader) reply.header('Content-Length', contentLengthHeader);
+      if (contentRange) reply.header('Content-Range', contentRange);
+
+      if (upstream.body) {
+        return reply.send(Readable.fromWeb(upstream.body as any));
+      }
+      const buf = await getBoundedResponseBuffer(upstream, MAX_HLS_SEGMENT_BYTES);
+      return reply.send(buf);
     } catch {
       return reply.status(502).send({ error: '拉取视频流失败' });
     }

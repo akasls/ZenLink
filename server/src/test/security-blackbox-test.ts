@@ -4261,6 +4261,95 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 14. 新增媒体代理、壁纸缓存与权限策略安全基线测试
+  // ==========================================
+  await runSecTest('[YTM-SEC] YouTube Music 路由参数校验与非法 videoId / 空白查询拦截', async () => {
+    const emptySearch = await fastify.inject({ method: 'GET', url: '/api/ytmusic/search?q=' });
+    assertEqual(emptySearch.statusCode, 400, '空搜索关键词必须返回 400');
+
+    const badVid = await fastify.inject({ method: 'GET', url: '/api/ytmusic/stream/..evil!!' });
+    assertEqual(badVid.statusCode, 400, '非法 videoId 必须返回 400');
+
+    const badPl = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/playlist',
+      payload: { url: 'http://127.0.0.1:8080/internal' },
+    });
+    assertEqual(badPl.statusCode, 400, '非 YouTube 歌单/视频链接必须返回 400');
+  });
+
+  await runSecTest('[CINEMA-SEC] 豆瓣海报白名单防盗链代理防 SSRF 与域名绕过拦截', async () => {
+    const ssrfPoster = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/poster?url=${encodeURIComponent('http://169.254.169.254/latest/meta-data/')}`,
+    });
+    assertEqual(ssrfPoster.statusCode, 400, '海报代理请求云元数据地址必须返回 400');
+
+    const evilHostPoster = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/poster?url=${encodeURIComponent('https://img1.doubanio.com.evil.com/a.jpg')}`,
+    });
+    assertEqual(evilHostPoster.statusCode, 400, '海报代理域名后缀绕过必须返回 400');
+
+    const httpPoster = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/poster?url=${encodeURIComponent('http://img1.doubanio.com/a.jpg')}`,
+    });
+    assertEqual(httpPoster.statusCode, 400, '海报代理降级 HTTP 必须返回 400');
+  });
+
+  await runSecTest('[CINEMA-HLS-SEC] HLS 流式代理强制 HMAC 签名防开放代理滥用与 SSRF 拦截', async () => {
+    const unsignedHls = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/hls?url=${encodeURIComponent('https://example.com/live/index.m3u8')}`,
+    });
+    assertEqual(unsignedHls.statusCode, 403, '未携带有效 HMAC 签名的 HLS 代理请求必须返回 403');
+
+    const forgedHls = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/hls?url=${encodeURIComponent('https://example.com/live/index.m3u8')}&exp=${Math.floor(Date.now() / 1000) + 3600}&sig=forged_invalid_signature`,
+    });
+    assertEqual(forgedHls.statusCode, 403, '伪造 HMAC 签名的 HLS 代理请求必须返回 403');
+
+    const expiredHls = await fastify.inject({
+      method: 'GET',
+      url: `/api/cinema/hls?url=${encodeURIComponent('https://example.com/live/index.m3u8')}&exp=1700000000&sig=expired`,
+    });
+    assertEqual(expiredHls.statusCode, 403, '过期时间戳的 HLS 代理请求必须返回 403');
+
+    const badPing = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/ping',
+      payload: { sources: [{ id: 'ssrf', name: 'SSRF', apiUrl: 'http://127.0.0.1:3000/api/health' }] },
+    });
+    assertEqual(badPing.statusCode, 200, 'ping 路由返回 200 但内网源必须被 safeFetch 拦截为不可用');
+    const pingBody = JSON.parse(badPing.body);
+    assertEqual(pingBody.results?.[0]?.ok, false, 'ping 探测内网地址必须返回 ok: false');
+  });
+
+  await runSecTest('[WP-CACHE-SEC] 壁纸本地缓存接口鉴权与内网 SSRF 拦截 + Permissions-Policy 同源麦克风校验', async () => {
+    const anonCache = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings/wallpaper/cache',
+      payload: { url: 'https://images.unsplash.com/photo-1' },
+    });
+    assertEqual(anonCache.statusCode, 401, '未登录调用壁纸缓存接口必须返回 401');
+
+    const ssrfCache = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings/wallpaper/cache',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { url: 'http://127.0.0.1:3000/api/health' },
+    });
+    assert(ssrfCache.statusCode === 400 || ssrfCache.statusCode === 502, `壁纸缓存请求内网地址必须被拦截，实际: ${ssrfCache.statusCode}`);
+
+    const healthRes = await fastify.inject({ method: 'GET', url: '/api/health' });
+    const pp = String(healthRes.headers['permissions-policy'] || '');
+    assert(pp.includes('microphone=(self)'), `Permissions-Policy 必须允许同源麦克风以支持语音备忘录，实际: ${pp}`);
+    assert(pp.includes('camera=()') && pp.includes('geolocation=()'), `Permissions-Policy 仍应禁用 camera 与 geolocation，实际: ${pp}`);
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

@@ -16,6 +16,9 @@ import {
   ExternalLink,
   X,
   Check,
+  History,
+  Activity,
+  SkipForward,
 } from 'lucide-vue-next';
 import api from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -41,6 +44,7 @@ interface CmsSource {
 interface CinemaEpisode {
   name: string;
   url: string;
+  proxyUrl?: string;
   isM3u8: boolean;
 }
 
@@ -64,6 +68,24 @@ interface CinemaVodItem {
 }
 
 const SOURCES_KEY = 'zl_cinema_cms_sources_v1';
+const HISTORY_KEY = 'zl_cinema_history_v1';
+
+interface CinemaHistoryEntry {
+  key: string;
+  vod: CinemaVodItem;
+  groupIdx: number;
+  episodeIdx: number;
+  episodeName: string;
+  currentTime: number;
+  duration: number;
+  updatedAt: number;
+}
+
+interface SourcePingResult {
+  ok: boolean;
+  latencyMs: number;
+  status: number;
+}
 
 const DEFAULT_CMS_SOURCES: CmsSource[] = [
   { id: 'src-ffzy', name: '非凡资源', apiUrl: 'https://cj.ffzyapi.com/api.php/provide/vod/', enabled: true },
@@ -83,8 +105,22 @@ function loadSources(): CmsSource[] {
   return [...DEFAULT_CMS_SOURCES];
 }
 
+function loadHistory(): CinemaHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {}
+  return [];
+}
+
 const sources = ref<CmsSource[]>(loadSources());
-const activeTab = ref<'movie' | 'tv' | 'search' | 'sources'>('movie');
+const historyList = ref<CinemaHistoryEntry[]>(loadHistory());
+const pingResults = ref<Record<string, SourcePingResult>>({});
+const pingingSources = ref(false);
+const activeTab = ref<'movie' | 'tv' | 'search' | 'history' | 'sources'>('movie');
 const activeTag = ref('热门');
 
 const MOVIE_TAGS = ['热门', '最新', '豆瓣高分', '华语', '欧美', '日本', '韩国', '冷门佳片'];
@@ -107,6 +143,83 @@ const activeEpisodeIdx = ref(0);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const playerError = ref('');
 let hlsInstance: Hls | null = null;
+let pendingResumeSec = 0;
+let lastHistorySaveAt = 0;
+
+function formatSec(sec: number): string {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rem = s % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+function persistHistory() {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(historyList.value.slice(0, 30)));
+  } catch {}
+}
+
+function saveWatchProgress(force = false) {
+  const vod = activeVod.value;
+  const ep = activeEpisode.value;
+  const video = videoRef.value;
+  if (!vod || !ep || !video) return;
+  const now = Date.now();
+  if (!force && now - lastHistorySaveAt < 5000) return;
+  lastHistorySaveAt = now;
+  const key = `${vod.sourceName}::${vod.vodId || vod.title}`;
+  const cur = Number.isFinite(video.currentTime) ? Math.floor(video.currentTime) : 0;
+  const dur = Number.isFinite(video.duration) && video.duration > 0 ? Math.floor(video.duration) : 0;
+  const entry: CinemaHistoryEntry = {
+    key,
+    vod,
+    groupIdx: activeGroupIdx.value,
+    episodeIdx: activeEpisodeIdx.value,
+    episodeName: ep.name,
+    currentTime: cur,
+    duration: dur,
+    updatedAt: now,
+  };
+  historyList.value = [entry, ...historyList.value.filter((h) => h.key !== key)].slice(0, 30);
+  persistHistory();
+}
+
+function removeHistoryItem(key: string) {
+  historyList.value = historyList.value.filter((h) => h.key !== key);
+  persistHistory();
+}
+
+function clearHistory() {
+  historyList.value = [];
+  persistHistory();
+  toast.success('已清空观看历史');
+}
+
+async function pingAllSources() {
+  if (pingingSources.value || sources.value.length === 0) return;
+  pingingSources.value = true;
+  try {
+    const { data } = await api.post<{ results: Array<{ id: string; ok: boolean; latencyMs: number; status: number }> }>(
+      '/cinema/ping',
+      { sources: sources.value.map((s) => ({ id: s.id, name: s.name, apiUrl: s.apiUrl })) },
+      { timeout: 15000 }
+    );
+    const map: Record<string, SourcePingResult> = {};
+    let okCount = 0;
+    for (const r of data?.results || []) {
+      map[r.id] = { ok: r.ok, latencyMs: r.latencyMs, status: r.status };
+      if (r.ok) okCount++;
+    }
+    pingResults.value = map;
+    toast.success(`测速完成：${okCount}/${sources.value.length} 个资源站可用`);
+  } catch {
+    toast.error('资源站测速失败');
+  } finally {
+    pingingSources.value = false;
+  }
+}
 
 // Add CMS source form
 const newSourceName = ref('');
@@ -230,6 +343,25 @@ function destroyHls() {
   }
 }
 
+function applyPendingResume(video: HTMLVideoElement) {
+  if (pendingResumeSec > 3) {
+    const target = pendingResumeSec;
+    pendingResumeSec = 0;
+    const seekOnce = () => {
+      if (Number.isFinite(video.duration) && target < video.duration - 2) {
+        video.currentTime = target;
+        toast.info(`已自动续播至 ${formatSec(target)}`);
+      }
+      video.removeEventListener('loadedmetadata', seekOnce);
+    };
+    if (video.readyState >= 1) {
+      seekOnce();
+    } else {
+      video.addEventListener('loadedmetadata', seekOnce);
+    }
+  }
+}
+
 function playCurrentEpisode() {
   destroyHls();
   playerError.value = '';
@@ -237,8 +369,11 @@ function playCurrentEpisode() {
   const video = videoRef.value;
   if (!ep || !video) return;
 
+  applyPendingResume(video);
+  saveWatchProgress(true);
+
   if (ep.isM3u8) {
-    const proxiedUrl = `/api/cinema/hls?url=${encodeURIComponent(ep.url)}`;
+    const proxiedUrl = ep.proxyUrl || ep.url;
     if (Hls.isSupported()) {
       const hls = new Hls({ maxBufferLength: 30, enableWorker: true });
       hlsInstance = hls;
@@ -264,31 +399,92 @@ function playCurrentEpisode() {
   }
 }
 
-function openVodPlayer(vod: CinemaVodItem) {
+const hasNextEpisode = computed(() => {
+  const g = activeGroup.value;
+  return Boolean(g && activeEpisodeIdx.value + 1 < g.episodes.length);
+});
+
+function playNextEpisode() {
+  if (!hasNextEpisode.value) return;
+  pendingResumeSec = 0;
+  activeEpisodeIdx.value += 1;
+  const epName = activeEpisode.value?.name || '';
+  if (epName) toast.info(`即将播放 ${epName}`);
+  nextTick(playCurrentEpisode);
+}
+
+function onVideoEnded() {
+  saveWatchProgress(true);
+  if (hasNextEpisode.value) {
+    playNextEpisode();
+  }
+}
+
+function openVodPlayer(vod: CinemaVodItem, resumeEntry?: CinemaHistoryEntry) {
   activeVod.value = vod;
-  activeGroupIdx.value = 0;
-  activeEpisodeIdx.value = 0;
+  activeTab.value = 'search';
+  const key = `${vod.sourceName}::${vod.vodId || vod.title}`;
+  const existing = resumeEntry || historyList.value.find((h) => h.key === key);
+  if (existing) {
+    activeGroupIdx.value = Math.min(existing.groupIdx, Math.max(0, vod.groups.length - 1));
+    const grp = vod.groups[activeGroupIdx.value];
+    activeEpisodeIdx.value = grp ? Math.min(existing.episodeIdx, Math.max(0, grp.episodes.length - 1)) : 0;
+    pendingResumeSec = existing.currentTime || 0;
+  } else {
+    activeGroupIdx.value = 0;
+    activeEpisodeIdx.value = 0;
+    pendingResumeSec = 0;
+  }
   nextTick(playCurrentEpisode);
 }
 
 function selectEpisode(epIdx: number) {
+  pendingResumeSec = 0;
   activeEpisodeIdx.value = epIdx;
   nextTick(playCurrentEpisode);
 }
 
 function selectGroup(gIdx: number) {
+  pendingResumeSec = 0;
   activeGroupIdx.value = gIdx;
   activeEpisodeIdx.value = 0;
   nextTick(playCurrentEpisode);
 }
 
-function switchTab(tab: 'movie' | 'tv' | 'search' | 'sources') {
+function switchTab(tab: 'movie' | 'tv' | 'search' | 'history' | 'sources') {
   activeTab.value = tab;
   if (tab === 'movie' || tab === 'tv') {
     activeTag.value = '热门';
     activeVod.value = null;
     destroyHls();
     fetchDouban(true);
+  } else if (tab === 'history' || tab === 'sources') {
+    saveWatchProgress(true);
+  }
+}
+
+function onPlayerKeydown(e: KeyboardEvent) {
+  if (!activeVod.value || !videoRef.value) return;
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  const video = videoRef.value;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (video.paused) video.play().catch(() => {});
+    else video.pause();
+  } else if (e.code === 'ArrowRight') {
+    e.preventDefault();
+    video.currentTime = Math.min(video.duration || video.currentTime + 10, video.currentTime + 10);
+  } else if (e.code === 'ArrowLeft') {
+    e.preventDefault();
+    video.currentTime = Math.max(0, video.currentTime - 10);
+  } else if (e.key === 'f' || e.key === 'F') {
+    e.preventDefault();
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      video.requestFullscreen?.().catch(() => {});
+    }
   }
 }
 
@@ -300,9 +496,12 @@ watch(activeTag, () => {
 
 onMounted(() => {
   fetchDouban();
+  window.addEventListener('keydown', onPlayerKeydown);
 });
 
 onUnmounted(() => {
+  saveWatchProgress(true);
+  window.removeEventListener('keydown', onPlayerKeydown);
   destroyHls();
 });
 </script>
@@ -379,6 +578,19 @@ onUnmounted(() => {
             <span>搜索观影</span>
           </span>
           <span v-if="vodResults.length > 0" class="text-[10px] font-mono opacity-80">{{ vodResults.length }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          :class="activeTab === 'history' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+          @click="switchTab('history')"
+        >
+          <span class="flex items-center gap-2">
+            <History class="size-3.5 shrink-0" />
+            <span>观看历史</span>
+          </span>
+          <span v-if="historyList.length > 0" class="text-[10px] font-mono opacity-80">{{ historyList.length }}</span>
         </button>
       </nav>
 
@@ -492,10 +704,22 @@ onUnmounted(() => {
               <ArrowLeft class="size-3.5" />
               <span>返回搜索结果</span>
             </button>
-            <div class="text-xs font-semibold text-foreground truncate">
-              {{ activeVod.title }}
-              <span v-if="activeEpisode" class="text-primary ml-1">· {{ activeEpisode.name }}</span>
-              <span class="text-muted-foreground ml-1">({{ activeVod.sourceName }})</span>
+            <div class="flex items-center gap-2 min-w-0">
+              <div class="text-xs font-semibold text-foreground truncate">
+                {{ activeVod.title }}
+                <span v-if="activeEpisode" class="text-primary ml-1">· {{ activeEpisode.name }}</span>
+                <span class="text-muted-foreground ml-1">({{ activeVod.sourceName }})</span>
+              </div>
+              <Button
+                v-if="hasNextEpisode"
+                size="sm"
+                variant="outline"
+                class="h-7 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
+                @click="playNextEpisode"
+              >
+                <SkipForward class="size-3" />
+                <span>下一集</span>
+              </Button>
             </div>
           </div>
 
@@ -505,6 +729,9 @@ onUnmounted(() => {
               controls
               playsinline
               class="w-full h-full object-contain bg-black"
+              @timeupdate="saveWatchProgress(false)"
+              @pause="saveWatchProgress(true)"
+              @ended="onVideoEnded"
             />
             <div
               v-if="playerError"
@@ -628,6 +855,75 @@ onUnmounted(() => {
         </template>
       </template>
 
+      <!-- 2.5 观看历史与断点续播 -->
+      <template v-else-if="activeTab === 'history'">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h3 class="text-sm font-semibold text-foreground m-0">观看历史与断点续播</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5">自动记录每部影片的线路、集数与播放进度，点击即可续播</p>
+          </div>
+          <Button
+            v-if="historyList.length > 0"
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5 text-xs cursor-pointer"
+            @click="clearHistory"
+          >
+            清空历史
+          </Button>
+        </div>
+
+        <div v-if="historyList.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
+          <History class="size-8 mx-auto opacity-30" />
+          <div>暂无观看记录，播放任意影片后将自动保存续播进度</div>
+        </div>
+
+        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <div
+            v-for="item in historyList"
+            :key="item.key"
+            class="group rounded-2xl border p-3 flex gap-3 hover:border-primary/60 transition-all cursor-pointer relative"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            @click="openVodPlayer(item.vod, item)"
+          >
+            <div class="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-muted shrink-0">
+              <img
+                v-if="item.vod.pic"
+                :src="item.vod.pic"
+                :alt="item.vod.title"
+                referrerpolicy="no-referrer"
+                loading="lazy"
+                class="w-full h-full object-cover"
+              />
+            </div>
+            <div class="min-w-0 flex-1 flex flex-col justify-between">
+              <div>
+                <div class="text-xs font-semibold text-foreground truncate pr-6">{{ item.vod.title }}</div>
+                <div class="flex items-center gap-1.5 flex-wrap mt-1 text-[10px]">
+                  <span class="px-1.5 py-0.5 rounded-md bg-primary/15 text-primary font-medium">{{ item.vod.sourceName }}</span>
+                  <span class="text-muted-foreground">{{ item.episodeName }}</span>
+                </div>
+              </div>
+              <div class="text-[11px] text-primary font-medium inline-flex items-center gap-1 mt-2 tabular-nums">
+                <Play class="size-3 fill-current" />
+                <span>
+                  继续观看
+                  <template v-if="item.currentTime > 3">· {{ formatSec(item.currentTime) }}</template>
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              class="absolute top-2 right-2 size-6 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              title="删除记录"
+              @click.stop="removeHistoryItem(item.key)"
+            >
+              <X class="size-3" />
+            </button>
+          </div>
+        </div>
+      </template>
+
       <!-- 3. 苹果 CMS 资源站管理 -->
       <template v-else>
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -635,9 +931,22 @@ onUnmounted(() => {
             <h3 class="text-sm font-semibold text-foreground m-0">苹果 CMS v10 资源站管理</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5">支持添加任意标准苹果 CMS JSON 采集接口（/api.php/provide/vod/）</p>
           </div>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="resetDefaultSources">
-            恢复默认源
-          </Button>
+          <div class="flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="outline"
+              class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+              :disabled="pingingSources"
+              @click="pingAllSources"
+            >
+              <Loader2 v-if="pingingSources" class="size-3 animate-spin" />
+              <Activity v-else class="size-3" />
+              <span>一键测速</span>
+            </Button>
+            <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="resetDefaultSources">
+              恢复默认源
+            </Button>
+          </div>
         </div>
 
         <div
@@ -674,7 +983,22 @@ onUnmounted(() => {
                 <Check v-if="src.enabled" class="size-3" />
               </button>
               <div class="min-w-0">
-                <div class="text-xs font-semibold text-foreground truncate">{{ src.name }}</div>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs font-semibold text-foreground truncate">{{ src.name }}</span>
+                  <span
+                    v-if="pingResults[src.id]"
+                    class="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums shrink-0"
+                    :class="
+                      pingResults[src.id].ok
+                        ? pingResults[src.id].latencyMs < 1200
+                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+                    "
+                  >
+                    {{ pingResults[src.id].ok ? `${pingResults[src.id].latencyMs}ms` : '不可用' }}
+                  </span>
+                </div>
                 <div class="text-[11px] font-mono text-muted-foreground truncate">{{ src.apiUrl }}</div>
               </div>
             </div>

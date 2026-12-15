@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref, watch } from 'vue';
 import {
   Headphones,
   Pause,
@@ -32,6 +32,10 @@ const eyeCareStore = useEyeCareStore();
 const stopwatchStore = useStopwatchStore();
 const pomodoroStore = usePomodoroStore();
 const ytMusicStore = useYtMusicStore();
+const ytCoverError = ref(false);
+watch(() => ytMusicStore.currentTrack?.videoId, () => {
+  ytCoverError.value = false;
+});
 
 const runningTimer = computed(() => stopwatchStore.timers.find((t) => t.running) ?? null);
 
@@ -120,10 +124,18 @@ function openAmbienceView() {
               @click="emit('openApp', 'ytmusic')"
             >
               <img
+                v-if="!ytCoverError && ytMusicStore.currentTrack.thumbnail"
                 :src="ytMusicStore.currentTrack.thumbnail"
                 alt=""
                 class="size-4 rounded-sm object-cover shrink-0"
+                @error="ytCoverError = true"
               />
+              <span
+                v-else
+                class="size-4 rounded-sm bg-rose-500/25 text-rose-300 flex items-center justify-center shrink-0"
+              >
+                <Music class="size-2.5" />
+              </span>
               <span class="truncate max-w-[110px] sm:max-w-[160px] text-white/95">
                 {{ ytMusicStore.currentTrack.title }}
               </span>

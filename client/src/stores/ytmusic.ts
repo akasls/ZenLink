@@ -31,28 +31,28 @@ const PIPED_API_KEY = 'zl_ytmusic_piped_api_v1';
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
   {
-    videoId: 'jfKfPfyJRdk',
-    title: 'lofi hip hop radio 📚 beats to relax/study to',
+    videoId: 'lTRiuFIWV54',
+    title: '1 A.M Study Session — lofi hip hop / chill beats',
     artist: 'Lofi Girl',
-    duration: 0,
-    durationText: 'LIVE',
-    thumbnail: 'https://i.ytimg.com/vi/jfKfPfyJRdk/hqdefault.jpg',
+    duration: 3684,
+    durationText: '1:01:24',
+    thumbnail: 'https://i.ytimg.com/vi/lTRiuFIWV54/hqdefault.jpg',
   },
   {
-    videoId: '4xDzrJKXOOY',
-    title: 'synthwave radio 🌌 beats to chill/game to',
+    videoId: '_tV5LEBDs7w',
+    title: 'Cozy Winter — lofi hip hop / study beats',
     artist: 'Lofi Girl',
-    duration: 0,
-    durationText: 'LIVE',
-    thumbnail: 'https://i.ytimg.com/vi/4xDzrJKXOOY/hqdefault.jpg',
+    duration: 3600,
+    durationText: '1:00:00',
+    thumbnail: 'https://i.ytimg.com/vi/_tV5LEBDs7w/hqdefault.jpg',
   },
   {
-    videoId: 'rUxyKA_-grg',
-    title: 'lofi hip hop radio 💤 beats to sleep/chill to',
+    videoId: 'DWcJFNfaw9c',
+    title: '2 A.M Study Session — lofi hip hop / chill beats',
     artist: 'Lofi Girl',
-    duration: 0,
-    durationText: 'LIVE',
-    thumbnail: 'https://i.ytimg.com/vi/rUxyKA_-grg/hqdefault.jpg',
+    duration: 3600,
+    durationText: '1:00:00',
+    thumbnail: 'https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg',
   },
 ];
 
