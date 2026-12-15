@@ -664,6 +664,18 @@ body::-webkit-scrollbar,
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
+/* 所有插件移动端与窄屏自适应防乱换行规范：工具栏按钮、标签页与胶囊默认单行不折行，长文本卡片单独放行 */
+.zen-plugin-stage button:not(.whitespace-normal):not(.flex-col):not(.text-left),
+.zen-plugin-stage [role='tab'],
+.zen-plugin-stage nav button,
+.zen-plugin-stage nav a {
+  white-space: nowrap;
+}
+
+.zen-plugin-stage {
+  overflow-x: hidden;
+}
+
 /* 尊重系统减弱动效偏好（无障碍优化） */
 @media (prefers-reduced-motion: reduce) {
   .zen-window-enter-active,

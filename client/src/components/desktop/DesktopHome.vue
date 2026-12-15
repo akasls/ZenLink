@@ -535,10 +535,10 @@ onUnmounted(() => {
           v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
           class="relative z-20 flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
         >
-          <!-- Left: 每日一言（无网站名称） -->
+          <!-- Left: 每日一言（桌面端展示，移动端留白避让居中灵动岛） -->
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-[11px] sm:text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[55%] sm:max-w-[42%]"
+            class="hidden sm:inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[34%] lg:max-w-[38%]"
             :class="
               isLight
                 ? 'text-zinc-800/85 hover:text-zinc-950'
@@ -552,7 +552,7 @@ onUnmounted(() => {
           </button>
 
           <!-- Right: Edit Done OR Settings Icon -->
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-2 shrink-0 ml-auto">
             <button
               v-if="pluginStore.editMode"
               type="button"

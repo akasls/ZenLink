@@ -44,7 +44,6 @@ const searching = ref(false);
 const searchResults = ref<YtTrack[]>([]);
 const hasSearched = ref(false);
 
-const showImportBar = ref(false);
 const playlistUrlInput = ref('');
 const pipedApiInput = ref(music.pipedApi || '');
 const channelInput = ref(music.savedChannel || '');
@@ -208,7 +207,6 @@ async function handleImportPlaylist() {
   try {
     const pl = await music.importPlaylistByUrl(url);
     playlistUrlInput.value = '';
-    showImportBar.value = false;
     selectedPlaylistId.value = pl.id;
     activeView.value = 'playlist';
   } catch (err: any) {
@@ -256,18 +254,19 @@ function handleToggleFav(track: YtTrack) {
           </div>
           <button
             type="button"
-            class="size-8 rounded-full bg-rose-500 text-white hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
-            title="导入 YouTube 歌单 URL"
-            @click="showImportBar = !showImportBar"
+            class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
+            title="搜索曲目"
+            @click="handleSearch()"
           >
-            <Link2 class="size-3.5" />
+            <Loader2 v-if="searching" class="size-3.5 animate-spin" />
+            <Search v-else class="size-3.5" />
           </button>
         </div>
 
         <nav class="flex md:flex-col gap-1 px-2 pb-2 md:flex-1 overflow-x-auto md:overflow-y-auto scrollbar-none">
           <button
             type="button"
-            class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+            class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
             :class="activeView === 'discover' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
             @click="activeView = 'discover'"
           >
@@ -277,7 +276,7 @@ function handleToggleFav(track: YtTrack) {
 
           <button
             type="button"
-            class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+            class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
             :class="activeView === 'favorites' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
             @click="activeView = 'favorites'"
           >
@@ -322,31 +321,46 @@ function handleToggleFav(track: YtTrack) {
 
       <!-- Main Workspace -->
       <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <!-- Collapsible URL Playlist Importer -->
-        <div
-          v-if="showImportBar"
-          class="px-4 sm:px-6 py-3 border-b flex flex-wrap items-center gap-2 shrink-0"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <Input
-            v-model="playlistUrlInput"
-            placeholder="粘贴 YouTube / YouTube Music 歌单或单曲链接 (https://music.youtube.com/playlist?list=...)"
-            class="flex-1 min-w-[220px] h-8 text-xs"
-            @keyup.enter="handleImportPlaylist"
-          />
-          <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" :disabled="importing || !playlistUrlInput.trim()" @click="handleImportPlaylist">
-            <Loader2 v-if="importing" class="size-3.5 mr-1 animate-spin" />
-            <span>{{ importing ? '解析中...' : '导入歌单' }}</span>
-          </Button>
-        </div>
-
         <!-- Settings View (Triggered by Top-Right Gear Button) -->
         <div v-if="activeView === 'settings'" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5">
-              采集指定 YouTube / YouTube Music 用户的公开歌单，以及配置音频播放引擎与解析节点
+              导入歌单链接、采集指定 YouTube / YouTube Music 用户歌单，以及配置播放引擎与解析节点
             </p>
+          </div>
+
+          <!-- 0. 导入歌单 / 单曲 URL -->
+          <div
+            class="rounded-2xl border p-4 space-y-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="flex items-center gap-2">
+              <Link2 class="size-4 text-rose-500 shrink-0" />
+              <div>
+                <div class="text-xs font-semibold text-foreground">导入歌单或单曲 URL</div>
+                <div class="text-[11px] text-muted-foreground">
+                  粘贴任意公开的 YouTube / YouTube Music 歌单或单曲链接，自动解析并加入左侧歌单
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <Input
+                v-model="playlistUrlInput"
+                placeholder="https://music.youtube.com/playlist?list=... 或单曲链接"
+                class="flex-1 min-w-[200px] h-8 text-xs"
+                @keyup.enter="handleImportPlaylist"
+              />
+              <Button
+                size="sm"
+                class="h-8 px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer"
+                :disabled="importing || !playlistUrlInput.trim()"
+                @click="handleImportPlaylist"
+              >
+                <Loader2 v-if="importing" class="size-3.5 mr-1 animate-spin" />
+                <span>{{ importing ? '解析中...' : '导入歌单' }}</span>
+              </Button>
+            </div>
           </div>
 
           <!-- 1. 采集用户歌单 -->

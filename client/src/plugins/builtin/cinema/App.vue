@@ -609,7 +609,7 @@ onUnmounted(() => {
       <nav class="flex md:flex-col gap-1 px-2 pb-2 md:flex-1 overflow-x-auto md:overflow-y-auto scrollbar-none">
         <button
           type="button"
-          class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
           :class="activeTab === 'movie' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
           @click="switchTab('movie')"
         >
@@ -619,7 +619,7 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
           :class="activeTab === 'tv' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
           @click="switchTab('tv')"
         >
@@ -629,11 +629,11 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:w-full flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
           :class="activeTab === 'search' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
           @click="activeTab = 'search'"
         >
-          <span class="flex items-center gap-2">
+          <span class="flex items-center gap-1.5 sm:gap-2">
             <Play class="size-3.5 shrink-0" />
             <span>搜索观影</span>
           </span>
@@ -642,11 +642,11 @@ onUnmounted(() => {
 
         <button
           type="button"
-          class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          class="shrink-0 md:w-full flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
           :class="activeTab === 'history' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
           @click="switchTab('history')"
         >
-          <span class="flex items-center gap-2">
+          <span class="flex items-center gap-1.5 sm:gap-2">
             <History class="size-3.5 shrink-0" />
             <span>观看历史</span>
           </span>

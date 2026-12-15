@@ -808,5 +808,5 @@ onUnmounted(() => {
     @close="showShortcutsOverlay = false"
   />
   <IosDynamicIsland @open-app="onChangeAppView" />
-  <YtMusicEmbedHost />
+  <YtMusicEmbedHost :is-yt-music-open="currentView === 'ytmusic'" />
 </template>

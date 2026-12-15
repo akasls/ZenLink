@@ -153,8 +153,8 @@ async function handleCitySearch() {
     />
 
     <!-- Top Location + City Search Row (Vertically aligned with floating top-right maximize/close controls) -->
-    <div class="relative z-10 min-h-7 flex items-center justify-between gap-3 flex-wrap pr-16 sm:pr-[4.5rem]">
-      <div class="flex items-center gap-2.5 text-xs sm:text-sm text-white/90">
+    <div class="relative z-10 shrink-0 min-h-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 pr-14 sm:pr-[4.5rem]">
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-white/90 whitespace-nowrap">
         <span class="inline-flex items-center gap-1 font-semibold">
           <MapPin class="size-3.5" />
           <span>{{ locationLabel }}</span>
@@ -187,16 +187,16 @@ async function handleCitySearch() {
       </div>
 
       <!-- City Search Bar -->
-      <div class="flex items-center gap-1.5">
-        <form class="flex items-center gap-1.5" @submit.prevent="handleCitySearch">
-          <div class="relative">
+      <div class="flex items-center gap-1.5 w-full sm:w-auto">
+        <form class="flex items-center gap-1.5 w-full sm:w-auto" @submit.prevent="handleCitySearch">
+          <div class="relative w-full sm:w-auto">
             <input
               v-model="cityInput"
               type="text"
               placeholder="输入城市名切换..."
               aria-label="输入城市名切换"
               :disabled="weatherStore.loading"
-              class="h-7 w-36 sm:w-44 pl-3 pr-11 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
+              class="h-7 w-full sm:w-44 pl-3 pr-11 rounded-full bg-white/20 hover:bg-white/25 focus:bg-white/30 text-xs text-white placeholder:text-white/70 outline-none backdrop-blur-md transition-colors disabled:opacity-60"
               @keydown.esc.stop="cityInput ? (cityInput = '') : ($event.target as HTMLInputElement).blur()"
             />
             <button
