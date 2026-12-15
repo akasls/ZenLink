@@ -171,6 +171,15 @@ async function handleImportAllChannelPlaylists() {
   }
 }
 
+function openSettingsPanel() {
+  if (activeView.value !== 'settings') {
+    lastNonSettingsView.value = activeView.value;
+    pipedApiInput.value = music.pipedApi || '';
+    channelInput.value = music.savedChannel || '';
+    activeView.value = 'settings';
+  }
+}
+
 function onPluginSettingsToggle(e: Event) {
   const detail = (e as CustomEvent<{ viewId?: string }>)?.detail;
   if (detail?.viewId !== 'ytmusic') return;
@@ -599,6 +608,34 @@ function handleToggleFav(track: YtTrack) {
 
         <!-- Track List Body -->
         <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          <!-- Login / Error Status Banner -->
+          <div
+            v-if="(!music.cookieConfigured && !music.pipedApi) || music.errorMsg"
+            class="rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
+            :class="
+              music.errorMsg
+                ? 'border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                : 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+            "
+          >
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <KeyRound class="size-4 shrink-0" />
+              <span class="text-xs leading-snug">
+                {{
+                  music.errorMsg ||
+                  '当前未配置 YouTube Cookie，点击播放可能因 YouTube 人机验证失败。请先在设置中配置 Cookie 后即可纯音频无广告畅听。'
+                }}
+              </span>
+            </div>
+            <Button
+              size="sm"
+              class="h-7 px-3 text-xs shrink-0 cursor-pointer"
+              @click="openSettingsPanel"
+            >
+              去配置 Cookie
+            </Button>
+          </div>
+
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div>
               <h3 class="text-sm font-semibold text-foreground m-0">

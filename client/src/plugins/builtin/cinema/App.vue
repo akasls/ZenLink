@@ -416,6 +416,27 @@ async function playCurrentEpisode() {
   }
 }
 
+const alternativeVod = computed<CinemaVodItem | null>(() => {
+  if (!activeVod.value) return null;
+  const cur = activeVod.value;
+  return (
+    vodResults.value.find(
+      (v) =>
+        (v.sourceName !== cur.sourceName || v.vodId !== cur.vodId) &&
+        v.title.trim() === cur.title.trim()
+    ) ||
+    vodResults.value.find((v) => v.sourceName !== cur.sourceName) ||
+    null
+  );
+});
+
+function switchToAlternativeVod() {
+  if (!alternativeVod.value) return;
+  const next = alternativeVod.value;
+  toast.info(`正在切换至「${next.sourceName}」源...`);
+  openVodPlayer(next);
+}
+
 const hasNextEpisode = computed(() => {
   const g = activeGroup.value;
   return Boolean(g && activeEpisodeIdx.value + 1 < g.episodes.length);
@@ -656,7 +677,14 @@ onUnmounted(() => {
     </aside>
 
     <!-- Main Content -->
-    <section class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-4">
+    <section
+      class="flex-1 min-w-0 p-4 sm:p-5"
+      :class="
+        activeTab === 'search' && activeVod
+          ? 'overflow-y-auto lg:overflow-hidden flex flex-col gap-3'
+          : 'overflow-y-auto space-y-4'
+      "
+    >
       <!-- 1. 豆瓣影片/剧集推荐网格 -->
       <template v-if="activeTab === 'movie' || activeTab === 'tv'">
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -738,9 +766,9 @@ onUnmounted(() => {
 
       <!-- 2. 在线播放器 + 聚合搜索结果 -->
       <template v-else-if="activeTab === 'search'">
-        <!-- Active Video Player -->
-        <div v-if="activeVod" class="space-y-4">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
+        <!-- Active Video Player (Single-Screen Split: Player Left, Episodes Right) -->
+        <div v-if="activeVod" class="flex-1 min-h-0 flex flex-col gap-3">
+          <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
             <button
               type="button"
               class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
@@ -768,75 +796,105 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div class="rounded-2xl overflow-hidden bg-black aspect-video w-full relative border" :style="{ borderColor: 'var(--zen-glass-border)' }">
-            <video
-              ref="videoRef"
-              controls
-              playsinline
-              class="w-full h-full object-contain bg-black"
-              @timeupdate="saveWatchProgress(false)"
-              @pause="saveWatchProgress(true)"
-              @ended="onVideoEnded"
-            />
+          <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
+            <!-- Left: Single-Screen Constrained Player -->
             <div
-              v-if="playerError"
-              class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2 p-4 text-center text-xs text-white/90"
+              class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-2xl overflow-hidden bg-black relative border"
+              :style="{ borderColor: 'var(--zen-glass-border)' }"
             >
-              <div>{{ playerError }}</div>
-              <a
-                v-if="activeEpisode"
-                :href="activeEpisode.url"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+              <video
+                ref="videoRef"
+                controls
+                playsinline
+                class="w-full h-full object-contain bg-black"
+                @timeupdate="saveWatchProgress(false)"
+                @pause="saveWatchProgress(true)"
+                @ended="onVideoEnded"
+              />
+              <div
+                v-if="playerError"
+                class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2.5 p-4 text-center text-xs text-white/90"
               >
-                <ExternalLink class="size-3" />
-                <span>外部打开播放链接</span>
-              </a>
-            </div>
-          </div>
-
-          <!-- Play Source Groups & Episodes -->
-          <div
-            class="rounded-2xl border p-4 space-y-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <button
-                v-for="(g, gi) in activeVod.groups"
-                :key="g.name + gi"
-                type="button"
-                class="h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
-                :class="
-                  activeGroupIdx === gi
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'border-border/70 text-muted-foreground hover:text-foreground'
-                "
-                @click="selectGroup(gi)"
-              >
-                {{ g.name }} ({{ g.episodes.length }})
-              </button>
-            </div>
-
-            <div v-if="activeGroup" class="grid grid-cols-3 sm:grid-cols-6 md:grid-cols-8 gap-1.5 max-h-48 overflow-y-auto">
-              <button
-                v-for="(ep, ei) in activeGroup.episodes"
-                :key="ep.name + ei"
-                type="button"
-                class="h-8 px-2 rounded-xl text-xs font-medium border truncate transition-colors cursor-pointer"
-                :class="
-                  activeEpisodeIdx === ei
-                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                    : 'border-border/70 bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]'
-                "
-                @click="selectEpisode(ei)"
-              >
-                {{ ep.name }}
-              </button>
+                <div>{{ playerError }}</div>
+                <div class="flex items-center gap-2 flex-wrap justify-center">
+                  <button
+                    v-if="alternativeVod"
+                    type="button"
+                    class="px-3 py-1.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-xs font-medium cursor-pointer"
+                    @click="switchToAlternativeVod"
+                  >
+                    切换「{{ alternativeVod.sourceName }}」试播
+                  </button>
+                  <a
+                    v-if="activeEpisode"
+                    :href="activeEpisode.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+                  >
+                    <ExternalLink class="size-3" />
+                    <span>外部打开链接</span>
+                  </a>
+                </div>
+              </div>
             </div>
 
-            <div v-if="activeVod.content" class="pt-2 border-t text-xs text-muted-foreground leading-relaxed" :style="{ borderColor: 'var(--zen-glass-border)' }">
-              {{ activeVod.content }}
+            <!-- Right: Play Source Groups & Episodes Sidebar -->
+            <div
+              class="w-full lg:w-72 xl:w-80 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-2xl border p-3 flex flex-col gap-2.5 overflow-hidden"
+              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            >
+              <div class="flex items-center justify-between gap-2 shrink-0">
+                <span class="text-xs font-semibold text-foreground">选集与线路</span>
+                <span v-if="activeGroup" class="text-[11px] font-mono text-muted-foreground">
+                  {{ activeEpisodeIdx + 1 }} / {{ activeGroup.episodes.length }}
+                </span>
+              </div>
+
+              <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+                <button
+                  v-for="(g, gi) in activeVod.groups"
+                  :key="g.name + gi"
+                  type="button"
+                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  :class="
+                    activeGroupIdx === gi
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/70 text-muted-foreground hover:text-foreground'
+                  "
+                  @click="selectGroup(gi)"
+                >
+                  {{ g.name }} ({{ g.episodes.length }})
+                </button>
+              </div>
+
+              <div
+                v-if="activeGroup"
+                class="flex-1 min-h-0 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-3 gap-1.5 content-start pr-0.5"
+              >
+                <button
+                  v-for="(ep, ei) in activeGroup.episodes"
+                  :key="ep.name + ei"
+                  type="button"
+                  class="h-8 px-2 rounded-xl text-xs font-medium border truncate transition-colors cursor-pointer"
+                  :class="
+                    activeEpisodeIdx === ei
+                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                      : 'border-border/70 bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]'
+                  "
+                  @click="selectEpisode(ei)"
+                >
+                  {{ ep.name }}
+                </button>
+              </div>
+
+              <div
+                v-if="activeVod.content"
+                class="pt-2 border-t text-[11px] text-muted-foreground leading-relaxed line-clamp-3 shrink-0"
+                :style="{ borderColor: 'var(--zen-glass-border)' }"
+              >
+                {{ activeVod.content }}
+              </div>
             </div>
           </div>
         </div>

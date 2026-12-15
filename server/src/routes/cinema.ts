@@ -72,6 +72,59 @@ export interface CinemaVodItem {
 
 const DOUBAN_CACHE_TTL_MS = 15 * 60 * 1000;
 const doubanCache = new Map<string, { expiresAt: number; items: DoubanSubjectItem[] }>();
+// 按 CDN 域名记忆最优拉流路径（direct 优先避免海外代理被国内视频 CDN 403 拦截，失败自动切 proxy）
+const hlsHostRouteCache = new Map<string, { mode: 'direct' | 'proxy'; expiresAt: number }>();
+
+async function fetchHlsSmart(targetUrl: string, headers: Record<string, string>): Promise<Response> {
+  let host = '';
+  try {
+    host = new URL(targetUrl).hostname.toLowerCase();
+  } catch {}
+  const now = Date.now();
+  const cached = host ? hlsHostRouteCache.get(host) : undefined;
+  const preferredMode: 'direct' | 'proxy' = cached && cached.expiresAt > now ? cached.mode : 'direct';
+
+  const tryFetch = async (mode: 'direct' | 'proxy', timeoutMs: number): Promise<Response> => {
+    return await safeFetch(targetUrl, {
+      headers,
+      direct: mode === 'direct',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  };
+
+  try {
+    const first = await tryFetch(preferredMode, preferredMode === 'direct' ? 7000 : 12000);
+    if (first.ok || first.status === 206) {
+      if (host) {
+        if (hlsHostRouteCache.size > 200) {
+          const oldest = hlsHostRouteCache.keys().next().value;
+          if (oldest) hlsHostRouteCache.delete(oldest);
+        }
+        hlsHostRouteCache.set(host, { mode: preferredMode, expiresAt: now + 30 * 60 * 1000 });
+      }
+      return first;
+    }
+    // 403/5xx 时尝试另一条路径（例如国内 CDN 在海外代理下 403，或海外源在直连下不通）
+    if ([403, 451, 500, 502, 503, 504].includes(first.status)) {
+      try { await first.body?.cancel(); } catch {}
+      const alt: 'direct' | 'proxy' = preferredMode === 'direct' ? 'proxy' : 'direct';
+      const second = await tryFetch(alt, 12000);
+      if (second.ok || second.status === 206) {
+        if (host) hlsHostRouteCache.set(host, { mode: alt, expiresAt: now + 30 * 60 * 1000 });
+        return second;
+      }
+      return second;
+    }
+    return first;
+  } catch {
+    const alt: 'direct' | 'proxy' = preferredMode === 'direct' ? 'proxy' : 'direct';
+    const second = await tryFetch(alt, 12000);
+    if (second.ok || second.status === 206) {
+      if (host) hlsHostRouteCache.set(host, { mode: alt, expiresAt: now + 30 * 60 * 1000 });
+    }
+    return second;
+  }
+}
 
 function stripHtmlTags(raw: string): string {
   return String(raw || '')
@@ -105,6 +158,8 @@ function parseAppleCmsPlayGroups(playFromRaw: string, playUrlRaw: string): Cinem
       }
       if (!/^https?:\/\//i.test(epUrl)) continue;
       const isM3u8 = /\.m3u8(\?|$)/i.test(epUrl) || epUrl.toLowerCase().includes('m3u8');
+      const isDirectVideo = /\.(mp4|webm|mkv|mov)(\?|$)/i.test(epUrl);
+      if (!isM3u8 && !isDirectVideo) continue;
       episodes.push({
         name: epName || `第 ${episodes.length + 1} 集`,
         url: epUrl,
@@ -381,13 +436,10 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
 
     const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
     try {
-      const upstream = await safeFetch(targetUrl, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
-          Accept: '*/*',
-          ...(rangeHeader ? { Range: rangeHeader } : {}),
-        },
-        signal: AbortSignal.timeout(15000),
+      const upstream = await fetchHlsSmart(targetUrl, {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+        Accept: '*/*',
+        ...(rangeHeader ? { Range: rangeHeader } : {}),
       });
       if (!upstream.ok && upstream.status !== 206) {
         return reply.status(502).send({ error: `视频流上游异常 (HTTP ${upstream.status})` });

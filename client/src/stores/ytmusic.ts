@@ -151,9 +151,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     el.addEventListener('error', () => {
       loadingTrack.value = false;
       playing.value = false;
-      errorMsg.value = cookieConfigured.value
-        ? '音频流加载失败，请在右上角设置中更新 YouTube Cookie 或切换曲目'
-        : '需要登录验证才能播放，请在右上角设置中配置 YouTube Cookie';
+      const msg = cookieConfigured.value
+        ? '音频流加载失败，YouTube Cookie 可能已过期，请在右上角设置中更新或测试解析'
+        : '需要登录 YouTube Cookie 才能解析播放，请点击右上角齿轮图标配置 Cookie';
+      errorMsg.value = msg;
+      toast.warning(msg);
     });
 
     audioEl = el;

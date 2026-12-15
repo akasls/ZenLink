@@ -340,12 +340,18 @@ function getConfiguredProxyUrl(target: URL): { url: string; isSocks: boolean } |
   return null;
 }
 
+export interface SafeFetchOptions extends RequestInit {
+  /** 强制直连（忽略环境变量代理，仍执行完整 DNS/私网 IP SSRF 防护），适合国内直连 CDN 避免被海外代理 403 */
+  direct?: boolean;
+}
+
 /**
  * 安全的 HTTP 抓取客户端：严格锁定解析后的 IP（防止 TOCTOU DNS Rebinding）并限制逐跳校验
  */
-export async function safeFetch(url: string, options: RequestInit = {}, maxRedirects = 3): Promise<Response> {
+export async function safeFetch(url: string, options: SafeFetchOptions = {}, maxRedirects = 3): Promise<Response> {
   let currentUrl = url;
-  let currentOptions: RequestInit = { ...options };
+  const { direct = false, ...restOptions } = options;
+  let currentOptions: RequestInit = { ...restOptions };
   let redirectCount = 0;
 
   while (redirectCount <= maxRedirects) {
@@ -363,7 +369,7 @@ export async function safeFetch(url: string, options: RequestInit = {}, maxRedir
       throw new Error(`SSRF Blocked: forbidden hostname ${hostname}`);
     }
 
-    const proxyCfg = getConfiguredProxyUrl(parsed);
+    const proxyCfg = direct ? null : getConfiguredProxyUrl(parsed);
     const directIpFamily = net.isIP(hostname);
     let addresses: { address: string; family: number }[] = [];
     if (directIpFamily) {
