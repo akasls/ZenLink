@@ -490,22 +490,59 @@ export async function fetchCityWeather(cityRaw: string): Promise<WeatherPayload>
   }
 
   return coalesceWeatherFetch(cacheKey, cached?.data, async () => {
-    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityRaw)}&count=1&language=zh&format=json`;
-    const geoRes = await safeFetch(geoUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } });
-    if (!geoRes.ok) {
-      throw new WeatherServiceError(502, '城市地理查询失败');
+    let lat: number | null = null;
+    let lon: number | null = null;
+    let cityName = cityRaw;
+    let regionName = '';
+
+    try {
+      const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityRaw)}&count=3&language=zh&format=json`;
+      const geoRes = await safeFetch(geoUrl, {
+        headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (geoRes.ok) {
+        const geoBuf = await getBoundedResponseBuffer(geoRes, 256 * 1024);
+        const geoJson = JSON.parse(geoBuf.toString('utf8'));
+        const results = Array.isArray(geoJson?.results) ? geoJson.results : [];
+        const loc = results.find((r: any) => r?.country_code === 'CN') || results[0];
+        if (loc && Number.isFinite(loc.latitude) && Number.isFinite(loc.longitude)) {
+          lat = Number(loc.latitude);
+          lon = Number(loc.longitude);
+          cityName = String(loc.name || cityRaw);
+          regionName = [loc.admin1, loc.country].filter(Boolean).join(' · ');
+        }
+      }
+    } catch {}
+
+    // Open-Meteo 未收录的中小城市（如宜春、景德镇等）自动回退 Nominatim 地理编码
+    if (lat === null || lon === null) {
+      try {
+        const nomUrl = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(cityRaw)}&format=json&addressdetails=1&limit=1&accept-language=zh-CN`;
+        const nomRes = await safeFetch(nomUrl, {
+          headers: { 'User-Agent': 'ZenLink/1.0 (+https://github.com)' },
+          signal: AbortSignal.timeout(7000),
+        });
+        if (nomRes.ok) {
+          const nomJson = JSON.parse((await getBoundedResponseBuffer(nomRes, 128 * 1024)).toString('utf8'));
+          const hit = Array.isArray(nomJson) ? nomJson[0] : null;
+          const nLat = Number(hit?.lat);
+          const nLon = Number(hit?.lon);
+          if (hit && Number.isFinite(nLat) && Number.isFinite(nLon)) {
+            lat = nLat;
+            lon = nLon;
+            cityName = cityRaw.replace(/(?:市|地区|盟|自治州)$/, '').trim() || cityRaw;
+            const addr = hit.address || {};
+            regionName = [addr.state, addr.country].filter((s) => typeof s === 'string' && s.trim()).join(' · ');
+          }
+        }
+      } catch {}
     }
-    const geoBuf = await getBoundedResponseBuffer(geoRes, 256 * 1024);
-    const geoJson = JSON.parse(geoBuf.toString('utf8'));
-    const loc = Array.isArray(geoJson?.results) && geoJson.results[0] ? geoJson.results[0] : null;
-    if (!loc || !Number.isFinite(loc.latitude) || !Number.isFinite(loc.longitude)) {
+
+    if (lat === null || lon === null) {
       throw new WeatherServiceError(404, `未找到城市「${cityRaw}」`);
     }
 
-    const lat = Number(loc.latitude);
-    const lon = Number(loc.longitude);
-    const cityName = String(loc.name || cityRaw);
-    const regionName = [loc.admin1, loc.country].filter(Boolean).join(' · ');
     return fetchForecastPayload(lat, lon, cityName, regionName, cacheKey);
   });
 }

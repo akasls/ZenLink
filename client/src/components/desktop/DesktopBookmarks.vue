@@ -663,11 +663,11 @@ onUnmounted(() => {
           </div>
         </div>
         <span
-          class="w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
+          class="max-w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
           :class="
             isLight
-              ? 'text-zinc-900 [text-shadow:0_1px_2px_rgba(255,255,255,0.65)]'
-              : 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]'
+              ? 'px-2 py-0.5 rounded-full bg-white/75 backdrop-blur-sm text-zinc-900 shadow-xs'
+              : 'w-full text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]'
           "
         >
           {{ entry.folder.name }}
@@ -690,11 +690,11 @@ onUnmounted(() => {
       >
         <BookmarkSquircleIcon :bookmark="entry.bm" />
         <span
-          class="w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
+          class="max-w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
           :class="
             isLight
-              ? 'text-zinc-900 [text-shadow:0_1px_2px_rgba(255,255,255,0.65)]'
-              : 'text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]'
+              ? 'px-2 py-0.5 rounded-full bg-white/75 backdrop-blur-sm text-zinc-900 shadow-xs'
+              : 'w-full text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]'
           "
         >
           {{ entry.bm.title }}
@@ -724,7 +724,7 @@ onUnmounted(() => {
         class="text-[11px] sm:text-xs font-medium"
         :class="
           isLight
-            ? 'text-zinc-800 [text-shadow:0_1px_2px_rgba(255,255,255,0.65)]'
+            ? 'px-2 py-0.5 rounded-full bg-white/75 backdrop-blur-sm text-zinc-900 shadow-xs'
             : 'text-white/95 [text-shadow:0_1px_3px_rgba(0,0,0,0.85),0_0_8px_rgba(0,0,0,0.4)]'
         "
       >

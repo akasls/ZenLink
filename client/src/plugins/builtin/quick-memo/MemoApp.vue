@@ -663,8 +663,8 @@ defineExpose({
               <span class="size-1.5 rounded-full bg-emerald-500" />
               已自动保存
             </span>
-            <span class="truncate sm:hidden">编辑于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
-            <span class="hidden sm:inline truncate">最后编辑：{{ currentMemo.updatedAt }}，创建：{{ currentMemo.createdAt }}</span>
+            <span class="shrink-0 tabular-nums sm:hidden">{{ currentMemo.updatedAt.slice(5, 16) }}</span>
+            <span class="hidden sm:inline shrink-0 tabular-nums">更新于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <span>{{ currentMemoLineCount }} 行 · {{ currentMemo.content.length }} 字</span>

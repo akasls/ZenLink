@@ -373,7 +373,7 @@ function fmtMoney(n: number): string {
             v-if="filteredEntries.length === 0"
             class="py-12 rounded-2xl border border-dashed border-border/60 text-center text-xs text-muted-foreground"
           >
-            暂无收支记录，点击左侧「记一笔」开始记录
+            暂无收支记录，点击「记一笔」开始记录
           </div>
           <div
             v-for="item in filteredEntries"
