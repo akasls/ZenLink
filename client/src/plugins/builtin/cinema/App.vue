@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
-import Hls from 'hls.js';
+import type HlsType from 'hls.js';
 import {
   Search,
   Film,
@@ -142,7 +142,7 @@ const activeGroupIdx = ref(0);
 const activeEpisodeIdx = ref(0);
 const videoRef = ref<HTMLVideoElement | null>(null);
 const playerError = ref('');
-let hlsInstance: Hls | null = null;
+let hlsInstance: HlsType | null = null;
 let pendingResumeSec = 0;
 let lastHistorySaveAt = 0;
 
@@ -362,7 +362,7 @@ function applyPendingResume(video: HTMLVideoElement) {
   }
 }
 
-function playCurrentEpisode() {
+async function playCurrentEpisode() {
   destroyHls();
   playerError.value = '';
   const ep = activeEpisode.value;
@@ -374,6 +374,8 @@ function playCurrentEpisode() {
 
   if (ep.isM3u8) {
     const proxiedUrl = ep.proxyUrl || ep.url;
+    const { default: Hls } = await import('hls.js');
+    if (activeEpisode.value?.url !== ep.url || !videoRef.value) return;
     if (Hls.isSupported()) {
       const hls = new Hls({ maxBufferLength: 30, enableWorker: true });
       hlsInstance = hls;
@@ -591,6 +593,16 @@ onUnmounted(() => {
             <span>观看历史</span>
           </span>
           <span v-if="historyList.length > 0" class="text-[10px] font-mono opacity-80">{{ historyList.length }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+          :class="activeTab === 'sources' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+          @click="switchTab('sources')"
+        >
+          <Server class="size-3.5 shrink-0" />
+          <span>资源站</span>
         </button>
       </nav>
 

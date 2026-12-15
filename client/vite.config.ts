@@ -67,7 +67,7 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['**/mod-*.js'],
+        globIgnores: ['**/mod-*.js', '**/vendor-hls-*.js'],
         runtimeCaching: [
           {
             urlPattern: /\/assets\/mod-.*\.js$/i,
@@ -91,6 +91,14 @@ export default defineConfig({
             options: {
               cacheName: 'zenlink-wallpapers',
               expiration: { maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 30 },
+            },
+          },
+          {
+            urlPattern: /^\/api\/settings\/wallpaper\/local\//i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'zenlink-local-wallpapers',
+              expiration: { maxEntries: 40, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
         ],
@@ -143,6 +151,9 @@ export default defineConfig({
             }
             if (id.includes('@simplewebauthn')) {
               return 'vendor-webauthn';
+            }
+            if (/node_modules[\\/]hls\.js[\\/]/.test(id)) {
+              return 'vendor-hls';
             }
             return 'vendor-misc';
           }

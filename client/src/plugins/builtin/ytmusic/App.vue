@@ -17,6 +17,7 @@ import {
   Shuffle,
   Music,
   Sparkles,
+  Server,
   X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
@@ -35,8 +36,28 @@ const searchResults = ref<YtTrack[]>([]);
 const hasSearched = ref(false);
 
 const showImportBar = ref(false);
+const showNodeBar = ref(false);
 const playlistUrlInput = ref('');
+const pipedApiInput = ref(music.pipedApi || '');
 const importing = ref(false);
+
+function handleSavePipedNode() {
+  const raw = pipedApiInput.value.trim();
+  if (raw && !/^https:\/\//i.test(raw)) {
+    toast.error('自定义音频节点必须以 https:// 开头');
+    return;
+  }
+  music.setPipedApi(raw);
+  showNodeBar.value = false;
+  toast.success(raw ? '已保存自定义 Piped 音频节点' : '已恢复默认多节点竞速解析');
+}
+
+function handleResetPipedNode() {
+  pipedApiInput.value = '';
+  music.setPipedApi('');
+  showNodeBar.value = false;
+  toast.success('已恢复默认多节点竞速解析');
+}
 
 const HOT_QUERIES = ['周杰伦', '陈奕迅', 'Lofi Hip Hop', '久石让', 'City Pop', '林俊杰'];
 
@@ -143,9 +164,18 @@ function handleToggleFav(track: YtTrack) {
             type="button"
             class="size-8 rounded-full bg-rose-500 text-white hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
             title="导入 YouTube 歌单 URL"
-            @click="showImportBar = !showImportBar"
+            @click="showImportBar = !showImportBar; showNodeBar = false"
           >
             <Link2 class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="relative size-8 rounded-full border border-border/70 bg-card text-foreground/80 hover:text-foreground hover:bg-foreground/[0.08] flex items-center justify-center shrink-0 cursor-pointer transition-all"
+            title="自定义音频解析节点 (Piped API)"
+            @click="showNodeBar = !showNodeBar; showImportBar = false; pipedApiInput = music.pipedApi || ''"
+          >
+            <Server class="size-3.5" />
+            <span v-if="music.pipedApi" class="absolute top-1 right-1 size-1.5 rounded-full bg-emerald-500" />
           </button>
         </div>
 
@@ -222,6 +252,32 @@ function handleToggleFav(track: YtTrack) {
           <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" :disabled="importing || !playlistUrlInput.trim()" @click="handleImportPlaylist">
             <Loader2 v-if="importing" class="size-3.5 mr-1 animate-spin" />
             <span>{{ importing ? '解析中...' : '导入歌单' }}</span>
+          </Button>
+        </div>
+
+        <!-- Collapsible Custom Audio Node Settings -->
+        <div
+          v-if="showNodeBar"
+          class="px-4 sm:px-6 py-3 border-b flex flex-wrap items-center gap-2 shrink-0"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <Input
+            v-model="pipedApiInput"
+            placeholder="自定义 Piped API 节点（留空则使用内置多节点竞速，如 https://api.piped.private.coffee）"
+            class="flex-1 min-w-[220px] h-8 text-xs font-mono"
+            @keyup.enter="handleSavePipedNode"
+          />
+          <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" @click="handleSavePipedNode">
+            保存节点
+          </Button>
+          <Button
+            v-if="music.pipedApi || pipedApiInput"
+            size="sm"
+            variant="outline"
+            class="h-8 px-2.5 text-xs cursor-pointer"
+            @click="handleResetPipedNode"
+          >
+            恢复默认
           </Button>
         </div>
 
