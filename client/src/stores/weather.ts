@@ -79,7 +79,7 @@ export const useWeatherStore = defineStore('weather', () => {
 
     const promise = (async (): Promise<WeatherData | null> => {
       try {
-        const res = await settingsApi.getWeather(queryCity);
+        const res = await settingsApi.getWeather(queryCity, force);
         if (seq !== reqSeq) return data.value;
         if (res.data) {
           const expiresAt = Date.now() + WEATHER_CACHE_TTL_MS;
@@ -164,7 +164,7 @@ export const useWeatherStore = defineStore('weather', () => {
 
     const promise = (async (): Promise<WeatherData | null> => {
       try {
-        const res = await settingsApi.getWeatherByIp();
+        const res = await settingsApi.getWeatherByIp(force);
         if (seq !== reqSeq) return data.value;
         if (res.data) {
           const resolvedCity = (res.data.city || '').trim() || '北京';

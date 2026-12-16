@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { Check, Copy } from 'lucide-vue-next';
+import { Check, Copy, Maximize2 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
@@ -15,6 +15,10 @@ const props = withDefaults(
     inModal: false,
   }
 );
+
+const emit = defineEmits<{
+  openApp: [viewId: string];
+}>();
 
 const rootRef = ref<HTMLElement | null>(null);
 onMounted(() => {
@@ -221,23 +225,36 @@ const KEYS: Array<{
     tabindex="0"
     @keydown="handleKeydown"
   >
-    <!-- Two-line Calculator Display (Live Expression + Click-to-Copy Current Value) -->
-    <button
-      type="button"
+    <!-- Two-line Calculator Display (Live Expression + Click-to-Copy + Expand Full Suite) -->
+    <div
       class="group relative w-full text-right rounded-xl bg-white/[0.08] hover:bg-white/[0.11] border border-white/10 shrink-0 transition-colors cursor-pointer"
       :class="inModal ? 'px-3.5 py-2.5' : 'px-2.5 py-1.5 rounded-lg'"
       title="点击复制计算结果 (Ctrl+C)"
-      aria-label="点击复制计算结果"
       @click="copyDisplayResult"
     >
-      <div class="flex items-center justify-between gap-2">
-        <span
-          class="inline-flex items-center text-zinc-400 group-hover:text-white/80 transition-colors shrink-0"
-          :class="inModal ? 'opacity-80' : 'opacity-0 group-hover:opacity-80'"
-        >
-          <Check v-if="copiedResult" class="size-3 text-emerald-400" />
-          <Copy v-else class="size-3" />
-        </span>
+      <div class="flex items-center justify-between gap-1.5">
+        <div class="inline-flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            class="size-4 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            title="复制计算结果"
+            aria-label="复制计算结果"
+            @click.stop="copyDisplayResult"
+          >
+            <Check v-if="copiedResult" class="size-3 text-emerald-400" />
+            <Copy v-else class="size-2.5" />
+          </button>
+          <button
+            v-if="!inModal"
+            type="button"
+            class="size-4 rounded flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            title="打开全能计算器（历史记录与换算套件）"
+            aria-label="展开全能计算器"
+            @click.stop="emit('openApp', 'calculator')"
+          >
+            <Maximize2 class="size-2.5" />
+          </button>
+        </div>
         <div
           class="font-mono tabular-nums text-zinc-400 truncate flex-1"
           :class="inModal ? 'h-4 text-xs leading-4' : 'h-3 text-[10px] leading-3'"
@@ -251,7 +268,7 @@ const KEYS: Array<{
       >
         {{ display }}
       </div>
-    </button>
+    </div>
 
     <!-- Modal History Chips -->
     <div v-if="inModal && calcHistory.length > 0" class="flex items-center gap-1.5 overflow-x-auto pb-0.5 shrink-0">

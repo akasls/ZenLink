@@ -711,7 +711,9 @@ body::-webkit-scrollbar,
   max-width: 13.25rem;
 }
 
-.zen-suite-pane select {
+.zen-suite-pane select:not([aria-hidden='true']):not(.sr-only),
+.zen-plugin-stage select:not([aria-hidden='true']):not(.sr-only),
+[role='dialog'] select:not([aria-hidden='true']):not(.sr-only) {
   appearance: none;
   -webkit-appearance: none;
   background-color: var(--zen-window-card);
@@ -727,7 +729,9 @@ body::-webkit-scrollbar,
   cursor: pointer;
 }
 
-.zen-suite-pane select option {
+.zen-suite-pane select option,
+.zen-plugin-stage select option,
+[role='dialog'] select option {
   background-color: hsl(var(--popover));
   color: hsl(var(--popover-foreground));
 }

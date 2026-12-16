@@ -491,9 +491,12 @@ export const settingsApi = {
       timeout: 12000,
     });
   },
-  getWeather(city?: string) {
+  getWeather(city?: string, force = false) {
+    const params: Record<string, string | number> = {};
+    if (city) params.city = city;
+    if (force) params._t = Date.now();
     return api.get<WeatherData>('/settings/weather', {
-      params: city ? { city } : undefined,
+      params: Object.keys(params).length > 0 ? params : undefined,
       timeout: 15000,
     });
   },
@@ -503,9 +506,9 @@ export const settingsApi = {
       timeout: 15000,
     });
   },
-  getWeatherByIp() {
+  getWeatherByIp(force = false) {
     return api.get<WeatherData>('/settings/weather', {
-      params: { auto: '1' },
+      params: force ? { auto: '1', _t: Date.now() } : { auto: '1' },
       timeout: 15000,
     });
   },

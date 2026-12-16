@@ -45,8 +45,15 @@ export function getCacheVersion(key: CacheKey): number {
   return versions[key] || 1;
 }
 
+/** 每次进程启动生成唯一 epoch，避免重启/换库后与浏览器旧 ETag 碰撞误返 304 */
+const BOOT_EPOCH = crypto.randomBytes(4).toString('hex');
+
 export function buildWeakEtag(key: CacheKey, scope: string): string {
-  const hash = crypto.createHash('sha1').update(`${key}:${versions[key]}:${scope}`).digest('hex').slice(0, 16);
+  const hash = crypto
+    .createHash('sha1')
+    .update(`${BOOT_EPOCH}:${key}:${versions[key]}:${scope}`)
+    .digest('hex')
+    .slice(0, 16);
   return `W/"${hash}"`;
 }
 

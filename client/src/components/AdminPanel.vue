@@ -44,6 +44,7 @@ import {
   GripVertical,
   Lock,
   Eye,
+  EyeOff,
   Folder,
   Pencil,
   Trash2,
@@ -1144,16 +1145,84 @@ async function exportFullBackup() {
   }
 }
 
-async function exportEncryptedFullBackup() {
-  if (exportingFullBackup.value) return;
-  const pwd = typeof window !== 'undefined'
-    ? window.prompt('请输入至少 6 位备份加密口令（AES-256-GCM 加密，还原时需输入同一口令）：')
-    : '';
-  if (!pwd) return;
-  if (pwd.length < 6) {
-    toast.warning('备份加密口令长度至少 6 位');
+const backupPwdDialogOpen = ref(false);
+const backupPwdTitle = ref('');
+const backupPwdDesc = ref('');
+const backupPwdPlaceholder = ref('');
+const backupPwdConfirmText = ref('确认');
+const backupPwdMinLen = ref(1);
+const backupPwdInput = ref('');
+const backupPwdVisible = ref(false);
+let backupPwdResolver: ((val: string | null) => void) | null = null;
+
+function promptBackupPassword(opts: {
+  title: string;
+  desc: string;
+  placeholder: string;
+  confirmText: string;
+  minLen?: number;
+}): Promise<string | null> {
+  if (backupPwdResolver) {
+    backupPwdResolver(null);
+    backupPwdResolver = null;
+  }
+  backupPwdTitle.value = opts.title;
+  backupPwdDesc.value = opts.desc;
+  backupPwdPlaceholder.value = opts.placeholder;
+  backupPwdConfirmText.value = opts.confirmText;
+  backupPwdMinLen.value = opts.minLen ?? 1;
+  backupPwdInput.value = '';
+  backupPwdVisible.value = false;
+  backupPwdDialogOpen.value = true;
+  return new Promise((resolve) => {
+    backupPwdResolver = resolve;
+  });
+}
+
+function submitBackupPasswordDialog() {
+  const val = backupPwdInput.value;
+  if (!val) {
+    toast.warning('请输入口令');
     return;
   }
+  if (val.length < backupPwdMinLen.value) {
+    toast.warning(`口令长度至少 ${backupPwdMinLen.value} 位`);
+    return;
+  }
+  const resolver = backupPwdResolver;
+  backupPwdResolver = null;
+  backupPwdDialogOpen.value = false;
+  backupPwdInput.value = '';
+  resolver?.(val);
+}
+
+function cancelBackupPasswordDialog() {
+  const resolver = backupPwdResolver;
+  backupPwdResolver = null;
+  backupPwdDialogOpen.value = false;
+  backupPwdInput.value = '';
+  resolver?.(null);
+}
+
+watch(backupPwdDialogOpen, (isOpen) => {
+  if (!isOpen && backupPwdResolver) {
+    const resolver = backupPwdResolver;
+    backupPwdResolver = null;
+    backupPwdInput.value = '';
+    resolver(null);
+  }
+});
+
+async function exportEncryptedFullBackup() {
+  if (exportingFullBackup.value) return;
+  const pwd = await promptBackupPassword({
+    title: '端到端加密导出备份',
+    desc: '备份文件将采用 AES-256-GCM 加密，还原时需输入同一口令，请妥善保管。',
+    placeholder: '请输入至少 6 位加密口令',
+    confirmText: '加密导出',
+    minLen: 6,
+  });
+  if (!pwd) return;
   exportingFullBackup.value = true;
   try {
     const { data } = await backupApi.exportEncrypted(pwd);
@@ -1274,9 +1343,13 @@ async function handleImportBookmarks(e: Event) {
       if (parsed && (parsed.format === 'zenlink-full-backup' || parsed.format === 'zenlink-encrypted-backup')) {
         let decryptPassword = '';
         if (parsed.format === 'zenlink-encrypted-backup') {
-          const inputPwd = typeof window !== 'undefined'
-            ? window.prompt('检测到端到端加密的 ZenLink 备份文件，请输入解密口令：')
-            : '';
+          const inputPwd = await promptBackupPassword({
+            title: '解密 ZenLink 备份文件',
+            desc: '检测到端到端加密备份文件，请输入导出时设置的解密口令。',
+            placeholder: '请输入备份解密口令',
+            confirmText: '下一步',
+            minLen: 1,
+          });
           if (!inputPwd) {
             toast.info('已取消还原加密备份');
             return;
@@ -2609,5 +2682,42 @@ onMounted(() => {
       v-model:open="showBookmarkTrashDialog"
       @restored="handleBookmarkTrashRestored"
     />
+
+    <!-- 备份加解密口令弹窗（替代原生 window.prompt，避免明文暴露口令） -->
+    <Dialog v-model:open="backupPwdDialogOpen">
+      <DialogContent class="sm:max-w-sm rounded-2xl">
+        <DialogHeader>
+          <DialogTitle class="flex items-center gap-2 text-sm">
+            <Lock class="size-4 text-primary" />
+            <span>{{ backupPwdTitle }}</span>
+          </DialogTitle>
+          <DialogDescription class="text-xs">{{ backupPwdDesc }}</DialogDescription>
+        </DialogHeader>
+        <form class="space-y-3 pt-1" @submit.prevent="submitBackupPasswordDialog">
+          <div class="relative">
+            <Input
+              v-model="backupPwdInput"
+              :type="backupPwdVisible ? 'text' : 'password'"
+              :placeholder="backupPwdPlaceholder"
+              autocomplete="new-password"
+              class="h-9 pr-9 text-xs"
+            />
+            <button
+              type="button"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+              :title="backupPwdVisible ? '隐藏口令' : '显示口令'"
+              @click="backupPwdVisible = !backupPwdVisible"
+            >
+              <EyeOff v-if="backupPwdVisible" class="size-3.5" />
+              <Eye v-else class="size-3.5" />
+            </button>
+          </div>
+          <DialogFooter class="gap-2 sm:gap-0">
+            <Button type="button" variant="outline" size="sm" @click="cancelBackupPasswordDialog">取消</Button>
+            <Button type="submit" size="sm">{{ backupPwdConfirmText }}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   </div>
 </template>
