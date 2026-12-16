@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue';
 import {
   Home,
   Image as ImageIcon,
@@ -20,9 +20,8 @@ import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
 import WidgetGrid from './WidgetGrid.vue';
 import DesktopBookmarks from './DesktopBookmarks.vue';
 import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
-import IosControlCenter from './IosControlCenter.vue';
-import IosStandByOverlay from './IosStandByOverlay.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
+const IosControlCenter = defineAsyncComponent(() => import('./IosControlCenter.vue'));
 import { useSiteStore } from '@/stores/site';
 import { usePluginStore } from '@/stores/plugins';
 import { useLongPress } from '@/composables/useLongPress';
@@ -64,19 +63,18 @@ const pluginStore = usePluginStore();
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
 const projectLogoSrc = computed(() => siteStore.siteLogo || '/favicon.svg');
 const controlCenterOpen = ref(false);
-const standbyOpen = ref(false);
+const controlCenterMounted = ref(false);
+
+watch(controlCenterOpen, (open) => {
+  if (open) controlCenterMounted.value = true;
+});
 
 function handleDesktopOsKeydown(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement | null)?.tagName;
   const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable;
   if (isEditing) return;
-  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'l') {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
     e.preventDefault();
-    controlCenterOpen.value = false;
-    standbyOpen.value = !standbyOpen.value;
-  } else if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
-    e.preventDefault();
-    standbyOpen.value = false;
     controlCenterOpen.value = !controlCenterOpen.value;
   }
 }
@@ -813,8 +811,9 @@ onUnmounted(() => {
       </Transition>
     </Teleport>
 
-    <!-- iOS Control Center & StandBy Lock Screen -->
+    <!-- iOS Control Center (按需懒加载，减轻首屏包体) -->
     <IosControlCenter
+      v-if="controlCenterMounted"
       :open="controlCenterOpen"
       :recent-views="recentViews || []"
       @close="controlCenterOpen = false"
@@ -822,11 +821,6 @@ onUnmounted(() => {
       @open-wallpaper-studio="emit('openWallpaperStudio')"
       @open-plugin-store="emit('openPluginStore')"
       @open-shortcuts="emit('openShortcuts')"
-    />
-    <IosStandByOverlay
-      :open="standbyOpen"
-      :quote="currentQuote"
-      @unlock="standbyOpen = false"
     />
   </div>
 </template>
