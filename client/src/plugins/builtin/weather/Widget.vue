@@ -117,16 +117,6 @@ async function handleRefresh() {
         <div class="flex items-center gap-1 text-xs font-medium text-white/90">
           <span class="truncate">{{ w?.city || weatherStore.city }}</span>
           <MapPin class="size-3 shrink-0 opacity-85" />
-          <button
-            type="button"
-            class="ml-0.5 size-4 rounded-full bg-white/15 hover:bg-white/25 text-white/90 flex items-center justify-center transition-opacity cursor-pointer shrink-0"
-            :class="refreshing || weatherStore.loading ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'"
-            title="刷新天气实况"
-            aria-label="刷新天气实况"
-            @click.stop="handleRefresh"
-          >
-            <RefreshCw class="size-2.5" :class="refreshing || weatherStore.loading ? 'animate-spin' : ''" />
-          </button>
         </div>
         <div class="text-4xl font-light tracking-tight tabular-nums leading-none mt-1.5">
           {{ w ? `${w.current.temp}°` : '--°' }}
@@ -142,16 +132,28 @@ async function handleRefresh() {
       </div>
     </div>
 
-    <!-- 2x2 体感温度 + 湿度微信息胶囊（填补中部留白，接近 Apple Weather 层次） -->
-    <div v-if="size === '2x2' && w" class="flex items-center gap-1.5 text-[10px] text-white/85 tabular-nums">
-      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12">
-        <Thermometer class="size-2.5 opacity-80" />
-        体感 {{ w.current.feelsLike }}°
-      </span>
-      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12">
-        <Droplets class="size-2.5 opacity-80" />
-        {{ w.current.humidity }}%
-      </span>
+    <!-- 2x2 体感温度 + 湿度微信息胶囊 + 悬停显现刷新按钮（平时零干扰，贴近 Apple Weather） -->
+    <div v-if="size === '2x2' && w" class="flex items-center justify-between gap-1 text-[10px] text-white/85 tabular-nums">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
+          <Thermometer class="size-2.5 opacity-80" />
+          体感 {{ w.current.feelsLike }}°
+        </span>
+        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
+          <Droplets class="size-2.5 opacity-80" />
+          {{ w.current.humidity }}%
+        </span>
+      </div>
+      <button
+        type="button"
+        class="size-5 rounded-full bg-white/15 hover:bg-white/25 text-white/90 flex items-center justify-center transition-opacity cursor-pointer shrink-0"
+        :class="refreshing || weatherStore.loading ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'"
+        title="刷新天气实况"
+        aria-label="刷新天气实况"
+        @click.stop="handleRefresh"
+      >
+        <RefreshCw class="size-2.5" :class="refreshing || weatherStore.loading ? 'animate-spin' : ''" />
+      </button>
     </div>
 
     <!-- 4x2 附带未来 4 日天气预报（含天气文字） -->
