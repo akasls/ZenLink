@@ -37,6 +37,7 @@ const AUTH_FAVS_KEY = 'zl_ytmusic_favs_v1';
 const GUEST_FAVS_KEY = 'zl_ytmusic_favs_guest_v1';
 const PIPED_API_KEY = 'zl_ytmusic_piped_api_v1';
 const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
+const LAST_PLAYBACK_KEY = 'zl_ytmusic_last_playback_v1';
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
   {
@@ -107,12 +108,39 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   const cookieCount = ref(0);
   const hasYtDlp = ref(false);
 
-  const queue = ref<YtTrack[]>([...CURATED_DEMO_TRACKS]);
-  const currentIndex = ref<number>(-1);
+  interface SavedPlayback {
+    queue: YtTrack[];
+    currentIndex: number;
+    currentTime: number;
+  }
+
+  function loadSavedPlayback(): SavedPlayback {
+    const raw = loadJson<Partial<SavedPlayback> | null>(LAST_PLAYBACK_KEY, null);
+    if (raw && Array.isArray(raw.queue) && raw.queue.length > 0) {
+      const validQueue = raw.queue
+        .filter((t): t is YtTrack => Boolean(t && typeof t.videoId === 'string' && typeof t.title === 'string'))
+        .slice(0, 60);
+      if (validQueue.length > 0) {
+        const idx =
+          typeof raw.currentIndex === 'number' && raw.currentIndex >= 0 && raw.currentIndex < validQueue.length
+            ? raw.currentIndex
+            : 0;
+        const pos = typeof raw.currentTime === 'number' && Number.isFinite(raw.currentTime) && raw.currentTime > 0
+          ? raw.currentTime
+          : 0;
+        return { queue: validQueue, currentIndex: idx, currentTime: pos };
+      }
+    }
+    return { queue: [...CURATED_DEMO_TRACKS], currentIndex: 0, currentTime: 0 };
+  }
+
+  const initialPlayback = loadSavedPlayback();
+  const queue = ref<YtTrack[]>(initialPlayback.queue);
+  const currentIndex = ref<number>(initialPlayback.currentIndex);
   const playing = ref(false);
   const loadingTrack = ref(false);
-  const currentTime = ref(0);
-  const duration = ref(0);
+  const currentTime = ref(initialPlayback.currentTime);
+  const duration = ref(initialPlayback.queue[initialPlayback.currentIndex]?.duration || 0);
   const volume = ref(0.8);
   const repeatMode = ref<RepeatMode>('list');
   const errorMsg = ref('');
@@ -123,6 +151,25 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   });
 
   let audioEl: HTMLAudioElement | null = null;
+  let loadedVideoId = '';
+  let pendingResumeSec = 0;
+  let lastPersistAt = 0;
+
+  function persistPlayback(force = false) {
+    const now = Date.now();
+    if (!force && now - lastPersistAt < 4000) return;
+    lastPersistAt = now;
+    try {
+      localStorage.setItem(
+        LAST_PLAYBACK_KEY,
+        JSON.stringify({
+          queue: queue.value.slice(0, 50),
+          currentIndex: currentIndex.value,
+          currentTime: Math.floor(currentTime.value || 0),
+        })
+      );
+    } catch {}
+  }
 
   function ensureAudio(): HTMLAudioElement | null {
     if (typeof Audio === 'undefined') return null;
@@ -138,6 +185,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     });
     el.addEventListener('pause', () => {
       playing.value = false;
+      persistPlayback(true);
     });
     el.addEventListener('waiting', () => {
       loadingTrack.value = true;
@@ -150,11 +198,19 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       if (Number.isFinite(el.duration) && el.duration > 0) {
         duration.value = el.duration;
       }
+      persistPlayback(false);
     });
     el.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(el.duration) && el.duration > 0) {
         duration.value = el.duration;
       }
+      if (pendingResumeSec > 1 && (!el.duration || pendingResumeSec < el.duration - 2)) {
+        try {
+          el.currentTime = pendingResumeSec;
+          currentTime.value = pendingResumeSec;
+        } catch {}
+      }
+      pendingResumeSec = 0;
     });
     el.addEventListener('ended', () => {
       if (repeatMode.value === 'one') {
@@ -262,7 +318,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
-  async function playTrack(track: YtTrack, newQueue?: YtTrack[]) {
+  async function playTrack(track: YtTrack, newQueue?: YtTrack[], resumeSec = 0) {
     if (newQueue && newQueue.length > 0) {
       queue.value = [...newQueue];
       const idx = queue.value.findIndex((t) => t.videoId === track.videoId);
@@ -281,8 +337,12 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     if (!el) return;
     loadingTrack.value = true;
     errorMsg.value = '';
-    currentTime.value = 0;
+    const safeResume = Number.isFinite(resumeSec) && resumeSec > 1 ? resumeSec : 0;
+    currentTime.value = safeResume;
+    pendingResumeSec = safeResume;
     duration.value = track.duration || 0;
+    loadedVideoId = track.videoId;
+    persistPlayback(true);
 
     const qs = new URLSearchParams();
     if (track.title) qs.set('title', track.title);
@@ -307,6 +367,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       if (queue.value.length > 0) {
         void playTrack(queue.value[0]);
       }
+      return;
+    }
+    if (!el.src || loadedVideoId !== currentTrack.value.videoId) {
+      void playTrack(currentTrack.value, undefined, currentTime.value);
       return;
     }
     if (el.paused) {
@@ -339,8 +403,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     const el = ensureAudio();
     if (!el || !Number.isFinite(sec)) return;
     const clamped = Math.max(0, Math.min(sec, duration.value || sec));
-    el.currentTime = clamped;
+    if (loadedVideoId && el.src) {
+      el.currentTime = clamped;
+    }
     currentTime.value = clamped;
+    persistPlayback(true);
   }
 
   function setVolume(v: number) {

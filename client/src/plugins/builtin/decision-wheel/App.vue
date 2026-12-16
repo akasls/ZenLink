@@ -74,6 +74,7 @@ watch(
           history: history.value,
         })
       );
+      window.dispatchEvent(new CustomEvent('zenlink:decision-updated'));
     } catch {}
   },
   { deep: true }

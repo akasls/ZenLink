@@ -104,9 +104,16 @@ function openShortcutTool(coreTabId: string) {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'devtools')"
   >
-    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between shrink-0">
+    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between gap-1.5 shrink-0">
       <span class="text-xs font-semibold truncate">{{ config?.title || '开发工具箱' }}</span>
-      <span class="text-[10px] font-mono opacity-85 tabular-nums">{{ unixSec }}</span>
+      <button
+        type="button"
+        class="px-2 py-0.5 rounded-full bg-white/18 hover:bg-white/28 text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
+        :title="`点击复制当前 Unix 秒级时间戳：${unixSec}`"
+        @click.stop="quickCopy(String(unixSec), `Unix 时间戳 ${unixSec}`)"
+      >
+        复制时间戳
+      </button>
     </div>
 
     <div class="flex-1 p-2.5 grid grid-cols-2 gap-2">
