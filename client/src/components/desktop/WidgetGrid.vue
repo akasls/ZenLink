@@ -28,6 +28,7 @@ import { useLongPress } from '@/composables/useLongPress';
 import IosAppIcon from './IosAppIcon.vue';
 import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
+import { isCssBgLight } from '@/utils/wallpaper-color';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 import type { PluginOpenPayload } from '@/types/plugin-events';
 
@@ -163,16 +164,27 @@ function getWidgetCardStyle(w: DesktopWidgetInstance): Record<string, string> {
 function getWidgetCustomClasses(w: DesktopWidgetInstance): string[] {
   const cfg = w.config || {};
   const cls: string[] = [];
-  if (typeof cfg.headerBg === 'string' && cfg.headerBg.trim()) {
+  const headerBg = typeof cfg.headerBg === 'string' ? cfg.headerBg.trim() : '';
+  const cardBg = typeof cfg.cardBg === 'string' ? cfg.cardBg.trim() : '';
+  if (headerBg) {
     cls.push('zen-has-custom-header');
+    const headerIsLight = isCssBgLight(headerBg);
+    cls.push(headerIsLight === true ? 'zen-custom-header-light' : 'zen-custom-header-dark');
   }
-  if (typeof cfg.cardBg === 'string' && cfg.cardBg.trim()) {
+  if (cardBg) {
     cls.push('zen-custom-card-bg');
   }
   if (cfg.textColor === 'light') {
     cls.push('zen-custom-text-light');
   } else if (cfg.textColor === 'dark') {
     cls.push('zen-custom-text-dark');
+  } else if (cardBg) {
+    const cardIsLight = isCssBgLight(cardBg);
+    if (cardIsLight === false) {
+      cls.push('zen-custom-text-light');
+    } else if (cardIsLight === true) {
+      cls.push('zen-custom-text-dark');
+    }
   }
   return cls;
 }

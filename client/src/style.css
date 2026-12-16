@@ -68,7 +68,7 @@
 
 @layer base {
   * {
-    @apply border-border;
+    border-color: hsl(var(--border));
     box-sizing: border-box;
   }
   html {
@@ -84,7 +84,8 @@
     color: hsl(var(--popover-foreground));
   }
   html, body {
-    @apply bg-background text-foreground;
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
     min-height: 100%;
     min-height: 100dvh;
     font-feature-settings: "rlig" 1, "calt" 1;
@@ -458,21 +459,19 @@ body::-webkit-scrollbar,
   border-bottom-color: var(--zen-glass-border) !important;
 }
 
-.zen-plugin-stage .bg-card,
-.zen-plugin-stage .bg-card\/95,
-.zen-plugin-stage .bg-card\/90,
-.zen-plugin-stage .bg-card\/80 {
-  background-color: var(--zen-window-card) !important;
-  border-color: var(--zen-glass-border) !important;
-  border-radius: 1rem;
+.zen-plugin-stage .bg-card:not(button):not(a),
+.zen-plugin-stage .bg-card\/95:not(button):not(a),
+.zen-plugin-stage .bg-card\/90:not(button):not(a),
+.zen-plugin-stage .bg-card\/80:not(button):not(a) {
+  background-color: var(--zen-window-card);
+  border-color: var(--zen-glass-border);
 }
 
 .zen-plugin-stage input.bg-background,
 .zen-plugin-stage select.bg-background,
-.zen-plugin-stage textarea.bg-background,
-.zen-plugin-stage button.bg-background {
-  background-color: var(--zen-input-bg) !important;
-  border-color: var(--zen-glass-border) !important;
+.zen-plugin-stage textarea.bg-background {
+  background-color: var(--zen-input-bg);
+  border-color: var(--zen-glass-border);
 }
 
 .zen-plugin-stage table {
@@ -535,7 +534,7 @@ body::-webkit-scrollbar,
   box-shadow: 0 0 10px rgba(0, 0, 0, 0.3);
 }
 
-/* 自定义插件卡片外观（标题栏背景色、卡片背景色、文字色覆写） */
+/* 自定义插件卡片外观（标题栏背景色、卡片背景色、文字色及内部按钮/灰块自动透明融合） */
 .zen-custom-card-bg,
 .zen-custom-card-bg > div,
 .zen-custom-card-bg .bg-card {
@@ -545,27 +544,116 @@ body::-webkit-scrollbar,
 .zen-custom-text-light {
   --foreground: 0 0% 98%;
   --card-foreground: 0 0% 98%;
-  --muted-foreground: 0 0% 80%;
+  --muted: 0 0% 100%;
+  --muted-foreground: 0 0% 82%;
+  --secondary: 0 0% 100%;
+  --secondary-foreground: 0 0% 96%;
   --border: 0 0% 100%;
   color: hsl(0 0% 98%) !important;
+}
+
+.zen-custom-text-light .bg-muted,
+.zen-custom-text-light .bg-muted\/40,
+.zen-custom-text-light .bg-muted\/45,
+.zen-custom-text-light .bg-muted\/50,
+.zen-custom-text-light .bg-muted\/60,
+.zen-custom-text-light .bg-muted\/70,
+.zen-custom-text-light .bg-secondary {
+  background-color: rgba(255, 255, 255, 0.14) !important;
+  color: rgba(255, 255, 255, 0.94);
+}
+
+.zen-custom-text-light .border-border,
+.zen-custom-text-light .border-border\/50,
+.zen-custom-text-light .border-border\/60,
+.zen-custom-text-light .border-border\/70 {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+.zen-custom-text-light:not(.zen-has-custom-header) .zen-widget-header.bg-card button {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+}
+
+.zen-custom-text-light:not(.zen-has-custom-header) .zen-widget-header.bg-card button:hover {
+  background-color: rgba(255, 255, 255, 0.28) !important;
 }
 
 .zen-custom-text-dark {
   --foreground: 222 24% 12%;
   --card-foreground: 222 24% 12%;
-  --muted-foreground: 220 10% 42%;
+  --muted: 220 14% 92%;
+  --muted-foreground: 220 10% 40%;
+  --secondary: 220 14% 92%;
+  --secondary-foreground: 222 24% 14%;
+  --border: 220 13% 85%;
   color: hsl(222 24% 12%) !important;
 }
 
-.zen-has-custom-header .zen-widget-header {
-  background: var(--zen-widget-header-bg) !important;
-  color: #ffffff !important;
-  border-bottom-color: rgba(255, 255, 255, 0.14) !important;
+.zen-custom-text-dark .bg-muted,
+.zen-custom-text-dark .bg-muted\/40,
+.zen-custom-text-dark .bg-muted\/45,
+.zen-custom-text-dark .bg-muted\/50,
+.zen-custom-text-dark .bg-muted\/60,
+.zen-custom-text-dark .bg-muted\/70,
+.zen-custom-text-dark .bg-secondary {
+  background-color: rgba(15, 23, 42, 0.07) !important;
+  color: rgba(15, 23, 42, 0.88);
 }
 
-.zen-has-custom-header .zen-widget-header .text-foreground,
-.zen-has-custom-header .zen-widget-header .text-muted-foreground {
+.zen-custom-text-dark .border-border,
+.zen-custom-text-dark .border-border\/50,
+.zen-custom-text-dark .border-border\/60,
+.zen-custom-text-dark .border-border\/70 {
+  border-color: rgba(15, 23, 42, 0.10) !important;
+}
+
+.zen-has-custom-header .zen-widget-header,
+.zen-custom-card-bg.zen-has-custom-header .zen-widget-header {
+  background: var(--zen-widget-header-bg) !important;
+}
+
+/* 深色自定义标题栏：文字全白，右上角 "+" 等操作按钮自动转为通透玻璃白，绝不发灰 */
+.zen-has-custom-header.zen-custom-header-dark .zen-widget-header {
+  color: #ffffff !important;
+  border-bottom-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.zen-has-custom-header.zen-custom-header-dark .zen-widget-header .text-foreground,
+.zen-has-custom-header.zen-custom-header-dark .zen-widget-header .text-muted-foreground {
   color: rgba(255, 255, 255, 0.94) !important;
+}
+
+.zen-has-custom-header.zen-custom-header-dark .zen-widget-header button {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+
+.zen-has-custom-header.zen-custom-header-dark .zen-widget-header button:hover {
+  background-color: rgba(255, 255, 255, 0.34) !important;
+}
+
+/* 浅色自定义标题栏：文字深炭色，右上角 "+" 等操作按钮自动转为通透柔暗底，绝不泛白看不清 */
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header {
+  color: #18181b !important;
+  border-bottom-color: rgba(15, 23, 42, 0.10) !important;
+}
+
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header .text-foreground,
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header .text-muted-foreground,
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header .text-white {
+  color: #18181b !important;
+}
+
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header button,
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header .bg-white\/20,
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header .bg-white\/25 {
+  background-color: rgba(15, 23, 42, 0.09) !important;
+  color: #18181b !important;
+}
+
+.zen-has-custom-header.zen-custom-header-light .zen-widget-header button:hover {
+  background-color: rgba(15, 23, 42, 0.16) !important;
 }
 
 /* iOS 编辑模式克制微幅抖动动画（仅在编辑模式下启用，减弱动效自动关闭） */
@@ -595,8 +683,8 @@ body::-webkit-scrollbar,
   color: hsl(var(--foreground));
 }
 
-.zen-plugin-stage .bg-card,
-.zen-suite-pane .bg-card {
+.zen-plugin-stage .bg-card:not(button):not(a),
+.zen-suite-pane .bg-card:not(button):not(a) {
   background-color: var(--zen-window-card);
   border-color: var(--zen-glass-border);
 }

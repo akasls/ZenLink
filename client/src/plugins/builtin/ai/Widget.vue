@@ -74,7 +74,7 @@ function openAi(payload?: Record<string, any>) {
         <button
           v-if="isLoggedIn"
           type="button"
-          class="size-5 rounded-full bg-muted hover:bg-indigo-500/15 text-muted-foreground hover:text-indigo-600 dark:hover:text-indigo-400 flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-indigo-500/15 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           title="开启新对话"
           @click="openAi({ createNew: true })"
         >

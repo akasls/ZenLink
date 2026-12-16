@@ -705,7 +705,7 @@ defineExpose({
 
       <!-- Empty State -->
       <div v-else class="flex-1 flex flex-col items-center justify-center gap-3 p-6 text-center">
-        <p class="text-sm text-muted-foreground m-0">还没有备忘录，点击左侧 + 立即新建</p>
+        <p class="text-sm text-muted-foreground m-0">还没有备忘录，点击下方按钮立即新建</p>
         <button
           type="button"
           class="h-8 px-4 rounded-full bg-primary hover:opacity-90 text-primary-foreground text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-opacity"

@@ -62,7 +62,7 @@ useWindowCloseRefresh('notes', () => load(true));
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           type="button"
-          class="size-5 rounded-full bg-muted hover:bg-emerald-500/15 text-muted-foreground hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           title="新建笔记"
           @click="emit('openApp', 'notes', { createNew: true })"
         >

@@ -42,6 +42,25 @@ export function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
+/**
+ * 解析自定义 CSS 背景（纯色 #hex 或 linear-gradient(...)）的感知明暗度，用于组件标题栏与卡片自动配色防撞色
+ */
+export function isCssBgLight(bg: string | undefined | null): boolean | null {
+  if (!bg || typeof bg !== 'string') return null;
+  const hexes = bg.match(/#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b/g);
+  if (!hexes || hexes.length === 0) return null;
+  let lumSum = 0;
+  for (const h of hexes) {
+    const [r, g, b] = hexToRgb(h);
+    const lin = (c: number) => {
+      const v = c / 255;
+      return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+    };
+    lumSum += 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  }
+  return lumSum / hexes.length > 0.42;
+}
+
 export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
   const rn = r / 255;
   const gn = g / 255;
@@ -269,10 +288,18 @@ export function applyAdaptiveCssVars(
       ? overrides.accentColor
       : '#3b82f6';
   const [ah, as] = rgbToHsl(...hexToRgb(customHex));
-  const accentH = Math.round(ah);
-  const accentSat = clamp(Math.round(as), 42, 92);
+  const isNeutralAccent = as < 15;
+  const accentH = isNeutralAccent ? 240 : Math.round(ah);
+  const accentSat = isNeutralAccent ? 6 : clamp(Math.round(as), 54, 92);
+  // 浅色模式下对偏亮的黄/绿/青色系（42°~190°）适度加深亮度，确保所有主色按钮与 "+" 图标高反差清晰可见
+  const lightPrimaryL = isNeutralAccent
+    ? 16
+    : accentH >= 42 && accentH <= 190
+      ? 40
+      : 48;
+  const darkPrimaryL = isNeutralAccent ? 92 : 58;
 
-  const signature = `ios2:${useDarkGlass ? 'd' : 'l'}:${accentH}:${accentSat}:${glassAlpha.toFixed(2)}:${overrides?.widgetRadius || 'standard'}:${overrides?.fontScale || 'md'}`;
+  const signature = `ios3:${useDarkGlass ? 'd' : 'l'}:${accentH}:${accentSat}:${lightPrimaryL}:${darkPrimaryL}:${glassAlpha.toFixed(2)}:${overrides?.widgetRadius || 'standard'}:${overrides?.fontScale || 'md'}`;
   if (signature === lastAppliedCssSignature) return;
   lastAppliedCssSignature = signature;
 
@@ -287,7 +314,7 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--zen-window-card', `rgba(38, 38, 41, 0.96)`);
     root.style.setProperty('--zen-menu-bg', `rgba(34, 34, 38, 0.97)`);
     root.style.setProperty('--zen-input-bg', `rgba(255, 255, 255, 0.09)`);
-    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 60%)`);
+    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, ${darkPrimaryL}%)`);
 
     // Core Tailwind / Shadcn tokens (high-contrast iOS dark)
     root.style.setProperty('--background', `240 5% 8%`);
@@ -296,17 +323,17 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--card-foreground', `0 0% 97%`);
     root.style.setProperty('--popover', `240 4% 14%`);
     root.style.setProperty('--popover-foreground', `0 0% 97%`);
-    root.style.setProperty('--primary', `${accentH} ${accentSat}% 58%`);
-    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, 58));
+    root.style.setProperty('--primary', `${accentH} ${accentSat}% ${darkPrimaryL}%`);
+    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, darkPrimaryL));
     root.style.setProperty('--secondary', `240 4% 20%`);
     root.style.setProperty('--secondary-foreground', `0 0% 96%`);
     root.style.setProperty('--muted', `240 4% 18%`);
     root.style.setProperty('--muted-foreground', `240 5% 74%`);
-    root.style.setProperty('--accent', `${accentH} ${clamp(Math.round(accentSat * 0.48), 20, 38)}% 24%`);
+    root.style.setProperty('--accent', `${accentH} ${isNeutralAccent ? 6 : clamp(Math.round(accentSat * 0.48), 20, 38)}% 24%`);
     root.style.setProperty('--accent-foreground', `0 0% 98%`);
     root.style.setProperty('--border', `240 4% 26%`);
     root.style.setProperty('--input', `240 4% 26%`);
-    root.style.setProperty('--ring', `${accentH} ${accentSat}% 60%`);
+    root.style.setProperty('--ring', `${accentH} ${accentSat}% ${darkPrimaryL}%`);
   } else {
     // Apple iOS Light Mode HIG: Grouped System Background (#f2f2f7) + 纯白卡片 (#ffffff) + 高对比文字
     root.style.setProperty('--zen-glass-bg', `rgba(255, 255, 255, ${glassAlpha.toFixed(2)})`);
@@ -318,7 +345,7 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--zen-window-card', `rgba(255, 255, 255, 0.98)`);
     root.style.setProperty('--zen-menu-bg', `rgba(255, 255, 255, 0.98)`);
     root.style.setProperty('--zen-input-bg', `rgba(118, 118, 128, 0.11)`);
-    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, 48%)`);
+    root.style.setProperty('--zen-accent', `hsl(${accentH}, ${accentSat}%, ${lightPrimaryL}%)`);
 
     // Core Tailwind / Shadcn tokens (high-contrast iOS light)
     root.style.setProperty('--background', `240 24% 96%`);
@@ -327,16 +354,16 @@ export function applyAdaptiveCssVars(
     root.style.setProperty('--card-foreground', `240 10% 10%`);
     root.style.setProperty('--popover', `0 0% 100%`);
     root.style.setProperty('--popover-foreground', `240 10% 10%`);
-    root.style.setProperty('--primary', `${accentH} ${accentSat}% 48%`);
-    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, 48));
+    root.style.setProperty('--primary', `${accentH} ${accentSat}% ${lightPrimaryL}%`);
+    root.style.setProperty('--primary-foreground', getWcagForegroundForHsl(accentH, accentSat, lightPrimaryL));
     root.style.setProperty('--secondary', `240 12% 91%`);
     root.style.setProperty('--secondary-foreground', `240 10% 14%`);
     root.style.setProperty('--muted', `240 12% 91%`);
     root.style.setProperty('--muted-foreground', `240 5% 38%`);
-    root.style.setProperty('--accent', `${accentH} ${clamp(Math.round(accentSat * 0.55), 24, 52)}% 93%`);
+    root.style.setProperty('--accent', `${accentH} ${isNeutralAccent ? 8 : clamp(Math.round(accentSat * 0.55), 24, 52)}% 93%`);
     root.style.setProperty('--accent-foreground', `240 10% 10%`);
     root.style.setProperty('--border', `240 8% 84%`);
     root.style.setProperty('--input', `240 8% 84%`);
-    root.style.setProperty('--ring', `${accentH} ${accentSat}% 48%`);
+    root.style.setProperty('--ring', `${accentH} ${accentSat}% ${lightPrimaryL}%`);
   }
 }

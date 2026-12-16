@@ -4,12 +4,9 @@ import { settingsApi, type PreferredLoginMethod } from '@/api';
 import { useWallpaperStore } from './wallpaper';
 import { usePluginStore } from './plugins';
 
-// 清理历史残留的动态内联主题颜色变量与缓存，确保全量回归 Shadcn 原生规范
+// 清理早期版本遗留的自定义主题变量前缀（保留当前由 wallpaper-color 管理的 --primary / --ring）
 if (typeof document !== 'undefined') {
   const root = document.documentElement;
-  root.style.removeProperty('--primary');
-  root.style.removeProperty('--ring');
-  root.style.removeProperty('--primary-foreground');
   root.style.removeProperty('--zl-primary');
   root.style.removeProperty('--zl-primary-rgb');
   root.style.removeProperty('--zl-primary-hover');
