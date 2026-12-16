@@ -483,6 +483,9 @@ function buildOneDriveItemPath(cfg: Record<string, any>, subPath: string): strin
 // 3. S3 / Cloudflare R2 / OSS / MinIO
 // =========================================================================
 
+const driveS3ClientPool = new Map<string, S3Client>();
+const DRIVE_S3_POOL_MAX = 16;
+
 async function createDriveS3Client(cfg: Record<string, any>): Promise<{ client: S3Client; bucket: string; prefix: string; publicDomain: string }> {
   const endpoint = String(cfg.endpoint || '').trim().replace(/\/+$/, '');
   const accessKeyId = String(cfg.access_key_id || '').trim();
@@ -491,6 +494,7 @@ async function createDriveS3Client(cfg: Record<string, any>): Promise<{ client: 
   const region = String(cfg.region || 'auto').trim() || 'auto';
   const prefix = String(cfg.prefix || '').trim().replace(/^\/+|\/+$/g, '');
   const publicDomain = String(cfg.public_domain || '').trim().replace(/\/+$/, '');
+  const forcePathStyle = Boolean(cfg.force_path_style);
 
   // 强制异步 DNS 校验，彻底抵御指向内网/环回/云元数据 IP 的 S3 Endpoint DNS Rebinding SSRF
   if (!endpoint || !isSafeUrl(endpoint) || !(await isSafeUrlAsync(endpoint))) {
@@ -500,12 +504,29 @@ async function createDriveS3Client(cfg: Record<string, any>): Promise<{ client: 
     throw new Error('S3 存储缺少 Access Key、Secret Key 或 Bucket 名称');
   }
 
-  const client = new S3Client({
-    region,
-    endpoint,
-    forcePathStyle: Boolean(cfg.force_path_style),
-    credentials: { accessKeyId, secretAccessKey },
-  });
+  const secretHash = crypto.createHash('sha256').update(secretAccessKey).digest('hex').slice(0, 16);
+  const poolKey = `${endpoint}|${region}|${accessKeyId}|${secretHash}|${forcePathStyle ? '1' : '0'}`;
+  let client = driveS3ClientPool.get(poolKey);
+  if (client) {
+    driveS3ClientPool.delete(poolKey);
+    driveS3ClientPool.set(poolKey, client);
+  } else {
+    if (driveS3ClientPool.size >= DRIVE_S3_POOL_MAX) {
+      const oldestKey = driveS3ClientPool.keys().next().value;
+      if (oldestKey) {
+        const oldClient = driveS3ClientPool.get(oldestKey);
+        driveS3ClientPool.delete(oldestKey);
+        try { oldClient?.destroy(); } catch {}
+      }
+    }
+    client = new S3Client({
+      region,
+      endpoint,
+      forcePathStyle,
+      credentials: { accessKeyId, secretAccessKey },
+    });
+    driveS3ClientPool.set(poolKey, client);
+  }
   return { client, bucket, prefix, publicDomain };
 }
 

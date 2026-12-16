@@ -590,7 +590,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
            FROM bookmarks b
            LEFT JOIN categories c ON b.category_id = c.id
            LEFT JOIN categories p ON c.parent_id = p.id
-           WHERE b.is_private = 0
+           WHERE b.deleted_at IS NULL
+             AND b.is_private = 0
              AND COALESCE(c.is_private, 0) = 0
              AND COALESCE(p.is_private, 0) = 0`
         );

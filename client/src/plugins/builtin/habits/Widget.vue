@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { Check, Flame, HeartPulse } from 'lucide-vue-next';
 import { useHabitsStore, computeHabitStreak, getRecentDateKeys, getTodayKey } from '@/stores/habits';
+import { useClockTick } from '@/composables/useClockTick';
 import type { WidgetSize } from '../../types';
 
 defineProps<{
@@ -14,8 +15,16 @@ const emit = defineEmits<{
 }>();
 
 const store = useHabitsStore();
-const today = computed(() => getTodayKey());
-const last7Days = computed(() => getRecentDateKeys(7));
+const { now } = useClockTick(false);
+const dayTickKey = computed(() => `${now.value.getFullYear()}-${now.value.getMonth()}-${now.value.getDate()}`);
+const today = computed(() => {
+  void dayTickKey.value;
+  return getTodayKey();
+});
+const last7Days = computed(() => {
+  void dayTickKey.value;
+  return getRecentDateKeys(7);
+});
 
 const smCirc = 2 * Math.PI * 16;
 const smOffset = computed(() => smCirc - (store.todayProgress / 100) * smCirc);
@@ -211,10 +220,11 @@ function openHabits() {
         <div v-if="store.habits.length === 0" class="text-center text-xs text-muted-foreground">
           点击添加你的每日健康与习惯
         </div>
-        <div
+        <button
           v-for="h in store.habits.slice(0, 3)"
           :key="h.id"
-          class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] transition-colors"
+          type="button"
+          class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
           @click.stop="store.toggleCheck(h.id)"
         >
           <div class="flex items-center gap-2 min-w-0">
@@ -240,7 +250,7 @@ function openHabits() {
               }"
             />
           </div>
-        </div>
+        </button>
       </div>
     </div>
   </div>

@@ -399,9 +399,14 @@ async function buildFullBackupPayload() {
         'SELECT id, conversation_id, role, content, created_at FROM ai_messages ORDER BY id ASC'
       ),
       ai_settings: aiSettingRows,
-      image_host_profiles: dbHelper.all(
-        'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
-      ),
+      image_host_profiles: (
+        dbHelper.all(
+          'SELECT id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
+        ) as Array<Record<string, any>>
+      ).map((p) => ({
+        ...p,
+        config: typeof p.config === 'string' && p.config ? decryptAtRest(p.config) : '{}',
+      })),
       image_host_categories: dbHelper.all(
         'SELECT id, name, sort_order, created_at FROM image_host_categories ORDER BY sort_order ASC, id ASC'
       ),
@@ -924,7 +929,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       return reply.status(400).send({ error: `WebDAV 连接返回异常状态 (HTTP ${res.status})` });
     } catch (err: any) {
       return reply.status(400).send({
-        error: err?.name === 'AbortError' ? 'WebDAV 连接超时' : (err?.message || 'WebDAV 连接失败'),
+        error: err?.name === 'AbortError' ? 'WebDAV 连接超时' : 'WebDAV 连接失败，请检查地址与凭证',
       });
     } finally {
       clearTimeout(timer);
@@ -1475,7 +1480,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           summary.aiMessages++;
         }
 
-        // 图床渠道、分类与图片条目
+        // 图床渠道、分类与图片条目（凭据配置统一静态加密落库）
         for (const p of validatedProfiles) {
           dbHelper.run(
             `INSERT INTO image_host_profiles (id, name, provider, is_default, enabled, sort_order, config, created_at, updated_at)
@@ -1487,7 +1492,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               p.is_default,
               p.enabled,
               p.sort_order,
-              p.config,
+              encryptAtRest(p.config),
               p.created_at,
               p.updated_at,
             ]
@@ -1865,22 +1870,42 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
     }
   }
 
-  // 3. 收集所有仍被引用的文件名（含笔记、历史版本、AI 对话消息、站点设置、图床含回收站、闪传含回收站）
-  const noteTexts = (dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>).map(
-    (r) => String(r.content || '')
-  );
-  const revTexts = (dbHelper.all('SELECT content FROM note_revisions') as Array<{ content?: string }>).map(
-    (r) => String(r.content || '')
-  );
-  const aiMsgTexts = (dbHelper.all('SELECT content FROM ai_messages') as Array<{ content?: string }>).map(
-    (r) => String(r.content || '')
-  );
-  const settingVals = (
-    dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{
-      value?: string;
-    }>
-  ).map((r) => String(r.value || ''));
-  const combinedRefs = [...noteTexts, ...revTexts, ...aiMsgTexts, ...settingVals].join('\n');
+  // 3. 收集所有仍被引用的文件名（单次正则扫描提取 Set<string>，覆盖 /api/notes/raw、/uploads 等任意路径前缀）
+  const referencedUploadNames = new Set<string>();
+  const uploadRefRe = /\/([a-zA-Z0-9._%+-]{3,240}\.[a-zA-Z0-9]{1,16})/g;
+  const collectUploadRefs = (text: string) => {
+    if (!text) return;
+    let m: RegExpExecArray | null;
+    uploadRefRe.lastIndex = 0;
+    while ((m = uploadRefRe.exec(text)) !== null) {
+      const raw = m[1];
+      referencedUploadNames.add(raw);
+      try {
+        referencedUploadNames.add(decodeURIComponent(raw));
+      } catch {}
+    }
+  };
+  for (const r of dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>) {
+    collectUploadRefs(String(r.content || ''));
+  }
+  for (const r of dbHelper.all('SELECT content FROM note_revisions') as Array<{ content?: string }>) {
+    collectUploadRefs(String(r.content || ''));
+  }
+  for (const r of dbHelper.all('SELECT content FROM ai_messages') as Array<{ content?: string }>) {
+    collectUploadRefs(String(r.content || ''));
+  }
+  for (const r of dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{
+    value?: string;
+  }>) {
+    const v = String(r.value || '').trim();
+    if (!v) continue;
+    collectUploadRefs(v);
+    const tail = v.split('/').pop()?.split('?')[0];
+    if (tail) {
+      referencedUploadNames.add(tail);
+      try { referencedUploadNames.add(decodeURIComponent(tail)); } catch {}
+    }
+  }
 
   const activeImgbedKeys = new Set<string>(
     (dbHelper.all('SELECT storage_key FROM image_host_items') as Array<{ storage_key?: string }>)
@@ -1935,7 +1960,10 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
     return { totalCount, totalBytes, orphans };
   };
 
-  const uploads = scanBucket(UPLOADS_DIR, (name) => combinedRefs.includes(name) || combinedRefs.includes(encodeURIComponent(name)));
+  const uploads = scanBucket(
+    UPLOADS_DIR,
+    (name) => referencedUploadNames.has(name) || referencedUploadNames.has(encodeURIComponent(name))
+  );
   const imgbed = scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name));
   const clipboard = scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name));
 

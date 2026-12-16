@@ -80,7 +80,7 @@ function openCreate() {
   >
     <button
       type="button"
-      class="absolute top-2 right-2 z-10 size-5 rounded-full bg-white/15 hover:bg-white/28 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:scale-90 transition-all cursor-pointer"
+      class="absolute top-2 right-2 z-10 size-5 rounded-full bg-white/15 hover:bg-white/28 text-white flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100 active:scale-90 transition-all cursor-pointer"
       title="新建倒数日"
       aria-label="新建倒数日"
       @click.stop="openCreate"

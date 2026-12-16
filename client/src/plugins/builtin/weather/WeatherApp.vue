@@ -22,6 +22,7 @@ const cityInput = ref('');
 const hourlyTab = ref<'temp' | 'precip' | 'wind'>('temp');
 const selectedDayIdx = ref(0);
 const copiedWeather = ref(false);
+let copyWeatherTimer: ReturnType<typeof setTimeout> | null = null;
 
 const weekTempBounds = computed(() => {
   const list = w.value?.daily || [];
@@ -50,7 +51,8 @@ async function copyWeatherSummary() {
   try {
     await navigator.clipboard.writeText(summary);
     copiedWeather.value = true;
-    setTimeout(() => { copiedWeather.value = false; }, 1400);
+    if (copyWeatherTimer) clearTimeout(copyWeatherTimer);
+    copyWeatherTimer = setTimeout(() => { copiedWeather.value = false; }, 1400);
     toast.success('已复制天气实况');
   } catch {
     toast.error('复制失败');
@@ -72,9 +74,16 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', handleWeatherKeydown);
+  if (copyWeatherTimer) clearTimeout(copyWeatherTimer);
 });
 
 const w = computed(() => weatherStore.data);
+const activeDailyItem = computed(() => {
+  const list = w.value?.daily || [];
+  if (list.length === 0) return null;
+  const idx = Math.min(selectedDayIdx.value, list.length - 1);
+  return list[idx] || list[0] || null;
+});
 const skyGradient = computed(() => getSkyGradient(w.value?.current, 'app'));
 
 const locationLabel = computed(() => {
@@ -154,18 +163,18 @@ async function handleCitySearch() {
 
     <!-- Top Location + City Search Row (Vertically aligned with floating top-right maximize/close controls) -->
     <div class="relative z-10 shrink-0 min-h-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 pr-14 sm:pr-[4.5rem]">
-      <div class="flex items-center gap-2 text-xs sm:text-sm text-white/90 whitespace-nowrap">
-        <span class="inline-flex items-center gap-1 font-semibold">
-          <MapPin class="size-3.5" />
-          <span>{{ locationLabel }}</span>
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-white/90 min-w-0 flex-nowrap overflow-x-auto scrollbar-none">
+        <span class="inline-flex items-center gap-1 font-semibold min-w-0">
+          <MapPin class="size-3.5 shrink-0" />
+          <span class="truncate">{{ locationLabel }}</span>
         </span>
-        <span v-if="w?.current.text" class="opacity-85">{{ w.current.text }}</span>
-        <span v-if="w?.updatedAt" class="text-xs text-white/70 hidden sm:inline">
+        <span v-if="w?.current.text" class="opacity-85 shrink-0 whitespace-nowrap">{{ w.current.text }}</span>
+        <span v-if="w?.updatedAt" class="text-xs text-white/70 hidden sm:inline shrink-0 whitespace-nowrap">
           发布于 {{ w.updatedAt }}
         </span>
         <button
           type="button"
-          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           title="刷新天气 (R)"
           aria-label="刷新天气"
           :disabled="weatherStore.loading"
@@ -176,7 +185,7 @@ async function handleCitySearch() {
         <button
           v-if="w"
           type="button"
-          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+          class="size-6 rounded-full hover:bg-white/15 active:scale-95 flex items-center justify-center shrink-0 transition-all cursor-pointer"
           title="复制当前天气实况"
           aria-label="复制当前天气实况"
           @click="copyWeatherSummary"
@@ -279,12 +288,12 @@ async function handleCitySearch() {
 
       <!-- 24-Hour Weather Curve Card -->
       <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2 shrink-0">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white/95">24 小时天气趋势</span>
-          <div class="inline-flex items-center rounded-full bg-white/15 p-0.5">
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <span class="text-xs font-semibold text-white/95 shrink-0 whitespace-nowrap">24 小时天气趋势</span>
+          <div class="inline-flex items-center rounded-full bg-white/15 p-0.5 shrink-0">
             <button
               type="button"
-              class="px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+              class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               :class="hourlyTab === 'temp' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'temp'"
             >
@@ -293,7 +302,7 @@ async function handleCitySearch() {
             </button>
             <button
               type="button"
-              class="px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+              class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               :class="hourlyTab === 'precip' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'precip'"
             >
@@ -302,7 +311,7 @@ async function handleCitySearch() {
             </button>
             <button
               type="button"
-              class="px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+              class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
               :class="hourlyTab === 'wind' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'wind'"
             >
@@ -357,10 +366,10 @@ async function handleCitySearch() {
 
       <!-- 7-Day Forecast Card -->
       <section class="relative z-10 rounded-2xl bg-black/15 backdrop-blur-md border border-white/15 px-4 py-3 space-y-2 shrink-0">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs font-semibold text-white/95">7 日天气预报</span>
-          <span v-if="w.daily[selectedDayIdx]" class="text-[11px] text-white/80 tabular-nums">
-            {{ dayTitle(w.daily[selectedDayIdx].date, selectedDayIdx) }} ({{ w.daily[selectedDayIdx].label }}) · {{ w.daily[selectedDayIdx].text }} · {{ w.daily[selectedDayIdx].tempMin }}℃ ~ {{ w.daily[selectedDayIdx].tempMax }}℃
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <span class="text-xs font-semibold text-white/95 shrink-0 whitespace-nowrap">7 日天气预报</span>
+          <span v-if="activeDailyItem" class="text-[11px] text-white/80 tabular-nums truncate min-w-0">
+            {{ dayTitle(activeDailyItem.date, Math.min(selectedDayIdx, w.daily.length - 1)) }} ({{ activeDailyItem.label }}) · {{ activeDailyItem.text }} · {{ activeDailyItem.tempMin }}℃ ~ {{ activeDailyItem.tempMax }}℃
           </span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">

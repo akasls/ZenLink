@@ -486,7 +486,11 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '远程拉取插件仅允许 HTTPS 协议' });
     }
     try {
-      const resp = await safeFetch(rawUrl, { method: 'GET', headers: { Accept: 'application/json, text/plain' } }, 8000);
+      const resp = await safeFetch(rawUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/json, text/plain' },
+        signal: AbortSignal.timeout(8000),
+      }, 3);
       if (!resp.ok) {
         return reply.status(502).send({ error: `远程插件地址返回状态码 ${resp.status}` });
       }
@@ -505,8 +509,8 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
         });
       }
       return reply.send({ package: validated.data });
-    } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '拉取远程插件失败' });
+    } catch {
+      return reply.status(502).send({ error: '拉取远程插件失败，请检查地址连通性' });
     }
   });
 
@@ -824,14 +828,16 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      // maxRedirects = 0：严禁通过白名单域名上的开放重定向绕过 allowedDomains 隔离
       const resp = await safeFetch(
         targetUrl,
         {
           method,
           headers: safeHeaders,
           body: method === 'POST' && typeof body.body === 'string' ? body.body.slice(0, 64_000) : undefined,
+          signal: AbortSignal.timeout(8000),
         },
-        8000
+        0
       );
       const text = await getBoundedResponseText(resp, MAX_PROXY_RESPONSE_BYTES);
       const payloadOut = {
@@ -848,8 +854,8 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
         proxyGetCache.set(cacheKey, { ...payloadOut, expiresAt: now + 30_000 });
       }
       return reply.send(payloadOut);
-    } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '外部请求失败' });
+    } catch {
+      return reply.status(502).send({ error: '外部请求失败或超时' });
     }
   });
 

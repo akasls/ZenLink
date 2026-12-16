@@ -13,6 +13,8 @@ import { Card, CardContent } from '@/components/ui/card';
 import { Lock, Copy, Check, Download, File as FileIcon, Loader2, Clipboard, X } from 'lucide-vue-next';
 
 const route = useRoute();
+const themeStore = useThemeStore();
+const wallpaperStore = useWallpaperStore();
 const code = String(route.params.code || '');
 
 const loading = ref(true);
@@ -84,7 +86,7 @@ onMounted(fetchShare);
 <template>
   <div
     class="relative min-h-screen min-h-dvh text-foreground px-4 py-10 flex items-start justify-center overflow-x-hidden"
-    :class="useThemeStore().mode === 'dark' || (useThemeStore().mode === 'system' && (!useWallpaperStore().isLightWallpaper || useThemeStore().isDark)) ? 'dark' : ''"
+    :class="themeStore.mode === 'dark' || (themeStore.mode === 'system' && (!wallpaperStore.isLightWallpaper || themeStore.isDark)) ? 'dark' : ''"
   >
     <WallpaperLayer />
     <div class="relative z-10 w-full max-w-3xl">

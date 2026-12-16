@@ -29,6 +29,16 @@ const quickDate = ref('');
 const adding = ref(false);
 
 watch(
+  () => `${now.value.getFullYear()}-${now.value.getMonth()}-${now.value.getDate()}`,
+  () => {
+    const daysInMonth = new Date(now.value.getFullYear(), now.value.getMonth() + 1, 0).getDate();
+    if (selectedDay.value > daysInMonth) {
+      selectedDay.value = daysInMonth;
+    }
+  }
+);
+
+watch(
   () => now.value.getDate(),
   (nextDay, prevDay) => {
     if (selectedDay.value === prevDay) {
@@ -81,7 +91,7 @@ watch(
 watch(
   () => props.size,
   (sz) => {
-    if (sz !== '1x1' && props.isLoggedIn && !hasLoaded.value) {
+    if (sz !== '1x1' && !hasLoaded.value) {
       loadReminders(true);
     }
   }
@@ -358,7 +368,7 @@ function openReminderDetail(item?: any) {
         class="absolute right-2.5 top-1/2 -translate-y-1/2 size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center active:scale-90 transition-all cursor-pointer"
         title="新建待办"
         aria-label="新建待办"
-        @click.stop="isLoggedIn ? emit('openApp', 'reminders', { createNew: true }) : emit('openLogin', 'reminders')"
+        @click.stop="emit('openApp', 'reminders', { createNew: true })"
       >
         <Plus class="size-3 stroke-[2.5]" />
       </button>

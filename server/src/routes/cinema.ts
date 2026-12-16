@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
-import { Readable } from 'stream';
+import { Readable, Transform } from 'stream';
 import { z } from 'zod';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 
@@ -73,6 +73,8 @@ export interface CinemaVodItem {
 const DOUBAN_CACHE_TTL_MS = 15 * 60 * 1000;
 const POSTER_CACHE_TTL_MS = 60 * 60 * 1000;
 const POSTER_CACHE_MAX_ITEMS = 120;
+const POSTER_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+let posterCacheBytes = 0;
 const doubanCache = new Map<string, { expiresAt: number; items: DoubanSubjectItem[] }>();
 const posterCache = new Map<string, { expiresAt: number; buf: Buffer; contentType: string }>();
 const posterInFlight = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
@@ -80,6 +82,49 @@ const posterInFlight = new Map<string, Promise<{ buf: Buffer; contentType: strin
 const hlsHostRouteCache = new Map<string, { mode: 'direct' | 'proxy'; expiresAt: number }>();
 const cinemaFanoutRateMap = new Map<string, { count: number; resetAt: number }>();
 const CINEMA_FANOUT_LIMIT_PER_MIN = 30;
+const cinemaReadRateMap = new Map<string, { count: number; resetAt: number }>();
+const CINEMA_READ_LIMIT_PER_MIN = 180;
+
+function deletePosterCacheEntry(key: string) {
+  const existing = posterCache.get(key);
+  if (existing) {
+    posterCacheBytes = Math.max(0, posterCacheBytes - existing.buf.length);
+    posterCache.delete(key);
+  }
+}
+
+function setPosterCacheEntry(key: string, entry: { expiresAt: number; buf: Buffer; contentType: string }) {
+  deletePosterCacheEntry(key);
+  if (entry.buf.length > POSTER_CACHE_MAX_TOTAL_BYTES / 4) return;
+  while (
+    posterCache.size >= POSTER_CACHE_MAX_ITEMS ||
+    posterCacheBytes + entry.buf.length > POSTER_CACHE_MAX_TOTAL_BYTES
+  ) {
+    const oldest = posterCache.keys().next().value;
+    if (!oldest) break;
+    deletePosterCacheEntry(oldest);
+  }
+  posterCache.set(key, entry);
+  posterCacheBytes += entry.buf.length;
+}
+
+function checkCinemaReadRate(ip: string): boolean {
+  const now = Date.now();
+  if (cinemaReadRateMap.size > 2000) {
+    for (const [k, v] of cinemaReadRateMap.entries()) {
+      if (v.resetAt <= now) cinemaReadRateMap.delete(k);
+    }
+    if (cinemaReadRateMap.size > 2000) cinemaReadRateMap.clear();
+  }
+  const rec = cinemaReadRateMap.get(ip);
+  if (!rec || rec.resetAt <= now) {
+    cinemaReadRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= CINEMA_READ_LIMIT_PER_MIN) return false;
+  rec.count++;
+  return true;
+}
 
 function checkCinemaFanoutRate(ip: string): boolean {
   const now = Date.now();
@@ -105,13 +150,16 @@ const cinemaCacheCleanupTimer = setInterval(() => {
     if (v.expiresAt <= now) doubanCache.delete(k);
   }
   for (const [k, v] of posterCache.entries()) {
-    if (v.expiresAt <= now) posterCache.delete(k);
+    if (v.expiresAt <= now) deletePosterCacheEntry(k);
   }
   for (const [k, v] of hlsHostRouteCache.entries()) {
     if (v.expiresAt <= now) hlsHostRouteCache.delete(k);
   }
   for (const [k, v] of cinemaFanoutRateMap.entries()) {
     if (v.resetAt <= now) cinemaFanoutRateMap.delete(k);
+  }
+  for (const [k, v] of cinemaReadRateMap.entries()) {
+    if (v.resetAt <= now) cinemaReadRateMap.delete(k);
   }
 }, 60_000);
 cinemaCacheCleanupTimer.unref();
@@ -278,6 +326,10 @@ const pingSchema = z.object({
 export default async function cinemaRoutes(fastify: FastifyInstance) {
   // 1. 豆瓣热门推荐影片（电影 / 剧集 / 分类标签）
   fastify.get('/api/cinema/douban', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkCinemaReadRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试', items: [] });
+    }
     const q = request.query as { type?: string; tag?: string; page_limit?: string; page_start?: string };
     const type = q.type === 'tv' ? 'tv' : 'movie';
     const tag = String(q.tag || '热门').trim().slice(0, 24) || '热门';
@@ -299,6 +351,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
           Referer: 'https://movie.douban.com/',
           Accept: 'application/json, text/plain, */*',
         },
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         return reply.status(502).send({ error: `豆瓣接口响应异常 (HTTP ${res.status})`, items: [] });
@@ -380,6 +433,10 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
   }
 
   fastify.get('/api/cinema/poster', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkCinemaReadRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '海报请求过于频繁，请稍后再试' });
+    }
     const { url } = request.query as { url?: string };
     const raw = String(url || '').trim();
     let parsed: URL;
@@ -415,11 +472,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     if (!result) {
       return reply.status(502).send({ error: '海报拉取失败' });
     }
-    if (posterCache.size >= POSTER_CACHE_MAX_ITEMS) {
-      const oldest = posterCache.keys().next().value;
-      if (oldest) posterCache.delete(oldest);
-    }
-    posterCache.set(cacheKey, {
+    setPosterCacheEntry(cacheKey, {
       expiresAt: Date.now() + POSTER_CACHE_TTL_MS,
       buf: result.buf,
       contentType: result.contentType,
@@ -589,7 +642,18 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       if (contentRange) reply.header('Content-Range', contentRange);
 
       if (upstream.body) {
-        return reply.send(Readable.fromWeb(upstream.body as any));
+        let streamedBytes = 0;
+        const limiter = new Transform({
+          transform(chunk: Buffer, _enc, cb) {
+            streamedBytes += chunk.length;
+            if (streamedBytes > MAX_HLS_SEGMENT_BYTES) {
+              cb(new Error('HLS segment size limit exceeded'));
+              return;
+            }
+            cb(null, chunk);
+          },
+        });
+        return reply.send(Readable.fromWeb(upstream.body as any).pipe(limiter));
       }
       const buf = await getBoundedResponseBuffer(upstream, MAX_HLS_SEGMENT_BYTES);
       return reply.send(buf);

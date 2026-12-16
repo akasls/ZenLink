@@ -134,8 +134,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onStartup)
   });
 }
 
-// Service Worker 启动阶段即刻执行，确保右键菜单立即更新生效
-setupContextMenus();
+// 右键菜单由 onInstalled / onStartup 统一注册，避免 MV3 Service Worker 每次唤醒时竞态重复 removeAll/create
 
 // 点击扩展图标的兼容降级处理（针对不支持 openPanelOnActionClick 的环境或 popup 动态切换）
 if (typeof chrome !== 'undefined' && chrome.action && chrome.action.onClicked) {

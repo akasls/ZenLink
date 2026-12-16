@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import { Play, Pause, RotateCcw, Minus, Plus, Check, Volume2, VolumeX, Flame } from 'lucide-vue-next';
 import { usePomodoroStore, type PomoPhase } from '@/stores/pomodoro';
 import { useAmbienceStore } from '@/stores/ambience';
@@ -18,6 +18,27 @@ const emit = defineEmits<{
 
 const pomoStore = usePomodoroStore();
 const ambienceStore = useAmbienceStore();
+
+watch(
+  () => [props.config?.focusMinutes, props.config?.breakMinutes, props.config?.longBreakMinutes] as const,
+  ([f, s, l]) => {
+    const fn = Number(f);
+    const sn = Number(s);
+    const ln = Number(l);
+    if (Number.isFinite(fn) && fn >= 1 && fn <= 180) pomoStore.focusMin = Math.round(fn);
+    if (Number.isFinite(sn) && sn >= 1 && sn <= 60) pomoStore.shortMin = Math.round(sn);
+    if (Number.isFinite(ln) && ln >= 1 && ln <= 90) pomoStore.longMin = Math.round(ln);
+    if (!pomoStore.running) {
+      const target =
+        pomoStore.phase === 'focus'
+          ? pomoStore.focusMin
+          : pomoStore.phase === 'short'
+            ? pomoStore.shortMin
+            : pomoStore.longMin;
+      pomoStore.remainingSec = target * 60;
+    }
+  }
+);
 
 const MODES: ReadonlyArray<{ id: PomoPhase; label: string; maxMinutes: number }> = [
   { id: 'focus', label: '专注', maxMinutes: 180 },

@@ -670,7 +670,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (rotationBootstrapped) return;
     rotationBootstrapped = true;
     preloadMyWallpapers();
-    if (config.value.mode === 'bing' || config.value.rotationSource !== 'presets') {
+    if (
+      config.value.mode === 'bing' ||
+      (config.value.rotationMode !== 'fixed' && config.value.rotationSource !== 'presets')
+    ) {
       fetchBingWallpapers();
     }
     if (config.value.rotationMode === 'random_on_load') {

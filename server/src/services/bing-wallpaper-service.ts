@@ -48,19 +48,34 @@ export function detectWallpaperImageType(buf: Buffer): { ext: string; mime: stri
 
 const BING_TTL_MS = 2 * 60 * 60 * 1000;
 const BING_IMG_MAX_CACHE = 24;
+const BING_IMG_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+let bingImageCacheBytes = 0;
 
 let bingFeedCache: { expiresAt: number; items: BingFeedItem[] } | null = null;
 let bingFeedInFlight: Promise<BingFeedItem[]> | null = null;
 const bingImageBufCache = new Map<string, { expiresAt: number; buf: Buffer; mime: string }>();
 const bingImageInFlight = new Map<string, Promise<{ buf: Buffer; mime: string }>>();
 
+function deleteBingImageCache(key: string) {
+  const existing = bingImageBufCache.get(key);
+  if (existing) {
+    bingImageCacheBytes = Math.max(0, bingImageCacheBytes - existing.buf.length);
+    bingImageBufCache.delete(key);
+  }
+}
+
 function pruneExpiredBingImages(now: number) {
   for (const [key, entry] of bingImageBufCache.entries()) {
     if (entry.expiresAt <= now) {
-      bingImageBufCache.delete(key);
+      deleteBingImageCache(key);
     }
   }
 }
+
+const bingCacheCleanupTimer = setInterval(() => {
+  pruneExpiredBingImages(Date.now());
+}, 10 * 60_000);
+bingCacheCleanupTimer.unref();
 
 async function loadBingFeed(): Promise<BingFeedItem[]> {
   const now = Date.now();
@@ -74,6 +89,7 @@ async function loadBingFeed(): Promise<BingFeedItem[]> {
     try {
       const res = await safeFetch('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=8&mkt=zh-CN', {
         headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+        signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return bingFeedCache?.items || [];
       const text = await getBoundedResponseText(res, 256 * 1024);
@@ -152,6 +168,7 @@ export async function getBingWallpaperImage(
       const targetUrl = isThumb ? item.rawThumbUrl : item.rawUrl;
       const res = await safeFetch(targetUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         throw new BingWallpaperError(502, '获取 Bing 壁纸失败');
@@ -161,11 +178,19 @@ export async function getBingWallpaperImage(
       const mime = detected?.mime || 'image/jpeg';
 
       pruneExpiredBingImages(Date.now());
-      if (bingImageBufCache.size >= BING_IMG_MAX_CACHE) {
-        const oldest = bingImageBufCache.keys().next().value;
-        if (oldest) bingImageBufCache.delete(oldest);
+      deleteBingImageCache(cacheKey);
+      if (buf.length <= BING_IMG_MAX_TOTAL_BYTES / 2) {
+        while (
+          bingImageBufCache.size >= BING_IMG_MAX_CACHE ||
+          bingImageCacheBytes + buf.length > BING_IMG_MAX_TOTAL_BYTES
+        ) {
+          const oldest = bingImageBufCache.keys().next().value;
+          if (!oldest) break;
+          deleteBingImageCache(oldest);
+        }
+        bingImageBufCache.set(cacheKey, { expiresAt: Date.now() + BING_TTL_MS, buf, mime });
+        bingImageCacheBytes += buf.length;
       }
-      bingImageBufCache.set(cacheKey, { expiresAt: Date.now() + BING_TTL_MS, buf, mime });
       return { buf, mime };
     } catch (err) {
       if (staleHit) return staleHit;

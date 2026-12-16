@@ -93,7 +93,7 @@ function removePlugin(pluginId: string) {
           </button>
           <button
             type="button"
-            class="opacity-0 group-hover:opacity-100 transition-opacity absolute -top-1 -right-0.5 size-5 rounded-full bg-zinc-900/80 hover:bg-destructive text-white flex items-center justify-center cursor-pointer border border-white/20"
+            class="opacity-85 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity absolute -top-1 -right-0.5 size-5 rounded-full bg-zinc-900/80 hover:bg-destructive text-white flex items-center justify-center cursor-pointer border border-white/20"
             title="从文件夹移除"
             @click.stop="removePlugin(plugin.id)"
           >

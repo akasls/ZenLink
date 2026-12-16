@@ -155,21 +155,21 @@ const WIDTH_OPTIONS: Array<{ value: SearchWidth; label: string }> = [
     <div class="max-w-3xl mx-auto space-y-5 pb-8">
       <!-- 搜索引擎管理 -->
       <Card class="p-4 sm:p-5 border-border/80 shadow-none space-y-4">
-        <div class="flex items-start justify-between gap-3 flex-wrap">
-          <div>
+        <div class="flex items-start justify-between gap-2 flex-nowrap">
+          <div class="min-w-0">
             <h3 class="text-sm font-semibold text-foreground m-0 flex items-center gap-1.5">
-              <Search class="size-4 text-primary" />
-              <span>搜索引擎管理</span>
+              <Search class="size-4 text-primary shrink-0" />
+              <span class="truncate">搜索引擎管理</span>
             </h3>
             <p class="text-[0.6875rem] text-muted-foreground m-0 mt-1">
               可自定义最多 10 个搜索引擎并调整顺序。URL 支持直接前缀（如 <code class="font-mono">...search?q=</code>）或 <code class="font-mono">{q}</code> 占位符。
             </p>
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 shrink-0">
             <Button
               size="sm"
               variant="outline"
-              class="h-7 px-2.5 text-[0.6875rem] gap-1 cursor-pointer"
+              class="h-7 px-2.5 text-[0.6875rem] gap-1 shrink-0 whitespace-nowrap cursor-pointer"
               @click="resetSearchEngines"
             >
               <RotateCcw class="size-3" />
@@ -178,7 +178,7 @@ const WIDTH_OPTIONS: Array<{ value: SearchWidth; label: string }> = [
             <Button
               size="sm"
               variant="outline"
-              class="h-7 px-2.5 text-[0.6875rem] gap-1 cursor-pointer"
+              class="h-7 px-2.5 text-[0.6875rem] gap-1 shrink-0 whitespace-nowrap cursor-pointer"
               :disabled="engines.length >= 10"
               @click="addSearchEngine()"
             >
@@ -279,11 +279,11 @@ const WIDTH_OPTIONS: Array<{ value: SearchWidth; label: string }> = [
           </button>
         </div>
 
-        <div class="flex items-center justify-between pt-2 border-t border-border/50">
-          <Badge variant="secondary" class="text-[0.6875rem] font-normal">
+        <div class="flex items-center justify-between gap-2 pt-2 border-t border-border/50">
+          <Badge variant="secondary" class="text-[0.6875rem] font-normal truncate min-w-0">
             {{ authStore.isLoggedIn ? '保存后自动同步至服务端' : '访客模式：保存于当前浏览器本地' }}
           </Badge>
-          <Button size="sm" class="h-8 px-4 text-xs gap-1.5 cursor-pointer" :disabled="saving" @click="saveEngines">
+          <Button size="sm" class="h-8 px-4 text-xs gap-1.5 shrink-0 whitespace-nowrap cursor-pointer" :disabled="saving" @click="saveEngines">
             <Save class="size-3.5" />
             <span>{{ saving ? '保存中...' : '保存搜索引擎' }}</span>
           </Button>
@@ -302,7 +302,7 @@ const WIDTH_OPTIONS: Array<{ value: SearchWidth; label: string }> = [
         <div class="space-y-3">
           <div class="space-y-1.5">
             <span class="text-xs font-medium text-foreground">输入框造型</span>
-            <div class="grid grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 v-for="opt in STYLE_OPTIONS"
                 :key="opt.value"

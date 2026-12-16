@@ -134,7 +134,8 @@ const slices = computed(() => {
 });
 
 let spinTimer: ReturnType<typeof setTimeout> | null = null;
-let quickTimer: ReturnType<typeof setTimeout> | null = null;
+let coinTimer: ReturnType<typeof setTimeout> | null = null;
+let diceTimer: ReturnType<typeof setTimeout> | null = null;
 
 function spinWheel() {
   if (spinning.value || slices.value.length < 2) return;
@@ -190,8 +191,9 @@ function removeOption(idx: number) {
 function flipCoin() {
   if (coinFlipping.value) return;
   coinFlipping.value = true;
-  if (quickTimer) clearTimeout(quickTimer);
-  quickTimer = setTimeout(() => {
+  if (coinTimer) clearTimeout(coinTimer);
+  coinTimer = setTimeout(() => {
+    coinTimer = null;
     coinFlipping.value = false;
     const res = Math.random() < 0.5 ? '正面 · 执行' : '反面 · 跳过';
     coinResult.value = res;
@@ -202,8 +204,9 @@ function flipCoin() {
 function rollDice() {
   if (diceRolling.value) return;
   diceRolling.value = true;
-  if (quickTimer) clearTimeout(quickTimer);
-  quickTimer = setTimeout(() => {
+  if (diceTimer) clearTimeout(diceTimer);
+  diceTimer = setTimeout(() => {
+    diceTimer = null;
     diceRolling.value = false;
     const n = Math.floor(Math.random() * 6) + 1;
     diceResult.value = n;
@@ -213,7 +216,8 @@ function rollDice() {
 
 onUnmounted(() => {
   if (spinTimer) clearTimeout(spinTimer);
-  if (quickTimer) clearTimeout(quickTimer);
+  if (coinTimer) clearTimeout(coinTimer);
+  if (diceTimer) clearTimeout(diceTimer);
 });
 </script>
 
@@ -222,7 +226,7 @@ onUnmounted(() => {
     <!-- 移动端侧栏遮罩 -->
     <div
       v-if="mobileSidebarOpen"
-      class="md:hidden fixed inset-0 z-20 bg-black/35 backdrop-blur-[2px]"
+      class="md:hidden absolute inset-0 z-20 bg-black/35 backdrop-blur-[2px]"
       @click="mobileSidebarOpen = false"
     />
 
@@ -230,7 +234,7 @@ onUnmounted(() => {
     <aside
       class="w-56 sm:w-60 shrink-0 border-r flex flex-col overflow-hidden transition-transform duration-200 z-30"
       :class="[
-        'fixed md:static inset-y-0 left-0',
+        'absolute md:static inset-y-0 left-0',
         mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
       ]"
       :style="{

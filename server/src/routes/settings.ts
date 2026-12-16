@@ -413,6 +413,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
       const res = await safeFetch(targetUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' },
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         return reply.status(502).send({ error: `拉取壁纸失败（HTTP ${res.status}）` });

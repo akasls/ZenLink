@@ -46,9 +46,13 @@ function appendDictatedText(text: string) {
   memoStore.updateMemo(currentMemo.value.id, { content: prev + sep + cleaned });
 }
 
-function stopVoiceRecording() {
-  if (!isRecordingVoice.value) return;
+let isComponentUnmounted = false;
+let startingVoice = false;
+
+function stopVoiceRecording(force = false) {
+  if (!force && !isRecordingVoice.value && !startingVoice) return;
   isRecordingVoice.value = false;
+  startingVoice = false;
   interimTranscript.value = '';
   if (voiceTimer) {
     clearInterval(voiceTimer);
@@ -71,6 +75,8 @@ async function startVoiceRecording() {
     stopVoiceRecording();
     return;
   }
+  if (startingVoice) return;
+  startingVoice = true;
   activeSubView.value = 'memo';
   if (!currentMemo.value) {
     memoStore.createMemo({ title: '语音备忘', content: '' });
@@ -88,6 +94,7 @@ async function startVoiceRecording() {
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (event: any) => {
+        if (isComponentUnmounted) return;
         let interim = '';
         let finalText = '';
         for (let i = event.resultIndex; i < event.results.length; i++) {
@@ -117,7 +124,16 @@ async function startVoiceRecording() {
   // 2. 同时尝试录制本地音频片段附加到当前备忘录
   if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined') {
     try {
-      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (isComponentUnmounted || !startingVoice) {
+        stream.getTracks().forEach((t) => t.stop());
+        if (speechRec) {
+          try { speechRec.stop(); } catch {}
+          speechRec = null;
+        }
+        return;
+      }
+      mediaStream = stream;
       audioChunks = [];
       const mr = new MediaRecorder(mediaStream);
       const startedAt = Date.now();
@@ -130,7 +146,13 @@ async function startVoiceRecording() {
         mediaStream?.getTracks().forEach((t) => t.stop());
         mediaStream = null;
         mediaRecorder = null;
-        if (blob.size > 0 && blob.size <= 1.8 * 1024 * 1024 && targetMemoId) {
+        if (blob.size > 1.8 * 1024 * 1024) {
+          if (!isComponentUnmounted) {
+            toast.warning('语音片段超过 1.8MB 上限，未能附加保存（已保留转写文字）');
+          }
+          return;
+        }
+        if (blob.size > 0 && targetMemoId) {
           const reader = new FileReader();
           reader.onload = () => {
             const dataUrl = typeof reader.result === 'string' ? reader.result : '';
@@ -145,7 +167,7 @@ async function startVoiceRecording() {
             };
             const nextClips = [...(memo.voiceClips || []), clip].slice(-8);
             memoStore.updateMemo(targetMemoId, { voiceClips: nextClips });
-            toast.success('语音备忘已保存至当前备忘录');
+            if (!isComponentUnmounted) toast.success('语音备忘已保存至当前备忘录');
           };
           reader.readAsDataURL(blob);
         }
@@ -155,19 +177,28 @@ async function startVoiceRecording() {
       startedAny = true;
     } catch {
       if (!startedAny) {
-        toast.error('无法访问麦克风，请检查浏览器麦克风权限');
+        startingVoice = false;
+        if (!isComponentUnmounted) toast.error('无法访问麦克风，请检查浏览器麦克风权限');
         return;
       }
     }
   }
 
+  if (isComponentUnmounted || !startingVoice) {
+    stopVoiceRecording(true);
+    return;
+  }
+
   if (!startedAny) {
+    startingVoice = false;
     toast.warning('当前浏览器暂不支持语音录入');
     return;
   }
 
+  startingVoice = false;
   isRecordingVoice.value = true;
   voiceSeconds.value = 0;
+  if (voiceTimer) clearInterval(voiceTimer);
   voiceTimer = setInterval(() => {
     voiceSeconds.value += 1;
     if (voiceSeconds.value >= 120) {
@@ -292,7 +323,8 @@ onMounted(() => {
   window.addEventListener('keydown', handleMemoKeydown);
 });
 onUnmounted(() => {
-  stopVoiceRecording();
+  isComponentUnmounted = true;
+  stopVoiceRecording(true);
   if (clipAudioEl) {
     clipAudioEl.pause();
     clipAudioEl = null;
@@ -655,19 +687,19 @@ defineExpose({
 
         <!-- Bottom Timestamps & Quick Copy Footer -->
         <div
-          class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 shrink-0"
+          class="pt-3 mt-2 border-t text-[11px] text-muted-foreground/75 tabular-nums flex items-center justify-between gap-2 flex-nowrap overflow-x-auto scrollbar-none shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="flex items-center gap-2 min-w-0">
+          <div class="flex items-center gap-2 shrink-0 whitespace-nowrap">
             <span class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
               <span class="size-1.5 rounded-full bg-emerald-500" />
               已自动保存
             </span>
-            <span class="shrink-0 tabular-nums sm:hidden">{{ currentMemo.updatedAt.slice(5, 16) }}</span>
             <span class="hidden sm:inline shrink-0 tabular-nums">更新于 {{ currentMemo.updatedAt.slice(5, 16) }}</span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span>{{ currentMemoLineCount }} 行 · {{ currentMemo.content.length }} 字</span>
+          <div class="flex items-center gap-1.5 shrink-0 whitespace-nowrap">
+            <span class="hidden xs:inline sm:inline">{{ currentMemoLineCount }} 行 · {{ currentMemo.content.length }} 字</span>
+            <span class="sm:hidden">{{ currentMemo.content.length }} 字</span>
             <button
               type="button"
               class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"

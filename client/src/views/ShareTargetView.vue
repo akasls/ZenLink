@@ -194,8 +194,9 @@ async function handleFetchBookmarkMeta() {
   fetchingMeta.value = true;
   try {
     const { data } = await bookmarkApi.fetchMeta(url);
-    if (data?.title) form.bmTitle = data.title;
-    if (data?.description) form.bmDesc = data.description;
+    const meta = (data as any)?.meta || data;
+    if (meta?.title) form.bmTitle = meta.title;
+    if (meta?.description) form.bmDesc = meta.description;
     toast.success('已自动补全网站标题与简介');
   } catch {
     toast.error('抓取网站信息失败，可手动填写');

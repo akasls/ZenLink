@@ -1286,7 +1286,7 @@
                     btn.textContent = old;
                     btn.style.color = '';
                   }, 1400);
-                });
+                }).catch(() => {});
               }
             });
           });
@@ -1343,7 +1343,7 @@
           copyAllBtn.style.color = '';
           copyAllBtn.title = '复制译文';
         }, 1500);
-      });
+      }).catch(() => {});
     });
 
     // 关闭卡片

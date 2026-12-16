@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { Readable } from 'stream';
+import { Readable, Transform } from 'stream';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { writeFile, unlink } from 'fs/promises';
@@ -7,8 +7,8 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import crypto from 'crypto';
 import { z } from 'zod';
-import dbHelper from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import dbHelper, { saveDatabase } from '../db/index.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 
@@ -280,8 +280,29 @@ const NODE_COOLDOWN_MS = 5 * 60 * 1000;
 const nodeCooldownMap = new Map<string, number>();
 const ytmRateMap = new Map<string, { count: number; resetAt: number }>();
 const YTM_RATE_LIMIT_PER_MIN = 40;
+const ytmStreamRateMap = new Map<string, { count: number; resetAt: number }>();
+const YTM_STREAM_RATE_LIMIT_PER_MIN = 90;
+const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
 const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
 let recommendationsCache: { items: YtTrackItem[]; source: string; expiresAt: number } | null = null;
+
+function checkYtmStreamRate(ip: string): boolean {
+  const now = Date.now();
+  if (ytmStreamRateMap.size > 2000) {
+    for (const [k, v] of ytmStreamRateMap.entries()) {
+      if (v.resetAt <= now) ytmStreamRateMap.delete(k);
+    }
+    if (ytmStreamRateMap.size > 2000) ytmStreamRateMap.clear();
+  }
+  const rec = ytmStreamRateMap.get(ip);
+  if (!rec || rec.resetAt <= now) {
+    ytmStreamRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= YTM_STREAM_RATE_LIMIT_PER_MIN) return false;
+  rec.count++;
+  return true;
+}
 
 function checkYtmRate(ip: string): boolean {
   const now = Date.now();
@@ -311,6 +332,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   }
   for (const [k, v] of ytmRateMap.entries()) {
     if (v.resetAt <= now) ytmRateMap.delete(k);
+  }
+  for (const [k, v] of ytmStreamRateMap.entries()) {
+    if (v.resetAt <= now) ytmStreamRateMap.delete(k);
   }
   if (recommendationsCache && recommendationsCache.expiresAt <= now) {
     recommendationsCache = null;
@@ -495,6 +519,7 @@ async function searchViaYoutubeHtml(q: string): Promise<YtTrackItem[]> {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
       },
+      signal: AbortSignal.timeout(12000),
     }
   );
   if (!res.ok) return [];
@@ -537,6 +562,7 @@ async function fetchPlaylistViaYoutubeHtml(listId: string): Promise<{ title: str
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
       },
+      signal: AbortSignal.timeout(12000),
     }
   );
   if (!res.ok) return { title: '导入的歌单', tracks: [] };
@@ -1023,9 +1049,17 @@ const cookieSaveSchema = z.object({
 });
 
 export default async function ytmusicRoutes(fastify: FastifyInstance) {
-  // 0. YouTube Cookie 登录态管理（AES-256-GCM 静态加密，永不向前端回显明文 Cookie）
-  fastify.get('/api/ytmusic/cookie-status', async (_request: FastifyRequest, reply: FastifyReply) => {
+  // 0. YouTube Cookie 登录态管理（AES-256-GCM 静态加密，永不向前端回显明文 Cookie；未登录仅返回布尔状态）
+  fastify.get('/api/ytmusic/cookie-status', { preHandler: optionalAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const stored = loadStoredYouTubeCookies();
+    const isAuthed = Boolean(request.user);
+    if (!isAuthed) {
+      return reply.send({
+        configured: stored.count > 0,
+        cookieCount: 0,
+        hasYtDlp: false,
+      });
+    }
     const hasYtDlp = await checkYtDlpAvailable();
     return reply.send({
       configured: stored.count > 0,
@@ -1048,12 +1082,14 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       YTMUSIC_COOKIE_SETTING_KEY,
       encrypted,
     ]);
+    saveDatabase();
     streamUrlCache.clear();
     return reply.send({ configured: true, cookieCount: normalized.count });
   });
 
   fastify.delete('/api/ytmusic/cookie', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
     dbHelper.run('DELETE FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]);
+    saveDatabase();
     streamUrlCache.clear();
     return reply.send({ configured: false, cookieCount: 0 });
   });
@@ -1260,8 +1296,12 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 3. 无广告同源音频流代理（支持 Range 拖拽进度条，严格符合 CSP connect-src/media-src 'self'）
+  // 3. 无广告同源音频流代理（支持 Range 拖拽进度条，单 IP 限流 + 最大字节上限防护）
   fastify.get('/api/ytmusic/stream/:videoId', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkYtmStreamRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '音频流请求过于频繁，请稍后再试' });
+    }
     const { videoId } = request.params as { videoId?: string };
     const { pipedApi, title, artist } = request.query as { pipedApi?: string; title?: string; artist?: string };
     if (!videoId || !VIDEO_ID_RE.test(videoId)) {
@@ -1291,12 +1331,16 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
         streamUrlCache.delete(videoId);
         return reply.status(502).send({ error: `音频流上游异常 (HTTP ${upstream.status})` });
       }
+      const contentLength = upstream.headers.get('content-length');
+      if (contentLength && Number(contentLength) > MAX_AUDIO_STREAM_BYTES) {
+        try { await upstream.body?.cancel(); } catch {}
+        return reply.status(413).send({ error: '音频流体积超过限制' });
+      }
       const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();
       const contentType =
         !rawCt || rawCt.includes('octet-stream') || rawCt.startsWith('video/')
           ? resolved.mime || 'audio/mp4'
           : rawCt;
-      const contentLength = upstream.headers.get('content-length');
       const contentRange = upstream.headers.get('content-range');
 
       reply
@@ -1309,9 +1353,23 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       if (contentRange) reply.header('Content-Range', contentRange);
 
       if (upstream.body) {
-        return reply.send(Readable.fromWeb(upstream.body as any));
+        let streamedBytes = 0;
+        const limiter = new Transform({
+          transform(chunk: Buffer, _enc, cb) {
+            streamedBytes += chunk.length;
+            if (streamedBytes > MAX_AUDIO_STREAM_BYTES) {
+              cb(new Error('Audio stream size limit exceeded'));
+              return;
+            }
+            cb(null, chunk);
+          },
+        });
+        return reply.send(Readable.fromWeb(upstream.body as any).pipe(limiter));
       }
       const arr = Buffer.from(await upstream.arrayBuffer());
+      if (arr.length > MAX_AUDIO_STREAM_BYTES) {
+        return reply.status(413).send({ error: '音频流体积超过限制' });
+      }
       return reply.send(arr);
     } catch {
       streamUrlCache.delete(videoId);

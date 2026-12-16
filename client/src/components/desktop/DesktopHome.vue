@@ -635,9 +635,9 @@ onUnmounted(() => {
             <!-- iOS Edit Mode Floating Bottom Guide Pill -->
             <div
               v-if="pluginStore.editMode"
-              class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-zinc-950/82 text-white/90 border border-white/15 backdrop-blur-xl shadow-2xl text-[11px] font-medium flex items-center gap-2 select-none pointer-events-none whitespace-nowrap"
+              class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-24px)] px-3.5 sm:px-4 py-1.5 rounded-full bg-zinc-950/82 text-white/90 border border-white/15 backdrop-blur-xl shadow-2xl text-[11px] font-medium flex items-center gap-2 select-none pointer-events-none"
             >
-              <span>拖拽排序或重叠合并文件夹 · 拖拽右下角改尺寸 · ESC 完成</span>
+              <span class="truncate">拖拽排序或重叠合并文件夹 · 拖拽右下角改尺寸 · ESC 完成</span>
             </div>
 
             <!-- Instant Bookmark Search Results Panel when Typing in Search Plugin -->

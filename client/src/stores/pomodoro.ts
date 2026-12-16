@@ -51,6 +51,9 @@ function playPomoChime() {
       osc.start(t);
       osc.stop(t + 0.55);
     });
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1200);
   } catch {}
 }
 

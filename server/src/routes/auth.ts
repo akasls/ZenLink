@@ -76,8 +76,19 @@ const sensitiveActionAttempts = new Map<string, AttemptRecord>();
 const webauthnRateLimits = new Map<string, { count: number; resetAt: number }>();
 const DUMMY_BCRYPT_HASH = bcrypt.hashSync('zenlink-dummy-timing-guard-key', 12);
 
+const AUTH_MAP_MAX_ENTRIES = 5000;
+
 function recordAttemptFailure(store: Map<string, AttemptRecord>, key: string, maxAttempts = 5, lockMs = 15 * 60 * 1000) {
   const now = Date.now();
+  if (store.size >= AUTH_MAP_MAX_ENTRIES && !store.has(key)) {
+    for (const [k, v] of store.entries()) {
+      if (v.lockedUntil < now && now - v.lastAttempt > 15 * 60 * 1000) store.delete(k);
+    }
+    if (store.size >= AUTH_MAP_MAX_ENTRIES) {
+      const oldest = store.keys().next().value;
+      if (oldest) store.delete(oldest);
+    }
+  }
   const rec = store.get(key) || { count: 0, lockedUntil: 0, lastAttempt: now };
   rec.count += 1;
   rec.lastAttempt = now;
@@ -88,6 +99,15 @@ function recordAttemptFailure(store: Map<string, AttemptRecord>, key: string, ma
 function recordUsernameFailure(usernameKey: string): number {
   const now = Date.now();
   const windowMs = 15 * 60 * 1000;
+  if (usernameFailureWindow.size >= AUTH_MAP_MAX_ENTRIES && !usernameFailureWindow.has(usernameKey)) {
+    for (const [k, v] of usernameFailureWindow.entries()) {
+      if (now - v.windowStart > windowMs) usernameFailureWindow.delete(k);
+    }
+    if (usernameFailureWindow.size >= AUTH_MAP_MAX_ENTRIES) {
+      const oldest = usernameFailureWindow.keys().next().value;
+      if (oldest) usernameFailureWindow.delete(oldest);
+    }
+  }
   const rec = usernameFailureWindow.get(usernameKey);
   if (!rec || now - rec.windowStart > windowMs) {
     usernameFailureWindow.set(usernameKey, { count: 1, windowStart: now, lastAttempt: now });
@@ -100,6 +120,15 @@ function recordUsernameFailure(usernameKey: string): number {
 
 function checkWebAuthnRateLimit(ip: string, limit = 30, windowMs = 60_000): boolean {
   const now = Date.now();
+  if (webauthnRateLimits.size >= AUTH_MAP_MAX_ENTRIES && !webauthnRateLimits.has(ip)) {
+    for (const [k, v] of webauthnRateLimits.entries()) {
+      if (v.resetAt <= now) webauthnRateLimits.delete(k);
+    }
+    if (webauthnRateLimits.size >= AUTH_MAP_MAX_ENTRIES) {
+      const oldest = webauthnRateLimits.keys().next().value;
+      if (oldest) webauthnRateLimits.delete(oldest);
+    }
+  }
   const rec = webauthnRateLimits.get(ip);
   if (rec && rec.resetAt > now) {
     if (rec.count >= limit) return false;

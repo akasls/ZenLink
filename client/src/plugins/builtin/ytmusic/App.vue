@@ -43,6 +43,7 @@ const lastNonSettingsView = ref<'discover' | 'favorites' | 'playlist' | 'channel
 const selectedPlaylistId = ref<string>('');
 const selectedChannelPlaylistId = ref<string>('');
 const searchQuery = ref('');
+const lastSearchKeyword = ref('');
 const searching = ref(false);
 const searchResults = ref<YtTrack[]>([]);
 const hasSearched = ref(false);
@@ -259,6 +260,7 @@ async function handleSearch(q?: string) {
   const keyword = (q ?? searchQuery.value).trim();
   if (!keyword || searching.value) return;
   searchQuery.value = keyword;
+  lastSearchKeyword.value = keyword;
   activeView.value = 'discover';
   searching.value = true;
   try {
@@ -376,17 +378,25 @@ function handleToggleFav(track: YtTrack) {
             </button>
           </template>
           <template v-if="music.playlists.length > 0">
-            <button
+            <div
               v-for="pl in music.playlists"
               :key="`m-pl-${pl.id}`"
-              type="button"
-              class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[160px]"
+              class="md:hidden shrink-0 inline-flex items-center gap-1 pl-3 pr-1.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[180px]"
               :class="activeView === 'playlist' && selectedPlaylistId === pl.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
               @click="selectedPlaylistId = pl.id; activeView = 'playlist'"
             >
               <ListMusic class="size-3.5 shrink-0 opacity-80" />
               <span class="truncate">{{ pl.title }}</span>
-            </button>
+              <button
+                type="button"
+                class="size-4 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer"
+                title="删除歌单"
+                aria-label="删除歌单"
+                @click.stop="music.removePlaylist(pl.id); if (activeView === 'playlist' && selectedPlaylistId === pl.id) activeView = 'discover'"
+              >
+                <X class="size-2.5" />
+              </button>
+            </div>
           </template>
 
           <!-- Desktop: Bound User Playlists (auto-synced from Settings username) -->
@@ -771,10 +781,10 @@ function handleToggleFav(track: YtTrack) {
               <p class="text-xs text-muted-foreground truncate m-0">
                 {{ (music.currentTrack || displayedTracks[0]).artist }} · 共 {{ displayedTracks.length }} 首曲目 · 无广告后台播放
               </p>
-              <div class="flex items-center gap-2 pt-1 flex-wrap">
+              <div class="flex items-center gap-2 pt-1 flex-nowrap overflow-x-auto scrollbar-none">
                 <Button
                   size="sm"
-                  class="h-8 px-4 text-xs gap-1.5 rounded-full shadow-sm cursor-pointer"
+                  class="h-8 px-4 text-xs gap-1.5 rounded-full shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
                   @click="
                     music.currentTrack
                       ? music.togglePlay()
@@ -789,7 +799,7 @@ function handleToggleFav(track: YtTrack) {
                 <Button
                   size="sm"
                   variant="outline"
-                  class="h-8 px-3 text-xs gap-1.5 rounded-full cursor-pointer"
+                  class="h-8 px-3 text-xs gap-1.5 rounded-full shrink-0 whitespace-nowrap cursor-pointer"
                   @click="music.playTrack(displayedTracks[0], displayedTracks)"
                 >
                   <ListMusic class="size-3.5" />
@@ -805,7 +815,7 @@ function handleToggleFav(track: YtTrack) {
                 <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
                 <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
                 <template v-else-if="activeView === 'channel-playlist'">{{ activeChannelPlaylist?.title || '用户歌单' }} ({{ displayedTracks.length }})</template>
-                <template v-else-if="hasSearched">搜索「{{ searchQuery }}」({{ searchResults.length }})</template>
+                <template v-else-if="hasSearched">搜索「{{ lastSearchKeyword || searchQuery }}」({{ searchResults.length }})</template>
                 <template v-else>{{ music.recommendationsSource || 'YouTube Music 推荐' }}</template>
               </h4>
               <button

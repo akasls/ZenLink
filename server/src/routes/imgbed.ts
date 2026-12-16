@@ -9,6 +9,7 @@ import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 if (!existsSync(IMGBED_DIR)) {
@@ -185,8 +186,8 @@ function evaluatePublicDirectUrlEligibility(profile: ProfileRow): { eligible: bo
   const cfg = parseStoredConfig(profile.config);
   if (profile.provider === 'r2') {
     const { s3Cfg, bucket, publicDomain } = getEffectiveR2Config(cfg);
-    const err = validateR2Settings(s3Cfg);
-    if (err || !bucket) {
+    const validation = validateR2Settings(s3Cfg);
+    if (!validation.valid || !bucket) {
       return { eligible: false, reason: 'R2 凭据或存储桶未配置完整' };
     }
     if (!publicDomain || !/^https?:\/\//i.test(publicDomain) || !isSafeUrl(publicDomain)) {
@@ -365,7 +366,8 @@ function ensureBuiltInLocalProfile(): void {
 
 function parseStoredConfig(raw: string): Record<string, any> {
   try {
-    const parsed = JSON.parse(raw || '{}');
+    const plain = raw ? decryptAtRest(raw) : '{}';
+    const parsed = JSON.parse(plain || '{}');
     return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
   } catch {
     return {};
@@ -1179,7 +1181,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       }
       dbHelper.run(
         'INSERT INTO image_host_profiles (id, name, provider, is_default, enabled, sort_order, config) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [id, body.name, body.provider, setDefault, enabled, sortOrder, JSON.stringify(validatedConfig)]
+        [id, body.name, body.provider, setDefault, enabled, sortOrder, encryptAtRest(JSON.stringify(validatedConfig))]
       );
     });
     saveDatabase();
@@ -1250,7 +1252,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
         `UPDATE image_host_profiles
          SET name = ?, provider = ?, is_default = ?, enabled = ?, sort_order = ?, config = ?, updated_at = datetime('now')
          WHERE id = ?`,
-        [nextName, nextProvider, nextDefault, nextEnabled, nextSort, JSON.stringify(mergedConfig), id]
+        [nextName, nextProvider, nextDefault, nextEnabled, nextSort, encryptAtRest(JSON.stringify(mergedConfig)), id]
       );
     });
     saveDatabase();
@@ -1423,8 +1425,8 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
           requestedCategoryId = part.value.trim();
         }
       }
-    } catch (err: any) {
-      return reply.status(400).send({ error: err?.message || '解析上传文件失败' });
+    } catch {
+      return reply.status(400).send({ error: '解析上传文件失败，请检查文件格式与大小限制' });
     }
 
     if (!fileBuffer || fileBuffer.length === 0) {
@@ -2273,8 +2275,8 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
           requestedProfileId = part.value.trim();
         }
       }
-    } catch (err: any) {
-      return reply.status(400).send({ error: err?.message || '解析上传文件失败' });
+    } catch {
+      return reply.status(400).send({ error: '解析上传文件失败，请检查文件格式与大小限制' });
     }
 
     if (!fileBuffer || fileBuffer.length === 0) {
@@ -2334,8 +2336,8 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
       } else {
         return reply.status(403).send({ error: '该渠道不支持公共直链上传' });
       }
-    } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '上传至目标渠道失败' });
+    } catch {
+      return reply.status(502).send({ error: '上传至目标图床渠道失败，请稍后重试' });
     }
 
     if (!isExternalDirectChannelUrl(uploaded.url)) {

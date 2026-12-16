@@ -4,7 +4,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
-import { safeFetch } from '../services/meta-scraper.js';
+import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
   createReminderRecord,
   serializeReminderRow,
@@ -483,7 +483,8 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       if (!res.ok) {
         return reply.status(400).send({ error: `同步汇率失败 (HTTP ${res.status})` });
       }
-      const data = (await res.json()) as { result?: string; rates?: Record<string, number> };
+      const rawFxText = await getBoundedResponseText(res, 256 * 1024);
+      const data = JSON.parse(rawFxText) as { result?: string; rates?: Record<string, number> };
       if (!data || !data.rates || typeof data.rates !== 'object') {
         return reply.status(400).send({ error: '汇率数据源返回格式异常' });
       }
@@ -513,7 +514,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
       };
     } catch (err: any) {
       return reply.status(400).send({
-        error: err?.name === 'AbortError' ? '同步汇率请求超时，可手动填写汇率' : (err?.message || '同步汇率失败'),
+        error: err?.name === 'AbortError' ? '同步汇率请求超时，可手动填写汇率' : '同步汇率失败，可手动填写汇率',
       });
     } finally {
       clearTimeout(timer);

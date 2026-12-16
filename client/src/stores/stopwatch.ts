@@ -82,6 +82,9 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
         osc.start(ctx.currentTime + delay);
         osc.stop(ctx.currentTime + delay + 0.38);
       });
+      setTimeout(() => {
+        ctx.close().catch(() => {});
+      }, 1200);
     } catch {}
   }
 

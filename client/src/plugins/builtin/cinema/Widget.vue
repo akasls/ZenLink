@@ -150,7 +150,7 @@ onMounted(async () => {
     <div class="relative z-10 flex items-center justify-between gap-1.5">
       <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white/95 border border-white/15">
         <Clapperboard class="size-2.5 text-orange-400 shrink-0" />
-        <span>{{ config?.title && config.title !== '豆瓣观影' ? config.title : '今日推荐' }}</span>
+        <span>{{ config?.title && config.title !== '豆瓣观影' && config.title !== '在线观影' ? config.title : '今日推荐' }}</span>
       </span>
       <div class="flex items-center gap-1">
         <span

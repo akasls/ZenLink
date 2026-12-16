@@ -696,8 +696,8 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       const storageKey = `${id}${safeExt}`;
       try {
         await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
-      } catch (err: any) {
-        return reply.status(500).send({ error: err?.message || '保存附件失败' });
+      } catch {
+        return reply.status(500).send({ error: '保存附件失败，请检查存储空间后重试' });
       }
 
       const asset: ClipboardAttachment = {
@@ -748,8 +748,8 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     const storageKey = `${id}${safeExt}`;
     try {
       await saveClipboardAsset(storageKey, buf, mime, CLIPBOARD_DIR);
-    } catch (err: any) {
-      return reply.status(500).send({ error: err?.message || '保存闪传文件失败' });
+    } catch {
+      return reply.status(500).send({ error: '保存闪传文件失败，请检查存储空间后重试' });
     }
 
     const expiresAt = computeExpiresAt(Number.isFinite(ttlNum) ? ttlNum : 0);

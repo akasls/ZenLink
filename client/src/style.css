@@ -497,13 +497,11 @@ body::-webkit-scrollbar,
   border-color: var(--zen-glass-border) !important;
 }
 
-/* 展开插件窗口内部滚动隔离、精致细滚动条与统一选中/焦点质感 */
+/* 展开插件窗口内部滚动隔离与统一选中/焦点质感 */
 .zen-plugin-stage,
 .zen-window-aside,
 .zen-window-aside > div {
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
 }
 .zen-plugin-stage ::selection {
   background-color: hsl(var(--primary) / 22%);
@@ -698,7 +696,6 @@ body::-webkit-scrollbar,
   color: hsl(var(--foreground));
 }
 
-.zen-plugin-stage .bg-card:not(button):not(a),
 .zen-suite-pane .bg-card:not(button):not(a) {
   background-color: var(--zen-window-card);
   border-color: var(--zen-glass-border);
@@ -777,10 +774,6 @@ body::-webkit-scrollbar,
 .zen-plugin-stage nav button,
 .zen-plugin-stage nav a {
   white-space: nowrap;
-}
-
-.zen-plugin-stage {
-  overflow-x: hidden;
 }
 
 /* 尊重系统减弱动效偏好（无障碍优化） */

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { Check, Copy, Maximize2 } from 'lucide-vue-next';
+import { Calculator, Check, Copy, Maximize2 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
@@ -218,7 +218,33 @@ const KEYS: Array<{
 </script>
 
 <template>
+  <!-- 2x1 紧凑单行计算器入口（避免 5 行键盘被压缩失真） -->
   <div
+    v-if="!inModal && size === '2x1'"
+    class="h-full px-3.5 py-2.5 bg-[#1c1c1e] text-white flex items-center justify-between gap-2.5 select-none cursor-pointer"
+    @click="emit('openApp', 'calculator')"
+  >
+    <div class="flex items-center gap-2.5 min-w-0">
+      <span class="size-9 rounded-xl bg-gradient-to-br from-orange-400 to-orange-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+        <Calculator class="size-4.5" />
+      </span>
+      <div class="min-w-0">
+        <div class="text-xs font-semibold truncate text-white/95">{{ config?.title || '全能计算器' }}</div>
+        <div class="text-[10.5px] text-zinc-400 truncate mt-0.5">计算 · 汇率 · 房贷 · 个税</div>
+      </div>
+    </div>
+    <div class="text-right shrink-0">
+      <div class="text-base font-semibold tabular-nums leading-tight text-white max-w-[6rem] truncate">
+        {{ display }}
+      </div>
+      <div v-if="expressionLine" class="text-[9.5px] font-mono text-zinc-400 max-w-[6rem] truncate">
+        {{ expressionLine }}
+      </div>
+    </div>
+  </div>
+
+  <div
+    v-else
     ref="rootRef"
     class="h-full min-h-0 flex flex-col justify-between bg-[#1c1c1e] text-white select-none outline-none"
     :class="inModal ? 'gap-2.5 p-3 rounded-2xl shadow-inner' : 'gap-1.5 p-2.5'"

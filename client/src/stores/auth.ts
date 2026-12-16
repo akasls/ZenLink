@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { authApi } from '@/api';
+import { lockVault } from '@/utils/e2ee';
 
 export interface User {
   id: number;
@@ -84,6 +85,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null;
     token.value = null;
     lastSerializedUser = '';
+    lockVault();
     safeStorageRemove('zenlink_token');
     safeStorageRemove('zenlink_user');
   }

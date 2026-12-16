@@ -13,6 +13,7 @@ const emit = defineEmits<{ openApp: [viewId: string] }>();
 const music = useYtMusicStore();
 
 const coverFailed = ref(false);
+const failedUpcomingIds = ref<Record<string, boolean>>({});
 const activeTrack = computed(() => music.currentTrack || music.queue[0] || music.curatedTracks[0] || null);
 
 watch(
@@ -320,12 +321,17 @@ function handleSeekBarClick(e: MouseEvent) {
           class="w-full rounded-lg bg-white/[0.07] hover:bg-white/[0.16] px-2 py-1 flex items-center gap-2 text-left transition-colors cursor-pointer min-w-0"
           @click="music.playTrack(t)"
         >
-          <img
-            :src="t.thumbnail"
-            :alt="t.title"
-            referrerpolicy="no-referrer"
-            class="size-7 rounded object-cover shrink-0 bg-white/10"
-          />
+          <div class="size-7 rounded overflow-hidden shrink-0 bg-white/10 flex items-center justify-center">
+            <img
+              v-if="t.thumbnail && !failedUpcomingIds[t.videoId]"
+              :src="t.thumbnail"
+              :alt="t.title"
+              referrerpolicy="no-referrer"
+              class="w-full h-full object-cover"
+              @error="failedUpcomingIds = { ...failedUpcomingIds, [t.videoId]: true }"
+            />
+            <Music v-else class="size-3.5 text-white/60" />
+          </div>
           <div class="min-w-0 flex-1">
             <div class="text-[11px] font-medium text-white truncate">{{ t.title }}</div>
             <div class="text-[9.5px] text-white/65 truncate">{{ t.artist }}</div>

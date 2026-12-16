@@ -135,10 +135,22 @@ const TTL_OPTIONS = [
   { label: '7 天', minutes: 10080 },
 ];
 
+const activeType = ref<'all' | 'text' | 'image' | 'file'>('all');
+
 const filteredItems = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
-  if (!q) return items.value;
+  const typeFilter = activeType.value;
   return items.value.filter((it) => {
+    if (typeFilter === 'text' && it.type !== 'text') return false;
+    if (typeFilter === 'image') {
+      const hasImg = it.type === 'image' || (it.attachments || []).some((a) => a.isImage);
+      if (!hasImg) return false;
+    }
+    if (typeFilter === 'file') {
+      const hasFile = it.type === 'file' || (it.attachments || []).some((a) => !a.isImage);
+      if (!hasFile) return false;
+    }
+    if (!q) return true;
     const attNames = (it.attachments || []).map((a) => a.filename).join(' ');
     return `${it.content} ${it.filename} ${attNames}`.toLowerCase().includes(q);
   });
@@ -169,7 +181,7 @@ function emitState() {
     textCount,
     imageCount,
     fileCount,
-    activeType: 'all',
+    activeType: activeType.value,
   });
 }
 
@@ -791,10 +803,12 @@ function getCardFileCount(item: ClipboardItem): number {
   return c;
 }
 
-function setTypeFilter(_t: 'all' | 'text' | 'image' | 'file') {
+function setTypeFilter(t: 'all' | 'text' | 'image' | 'file') {
+  activeType.value = t;
   showTrashDialog.value = false;
   showShareManagerDialog.value = false;
   showEditorDialog.value = false;
+  emitState();
 }
 
 function setSearchQuery(q: string) {

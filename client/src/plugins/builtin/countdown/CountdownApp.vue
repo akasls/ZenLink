@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import {
   LayoutGrid,
   Heart,
@@ -215,6 +215,7 @@ const DATE_PRESETS = [
 ] as const;
 
 const copiedCountdown = ref(false);
+let copyCountdownTimer: ReturnType<typeof setTimeout> | null = null;
 
 function applyDatePreset(daysOffset: number) {
   const d = new Date();
@@ -228,12 +229,17 @@ async function copySelectedCountdown() {
   try {
     await navigator.clipboard.writeText(text);
     copiedCountdown.value = true;
-    setTimeout(() => { copiedCountdown.value = false; }, 1400);
+    if (copyCountdownTimer) clearTimeout(copyCountdownTimer);
+    copyCountdownTimer = setTimeout(() => { copiedCountdown.value = false; }, 1400);
     toast.success('已复制倒数日摘要');
   } catch {
     toast.error('复制失败');
   }
 }
+
+onUnmounted(() => {
+  if (copyCountdownTimer) clearTimeout(copyCountdownTimer);
+});
 
 async function handleDelete(ev: CountdownEvent) {
   try {
@@ -340,7 +346,7 @@ defineExpose({
             <component
               :is="CATEGORY_ICON_MAP[cat.id]"
               class="size-3.5"
-              :style="activeCategory === cat.id ? undefined : { color: cat.color }"
+              :style="!editorOpen && activeCategory === cat.id ? undefined : { color: cat.color }"
             />
             <span>{{ cat.label }}</span>
           </span>
@@ -397,12 +403,12 @@ defineExpose({
               <SelectItem value="monthly" class="text-xs">每月重复</SelectItem>
             </SelectContent>
           </Select>
-          <div class="flex items-center gap-1 flex-wrap">
+          <div class="flex items-center gap-1 flex-nowrap overflow-x-auto scrollbar-none max-w-full py-0.5">
             <button
               v-for="p in DATE_PRESETS"
               :key="p.label"
               type="button"
-              class="h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.11] active:scale-95 text-[11px] text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+              class="shrink-0 whitespace-nowrap h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.11] active:scale-95 text-[11px] text-muted-foreground hover:text-foreground transition-all cursor-pointer"
               @click="applyDatePreset(p.days)"
             >
               {{ p.label }}
@@ -550,14 +556,14 @@ defineExpose({
         </div>
       </div>
 
-      <div class="flex items-center justify-between gap-2 shrink-0">
-        <div class="flex items-center gap-2 min-w-0">
-          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
+      <div class="flex items-center justify-between gap-2 flex-nowrap shrink-0">
+        <div class="flex items-center gap-2 min-w-0 flex-1">
+          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] overflow-x-auto scrollbar-none max-w-full">
             <button
               v-for="tab in STATUS_TABS"
               :key="tab.id"
               type="button"
-              class="h-7 px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
+              class="shrink-0 whitespace-nowrap h-7 px-2.5 sm:px-3 rounded-full text-xs font-medium transition-all cursor-pointer"
               :class="
                 statusFilter === tab.id
                   ? 'bg-card text-foreground shadow-xs font-semibold'
@@ -568,14 +574,14 @@ defineExpose({
               {{ tab.label }}
             </button>
           </div>
-          <span class="hidden sm:inline text-[11px] text-muted-foreground tabular-nums">
+          <span class="hidden sm:inline text-[11px] text-muted-foreground tabular-nums whitespace-nowrap shrink-0">
             共 {{ filteredEvents.length }} 项
           </span>
         </div>
 
         <button
           type="button"
-          class="md:hidden h-8 px-3 rounded-full bg-primary hover:opacity-90 active:scale-95 text-primary-foreground text-xs font-medium inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all shrink-0"
+          class="md:hidden h-8 px-3 rounded-full bg-primary hover:opacity-90 active:scale-95 text-primary-foreground text-xs font-medium inline-flex items-center gap-1 shadow-sm cursor-pointer transition-all shrink-0 whitespace-nowrap"
           @click="openCreate"
         >
           <Plus class="size-3.5 stroke-[2.5]" />
@@ -585,13 +591,16 @@ defineExpose({
 
       <div class="flex-1 overflow-y-auto space-y-2.5 p-1 min-h-0">
         <!-- Hero Pinned / First Card -->
-        <button
+        <div
           v-if="heroEvent && heroMetrics"
-          type="button"
+          role="button"
+          tabindex="0"
           class="w-full rounded-2xl p-5 text-left text-white relative overflow-hidden cursor-pointer transition-all active:scale-[0.99] shadow-md"
           :class="selectedEvent?.id === heroEvent.id ? 'ring-2 ring-inset ring-primary/90' : ''"
           :style="{ background: COUNTDOWN_COVERS[heroEvent.coverId || 'moonlight'].background }"
           @click="store.selectEvent(heroEvent.id)"
+          @keydown.enter.prevent="store.selectEvent(heroEvent.id)"
+          @keydown.space.prevent="store.selectEvent(heroEvent.id)"
         >
           <div class="text-xs text-white/80 font-medium">
             {{ heroEvent.title }} {{ heroMetrics.statusLabel }}
@@ -606,24 +615,31 @@ defineExpose({
             <span class="text-[11px] text-white/65 tabular-nums">
               {{ heroMetrics.displayDate }}
             </span>
-            <span class="lg:hidden inline-flex items-center gap-1">
-              <span
-                role="button"
-                tabindex="0"
-                class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] text-white"
+            <span class="lg:hidden inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] text-white cursor-pointer"
+                @click.stop="store.selectEvent(heroEvent.id); copySelectedCountdown()"
+              >
+                复制
+              </button>
+              <button
+                type="button"
+                class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] text-white cursor-pointer"
                 @click.stop="openEdit(heroEvent)"
               >
                 编辑
-              </span>
+              </button>
             </span>
           </div>
-        </button>
+        </div>
 
         <!-- Clean iOS Rounded Cards -->
-        <button
+        <div
           v-for="ev in listEvents"
           :key="ev.id"
-          type="button"
+          role="button"
+          tabindex="0"
           class="w-full rounded-2xl px-4 py-3.5 bg-card border flex items-center justify-between gap-3 text-left transition-all active:scale-[0.995] cursor-pointer shadow-xs"
           :class="
             selectedEvent?.id === ev.id
@@ -631,6 +647,8 @@ defineExpose({
               : 'border-border/60 hover:border-border'
           "
           @click="store.selectEvent(ev.id)"
+          @keydown.enter.prevent="store.selectEvent(ev.id)"
+          @keydown.space.prevent="store.selectEvent(ev.id)"
         >
           <div class="flex items-center gap-3 min-w-0">
             <span
@@ -664,13 +682,13 @@ defineExpose({
             </button>
             <ChevronRight class="hidden lg:inline size-3.5 text-muted-foreground/50 ml-0.5" />
           </div>
-        </button>
+        </div>
 
         <div
           v-if="filteredEvents.length === 0"
           class="py-16 text-center text-xs text-muted-foreground space-y-2.5"
         >
-          <div>暂无匹配的倒数日，点击右上角「新建倒数日」添加</div>
+          <div>暂无匹配的倒数日，点击「+」新建倒数日</div>
           <button
             v-if="searchQuery.trim() || activeCategory !== 'all' || statusFilter !== 'all'"
             type="button"

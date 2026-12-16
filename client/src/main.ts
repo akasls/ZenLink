@@ -10,30 +10,8 @@ import { useThemeStore } from './stores/theme';
 
 registerSW({ immediate: true });
 
-// 禁止移动端双指捏合/手势缩放、双击缩放及触控板 Ctrl+滚轮缩放，固定自适应视口
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  const preventGesture = (e: Event) => {
-    e.preventDefault();
-  };
-  document.addEventListener('gesturestart', preventGesture, { passive: false });
-  document.addEventListener('gesturechange', preventGesture, { passive: false });
-  document.addEventListener('gestureend', preventGesture, { passive: false });
-
-  document.addEventListener(
-    'touchstart',
-    (e: TouchEvent) => {
-      if (e.touches.length > 1) e.preventDefault();
-    },
-    { passive: false }
-  );
-  document.addEventListener(
-    'touchmove',
-    (e: TouchEvent) => {
-      if (e.touches.length > 1) e.preventDefault();
-    },
-    { passive: false }
-  );
-
+// 禁止触控板 Ctrl+滚轮缩放桌面布局，保留移动端原生顺滑滚动与辅助缩放能力
+if (typeof window !== 'undefined') {
   window.addEventListener(
     'wheel',
     (e: WheelEvent) => {

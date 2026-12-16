@@ -155,6 +155,11 @@ function pruneExpiredWeatherCache(now: number) {
   }
 }
 
+const weatherCacheCleanupTimer = setInterval(() => {
+  pruneExpiredWeatherCache(Date.now());
+}, 5 * 60_000);
+weatherCacheCleanupTimer.unref();
+
 export function isValidCityQuery(city: string): boolean {
   return Boolean(city && city.length <= 40 && /^[\u4e00-\u9fa5a-zA-Z0-9\s,·-]+$/.test(city));
 }
@@ -308,8 +313,8 @@ async function fetchForecastPayload(
     `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi,pm2_5&timezone=auto`;
 
   const [fcRes, aqiRes] = await Promise.all([
-    safeFetch(forecastUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }),
-    safeFetch(aqiUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' } }).catch(() => null),
+    safeFetch(forecastUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' }, signal: AbortSignal.timeout(8000) }),
+    safeFetch(aqiUrl, { headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0' }, signal: AbortSignal.timeout(6000) }).catch(() => null),
   ]);
 
   if (!fcRes.ok) {
@@ -430,6 +435,7 @@ export async function fetchWeatherByCoords(lat: number, lon: number): Promise<We
         const revUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}&zoom=10&accept-language=zh-CN`;
         const revRes = await safeFetch(revUrl, {
           headers: { 'User-Agent': 'ZenLink/1.0 (+https://github.com)' },
+          signal: AbortSignal.timeout(6000),
         });
         if (revRes.ok) {
           const revJson = JSON.parse((await getBoundedResponseBuffer(revRes, 128 * 1024)).toString('utf8'));
@@ -488,7 +494,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
     const pconlineLocate = async () => {
       const qs = publicIp ? `ip=${encodeURIComponent(publicIp)}&json=true` : 'json=true';
       const url = `https://whois.pconline.com.cn/ipJson.jsp?${qs}`;
-      const res = await safeFetch(url, { direct: true, headers: { 'User-Agent': 'ZenLink/1.0' } });
+      const res = await safeFetch(url, { direct: true, headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error('pconline non-ok');
       const buf = await getBoundedResponseBuffer(res, 64 * 1024);
       const text = new TextDecoder('gbk').decode(buf).trim();
@@ -520,7 +526,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
     // 2. Fallback for overseas / non-CN IPs: ip-api.com -> ipwho.is
     const ipApiLocate = async () => {
       const url = `http://ip-api.com/json/${ipPath}?lang=zh-CN&fields=status,country,regionName,city,lat,lon`;
-      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error('ip-api non-ok');
       const json = JSON.parse((await getBoundedResponseBuffer(res, 64 * 1024)).toString('utf8'));
       if (json?.status !== 'success' || !Number.isFinite(json.lat) || !Number.isFinite(json.lon)) {
@@ -536,7 +542,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
 
     const ipWhoLocate = async () => {
       const url = `https://ipwho.is/${ipPath}`;
-      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) throw new Error('ipwho non-ok');
       const json = JSON.parse((await getBoundedResponseBuffer(res, 64 * 1024)).toString('utf8'));
       if (json?.success === false || !Number.isFinite(json.latitude) || !Number.isFinite(json.longitude)) {
@@ -547,7 +553,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
       if (cityName && /^[A-Za-z0-9\s-]+$/.test(cityName)) {
         try {
           const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(cityName)}&count=1&language=zh&format=json`;
-          const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' } });
+          const gRes = await safeFetch(gUrl, { headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
           if (gRes.ok) {
             const gJson = JSON.parse((await getBoundedResponseBuffer(gRes, 64 * 1024)).toString('utf8'));
             const first = Array.isArray(gJson?.results) ? gJson.results[0] : null;

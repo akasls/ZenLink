@@ -9,6 +9,7 @@ import {
   type LedgerType,
 } from '@/stores/ledger';
 import { toast } from '@/components/ui/sonner';
+import DateTimePicker from '@/components/DateTimePicker.vue';
 
 const props = defineProps<{ active?: boolean }>();
 
@@ -23,6 +24,13 @@ const formCategory = ref('餐饮');
 const formNote = ref('');
 const formDate = ref(getLocalDateKey());
 const budgetInput = ref(String(store.budget));
+
+watch(
+  () => store.budget,
+  (val) => {
+    budgetInput.value = String(val);
+  }
+);
 
 const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
   'zenWindowMobileSidebar',
@@ -111,12 +119,17 @@ function submitEntry() {
     toast.error('请输入大于 0 的金额');
     return;
   }
+  const normalizedDate = (formDate.value || '').trim() || getLocalDateKey();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(normalizedDate)) {
+    toast.error('请选择有效日期（YYYY-MM-DD）');
+    return;
+  }
   store.addEntry({
     type: formType.value,
     amount: num,
     category: formCategory.value,
     note: formNote.value,
-    date: formDate.value || getLocalDateKey(),
+    date: normalizedDate,
   });
   formAmount.value = '';
   formNote.value = '';
@@ -291,11 +304,12 @@ function fmtMoney(n: number): string {
             </div>
             <div class="space-y-1.5">
               <label class="text-xs font-medium text-muted-foreground">日期</label>
-              <input
+              <DateTimePicker
                 v-model="formDate"
-                type="text"
-                placeholder="YYYY-MM-DD"
-                class="w-full h-10 px-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs font-mono outline-none"
+                mode="date"
+                :clearable="false"
+                placeholder="选择日期"
+                trigger-class="w-full h-10 rounded-xl bg-muted/40 border border-border/60 text-xs font-mono"
               />
             </div>
           </div>
@@ -321,16 +335,16 @@ function fmtMoney(n: number): string {
 
       <!-- Dashboard & Ledger List -->
       <div v-else class="max-w-3xl mx-auto space-y-6">
-        <div class="flex items-center justify-between gap-2">
-          <div>
-            <h2 class="text-lg font-semibold">{{ store.currentMonth }} 收支总览</h2>
-            <p class="text-xs text-muted-foreground mt-0.5">
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <div class="min-w-0">
+            <h2 class="text-base sm:text-lg font-semibold truncate">{{ store.currentMonth }} 收支总览</h2>
+            <p class="text-xs text-muted-foreground mt-0.5 truncate">
               预算已用 {{ store.budgetUsagePercent }}%（¥{{ fmtMoney(store.monthExpense) }} / ¥{{ fmtMoney(store.budget) }}）
             </p>
           </div>
           <button
             type="button"
-            class="md:hidden h-8 px-3.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+            class="md:hidden h-8 px-3.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
             @click="showCreateForm = true"
           >
             <Plus class="size-3.5" />记一笔
@@ -338,33 +352,33 @@ function fmtMoney(n: number): string {
         </div>
 
         <!-- Summary 3 Cards -->
-        <div class="grid grid-cols-3 gap-3">
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <TrendingDown class="size-3.5 text-rose-500" />
+              <TrendingDown class="size-3.5 text-rose-500 shrink-0" />
               <span>本月支出</span>
             </div>
-            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1 text-rose-500">
+            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1 text-rose-500 truncate">
               ¥{{ fmtMoney(store.monthExpense) }}
             </div>
           </div>
 
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
+          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <TrendingUp class="size-3.5 text-emerald-500" />
+              <TrendingUp class="size-3.5 text-emerald-500 shrink-0" />
               <span>本月收入</span>
             </div>
-            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1 text-emerald-500">
+            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1 text-emerald-500 truncate">
               ¥{{ fmtMoney(store.monthIncome) }}
             </div>
           </div>
 
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
+          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <PiggyBank class="size-3.5 text-sky-500" />
+              <PiggyBank class="size-3.5 text-sky-500 shrink-0" />
               <span>本月结余</span>
             </div>
-            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1">
+            <div class="text-lg sm:text-xl font-bold tabular-nums mt-1 truncate">
               ¥{{ fmtMoney(store.monthIncome - store.monthExpense) }}
             </div>
           </div>

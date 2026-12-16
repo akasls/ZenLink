@@ -86,7 +86,11 @@ useWindowCloseRefresh('imgbed', () => load(true));
     </div>
 
     <div class="flex-1 min-h-0 px-3 py-2.5 flex flex-col justify-center">
-      <div v-if="size === '2x2' && recent.length > 0" class="grid grid-cols-2 gap-1.5 flex-1">
+      <div
+        v-if="(size === '2x2' || size === '4x2') && recent.length > 0"
+        class="grid gap-1.5 flex-1 min-h-0"
+        :class="size === '4x2' ? 'grid-cols-4' : 'grid-cols-2'"
+      >
         <div
           v-for="img in recent.slice(0, 4)"
           :key="img.id"

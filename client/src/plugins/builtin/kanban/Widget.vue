@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Check, Columns3, LayoutGrid, ClipboardCheck } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import type { WidgetSize } from '../../types';
@@ -63,6 +63,8 @@ function openSubTool(toolId: string) {
     window.dispatchEvent(new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'kanban', toolId } }));
   }, 50);
 }
+
+watch(() => authStore.isLoggedIn, load);
 
 onMounted(() => {
   load();

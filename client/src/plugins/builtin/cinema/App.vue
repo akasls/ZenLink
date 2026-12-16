@@ -96,6 +96,10 @@ const DEFAULT_CMS_SOURCES: CmsSource[] = [
   { id: 'src-ffzy', name: '非凡资源', apiUrl: 'https://ffzy5.tv/api.php/provide/vod/', enabled: true },
 ];
 
+function cloneDefaultSources(): CmsSource[] {
+  return DEFAULT_CMS_SOURCES.map((s) => ({ ...s }));
+}
+
 function loadSources(): CmsSource[] {
   try {
     const raw = localStorage.getItem(SOURCES_KEY);
@@ -104,7 +108,7 @@ function loadSources(): CmsSource[] {
       if (Array.isArray(parsed) && parsed.length > 0) return parsed;
     }
   } catch {}
-  return [...DEFAULT_CMS_SOURCES];
+  return cloneDefaultSources();
 }
 
 function loadHistory(): CinemaHistoryEntry[] {
@@ -310,7 +314,7 @@ function removeSource(id: string) {
 }
 
 function resetDefaultSources() {
-  sources.value = [...DEFAULT_CMS_SOURCES];
+  sources.value = cloneDefaultSources();
   persistSources();
   toast.success('已恢复默认苹果 CMS 资源站');
 }
@@ -379,30 +383,35 @@ const activeEpisode = computed<CinemaEpisode | null>(() => {
   return activeGroup.value.episodes[activeEpisodeIdx.value] || activeGroup.value.episodes[0] || null;
 });
 
+let pendingSeekCleanup: (() => void) | null = null;
+
+function clearPendingSeek() {
+  if (pendingSeekCleanup) {
+    pendingSeekCleanup();
+    pendingSeekCleanup = null;
+  }
+}
+
 function destroyHls() {
+  clearPendingSeek();
   if (hlsInstance) {
     hlsInstance.destroy();
     hlsInstance = null;
   }
 }
 
-function applyPendingResume(video: HTMLVideoElement) {
-  if (pendingResumeSec > 3) {
-    const target = pendingResumeSec;
-    pendingResumeSec = 0;
-    const seekOnce = () => {
-      if (Number.isFinite(video.duration) && target < video.duration - 2) {
-        video.currentTime = target;
-        toast.info(`已自动续播至 ${formatSec(target)}`);
-      }
-      video.removeEventListener('loadedmetadata', seekOnce);
-    };
-    if (video.readyState >= 1) {
-      seekOnce();
-    } else {
-      video.addEventListener('loadedmetadata', seekOnce);
+function attachPendingResume(video: HTMLVideoElement, targetSec: number) {
+  clearPendingSeek();
+  if (!(targetSec > 3)) return;
+  const seekOnce = () => {
+    clearPendingSeek();
+    if (Number.isFinite(video.duration) && targetSec < video.duration - 2) {
+      video.currentTime = targetSec;
+      toast.info(`已自动续播至 ${formatSec(targetSec)}`);
     }
-  }
+  };
+  video.addEventListener('loadedmetadata', seekOnce);
+  pendingSeekCleanup = () => video.removeEventListener('loadedmetadata', seekOnce);
 }
 
 async function playCurrentEpisode() {
@@ -410,10 +419,14 @@ async function playCurrentEpisode() {
   playerError.value = '';
   const ep = activeEpisode.value;
   const video = videoRef.value;
-  if (!ep || !video) return;
+  if (!video) return;
+  if (!ep) {
+    playerError.value = '该片源暂无可播放剧集，请切换其他资源站';
+    return;
+  }
 
-  applyPendingResume(video);
-  saveWatchProgress(true);
+  const resumeTarget = pendingResumeSec;
+  pendingResumeSec = 0;
 
   if (ep.isM3u8) {
     const proxiedUrl = ep.proxyUrl || ep.url;
@@ -422,6 +435,7 @@ async function playCurrentEpisode() {
     if (Hls.isSupported()) {
       const hls = new Hls({ maxBufferLength: 30, enableWorker: true });
       hlsInstance = hls;
+      attachPendingResume(video, resumeTarget);
       hls.loadSource(proxiedUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -430,16 +444,19 @@ async function playCurrentEpisode() {
       });
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
+          clearPendingSeek();
           playerError.value = '当前线路播放失败，请切换其他线路或资源站';
         }
       });
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      attachPendingResume(video, resumeTarget);
       video.src = proxiedUrl;
       video.play().catch(() => {});
     } else {
       playerError.value = '当前浏览器不支持 HLS 播放';
     }
   } else {
+    attachPendingResume(video, resumeTarget);
     video.src = ep.url;
     video.play().catch(() => {});
   }
@@ -532,8 +549,9 @@ function switchTab(tab: 'movie' | 'tv' | 'search' | 'history' | 'sources') {
 
 function onPlayerKeydown(e: KeyboardEvent) {
   if (!activeVod.value || !videoRef.value) return;
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+  const target = e.target as HTMLElement | null;
+  const tag = target?.tagName;
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
   const video = videoRef.value;
   if (e.code === 'Space') {
     e.preventDefault();
@@ -882,14 +900,14 @@ onUnmounted(() => {
               </div>
 
               <!-- Compact Playback Controls Footer (Speed + Shortcut Hints) -->
-              <div class="flex items-center justify-between gap-2 flex-wrap px-1 shrink-0 text-[11px] text-muted-foreground">
-                <div class="flex items-center gap-1">
-                  <Gauge class="size-3.5 mr-0.5 opacity-75" />
+              <div class="flex items-center justify-between gap-2 flex-nowrap px-1 shrink-0 text-[11px] text-muted-foreground">
+                <div class="flex-1 min-w-0 flex items-center gap-1 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
+                  <Gauge class="size-3.5 mr-0.5 opacity-75 shrink-0" />
                   <button
                     v-for="r in PLAYBACK_RATES"
                     :key="r"
                     type="button"
-                    class="h-6 px-2 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
+                    class="shrink-0 whitespace-nowrap h-6 px-2 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
                     :class="
                       playbackRate === r
                         ? 'bg-primary text-primary-foreground font-semibold'
@@ -1130,7 +1148,7 @@ onUnmounted(() => {
             </div>
             <button
               type="button"
-              class="absolute top-2 right-2 size-6 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+              class="absolute top-2 right-2 size-6 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
               title="删除记录"
               @click.stop="removeHistoryItem(item.key)"
             >
@@ -1142,16 +1160,16 @@ onUnmounted(() => {
 
       <!-- 3. 苹果 CMS 资源站管理 -->
       <template v-else>
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h3 class="text-sm font-semibold text-foreground m-0">苹果 CMS v10 资源站管理</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">支持添加任意标准苹果 CMS JSON 采集接口（/api.php/provide/vod/）</p>
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-foreground m-0 truncate">苹果 CMS v10 资源站管理</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">支持添加任意标准苹果 CMS JSON 采集接口（/api.php/provide/vod/）</p>
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 shrink-0">
             <Button
               size="sm"
               variant="outline"
-              class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
+              class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
               :disabled="pingingSources"
               @click="pingAllSources"
             >
@@ -1159,24 +1177,24 @@ onUnmounted(() => {
               <Activity v-else class="size-3" />
               <span>一键测速</span>
             </Button>
-            <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs cursor-pointer" @click="resetDefaultSources">
+            <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs shrink-0 whitespace-nowrap cursor-pointer" @click="resetDefaultSources">
               恢复默认源
             </Button>
           </div>
         </div>
 
         <div
-          class="rounded-2xl border p-4 flex flex-wrap items-center gap-2"
+          class="rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
-          <Input v-model="newSourceName" placeholder="资源站名称（如：极速资源）" class="w-40 h-8 text-xs" />
+          <Input v-model="newSourceName" placeholder="资源站名称（如：极速资源）" class="w-full sm:w-40 h-8 text-xs" />
           <Input
             v-model="newSourceUrl"
             placeholder="苹果 CMS JSON 接口地址 (https://.../api.php/provide/vod/)"
-            class="flex-1 min-w-[220px] h-8 text-xs"
+            class="w-full sm:flex-1 h-8 text-xs"
             @keyup.enter="addSource"
           />
-          <Button size="sm" class="h-8 px-3 text-xs gap-1 cursor-pointer" @click="addSource">
+          <Button size="sm" class="h-8 px-3 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer" @click="addSource">
             <Plus class="size-3.5" />
             <span>添加</span>
           </Button>

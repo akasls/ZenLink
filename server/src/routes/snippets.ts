@@ -12,6 +12,14 @@ const SHELL_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'fish', 'powershe
 const NEXTERM_FAIL_LIMIT_PER_MIN = 30;
 const nextermFailRateMap = new Map<string, { count: number; resetAt: number }>();
 
+const nextermRateCleanupTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [k, v] of nextermFailRateMap.entries()) {
+    if (v.resetAt <= now) nextermFailRateMap.delete(k);
+  }
+}, 5 * 60_000);
+nextermRateCleanupTimer.unref();
+
 function isNextermRateLimited(ip: string): boolean {
   const rec = nextermFailRateMap.get(ip);
   if (!rec) return false;
@@ -524,8 +532,8 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
         return reply.status(502).send({ error: '未能解析 AI 生成的脚本内容，请重试' });
       }
       return { success: true, model, result };
-    } catch (err: any) {
-      return reply.status(502).send({ error: err?.message || '调用 AI 脚本助手失败' });
+    } catch {
+      return reply.status(502).send({ error: '调用 AI 脚本助手失败，请检查 AI 接口配置与网络连通性' });
     }
   });
 

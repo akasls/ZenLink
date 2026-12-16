@@ -4392,6 +4392,117 @@ async function runSecurityAudit() {
     assert(pp.includes('camera=()') && pp.includes('geolocation=()'), `Permissions-Policy 仍应禁用 camera 与 geolocation，实际: ${pp}`);
   });
 
+  await runSecTest('[YTM-COOKIE-SEC] YouTube Music cookie-status 未登录不泄露宿主机信息，写入/测试接口严格鉴权 401', async () => {
+    const anonStatus = await fastify.inject({ method: 'GET', url: '/api/ytmusic/cookie-status' });
+    assertEqual(anonStatus.statusCode, 200, 'cookie-status 公开布尔态应返回 200');
+    const st = JSON.parse(anonStatus.body);
+    assertEqual(st.cookieCount, 0, '未登录不得暴露管理员 Cookie 数量');
+    assertEqual(st.hasYtDlp, false, '未登录不得暴露宿主机 yt-dlp 安装状态');
+
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/ytmusic/cookie', payload: { cookies: 'SAPISID=abc123456789' } })).statusCode,
+      401,
+      '未登录写入 YouTube Cookie 必须返回 401'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'DELETE', url: '/api/ytmusic/cookie' })).statusCode,
+      401,
+      '未登录清除 YouTube Cookie 必须返回 401'
+    );
+    assertEqual(
+      (await fastify.inject({ method: 'POST', url: '/api/ytmusic/cookie/test' })).statusCode,
+      401,
+      '未登录测试音频解析必须返回 401'
+    );
+  });
+
+  await runSecTest('[CINEMA-SEARCH-SEC] 在线观影聚合搜索 SSRF/非法协议源拦截与空关键词校验', async () => {
+    const emptyKw = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/search',
+      payload: { keyword: '   ', sources: [{ name: 'test', apiUrl: 'https://example.com/api.php/provide/vod/' }] },
+    });
+    assertEqual(emptyKw.statusCode, 400, '空白关键词必须返回 400');
+
+    const ssrfSearch = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/search',
+      payload: { keyword: '测试', sources: [{ name: 'local', apiUrl: 'http://127.0.0.1:3000/api/health' }] },
+    });
+    assertEqual(ssrfSearch.statusCode, 200, 'SSRF 源应被拦截记入 failedSources 而非穿透请求');
+    const searchBody = JSON.parse(ssrfSearch.body);
+    assertEqual(searchBody.results?.length, 0, 'SSRF 内网源不得返回任何结果');
+    assert(Array.isArray(searchBody.failedSources) && searchBody.failedSources.includes('local'), 'SSRF 源必须记入 failedSources');
+  });
+
+  await runSecTest('[ROUTE-AUTH-MATRIX] 新增与高危写接口（网盘/书签批处理/AI写作助手/密码修改）未鉴权强制 401', async () => {
+    const protectedChecks = [
+      { method: 'GET' as const, url: '/api/openlist/drives' },
+      { method: 'POST' as const, url: '/api/openlist/list', payload: { path: '/' } },
+      { method: 'POST' as const, url: '/api/openlist/preview-text', payload: { path: '/a.txt' } },
+      { method: 'POST' as const, url: '/api/openlist/rename', payload: { path: '/a.txt', newName: 'b.txt' } },
+      { method: 'POST' as const, url: '/api/bookmarks/batch', payload: { action: 'delete', ids: [1] } },
+      { method: 'POST' as const, url: '/api/bookmarks/check-all', payload: {} },
+      { method: 'POST' as const, url: '/api/ai/writing-assistant', payload: { mode: 'polish', content: 'hi' } },
+      { method: 'POST' as const, url: '/api/auth/change-password', payload: { oldPassword: 'a', newPassword: 'b' } },
+    ];
+    for (const c of protectedChecks) {
+      const res = await fastify.inject(c);
+      assertEqual(res.statusCode, 401, `未鉴权访问 ${c.method} ${c.url} 必须返回 401，实际: ${res.statusCode}`);
+    }
+  });
+
+  await runSecTest('[IMGBED-R2-ELIGIBILITY-SEC] R2 渠道配置静态加密落库且合法公网域名渠道通过公共直链资格校验', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/profiles',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        name: 'SecTest-R2',
+        provider: 'r2',
+        config: {
+          account_id: '0123456789abcdef0123456789abcdef',
+          access_key_id: 'AKIA_TEST_KEY_12345',
+          secret_access_key: 'SUPER_SECRET_R2_KEY_XYZ987',
+          bucket_name: 'public-assets',
+          public_domain: 'https://cdn.example.com',
+        },
+      },
+    });
+    assertEqual(createRes.statusCode, 201, `创建 R2 图床渠道应返回 201，实际: ${createRes.statusCode} ${createRes.body}`);
+    const created = JSON.parse(createRes.body).profile;
+    assert(created?.id, '返回渠道必须含 id');
+
+    // 验证 SQLite 原始列密文存储，绝不出现明文 secret
+    const rawRow = dbHelper.get('SELECT config FROM image_host_profiles WHERE id = ?', [created.id]) as { config: string };
+    assert(rawRow?.config?.startsWith('$zlk_enc$v1$'), 'image_host_profiles.config 必须静态加密落库 ($zlk_enc$v1$)');
+    assert(!rawRow.config.includes('SUPER_SECRET_R2_KEY_XYZ987'), 'SQLite 原始列不得包含明文 R2 Secret Key');
+
+    // 验证 R2 公共直链资格校验修复（此前因 validateR2Settings 返回对象恒真而永久报错）
+    const pubSave = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/public-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: true, profileIds: [created.id], maxSizeMb: 5, ratePerHour: 20 },
+    });
+    assertEqual(pubSave.statusCode, 200, `合法 R2 公网域名渠道应被允许开启公共图床直链，实际: ${pubSave.statusCode} ${pubSave.body}`);
+    const pubJson = JSON.parse(pubSave.body);
+    assert(Array.isArray(pubJson.profileIds) && pubJson.profileIds.includes(created.id), 'R2 渠道 ID 应成功写入公共图床白名单');
+
+    // 清理测试渠道并恢复公共图床关闭态
+    await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/public-settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { enabled: false, profileIds: [], maxSizeMb: 5, ratePerHour: 20 },
+    });
+    await fastify.inject({
+      method: 'DELETE',
+      url: `/api/imgbed/profiles/${created.id}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

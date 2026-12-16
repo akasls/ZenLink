@@ -2028,6 +2028,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (aiAbortController) {
+    aiAbortController.abort();
+    aiAbortController = null;
+  }
   if (previewDebounceTimer) {
     clearTimeout(previewDebounceTimer);
     previewDebounceTimer = null;

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { ref, watch, onMounted, onUnmounted } from 'vue';
 import { BookOpen, MonitorPlay, Volume2, Layers } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
+import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
 
 defineProps<{ size: WidgetSize; config?: Record<string, any> }>();
@@ -43,6 +44,9 @@ function openStudyTool(toolId: string) {
     );
   }, 50);
 }
+
+watch(() => authStore.isLoggedIn, loadCardCount);
+useWindowCloseRefresh('speed-reader', loadCardCount);
 
 onMounted(() => {
   loadCardCount();

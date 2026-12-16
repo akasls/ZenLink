@@ -631,6 +631,8 @@ function enableSmoothDragAndWheel(container) {
 
 // ==================== API 请求客户端 ====================
 
+let isHandlingAuthExpired = false;
+
 async function request(path, options = {}) {
   const url = `${state.serverUrl}${path}`;
   const headers = {
@@ -651,9 +653,12 @@ async function request(path, options = {}) {
     const data = await res.json().catch(() => null);
 
     if (res.status === 401) {
-      if (path !== '/api/auth/login') {
+      if (path !== '/api/auth/login' && !isHandlingAuthExpired) {
+        isHandlingAuthExpired = true;
         showToast('登录已过期，请重新登录');
-        handleLogout();
+        Promise.resolve(handleLogout()).finally(() => {
+          setTimeout(() => { isHandlingAuthExpired = false; }, 1500);
+        });
       }
       throw new Error((data && data.error) || '未授权或登录已过期');
     }
@@ -794,10 +799,12 @@ async function init() {
       }
     }).catch(() => {});
 
-    // 5. 后台静默增量拉取最新数据
+    // 5. 后台静默增量拉取最新数据（若当前已在 imgbed 页则 switchModule 已拉取，避免重复请求）
     silentSyncData();
     initAiSettings();
-    loadImgbedData(true);
+    if (state.activeModule !== 'imgbed') {
+      loadImgbedData(true);
+    }
 
     // 6. 检查是否存在右键菜单发起的「添加当前网页到书签」待处理任务（优先于草稿）
     let handledPendingBookmark = false;
@@ -1697,6 +1704,8 @@ function renderBookmarks() {
       if (text) {
         navigator.clipboard.writeText(text).then(() => {
           showToast('已复制网址到剪贴板');
+        }).catch(() => {
+          showToast('复制失败，请手动复制');
         });
       }
     });
@@ -1853,6 +1862,8 @@ function renderNotes() {
       if (target && target.content) {
         navigator.clipboard.writeText(target.content).then(() => {
           showToast('已复制笔记正文');
+        }).catch(() => {
+          showToast('复制失败，请手动复制');
         });
       }
     });
@@ -2385,15 +2396,14 @@ async function handleGenerateNoteAiSummary(options = {}) {
         if (!trimmed || !trimmed.startsWith('data:')) continue;
         const dataStr = trimmed.replace(/^data:\s*/, '');
         if (dataStr === '[DONE]') break;
+        let parsed = null;
         try {
-          const parsed = JSON.parse(dataStr);
-          if (parsed.error) throw new Error(parsed.error);
-          if (parsed.text) summaryText += parsed.text;
-        } catch (parseErr) {
-          if (parseErr && parseErr.message && parseErr.message !== 'Unexpected end of JSON input') {
-            throw parseErr;
-          }
+          parsed = JSON.parse(dataStr);
+        } catch {
+          continue;
         }
+        if (parsed && parsed.error) throw new Error(parsed.error);
+        if (parsed && parsed.text) summaryText += parsed.text;
       }
     }
 
