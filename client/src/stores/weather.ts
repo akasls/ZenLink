@@ -3,7 +3,7 @@ import { ref } from 'vue';
 import { settingsApi, type WeatherData } from '@/api';
 
 const CITY_STORAGE_KEY = 'zl_weather_manual_city_v2';
-const CACHE_STORAGE_KEY = 'zl_weather_cache_v1';
+const CACHE_STORAGE_KEY = 'zl_weather_cache_v2';
 const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
 
 interface CachedWeatherRecord {

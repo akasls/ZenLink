@@ -67,8 +67,9 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
         <MapPin class="size-3 shrink-0" />
         <span class="truncate">{{ w?.city || weatherStore.city }}</span>
       </div>
-      <div class="text-2xl font-light tabular-nums leading-tight mt-0.5">
-        {{ w ? `${w.current.temp}°` : '--°' }}
+      <div class="text-2xl font-light tabular-nums leading-tight mt-0.5 flex items-baseline">
+        <span>{{ w ? w.current.temp : '--' }}</span>
+        <span class="text-xs font-normal opacity-85 ml-0.5">℃</span>
       </div>
     </div>
     <div class="flex flex-col items-end justify-center gap-0.5 shrink-0">
@@ -77,7 +78,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
         <span class="text-xs font-medium text-white/95">{{ w?.current.text || '加载中' }}</span>
       </div>
       <span v-if="w" class="text-[10px] text-white/75 tabular-nums">
-        {{ w.current.tempMin }}° ~ {{ w.current.tempMax }}°
+        {{ w.current.tempMin }}℃ ~ {{ w.current.tempMax }}℃
       </span>
     </div>
   </button>
@@ -95,8 +96,9 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
           <span class="truncate">{{ w?.city || weatherStore.city }}</span>
           <MapPin class="size-3 shrink-0 opacity-85" />
         </div>
-        <div class="text-4xl font-light tracking-tight tabular-nums leading-none mt-1.5">
-          {{ w ? `${w.current.temp}°` : '--°' }}
+        <div class="text-4xl font-light tracking-tight tabular-nums leading-none mt-1.5 flex items-baseline">
+          <span>{{ w ? w.current.temp : '--' }}</span>
+          <span class="text-lg font-normal opacity-85 ml-0.5">℃</span>
         </div>
       </div>
 
@@ -113,7 +115,7 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
     <div v-if="size === '2x2' && w" class="flex items-center gap-1.5 text-[10px] text-white/85 tabular-nums">
       <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
         <Thermometer class="size-2.5 opacity-80" />
-        体感 {{ w.current.feelsLike }}°
+        体感 {{ w.current.feelsLike }}℃
       </span>
       <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
         <Droplets class="size-2.5 opacity-80" />
@@ -133,13 +135,13 @@ const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
           <component :is="getWeatherIcon(d.icon)" class="size-3.5 text-white shrink-0" />
           <span class="text-[10px] text-white/95 font-medium truncate">{{ d.text }}</span>
         </div>
-        <span class="text-[10px] tabular-nums font-medium text-white/90 leading-tight">{{ d.tempMin }}°/{{ d.tempMax }}°</span>
+        <span class="text-[10px] tabular-nums font-medium text-white/90 leading-tight">{{ d.tempMin }}~{{ d.tempMax }}℃</span>
       </div>
     </div>
 
     <div class="w-full flex items-center justify-between gap-1.5 text-[11px] text-white/80">
       <span v-if="w" class="tabular-nums whitespace-nowrap shrink-0">
-        {{ w.current.tempMin }}° ~ {{ w.current.tempMax }}°
+        {{ w.current.tempMin }}℃ ~ {{ w.current.tempMax }}℃
       </span>
       <span v-else class="truncate">获取实况中...</span>
       <span v-if="w" class="px-1.5 py-0.5 rounded bg-white/15 text-[10px] text-white/95 truncate min-w-0">

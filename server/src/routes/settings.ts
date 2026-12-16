@@ -522,21 +522,22 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 2.6 天气数据安全代理（Open-Meteo 免费公开源，已抽离至 services/weather-service.ts）
   fastify.get('/api/settings/weather', async (request: FastifyRequest, reply: FastifyReply) => {
-    const q = (request.query || {}) as { city?: string; lat?: string; lon?: string; auto?: string };
+    const q = (request.query || {}) as { city?: string; lat?: string; lon?: string; auto?: string; force?: string };
+    const force = q.force === '1' || q.force === 'true';
     try {
       if (q.auto === '1' || q.auto === 'true') {
         const fwd = request.headers['x-forwarded-for'];
         const clientIp = Array.isArray(fwd) ? fwd[0] : (fwd || request.ip || '');
-        const payload = await fetchWeatherByIp(clientIp);
-        return reply.header('Cache-Control', 'private, max-age=600').send(payload);
+        const payload = await fetchWeatherByIp(clientIp, force);
+        return reply.header('Cache-Control', force ? 'no-cache' : 'private, max-age=600').send(payload);
       }
       if (q.lat !== undefined && q.lon !== undefined && q.lat !== '' && q.lon !== '') {
         const payload = await fetchWeatherByCoords(Number(q.lat), Number(q.lon));
         return reply.header('Cache-Control', 'public, max-age=600').send(payload);
       }
       const cityRaw = (q.city || '北京').trim();
-      const payload = await fetchCityWeather(cityRaw);
-      return reply.header('Cache-Control', 'public, max-age=600').send(payload);
+      const payload = await fetchCityWeather(cityRaw, force);
+      return reply.header('Cache-Control', force ? 'no-cache' : 'public, max-age=600').send(payload);
     } catch (err) {
       if (err instanceof WeatherServiceError) {
         return reply.status(err.statusCode).send({ error: err.message });

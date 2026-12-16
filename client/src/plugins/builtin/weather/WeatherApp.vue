@@ -46,7 +46,7 @@ function dayBarStyle(minT: number, maxT: number) {
 async function copyWeatherSummary() {
   if (!w.value) return;
   const c = w.value.current;
-  const summary = `${locationLabel.value} · ${c.text} ${c.temp}° (${c.tempMin}°~${c.tempMax}°) · 湿度 ${c.humidity}% · ${c.windDir} ${c.windScale}`;
+  const summary = `${locationLabel.value} · ${c.text} ${c.temp}℃ (${c.tempMin}℃~${c.tempMax}℃) · 湿度 ${c.humidity}% · ${c.windDir} ${c.windScale}`;
   try {
     await navigator.clipboard.writeText(summary);
     copiedWeather.value = true;
@@ -117,7 +117,7 @@ const hourlyPoints = computed(() => {
     const x = idx * HOURLY_COL_W + HOURLY_COL_W / 2;
     const y = botY - ((v - minV) / span) * (botY - topY);
     const label =
-      hourlyTab.value === 'temp' ? `${h.temp}°` : hourlyTab.value === 'precip' ? `${h.precipProb}%` : `${h.windSpeed}`;
+      hourlyTab.value === 'temp' ? `${h.temp}℃` : hourlyTab.value === 'precip' ? `${h.precipProb}%` : `${h.windSpeed}`;
     return { x, y, label };
   });
   return {
@@ -245,8 +245,9 @@ async function handleCitySearch() {
       <!-- Hero Temperature & Metrics -->
       <div class="relative z-10 space-y-2 shrink-0">
         <div class="flex items-center gap-4 flex-wrap">
-          <span class="text-5xl sm:text-6xl font-light tracking-tighter tabular-nums leading-none">
-            {{ w.current.temp }}°
+          <span class="text-5xl sm:text-6xl font-light tracking-tighter tabular-nums leading-none inline-flex items-baseline">
+            <span>{{ w.current.temp }}</span>
+            <span class="text-2xl sm:text-3xl font-normal opacity-85 ml-0.5">℃</span>
           </span>
           <div class="space-y-1">
             <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 backdrop-blur-sm text-xs font-medium">
@@ -266,8 +267,8 @@ async function handleCitySearch() {
         </p>
 
         <div class="flex items-center gap-x-4 gap-y-1 flex-wrap text-xs text-white/85 tabular-nums">
-          <span>温度 {{ w.current.tempMin }}°~{{ w.current.tempMax }}°</span>
-          <span>体感 {{ w.current.feelsLike }}°</span>
+          <span>温度 {{ w.current.tempMin }}℃~{{ w.current.tempMax }}℃</span>
+          <span>体感 {{ w.current.feelsLike }}℃</span>
           <span>湿度 {{ w.current.humidity }}%</span>
           <span>气压 {{ w.current.pressure }}hPa</span>
           <span>降水 {{ w.current.precipitation }}mm</span>
@@ -359,7 +360,7 @@ async function handleCitySearch() {
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <span class="text-xs font-semibold text-white/95">7 日天气预报</span>
           <span v-if="w.daily[selectedDayIdx]" class="text-[11px] text-white/80 tabular-nums">
-            {{ dayTitle(w.daily[selectedDayIdx].date, selectedDayIdx) }} ({{ w.daily[selectedDayIdx].label }}) · {{ w.daily[selectedDayIdx].text }} · {{ w.daily[selectedDayIdx].tempMin }}° ~ {{ w.daily[selectedDayIdx].tempMax }}°
+            {{ dayTitle(w.daily[selectedDayIdx].date, selectedDayIdx) }} ({{ w.daily[selectedDayIdx].label }}) · {{ w.daily[selectedDayIdx].text }} · {{ w.daily[selectedDayIdx].tempMin }}℃ ~ {{ w.daily[selectedDayIdx].tempMax }}℃
           </span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-7 gap-2">
@@ -376,7 +377,7 @@ async function handleCitySearch() {
             <component :is="getWeatherIcon(d.icon)" class="size-5 my-0.5 text-white" />
             <span class="text-[11px] text-white/90 truncate max-w-full">{{ d.text }}</span>
             <span class="text-xs font-semibold tabular-nums mt-0.5">
-              {{ d.tempMin }}° / {{ d.tempMax }}°
+              {{ d.tempMin }}℃ / {{ d.tempMax }}℃
             </span>
             <div class="w-full h-1 rounded-full bg-white/15 relative overflow-hidden mt-0.5">
               <span

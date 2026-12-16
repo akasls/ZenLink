@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { CalendarClock, Plus } from 'lucide-vue-next';
+import { Plus } from 'lucide-vue-next';
 import {
   useCountdownStore,
   computeCountdownMetrics,
@@ -56,47 +56,43 @@ function openCreate() {
     <template v-if="items[0]">
       <div class="min-w-0">
         <div class="text-[10px] text-white/65 tabular-nums truncate">
-          {{ items[0].meta.displayDate }} · {{ items[0].meta.statusLabel }}
+          {{ items[0].meta.displayDate }}
         </div>
         <div class="text-sm font-semibold text-white truncate mt-0.5">{{ items[0].ev.title }}</div>
       </div>
       <div class="flex items-baseline gap-0.5 shrink-0">
-        <span class="text-2xl font-bold tabular-nums leading-none">{{ items[0].meta.absDays }}</span>
-        <span class="text-[11px] text-white/75">天</span>
+        <span v-if="items[0].meta.isToday" class="text-lg font-bold text-emerald-200 leading-none">今天</span>
+        <template v-else>
+          <span class="text-2xl font-bold tabular-nums leading-none">{{ items[0].meta.absDays }}</span>
+          <span class="text-[11px] text-white/75">天</span>
+        </template>
       </div>
     </template>
     <div v-else class="w-full text-center text-xs text-white/70">点击添加倒数日</div>
   </div>
 
-  <!-- 2x2 / 4x2 深邃星夜 iOS 纪念日卡片 -->
+  <!-- 2x2 / 4x2 深邃星夜 iOS 纪念日卡片（无顶部冗余标题，极简信息层次） -->
   <div
     v-else
-    class="h-full text-white flex flex-col justify-between select-none relative cursor-pointer overflow-hidden"
+    class="group h-full text-white flex flex-col justify-center select-none relative cursor-pointer overflow-hidden p-3"
     :style="{ background: heroCover }"
     @click="openItem()"
   >
-    <!-- 顶部半透明星夜顶栏 + 快捷新建按钮 -->
-    <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 border-b border-white/10">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <CalendarClock class="size-3.5 text-sky-300 shrink-0" />
-        <span class="text-xs font-semibold text-white/95 truncate">{{ config?.title || '倒数日' }}</span>
-      </div>
-      <button
-        type="button"
-        class="size-5 rounded-full bg-white/15 hover:bg-white/28 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all cursor-pointer"
-        title="新建倒数日"
-        aria-label="新建倒数日"
-        @click.stop="openCreate"
-      >
-        <Plus class="size-3 stroke-[2.5]" />
-      </button>
-    </div>
+    <button
+      type="button"
+      class="absolute top-2 right-2 z-10 size-5 rounded-full bg-white/15 hover:bg-white/28 text-white flex items-center justify-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100 active:scale-90 transition-all cursor-pointer"
+      title="新建倒数日"
+      aria-label="新建倒数日"
+      @click.stop="openCreate"
+    >
+      <Plus class="size-3 stroke-[2.5]" />
+    </button>
 
     <div v-if="items.length === 0" class="flex-1 flex items-center justify-center text-xs text-white/70 px-3">
-      点击 + 添加第一个倒数日
+      点击添加倒数日
     </div>
 
-    <div v-else class="flex-1 flex flex-col justify-around gap-0.5 px-2.5 py-1.5 min-h-0">
+    <div v-else class="flex-1 flex flex-col justify-around gap-1 min-h-0">
       <button
         v-for="row in items"
         :key="row.ev.id"
@@ -106,28 +102,19 @@ function openCreate() {
         @click.stop="openItem(row.ev.id)"
       >
         <div class="min-w-0 flex-1">
-          <div class="text-xs font-medium text-white/95 truncate leading-tight">{{ row.ev.title }}</div>
-          <div class="text-[9.5px] tabular-nums truncate mt-0.5 flex items-center gap-1">
-            <span
-              class="px-1 py-px rounded text-[9px] font-medium leading-tight"
-              :class="
-                row.meta.isToday
-                  ? 'bg-emerald-400/25 text-emerald-200'
-                  : row.meta.isPast
-                    ? 'bg-white/12 text-white/65'
-                    : 'bg-sky-400/20 text-sky-200'
-              "
-            >
-              {{ row.meta.isToday ? '今天' : row.meta.isPast ? '已过' : '还有' }}
-            </span>
-            <span v-if="size === '4x2'" class="text-white/55">{{ row.meta.displayDate }}</span>
+          <div class="text-xs font-medium text-white/95 truncate leading-snug">{{ row.ev.title }}</div>
+          <div v-if="size === '4x2'" class="text-[10px] text-white/55 tabular-nums truncate mt-0.5">
+            {{ row.meta.displayDate }}
           </div>
         </div>
         <div class="flex items-baseline gap-0.5 shrink-0">
-          <span class="text-lg sm:text-xl font-bold tabular-nums tracking-tight text-white leading-none">
-            {{ row.meta.absDays }}
-          </span>
-          <span class="text-[10px] text-white/75">天</span>
+          <span v-if="row.meta.isToday" class="text-sm font-semibold text-emerald-200 leading-none">今天</span>
+          <template v-else>
+            <span class="text-lg sm:text-xl font-bold tabular-nums tracking-tight text-white leading-none">
+              {{ row.meta.absDays }}
+            </span>
+            <span class="text-[10px] text-white/75">天</span>
+          </template>
         </div>
       </button>
     </div>
