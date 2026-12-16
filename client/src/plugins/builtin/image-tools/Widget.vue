@@ -15,7 +15,7 @@ const STUDIO_TOOLS = [
   { id: 'image-tools', label: '图片压缩', desc: '转码与裁剪', icon: ImageDown, bg: 'bg-sky-500/15 text-sky-500' },
   { id: 'color-studio', label: '调色工坊', desc: '配色与对比', icon: Palette, bg: 'bg-pink-500/15 text-pink-500' },
   { id: 'wave-studio', label: 'SVG 波浪', desc: '波浪图形', icon: Blend, bg: 'bg-violet-500/15 text-violet-500' },
-  { id: 'css-lab', label: '阴影与玻璃', desc: 'CSS 拟态', icon: Layers, bg: 'bg-amber-500/15 text-amber-500' },
+  { id: 'css-lab', label: 'CSS 拟态', desc: '阴影与玻璃', icon: Layers, bg: 'bg-amber-500/15 text-amber-500' },
   { id: 'icon-maker', label: '图标工坊', desc: 'SVG / 图标', icon: Sparkles, bg: 'bg-emerald-500/15 text-emerald-500' },
   { id: 'display-test', label: '屏幕检测', desc: '坏点与色域', icon: Monitor, bg: 'bg-indigo-500/15 text-indigo-500' },
 ];
@@ -42,29 +42,27 @@ function openStudioTool(toolId: string) {
   >
     <div class="min-w-0">
       <div class="text-xs font-semibold truncate">{{ config?.title || '设计与图片工坊' }}</div>
-      <div class="text-[10.5px] text-muted-foreground truncate mt-0.5">压缩 · 调色 · 渐变 · 图标</div>
+      <div class="text-[10.5px] text-muted-foreground truncate mt-0.5">压缩 · 调色 · 波浪 · 拟态</div>
     </div>
     <span class="size-8 rounded-xl bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
       <ImageDown class="size-4" />
     </span>
   </div>
 
-  <!-- 2x2 iOS 四宫格设计快捷入口 -->
+  <!-- 2x2 统一 iOS 彩顶四宫格设计快捷入口 -->
   <div
     v-else-if="size === '2x2'"
-    class="h-full bg-card text-foreground p-3.5 flex flex-col justify-between gap-2 select-none cursor-pointer overflow-hidden"
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'image-tools')"
   >
-    <div class="flex items-center justify-between gap-2 shrink-0">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="size-6 rounded-lg bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-          <ImageDown class="size-3.5" />
-        </span>
+    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-sky-500 to-blue-500 text-white flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <ImageDown class="size-3.5 shrink-0 opacity-95" />
         <span class="text-xs font-semibold truncate">{{ config?.title || '设计与图片工坊' }}</span>
       </div>
     </div>
 
-    <div class="flex-1 min-h-0 grid grid-cols-2 gap-2">
+    <div class="flex-1 min-h-0 p-2.5 grid grid-cols-2 gap-2">
       <button
         v-for="t in STUDIO_TOOLS.slice(0, 4)"
         :key="t.id"
@@ -80,23 +78,21 @@ function openStudioTool(toolId: string) {
     </div>
   </div>
 
-  <!-- 4x2 iOS 六宫格设计工坊 -->
+  <!-- 4x2 统一 iOS 彩顶六宫格设计工坊 -->
   <div
     v-else
-    class="h-full bg-card text-foreground p-4 flex flex-col justify-between gap-2.5 select-none cursor-pointer overflow-hidden"
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'image-tools')"
   >
-    <div class="flex items-center justify-between gap-2 shrink-0">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="size-6 rounded-lg bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
-          <ImageDown class="size-3.5" />
-        </span>
+    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-sky-500 to-blue-500 text-white flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <ImageDown class="size-3.5 shrink-0 opacity-95" />
         <span class="text-xs font-semibold truncate">{{ config?.title || '设计与图片工坊' }}</span>
       </div>
-      <span class="text-[10.5px] text-muted-foreground">离线创意套件</span>
+      <span class="text-[10px] text-white/85 shrink-0">离线创意套件</span>
     </div>
 
-    <div class="flex-1 min-h-0 grid grid-cols-3 gap-2">
+    <div class="flex-1 min-h-0 p-3 grid grid-cols-3 gap-2">
       <button
         v-for="t in STUDIO_TOOLS"
         :key="t.id"

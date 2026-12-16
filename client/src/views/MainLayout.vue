@@ -290,7 +290,9 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
 
   if (viewId === 'snippets') {
     if (!snippetsPanelRef.value) return retry();
-    if (payload.query) {
+    if (payload.createNew) {
+      snippetsPanelRef.value.openCreate?.();
+    } else if (payload.query) {
       snippetsPanelRef.value.setSearchQuery?.(payload.query);
     }
     return;
@@ -298,7 +300,9 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
 
   if (viewId === 'clipboard') {
     if (!clipboardPanelRef.value) return retry();
-    if (payload.query) {
+    if (payload.createNew) {
+      clipboardPanelRef.value.openCreateEditor?.();
+    } else if (payload.query) {
       clipboardPanelRef.value.setSearchQuery?.(payload.query);
     }
   }

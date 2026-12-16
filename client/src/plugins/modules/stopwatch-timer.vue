@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, inject, onUnmounted } from 'vue';
-import { Timer, Hourglass, Play, Pause, Flag, RotateCcw, Plus, Trash2 } from 'lucide-vue-next';
+import { Timer, Hourglass, Play, Pause, Flag, RotateCcw, Plus, Minus, Trash2 } from 'lucide-vue-next';
 import { useStopwatchStore, formatStopwatchMs, formatTimerSec } from '@/stores/stopwatch';
 
 const props = defineProps<{ active?: boolean }>();
@@ -164,14 +164,32 @@ function createMultiTimer() {
             class="flex-1 min-w-[160px] h-10 px-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs outline-none"
             @keydown.enter="createMultiTimer"
           />
-          <input
-            v-model="newMinutes"
-            type="number"
-            min="1"
-            max="180"
-            class="w-20 h-10 px-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-xs text-center outline-none"
-          />
-          <span class="text-xs text-muted-foreground">分钟</span>
+          <div class="inline-flex items-center h-10 px-1.5 gap-1 rounded-xl bg-muted/40 border border-border/60 shrink-0">
+            <button
+              type="button"
+              class="size-7 rounded-lg hover:bg-foreground/[0.09] text-foreground flex items-center justify-center cursor-pointer transition-colors"
+              title="减少 1 分钟"
+              @click="newMinutes = String(Math.max(1, (Number(newMinutes) || 1) - 1))"
+            >
+              <Minus class="size-3.5" />
+            </button>
+            <input
+              v-model="newMinutes"
+              type="number"
+              min="1"
+              max="180"
+              class="w-10 bg-transparent font-mono text-xs font-semibold text-center text-foreground outline-none"
+            />
+            <span class="text-[11px] text-muted-foreground pr-0.5">分</span>
+            <button
+              type="button"
+              class="size-7 rounded-lg hover:bg-foreground/[0.09] text-foreground flex items-center justify-center cursor-pointer transition-colors"
+              title="增加 1 分钟"
+              @click="newMinutes = String(Math.min(180, (Number(newMinutes) || 1) + 1))"
+            >
+              <Plus class="size-3.5" />
+            </button>
+          </div>
           <button
             type="button"
             class="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"

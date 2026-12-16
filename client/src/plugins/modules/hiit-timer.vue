@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onUnmounted } from 'vue';
-import { Play, Pause, RotateCcw, Flame, Coffee } from 'lucide-vue-next';
+import { Play, Pause, RotateCcw, Flame, Coffee, Minus, Plus } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
 defineProps<{ active?: boolean }>();
@@ -172,18 +172,72 @@ onUnmounted(stopLoop);
 
       <!-- Custom Interval Settings -->
       <div class="w-full rounded-2xl border bg-card/85 p-4 grid grid-cols-3 gap-3 text-center" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <label class="space-y-1">
-          <span class="text-[11px] text-muted-foreground">训练 (秒)</span>
-          <input v-model.number="workSec" type="number" min="5" max="300" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[11px] text-muted-foreground">休息 (秒)</span>
-          <input v-model.number="restSec" type="number" min="5" max="180" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
-        </label>
-        <label class="space-y-1">
-          <span class="text-[11px] text-muted-foreground">总轮数 ({{ totalDurationLabel }})</span>
-          <input v-model.number="totalRounds" type="number" min="1" max="30" :disabled="running" class="w-full h-8 text-center rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none" @change="resetWorkout" />
-        </label>
+        <div class="space-y-1.5">
+          <span class="text-[11px] text-muted-foreground block">训练 (秒)</span>
+          <div class="flex items-center justify-between gap-1 h-8 px-1 rounded-xl bg-foreground/[0.06]">
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="workSec = Math.max(5, workSec - 5); resetWorkout()"
+            >
+              <Minus class="size-3" />
+            </button>
+            <input v-model.number="workSec" type="number" min="5" max="300" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="workSec = Math.min(300, workSec + 5); resetWorkout()"
+            >
+              <Plus class="size-3" />
+            </button>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <span class="text-[11px] text-muted-foreground block">休息 (秒)</span>
+          <div class="flex items-center justify-between gap-1 h-8 px-1 rounded-xl bg-foreground/[0.06]">
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="restSec = Math.max(5, restSec - 5); resetWorkout()"
+            >
+              <Minus class="size-3" />
+            </button>
+            <input v-model.number="restSec" type="number" min="5" max="180" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="restSec = Math.min(180, restSec + 5); resetWorkout()"
+            >
+              <Plus class="size-3" />
+            </button>
+          </div>
+        </div>
+        <div class="space-y-1.5">
+          <span class="text-[11px] text-muted-foreground block">总轮数 ({{ totalDurationLabel }})</span>
+          <div class="flex items-center justify-between gap-1 h-8 px-1 rounded-xl bg-foreground/[0.06]">
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="totalRounds = Math.max(1, totalRounds - 1); resetWorkout()"
+            >
+              <Minus class="size-3" />
+            </button>
+            <input v-model.number="totalRounds" type="number" min="1" max="30" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <button
+              type="button"
+              :disabled="running"
+              class="size-6 rounded-lg hover:bg-foreground/[0.1] text-foreground disabled:opacity-40 flex items-center justify-center cursor-pointer"
+              @click="totalRounds = Math.min(30, totalRounds + 1); resetWorkout()"
+            >
+              <Plus class="size-3" />
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
 import { Plus, Trash2, TrendingDown, TrendingUp, PiggyBank } from 'lucide-vue-next';
 import {
   useLedgerStore,
@@ -33,11 +33,30 @@ const toggleMobileSidebar = () => {
   mobileSidebarOpen.value = !mobileSidebarOpen.value;
 };
 
+function consumePendingCreate() {
+  try {
+    if (sessionStorage.getItem('zl_ledger_pending_create') === '1') {
+      sessionStorage.removeItem('zl_ledger_pending_create');
+      showCreateForm.value = true;
+      mobileSidebarOpen.value = false;
+    }
+  } catch {}
+}
+
+function handleExternalCreate() {
+  try {
+    sessionStorage.removeItem('zl_ledger_pending_create');
+  } catch {}
+  showCreateForm.value = true;
+  mobileSidebarOpen.value = false;
+}
+
 watch(
   () => props.active,
   (isActive) => {
     if (isActive !== false) {
       mobileSidebarHost?.register(toggleMobileSidebar);
+      consumePendingCreate();
     } else {
       mobileSidebarOpen.value = false;
     }
@@ -45,8 +64,14 @@ watch(
   { immediate: true }
 );
 
+onMounted(() => {
+  consumePendingCreate();
+  window.addEventListener('zenlink:ledger-create', handleExternalCreate);
+});
+
 onUnmounted(() => {
   mobileSidebarHost?.register(null);
+  window.removeEventListener('zenlink:ledger-create', handleExternalCreate);
 });
 
 const activeCategories = computed(() =>

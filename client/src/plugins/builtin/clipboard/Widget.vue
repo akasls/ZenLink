@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Clipboard, Copy, Lock } from 'lucide-vue-next';
+import { Clipboard, Copy, Lock, Plus } from 'lucide-vue-next';
 import { clipboardApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
@@ -74,6 +74,17 @@ useWindowCloseRefresh('clipboard', () => load(true));
           <Clipboard class="size-3 stroke-[2.2]" />
         </span>
         <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '云剪贴板' }}</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0" @click.stop>
+        <button
+          type="button"
+          class="size-5 rounded-full bg-teal-500/15 hover:bg-teal-500 text-teal-600 dark:text-teal-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          title="新建云剪贴板条目"
+          aria-label="新建云剪贴板条目"
+          @click="isLoggedIn ? emit('openApp', 'clipboard', { createNew: true }) : emit('openLogin', 'clipboard')"
+        >
+          <Plus class="size-3 stroke-[2.5]" />
+        </button>
       </div>
     </div>
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Terminal, Copy } from 'lucide-vue-next';
+import { Terminal, Copy, Plus } from 'lucide-vue-next';
 import { snippetsApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
@@ -66,6 +66,17 @@ useWindowCloseRefresh('snippets', () => load(true));
         </span>
         <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '代码片段' }}</span>
       </div>
+      <div class="flex items-center gap-1 shrink-0" @click.stop>
+        <button
+          type="button"
+          class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          title="新建代码片段"
+          aria-label="新建代码片段"
+          @click="emit('openApp', 'snippets', { createNew: true })"
+        >
+          <Plus class="size-3 stroke-[2.5]" />
+        </button>
+      </div>
     </div>
 
     <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
@@ -92,7 +103,7 @@ useWindowCloseRefresh('snippets', () => load(true));
         </button>
       </div>
       <div v-if="items.length === 0" class="h-full flex items-center justify-center text-[11px] text-muted-foreground py-3">
-        暂无代码片段
+        暂无片段，点击 + 快速新建
       </div>
     </div>
   </div>

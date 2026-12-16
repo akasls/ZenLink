@@ -20,6 +20,16 @@ const recentList = computed(() => store.monthEntries.slice(0, 3));
 function fmtMoney(n: number): string {
   return n.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
+
+function openCreateLedger() {
+  try {
+    sessionStorage.setItem('zl_ledger_pending_create', '1');
+  } catch {}
+  emit('openApp', 'ledger');
+  setTimeout(() => {
+    window.dispatchEvent(new CustomEvent('zenlink:ledger-create'));
+  }, 50);
+}
 </script>
 
 <template>
@@ -56,9 +66,15 @@ function fmtMoney(n: number): string {
   >
     <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-pink-500 to-rose-500 text-white flex items-center justify-between shrink-0">
       <span class="text-xs font-semibold truncate">{{ config?.title || '极简记账' }}</span>
-      <span class="size-5 rounded-full bg-white/25 flex items-center justify-center shrink-0">
+      <button
+        type="button"
+        class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all cursor-pointer"
+        title="快速记一笔"
+        aria-label="快速记一笔"
+        @click.stop="openCreateLedger"
+      >
         <Plus class="size-3 stroke-[2.5]" />
-      </span>
+      </button>
     </div>
 
     <div class="flex-1 p-3 flex flex-col justify-between min-h-0">
@@ -81,7 +97,7 @@ function fmtMoney(n: number): string {
           />
         </div>
         <div class="flex justify-between text-[10px] text-muted-foreground tabular-nums">
-          <span>预算进度</span>
+          <span>预算 ¥{{ fmtMoney(store.budget) }}</span>
           <span>{{ store.budgetUsagePercent }}%</span>
         </div>
       </div>

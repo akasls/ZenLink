@@ -474,6 +474,21 @@ body::-webkit-scrollbar,
   border-color: var(--zen-glass-border);
 }
 
+/* 统一隐藏全站插件与组件内原生数字输入框上下小箭头，改由现代交互控件接管 */
+.zen-plugin-stage input[type='number']::-webkit-inner-spin-button,
+.zen-plugin-stage input[type='number']::-webkit-outer-spin-button,
+.zen-widget-card input[type='number']::-webkit-inner-spin-button,
+.zen-widget-card input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.zen-plugin-stage input[type='number'],
+.zen-widget-card input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .zen-plugin-stage table {
   border-color: var(--zen-glass-border);
 }
