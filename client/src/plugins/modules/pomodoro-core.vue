@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
-import { Play, Pause, RotateCcw, Flame, Coffee, Sparkles, Volume2, VolumeX, Trash2, CheckCircle2 } from 'lucide-vue-next';
+import { ref, computed, watch, inject, nextTick, onMounted, onUnmounted } from 'vue';
+import { Play, Pause, RotateCcw, Flame, Coffee, Sparkles, Volume2, VolumeX, Trash2, CheckCircle2, Minus, Plus, Check } from 'lucide-vue-next';
 import { usePomodoroStore } from '@/stores/pomodoro';
 import { useAmbienceStore } from '@/stores/ambience';
 
@@ -8,6 +8,38 @@ const props = defineProps<{ active?: boolean }>();
 const pomoStore = usePomodoroStore();
 const ambienceStore = useAmbienceStore();
 const mobileSidebarOpen = ref(false);
+const editingRingTime = ref(false);
+const draftMinutes = ref('');
+const ringInputRef = ref<HTMLInputElement | null>(null);
+
+const maxPhaseMin = computed(() => (pomoStore.phase === 'focus' ? 180 : pomoStore.phase === 'short' ? 60 : 90));
+
+function startEditRingTime() {
+  pomoStore.stopTimer();
+  draftMinutes.value = String(Math.max(1, Math.round(pomoStore.remainingSec / 60)));
+  editingRingTime.value = true;
+  nextTick(() => {
+    ringInputRef.value?.focus();
+    ringInputRef.value?.select();
+  });
+}
+
+function stepRingDraft(delta: number) {
+  const cur = Number(draftMinutes.value) || Math.max(1, Math.round(pomoStore.remainingSec / 60));
+  draftMinutes.value = String(Math.min(maxPhaseMin.value, Math.max(1, cur + delta)));
+}
+
+function commitRingTime() {
+  if (!editingRingTime.value) return;
+  editingRingTime.value = false;
+  const raw = Math.round(Number(draftMinutes.value));
+  if (!Number.isFinite(raw) || raw < 1) return;
+  const clamped = Math.min(maxPhaseMin.value, raw);
+  if (pomoStore.phase === 'focus') pomoStore.focusMin = clamped;
+  else if (pomoStore.phase === 'short') pomoStore.shortMin = clamped;
+  else pomoStore.longMin = clamped;
+  pomoStore.remainingSec = clamped * 60;
+}
 
 const ringCircumference = 2 * Math.PI * 108;
 const ringOffset = computed(() => ringCircumference * (1 - pomoStore.progress));
@@ -187,11 +219,64 @@ onUnmounted(() => {
             />
           </svg>
           <div class="absolute inset-0 flex flex-col items-center justify-center">
-            <div class="text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-foreground">
+            <form
+              v-if="editingRingTime"
+              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-card/95 backdrop-blur-md border border-primary/40 shadow-lg"
+              @submit.prevent="commitRingTime"
+            >
+              <button
+                type="button"
+                class="size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.15] text-foreground flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                title="减少 1 分钟"
+                @mousedown.prevent
+                @click="stepRingDraft(-1)"
+              >
+                <Minus class="size-3.5" />
+              </button>
+              <input
+                ref="ringInputRef"
+                :value="draftMinutes"
+                type="text"
+                inputmode="numeric"
+                pattern="[0-9]*"
+                maxlength="3"
+                aria-label="自定义时长（分钟）"
+                class="w-14 text-center text-2xl font-bold tabular-nums bg-transparent text-foreground outline-none"
+                @input="draftMinutes = ($event.target as HTMLInputElement).value.replace(/\D/g, '').slice(0, 3)"
+                @blur="commitRingTime"
+                @keydown.esc.stop="editingRingTime = false"
+              />
+              <button
+                type="button"
+                class="size-7 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.15] text-foreground flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                title="增加 1 分钟"
+                @mousedown.prevent
+                @click="stepRingDraft(1)"
+              >
+                <Plus class="size-3.5" />
+              </button>
+              <button
+                type="submit"
+                class="size-7 rounded-full flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+                :class="phaseAccent.pill"
+                title="确认时长"
+                @mousedown.prevent
+                @click="commitRingTime"
+              >
+                <Check class="size-3.5 stroke-[2.6]" />
+              </button>
+            </form>
+            <button
+              v-else
+              type="button"
+              class="text-5xl sm:text-6xl font-bold tabular-nums tracking-tight text-foreground hover:scale-[1.03] transition-transform cursor-pointer bg-transparent border-0 p-0"
+              title="点击自定义计时分钟数"
+              @click="startEditRingTime"
+            >
               {{ pomoStore.formattedTime }}
-            </div>
+            </button>
             <div class="mt-2 text-xs text-muted-foreground">
-              {{ pomoStore.running ? (pomoStore.phase === 'focus' ? '保持专注中...' : '放松休息中...') : '准备就绪' }}
+              {{ editingRingTime ? '输入分钟数 · 回车确认' : pomoStore.running ? (pomoStore.phase === 'focus' ? '保持专注中...' : '放松休息中...') : '准备就绪 · 点击时间可调' }}
             </div>
           </div>
         </div>
