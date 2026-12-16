@@ -104,127 +104,145 @@ const activeCards = computed(() =>
     </span>
   </div>
 
-  <!-- 2x2 iOS 工作台任务卡片 -->
+  <!-- 2x2 统一 iOS 彩顶效率工作台卡片 -->
   <div
     v-else-if="size === '2x2'"
-    class="h-full bg-card text-foreground p-3.5 flex flex-col justify-between gap-2 select-none cursor-pointer overflow-hidden"
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'kanban')"
   >
-    <div class="flex items-center justify-between gap-2 shrink-0">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="size-6 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
-          <Columns3 class="size-3.5" />
-        </span>
+    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-blue-500 to-indigo-500 text-white flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <Columns3 class="size-3.5 shrink-0 opacity-95" />
         <span class="text-xs font-semibold truncate">{{ config?.title || '效率工作台' }}</span>
       </div>
-      <span class="text-[10.5px] font-semibold tabular-nums text-blue-500 shrink-0">
+      <span class="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold tabular-nums leading-none shrink-0">
         {{ counts.doing }} 进行中
       </span>
     </div>
 
-    <div class="flex-1 min-h-0 flex flex-col justify-center gap-1.5 overflow-hidden">
-      <div v-if="activeCards.length === 0" class="text-center text-xs text-muted-foreground">
-        所有任务已完成
-      </div>
-      <div
-        v-for="c in activeCards"
-        :key="c.id"
-        class="rounded-xl bg-foreground/[0.045] hover:bg-foreground/[0.08] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors"
-      >
-        <div class="flex items-center gap-2 min-w-0">
-          <span
-            class="w-1 h-3.5 rounded-full shrink-0"
-            :class="c.priority === 'high' ? 'bg-rose-500' : c.priority === 'mid' ? 'bg-amber-500' : 'bg-sky-500'"
-          />
-          <span class="text-xs font-medium truncate">{{ c.title }}</span>
+    <div class="flex-1 min-h-0 p-2.5 flex flex-col gap-2 overflow-hidden">
+      <!-- 紧凑状态概览条 -->
+      <div class="grid grid-cols-3 gap-1.5 text-center shrink-0">
+        <div class="rounded-lg bg-foreground/[0.045] py-1 px-1">
+          <div class="text-xs font-bold tabular-nums leading-tight">{{ counts.todo }}</div>
+          <div class="text-[9.5px] text-muted-foreground leading-tight">待办</div>
         </div>
-        <button
-          type="button"
-          class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          title="标记完成"
-          @click.stop="markDone(c.id)"
+        <div class="rounded-lg bg-blue-500/12 py-1 px-1">
+          <div class="text-xs font-bold tabular-nums text-blue-600 dark:text-blue-400 leading-tight">{{ counts.doing }}</div>
+          <div class="text-[9.5px] text-blue-600/80 dark:text-blue-400/80 leading-tight">进行</div>
+        </div>
+        <div class="rounded-lg bg-emerald-500/12 py-1 px-1">
+          <div class="text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400 leading-tight">{{ counts.done }}</div>
+          <div class="text-[9.5px] text-emerald-600/80 dark:text-emerald-400/80 leading-tight">完成</div>
+        </div>
+      </div>
+
+      <!-- 活跃任务列表 -->
+      <div class="flex-1 min-h-0 flex flex-col justify-start gap-1 overflow-hidden">
+        <div v-if="activeCards.length === 0" class="flex-1 flex items-center justify-center text-[11px] text-muted-foreground">
+          所有任务已完成
+        </div>
+        <div
+          v-for="c in activeCards.slice(0, 2)"
+          :key="c.id"
+          class="rounded-lg bg-foreground/[0.04] hover:bg-foreground/[0.08] px-2 py-1.5 flex items-center justify-between gap-1.5 transition-colors"
         >
-          <Check class="size-3" />
-        </button>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span
+              class="w-1 h-3 rounded-full shrink-0"
+              :class="c.priority === 'high' ? 'bg-rose-500' : c.priority === 'mid' ? 'bg-amber-500' : 'bg-sky-500'"
+            />
+            <span class="text-[11.5px] font-medium truncate">{{ c.title }}</span>
+          </div>
+          <button
+            type="button"
+            class="size-4 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            title="标记完成"
+            @click.stop="markDone(c.id)"
+          >
+            <Check class="size-2.5 stroke-[2.6]" />
+          </button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- 4x2 iOS 双栏工作台 -->
+  <!-- 4x2 统一 iOS 彩顶双栏工作台 -->
   <div
     v-else
-    class="h-full bg-card text-foreground p-4 flex items-stretch gap-4 select-none cursor-pointer overflow-hidden"
+    class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'kanban')"
   >
-    <!-- 左侧：状态统计 + 快捷切换 -->
-    <div class="w-40 shrink-0 flex flex-col justify-between border-r pr-4" :style="{ borderColor: 'var(--zen-glass-border)' }">
-      <div class="flex items-center gap-2">
-        <span class="size-6 rounded-lg bg-blue-500/15 text-blue-500 flex items-center justify-center shrink-0">
-          <Columns3 class="size-3.5" />
-        </span>
+    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-blue-500 to-indigo-500 text-white flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <Columns3 class="size-3.5 shrink-0 opacity-95" />
         <span class="text-xs font-semibold truncate">{{ config?.title || '效率工作台' }}</span>
       </div>
-
-      <div class="grid grid-cols-3 gap-1.5 text-center my-1">
-        <div class="rounded-xl bg-foreground/[0.045] py-2">
-          <div class="text-sm font-bold tabular-nums">{{ counts.todo }}</div>
-          <div class="text-[10px] text-muted-foreground">待办</div>
-        </div>
-        <div class="rounded-xl bg-blue-500/12 py-2">
-          <div class="text-sm font-bold tabular-nums text-blue-500">{{ counts.doing }}</div>
-          <div class="text-[10px] text-blue-500/80">进行</div>
-        </div>
-        <div class="rounded-xl bg-emerald-500/12 py-2">
-          <div class="text-sm font-bold tabular-nums text-emerald-500">{{ counts.done }}</div>
-          <div class="text-[10px] text-emerald-500/80">完成</div>
-        </div>
-      </div>
-
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="flex-1 h-7 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
           @click.stop="openSubTool('eisenhower')"
         >
-          <LayoutGrid class="size-3 text-indigo-500" />
+          <LayoutGrid class="size-2.5" />
           <span>四象限</span>
         </button>
         <button
           type="button"
-          class="flex-1 h-7 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] text-[10.5px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
           @click.stop="openSubTool('worklog')"
         >
-          <ClipboardCheck class="size-3 text-emerald-500" />
+          <ClipboardCheck class="size-2.5" />
           <span>日报</span>
         </button>
       </div>
     </div>
 
-    <!-- 右侧：当前任务 -->
-    <div class="flex-1 min-w-0 flex flex-col justify-center gap-2 overflow-hidden">
-      <div v-if="activeCards.length === 0" class="text-center text-xs text-muted-foreground">
-        所有任务已完成，点击新建任务
-      </div>
-      <div
-        v-for="c in activeCards"
-        :key="c.id"
-        class="rounded-xl bg-foreground/[0.045] hover:bg-foreground/[0.085] px-3 py-2 flex items-center justify-between gap-2 transition-colors"
-      >
-        <div class="flex items-center gap-2 min-w-0">
-          <span
-            class="w-1 h-4 rounded-full shrink-0"
-            :class="c.priority === 'high' ? 'bg-rose-500' : c.priority === 'mid' ? 'bg-amber-500' : 'bg-sky-500'"
-          />
-          <span class="text-xs font-medium truncate">{{ c.title }}</span>
+    <div class="flex-1 min-h-0 p-3 flex items-stretch gap-3 overflow-hidden">
+      <!-- 左侧：三状态概览 -->
+      <div class="w-36 shrink-0 flex flex-col justify-center gap-1.5 border-r pr-3" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="rounded-xl bg-foreground/[0.045] py-2">
+            <div class="text-sm font-bold tabular-nums">{{ counts.todo }}</div>
+            <div class="text-[9.5px] text-muted-foreground">待办</div>
+          </div>
+          <div class="rounded-xl bg-blue-500/12 py-2">
+            <div class="text-sm font-bold tabular-nums text-blue-500">{{ counts.doing }}</div>
+            <div class="text-[9.5px] text-blue-500/80">进行</div>
+          </div>
+          <div class="rounded-xl bg-emerald-500/12 py-2">
+            <div class="text-sm font-bold tabular-nums text-emerald-500">{{ counts.done }}</div>
+            <div class="text-[9.5px] text-emerald-500/80">完成</div>
+          </div>
         </div>
-        <button
-          type="button"
-          class="size-6 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-          title="标记完成"
-          @click.stop="markDone(c.id)"
+      </div>
+
+      <!-- 右侧：当前任务 -->
+      <div class="flex-1 min-w-0 flex flex-col justify-center gap-1.5 overflow-hidden">
+        <div v-if="activeCards.length === 0" class="text-center text-xs text-muted-foreground">
+          所有任务已完成，点击新建任务
+        </div>
+        <div
+          v-for="c in activeCards"
+          :key="c.id"
+          class="rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] px-2.5 py-1.5 flex items-center justify-between gap-2 transition-colors"
         >
-          <Check class="size-3.5" />
-        </button>
+          <div class="flex items-center gap-2 min-w-0">
+            <span
+              class="w-1 h-3.5 rounded-full shrink-0"
+              :class="c.priority === 'high' ? 'bg-rose-500' : c.priority === 'mid' ? 'bg-amber-500' : 'bg-sky-500'"
+            />
+            <span class="text-xs font-medium truncate">{{ c.title }}</span>
+          </div>
+          <button
+            type="button"
+            class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+            title="标记完成"
+            @click.stop="markDone(c.id)"
+          >
+            <Check class="size-3" />
+          </button>
+        </div>
       </div>
     </div>
   </div>

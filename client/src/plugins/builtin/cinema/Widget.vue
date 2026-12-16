@@ -76,7 +76,7 @@ onMounted(async () => {
     v-if="size === '2x1'"
     class="h-full w-full flex items-center gap-2.5 px-3 py-2 select-none cursor-pointer relative overflow-hidden text-white"
     style="background: linear-gradient(135deg, #271710 0%, #171316 65%, #101014 100%)"
-    @click="openAndSearchMovie(featured.title)"
+    @click="emit('openApp', 'cinema')"
   >
     <img
       v-if="featured.cover"
@@ -119,7 +119,7 @@ onMounted(async () => {
     v-else-if="size === '2x2'"
     class="h-full w-full flex flex-col justify-between p-3 select-none cursor-pointer relative overflow-hidden text-white group"
     style="background: linear-gradient(145deg, #271710 0%, #171316 60%, #101014 100%)"
-    @click="openAndSearchMovie(featured.title)"
+    @click="emit('openApp', 'cinema')"
   >
     <img
       v-if="featured.cover"
@@ -163,7 +163,7 @@ onMounted(async () => {
         <div class="text-[13.5px] font-bold leading-snug text-white line-clamp-2 drop-shadow-sm">
           {{ featured.title }}
         </div>
-        <div class="text-[10px] text-white/75 truncate mt-0.5">点击立即搜源播放</div>
+        <div class="text-[10px] text-white/75 truncate mt-0.5">豆瓣热映精选</div>
       </div>
       <button
         type="button"
@@ -186,7 +186,6 @@ onMounted(async () => {
     <!-- 左侧主推 -->
     <div
       class="col-span-7 relative overflow-hidden p-3.5 flex flex-col justify-between group"
-      @click.stop="openAndSearchMovie(featured.title)"
     >
       <img
         v-if="featured.cover"
