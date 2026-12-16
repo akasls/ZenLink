@@ -716,13 +716,13 @@ onUnmounted(() => {
     >
       <!-- 1. 豆瓣影片/剧集推荐网格 -->
       <template v-if="activeTab === 'movie' || activeTab === 'tv'">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex items-center gap-1.5 flex-wrap">
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <div class="flex-1 min-w-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
             <button
               v-for="t in currentTags"
               :key="t"
               type="button"
-              class="h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+              class="shrink-0 whitespace-nowrap h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
               :class="
                 activeTag === t
                   ? 'bg-primary text-primary-foreground border-primary'
@@ -733,7 +733,13 @@ onUnmounted(() => {
               {{ t }}
             </button>
           </div>
-          <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs gap-1 cursor-pointer" :disabled="loadingDouban" @click="fetchDouban(true)">
+          <Button
+            size="sm"
+            variant="outline"
+            class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+            :disabled="loadingDouban"
+            @click="fetchDouban(true)"
+          >
             <RefreshCw class="size-3" :class="{ 'animate-spin': loadingDouban }" />
             <span>刷新</span>
           </Button>
@@ -741,72 +747,14 @@ onUnmounted(() => {
 
         <div v-if="loadingDouban && doubanItems.length === 0" class="py-20 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
           <Loader2 class="size-6 animate-spin text-primary" />
-          <span>正在加载豆瓣{{ activeTab === 'tv' ? '剧集' : '电影' }}推荐...</span>
+          <span>正在加载{{ activeTab === 'tv' ? '热门剧集' : '热门电影' }}...</span>
         </div>
 
         <div v-else-if="doubanItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-          <div>暂未获取到豆瓣片单，可直接在左侧搜索影片名称观影</div>
+          <div>暂未获取到片单，可直接在左侧搜索影片名称观影</div>
         </div>
 
-        <div v-else class="space-y-4">
-          <!-- Cinema Featured Spotlight Hero Card -->
-          <div
-            v-if="doubanItems[0]"
-            class="relative rounded-3xl overflow-hidden border p-4 sm:p-5 flex items-center gap-4 shadow-sm cursor-pointer group"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-            @click="searchCmsVod(doubanItems[0].title)"
-          >
-            <img
-              v-if="isImageOk(doubanItems[0].cover)"
-              :src="doubanItems[0].cover"
-              alt=""
-              referrerpolicy="no-referrer"
-              class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none"
-              @error="markImageFailed(doubanItems[0].cover)"
-            />
-            <div class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/60 to-background/25 pointer-events-none" />
-
-            <div class="relative z-10 w-16 sm:w-20 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-br from-orange-500/20 via-amber-500/10 to-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15 flex items-center justify-center">
-              <img
-                v-if="isImageOk(doubanItems[0].cover)"
-                :src="doubanItems[0].cover"
-                :alt="doubanItems[0].title"
-                referrerpolicy="no-referrer"
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                @error="markImageFailed(doubanItems[0].cover)"
-              />
-              <Film v-else class="size-6 text-orange-500/70" />
-            </div>
-
-            <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2 py-0.5 rounded-full bg-orange-500/15 text-orange-600 dark:text-orange-400 text-[10px] font-semibold">
-                  今日热推 · {{ activeTag }}
-                </span>
-                <span
-                  v-if="doubanItems[0].rate"
-                  class="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 text-[10px] font-bold inline-flex items-center gap-0.5 tabular-nums"
-                >
-                  <Star class="size-2.5 fill-current" />
-                  {{ doubanItems[0].rate }}
-                </span>
-              </div>
-              <h3 class="text-base sm:text-lg font-bold text-foreground truncate m-0">
-                {{ doubanItems[0].title }}
-              </h3>
-              <p class="text-xs text-muted-foreground m-0 truncate">
-                点击直接多源聚合检索高清线路，支持断点续播与倍速播放
-              </p>
-              <div class="pt-1">
-                <span class="inline-flex items-center gap-1.5 h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium shadow-sm group-hover:opacity-95 transition-opacity">
-                  <Play class="size-3.5 fill-current" />
-                  <span>立即搜源播放</span>
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3.5">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
           <button
             v-for="item in doubanItems"
             :key="item.id || item.title"
@@ -850,11 +798,10 @@ onUnmounted(() => {
                 </span>
               </div>
             </div>
-            <div class="p-2.5">
+            <div class="p-2 sm:p-2.5">
               <div class="text-xs font-semibold text-foreground truncate">{{ item.title }}</div>
             </div>
           </button>
-          </div>
         </div>
       </template>
 
@@ -862,14 +809,14 @@ onUnmounted(() => {
       <template v-else-if="activeTab === 'search'">
         <!-- Active Video Player (Single-Screen Split: Player Left, Episodes Right) -->
         <div v-if="activeVod" class="flex-1 min-h-0 flex flex-col gap-3">
-          <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <div class="flex items-center justify-between gap-2 flex-nowrap shrink-0">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground cursor-pointer"
+              class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap cursor-pointer"
               @click="activeVod = null; destroyHls()"
             >
               <ArrowLeft class="size-3.5" />
-              <span>返回搜索结果</span>
+              <span>返回</span>
             </button>
             <div class="flex items-center gap-2 min-w-0">
               <div class="text-xs font-semibold text-foreground truncate">
@@ -881,7 +828,7 @@ onUnmounted(() => {
                 v-if="hasNextEpisode"
                 size="sm"
                 variant="outline"
-                class="h-7 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
+                class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
                 @click="playNextEpisode"
               >
                 <SkipForward class="size-3" />
@@ -983,12 +930,12 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+              <div class="flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none shrink-0 py-0.5">
                 <button
                   v-for="(g, gi) in activeVod.groups"
                   :key="g.name + gi"
                   type="button"
-                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
                   :class="
                     activeGroupIdx === gi
                       ? 'bg-primary text-primary-foreground border-primary'
@@ -1044,14 +991,14 @@ onUnmounted(() => {
           </div>
 
           <div v-else class="space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="text-xs text-muted-foreground">
-                搜索「<span class="text-foreground font-semibold">{{ lastSearchKeyword }}</span>」共找到 {{ vodResults.length }} 条资源
+            <div class="flex items-center justify-between gap-2 flex-nowrap">
+              <div class="text-xs text-muted-foreground truncate shrink-0 max-w-[45%]">
+                「<span class="text-foreground font-semibold">{{ lastSearchKeyword }}</span>」{{ vodResults.length }} 条资源
               </div>
-              <div v-if="availableResultSources.length > 1" class="flex items-center gap-1.5 flex-wrap">
+              <div v-if="availableResultSources.length > 1" class="flex-1 min-w-0 flex items-center justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
                 <button
                   type="button"
-                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
                   :class="
                     selectedSourceFilter === '全部'
                       ? 'bg-primary text-primary-foreground border-primary'
@@ -1065,7 +1012,7 @@ onUnmounted(() => {
                   v-for="s in availableResultSources"
                   :key="s.name"
                   type="button"
-                  class="h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
                   :class="
                     selectedSourceFilter === s.name
                       ? 'bg-primary text-primary-foreground border-primary'
@@ -1124,16 +1071,16 @@ onUnmounted(() => {
 
       <!-- 2.5 观看历史与断点续播 -->
       <template v-else-if="activeTab === 'history'">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div>
-            <h3 class="text-sm font-semibold text-foreground m-0">观看历史与断点续播</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">自动记录每部影片的线路、集数与播放进度，点击即可续播</p>
+        <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold text-foreground m-0 truncate">观看历史与断点续播</h3>
+            <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">自动记录每部影片的线路、集数与播放进度，点击即可续播</p>
           </div>
           <Button
             v-if="historyList.length > 0"
             size="sm"
             variant="outline"
-            class="h-7 px-2.5 text-xs cursor-pointer"
+            class="h-7 px-2.5 text-xs shrink-0 whitespace-nowrap cursor-pointer"
             @click="clearHistory"
           >
             清空历史

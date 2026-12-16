@@ -37,7 +37,11 @@ const AUTH_FAVS_KEY = 'zl_ytmusic_favs_v1';
 const GUEST_FAVS_KEY = 'zl_ytmusic_favs_guest_v1';
 const PIPED_API_KEY = 'zl_ytmusic_piped_api_v1';
 const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
+const CHANNEL_CACHE_KEY = 'zl_ytmusic_channel_cache_v1';
+const RECS_CACHE_KEY = 'zl_ytmusic_recs_cache_v1';
 const LAST_PLAYBACK_KEY = 'zl_ytmusic_last_playback_v1';
+const RECS_TTL_MS = 15 * 60 * 1000;
+const CHANNEL_SYNC_TTL_MS = 10 * 60 * 1000;
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
   {
@@ -104,6 +108,43 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   );
   const pipedApi = ref<string>(loadJson(PIPED_API_KEY, ''));
   const savedChannel = ref<string>(loadJson(CHANNEL_SOURCE_KEY, ''));
+
+  interface ChannelCache {
+    channel: string;
+    channelTitle: string;
+    playlists: YtChannelPlaylistSummary[];
+    fetchedAt: number;
+  }
+  const initialChannelCache = loadJson<ChannelCache | null>(CHANNEL_CACHE_KEY, null);
+  const cacheMatchesSaved =
+    Boolean(savedChannel.value) &&
+    Boolean(initialChannelCache) &&
+    initialChannelCache!.channel.toLowerCase() === savedChannel.value.toLowerCase();
+
+  const channelTitle = ref<string>(cacheMatchesSaved ? initialChannelCache!.channelTitle : '');
+  const channelPlaylists = ref<YtChannelPlaylistSummary[]>(
+    cacheMatchesSaved && Array.isArray(initialChannelCache!.playlists) ? initialChannelCache!.playlists : []
+  );
+  const channelFetchedAt = ref<number>(cacheMatchesSaved ? Number(initialChannelCache!.fetchedAt) || 0 : 0);
+  const channelTracksMap = ref<Record<string, YtTrack[]>>({});
+  const loadingChannel = ref(false);
+  const loadingChannelPlaylistId = ref<string | null>(null);
+
+  interface RecsCache {
+    items: YtTrack[];
+    source: string;
+    fetchedAt: number;
+  }
+  const initialRecsCache = loadJson<RecsCache | null>(RECS_CACHE_KEY, null);
+  const recommendedTracks = ref<YtTrack[]>(
+    initialRecsCache && Array.isArray(initialRecsCache.items) && initialRecsCache.items.length > 0
+      ? initialRecsCache.items
+      : [...CURATED_DEMO_TRACKS]
+  );
+  const recommendationsSource = ref<string>(initialRecsCache?.source || 'YouTube Music 推荐');
+  const recsFetchedAt = ref<number>(Number(initialRecsCache?.fetchedAt) || 0);
+  const loadingRecs = ref(false);
+
   const cookieConfigured = ref(false);
   const cookieCount = ref(0);
   const hasYtDlp = ref(false);
@@ -259,11 +300,80 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
+  function persistChannelCache() {
+    try {
+      if (!savedChannel.value) {
+        localStorage.removeItem(CHANNEL_CACHE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        CHANNEL_CACHE_KEY,
+        JSON.stringify({
+          channel: savedChannel.value,
+          channelTitle: channelTitle.value,
+          playlists: channelPlaylists.value.slice(0, 40),
+          fetchedAt: channelFetchedAt.value,
+        })
+      );
+    } catch {}
+  }
+
   function setSavedChannel(channel: string) {
-    savedChannel.value = channel.trim();
+    const cleaned = channel.trim();
+    if (cleaned.toLowerCase() !== savedChannel.value.toLowerCase()) {
+      channelTitle.value = '';
+      channelPlaylists.value = [];
+      channelFetchedAt.value = 0;
+      channelTracksMap.value = {};
+    }
+    savedChannel.value = cleaned;
     try {
       localStorage.setItem(CHANNEL_SOURCE_KEY, JSON.stringify(savedChannel.value));
     } catch {}
+    persistChannelCache();
+  }
+
+  async function fetchRecommendations(force = false): Promise<YtTrack[]> {
+    const now = Date.now();
+    if (
+      !force &&
+      recsFetchedAt.value > 0 &&
+      now - recsFetchedAt.value < RECS_TTL_MS &&
+      recommendedTracks.value.length >= 6
+    ) {
+      return recommendedTracks.value;
+    }
+    if (loadingRecs.value) return recommendedTracks.value;
+    loadingRecs.value = true;
+    try {
+      const { data } = await api.get<{ items: YtTrack[]; source?: string }>('/ytmusic/recommendations', {
+        params: force ? { force: '1' } : undefined,
+        timeout: 20000,
+      });
+      const items = Array.isArray(data?.items)
+        ? data.items.filter((t) => Boolean(t && t.videoId && t.title))
+        : [];
+      if (items.length > 0) {
+        recommendedTracks.value = items;
+        recommendationsSource.value = data?.source || 'YouTube Music 推荐';
+        recsFetchedAt.value = Date.now();
+        try {
+          localStorage.setItem(
+            RECS_CACHE_KEY,
+            JSON.stringify({
+              items: items.slice(0, 30),
+              source: recommendationsSource.value,
+              fetchedAt: recsFetchedAt.value,
+            })
+          );
+        } catch {}
+      }
+      return recommendedTracks.value;
+    } catch {
+      return recommendedTracks.value;
+    } finally {
+      loadingRecs.value = false;
+    }
   }
 
   async function fetchCookieStatus() {
@@ -482,14 +592,74 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   }> {
     const cleaned = channel.trim();
     setSavedChannel(cleaned);
-    const { data } = await api.post<{
-      channelTitle: string;
-      playlists: YtChannelPlaylistSummary[];
-    }>('/ytmusic/channel-playlists', { channel: cleaned }, { timeout: 25000 });
-    return {
-      channelTitle: data?.channelTitle || 'YouTube 频道',
-      playlists: Array.isArray(data?.playlists) ? data.playlists : [],
-    };
+    loadingChannel.value = true;
+    try {
+      const { data } = await api.post<{
+        channelTitle: string;
+        playlists: YtChannelPlaylistSummary[];
+      }>('/ytmusic/channel-playlists', { channel: cleaned }, { timeout: 25000 });
+      const title = data?.channelTitle || cleaned || 'YouTube 频道';
+      const list = Array.isArray(data?.playlists) ? data.playlists : [];
+      channelTitle.value = title;
+      channelPlaylists.value = list;
+      channelFetchedAt.value = Date.now();
+      persistChannelCache();
+      return { channelTitle: title, playlists: list };
+    } finally {
+      loadingChannel.value = false;
+    }
+  }
+
+  async function bindChannel(channel: string) {
+    return fetchChannelPlaylists(channel);
+  }
+
+  function unbindChannel() {
+    setSavedChannel('');
+  }
+
+  async function syncBoundChannel(force = false): Promise<void> {
+    const ch = savedChannel.value.trim();
+    if (!ch) return;
+    if (
+      !force &&
+      channelPlaylists.value.length > 0 &&
+      channelFetchedAt.value > 0 &&
+      Date.now() - channelFetchedAt.value < CHANNEL_SYNC_TTL_MS
+    ) {
+      return;
+    }
+    if (loadingChannel.value) return;
+    try {
+      await fetchChannelPlaylists(ch);
+    } catch {
+      // 保留已有缓存，后台静默失败避免打扰用户
+    }
+  }
+
+  async function loadChannelPlaylistTracks(item: YtChannelPlaylistSummary, force = false): Promise<YtTrack[]> {
+    const cached = channelTracksMap.value[item.playlistId];
+    if (!force && Array.isArray(cached) && cached.length > 0) {
+      return cached;
+    }
+    loadingChannelPlaylistId.value = item.playlistId;
+    try {
+      const { data } = await api.post<{ playlistId: string; title: string; tracks: YtTrack[] }>(
+        '/ytmusic/playlist',
+        { url: item.url, ...(pipedApi.value ? { pipedApi: pipedApi.value } : {}) },
+        { timeout: 25000 }
+      );
+      const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
+      channelTracksMap.value = {
+        ...channelTracksMap.value,
+        [item.playlistId]: tracks,
+      };
+      return tracks;
+    } finally {
+      if (loadingChannelPlaylistId.value === item.playlistId) {
+        loadingChannelPlaylistId.value = null;
+      }
+    }
   }
 
   function removePlaylist(id: string) {
@@ -503,6 +673,14 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     favorites,
     pipedApi,
     savedChannel,
+    channelTitle,
+    channelPlaylists,
+    channelTracksMap,
+    loadingChannel,
+    loadingChannelPlaylistId,
+    recommendedTracks,
+    recommendationsSource,
+    loadingRecs,
     cookieConfigured,
     cookieCount,
     hasYtDlp,
@@ -519,6 +697,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     curatedTracks: CURATED_DEMO_TRACKS,
     setPipedApi,
     setSavedChannel,
+    fetchRecommendations,
+    bindChannel,
+    unbindChannel,
+    syncBoundChannel,
+    loadChannelPlaylistTracks,
     fetchCookieStatus,
     saveCookies,
     clearCookies,

@@ -280,6 +280,8 @@ const NODE_COOLDOWN_MS = 5 * 60 * 1000;
 const nodeCooldownMap = new Map<string, number>();
 const ytmRateMap = new Map<string, { count: number; resetAt: number }>();
 const YTM_RATE_LIMIT_PER_MIN = 40;
+const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
+let recommendationsCache: { items: YtTrackItem[]; source: string; expiresAt: number } | null = null;
 
 function checkYtmRate(ip: string): boolean {
   const now = Date.now();
@@ -309,6 +311,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   }
   for (const [k, v] of ytmRateMap.entries()) {
     if (v.resetAt <= now) ytmRateMap.delete(k);
+  }
+  if (recommendationsCache && recommendationsCache.expiresAt <= now) {
+    recommendationsCache = null;
   }
 }, 60_000);
 ytmCacheCleanupTimer.unref();
@@ -709,6 +714,9 @@ function normalizeYoutubeChannelPlaylistsUrl(raw: string): string | null {
   if (/^UC[a-zA-Z0-9_-]{20,30}$/.test(input)) {
     return `https://www.youtube.com/channel/${input}/playlists?hl=zh-CN`;
   }
+  if (/^[a-zA-Z0-9._-]{2,64}$/.test(input) && !/\.(com|be|net|org)$/i.test(input)) {
+    return `https://www.youtube.com/@${input}/playlists?hl=zh-CN`;
+  }
   try {
     const u = new URL(input.startsWith('http') ? input : `https://${input}`);
     const host = u.hostname.toLowerCase();
@@ -726,6 +734,206 @@ function normalizeYoutubeChannelPlaylistsUrl(raw: string): string | null {
     }
   } catch {}
   return null;
+}
+
+function cleanYtmArtistLabel(raw: string): string {
+  const parts = raw
+    .split(/[•·]/)
+    .map((s) => s.trim())
+    .filter((s) => s && !/^(歌曲|视频|单曲|Song|Video|Single|\d[\d.,万亿kKmM]*次?播放|\d+:\d{2}(:\d{2})?)$/i.test(s));
+  return parts[0] || 'YouTube Music';
+}
+
+function extractTracksFromInnerTubeMusic(data: any, limit = 24): YtTrackItem[] {
+  const seen = new Set<string>();
+  const tracks: YtTrackItem[] = [];
+
+  const responsiveItems: any[] = [];
+  walkCollect(data, 'musicResponsiveListItemRenderer', responsiveItems, Math.max(150, limit + 40));
+  for (const item of responsiveItems) {
+    if (tracks.length >= limit) break;
+    const vid = String(
+      item?.playlistItemData?.videoId ||
+        item?.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+        ''
+    );
+    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+
+    const flexCols: any[] = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
+    const title = readYtText(flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
+    if (!title) continue;
+
+    const subText = readYtText(flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text).trim();
+    const fixedCols: any[] = Array.isArray(item?.fixedColumns) ? item.fixedColumns : [];
+    let durText = readYtText(fixedCols[0]?.musicResponsiveListItemFixedColumnRenderer?.text).trim();
+    if (!durText) {
+      const m = subText.match(/\b(\d{1,2}:\d{2}(?::\d{2})?)\b/);
+      if (m) durText = m[1];
+    }
+    const dur = parseDurationText(durText);
+    const artist = cleanYtmArtistLabel(subText);
+
+    seen.add(vid);
+    tracks.push({
+      videoId: vid,
+      title,
+      artist,
+      duration: dur,
+      durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
+      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+    });
+  }
+
+  if (tracks.length < limit) {
+    const twoRowItems: any[] = [];
+    walkCollect(data, 'musicTwoRowItemRenderer', twoRowItems, Math.max(150, limit + 40));
+    for (const item of twoRowItems) {
+      if (tracks.length >= limit) break;
+      const vid = String(
+        item?.navigationEndpoint?.watchEndpoint?.videoId ||
+          item?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+          ''
+      );
+      if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+      const title = readYtText(item?.title).trim();
+      if (!title) continue;
+      const subText = readYtText(item?.subtitle).trim();
+      const artist = cleanYtmArtistLabel(subText);
+      seen.add(vid);
+      tracks.push({
+        videoId: vid,
+        title,
+        artist,
+        duration: 0,
+        durationText: '',
+        thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      });
+    }
+  }
+
+  return tracks;
+}
+
+async function fetchPlaylistViaInnerTube(listId: string): Promise<{ title: string; tracks: YtTrackItem[] } | null> {
+  try {
+    const browseId = listId.startsWith('VL') ? listId : `VL${listId}`;
+    const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        Origin: 'https://music.youtube.com',
+        Referer: 'https://music.youtube.com/',
+        'X-YouTube-Client-Name': '67',
+        'X-YouTube-Client-Version': '1.20250101.01.00',
+      },
+      body: JSON.stringify({
+        context: {
+          client: {
+            clientName: 'WEB_REMIX',
+            clientVersion: '1.20250101.01.00',
+            hl: 'zh-CN',
+            gl: 'TW',
+          },
+        },
+        browseId,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) return null;
+    const text = await getBoundedResponseText(res, 3 * 1024 * 1024);
+    const data = JSON.parse(text);
+    const tracks = extractTracksFromInnerTubeMusic(data, 100);
+    if (tracks.length === 0) return null;
+
+    const headers: any[] = [];
+    walkCollect(data, 'musicResponsiveHeaderRenderer', headers, 2);
+    const title =
+      readYtText(headers[0]?.title).trim() ||
+      readYtText(data?.header?.musicDetailHeaderRenderer?.title).trim() ||
+      readYtText(data?.header?.musicEditablePlaylistDetailHeaderRenderer?.header?.musicDetailHeaderRenderer?.title).trim() ||
+      'YouTube Music 歌单';
+
+    return { title, tracks };
+  } catch {
+    return null;
+  }
+}
+
+async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTrackItem[]; source: string }> {
+  const now = Date.now();
+  if (!force && recommendationsCache && recommendationsCache.expiresAt > now && recommendationsCache.items.length > 0) {
+    return { items: recommendationsCache.items, source: recommendationsCache.source };
+  }
+
+  // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 排行榜 / 探索推荐
+  const browseIds = ['FEmusic_home', 'FEmusic_charts', 'FEmusic_explore'];
+  for (const browseId of browseIds) {
+    try {
+      const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+          'X-YouTube-Client-Name': '67',
+          'X-YouTube-Client-Version': '1.20250101.01.00',
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20250101.01.00',
+              hl: 'zh-CN',
+              gl: 'TW',
+            },
+          },
+          browseId,
+        }),
+        signal: AbortSignal.timeout(9000),
+      });
+      if (!res.ok) continue;
+      const text = await getBoundedResponseText(res, 2 * 1024 * 1024);
+      const data = JSON.parse(text);
+      const items = extractTracksFromInnerTubeMusic(data, 24);
+      if (items.length >= 4) {
+        const source = browseId === 'FEmusic_home' ? 'YouTube Music 首页推荐' : 'YouTube Music 热门榜单';
+        recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+        return { items, source };
+      }
+    } catch {
+      // 继续尝试下一个推荐源
+    }
+  }
+
+  // 2. 回退：YouTube Music 官方全球热门歌曲榜单公开歌单
+  const chartPlaylistIds = ['PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i', 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'];
+  for (const pid of chartPlaylistIds) {
+    try {
+      const res = await fetchPlaylistViaYoutubeHtml(pid);
+      if (res.tracks.length >= 4) {
+        const items = res.tracks.slice(0, 24);
+        const source = 'YouTube Music 热门榜单';
+        recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+        return { items, source };
+      }
+    } catch {}
+  }
+
+  // 3. 兜底：YouTube 热门音乐搜索结果
+  try {
+    const items = (await searchViaYoutubeHtml('YouTube Music 热门歌曲推荐')).slice(0, 20);
+    if (items.length > 0) {
+      const source = 'YouTube Music 精选推荐';
+      recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+      return { items, source };
+    }
+  } catch {}
+
+  return { items: [], source: '本地精选' };
 }
 
 async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
@@ -862,6 +1070,24 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     });
   });
 
+  // 0.5 获取 YouTube Music 实时推荐歌曲（用于「发现歌曲」默认展示）
+  fastify.get('/api/ytmusic/recommendations', async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkYtmRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
+    }
+    const query = request.query as { force?: string };
+    const force = query?.force === '1' || query?.force === 'true';
+    try {
+      const result = await fetchYtMusicRecommendations(force);
+      return reply
+        .header('Cache-Control', force ? 'no-cache' : 'public, max-age=600')
+        .send(result);
+    } catch {
+      return reply.status(502).send({ error: '获取 YouTube Music 推荐失败，请稍后重试' });
+    }
+  });
+
   // 1. 搜索 YouTube Music 曲目
   fastify.get('/api/ytmusic/search', async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
@@ -904,7 +1130,17 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
 
     try {
       if (listId) {
-        // 先并发竞速健康 Piped 节点解析歌单
+        // 1. 优先通过 YouTube Music 官方 InnerTube API 直接解析公开歌单（秒级响应，兼容 13 位及 34 位歌单 ID）
+        const innerTubeRes = await fetchPlaylistViaInnerTube(listId);
+        if (innerTubeRes && innerTubeRes.tracks.length > 0) {
+          return reply.send({
+            playlistId: listId,
+            title: innerTubeRes.title,
+            tracks: innerTubeRes.tracks,
+          });
+        }
+
+        // 2. 回退并发竞速健康 Piped 节点解析歌单
         const allBases = pipedApi && /^https:\/\//i.test(pipedApi)
           ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
           : DEFAULT_PIPED_INSTANCES;

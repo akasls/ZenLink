@@ -19,7 +19,7 @@ import {
   Sparkles,
   Server,
   UserSearch,
-  Download,
+  RefreshCw,
   Check,
   KeyRound,
   X,
@@ -38,9 +38,10 @@ import {
 const authStore = useAuthStore();
 const music = useYtMusicStore();
 
-const activeView = ref<'discover' | 'favorites' | 'playlist' | 'settings'>('discover');
-const lastNonSettingsView = ref<'discover' | 'favorites' | 'playlist'>('discover');
+const activeView = ref<'discover' | 'favorites' | 'playlist' | 'channel-playlist' | 'settings'>('discover');
+const lastNonSettingsView = ref<'discover' | 'favorites' | 'playlist' | 'channel-playlist'>('discover');
 const selectedPlaylistId = ref<string>('');
+const selectedChannelPlaylistId = ref<string>('');
 const searchQuery = ref('');
 const searching = ref(false);
 const searchResults = ref<YtTrack[]>([]);
@@ -52,11 +53,7 @@ const channelInput = ref(music.savedChannel || '');
 const cookieInput = ref('');
 const savingCookie = ref(false);
 const testingCookie = ref(false);
-const fetchingChannel = ref(false);
-const channelTitle = ref('');
-const channelPlaylists = ref<YtChannelPlaylistSummary[]>([]);
-const importingPlaylistId = ref<string | null>(null);
-const importingAllChannel = ref(false);
+const bindingChannel = ref(false);
 const importing = ref(false);
 const failedThumbs = ref<Record<string, boolean>>({});
 
@@ -131,53 +128,54 @@ async function handleTestCookies() {
   }
 }
 
-async function handleFetchChannelPlaylists() {
+async function handleBindChannel() {
   const ch = channelInput.value.trim();
-  if (!ch || fetchingChannel.value) return;
-  fetchingChannel.value = true;
+  if (!ch || bindingChannel.value) return;
+  bindingChannel.value = true;
   try {
-    const res = await music.fetchChannelPlaylists(ch);
-    channelTitle.value = res.channelTitle;
-    channelPlaylists.value = res.playlists;
-    toast.success(`已从「${res.channelTitle}」采集到 ${res.playlists.length} 个公开歌单`);
+    const res = await music.bindChannel(ch);
+    toast.success(`已绑定「${res.channelTitle}」，侧边栏已自动加载 ${res.playlists.length} 个歌单`);
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '采集用户歌单失败');
+    toast.error(err?.response?.data?.error || '绑定用户歌单失败，请检查用户名或频道链接');
   } finally {
-    fetchingChannel.value = false;
+    bindingChannel.value = false;
   }
 }
 
-async function handleImportSingleChannelPlaylist(item: YtChannelPlaylistSummary) {
-  if (importingPlaylistId.value) return;
-  importingPlaylistId.value = item.playlistId;
+function handleUnbindChannel() {
+  music.unbindChannel();
+  channelInput.value = '';
+  if (activeView.value === 'channel-playlist') {
+    activeView.value = 'discover';
+    selectedChannelPlaylistId.value = '';
+  }
+  toast.success('已解除用户绑定');
+}
+
+async function handleRefreshBoundChannel() {
+  if (!music.savedChannel || music.loadingChannel) return;
   try {
-    const pl = await music.importPlaylistByUrl(item.url);
-    selectedPlaylistId.value = pl.id;
+    const res = await music.bindChannel(music.savedChannel);
+    toast.success(`已同步「${res.channelTitle}」(${res.playlists.length} 个歌单)`);
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || err?.message || `导入「${item.title}」失败`);
-  } finally {
-    importingPlaylistId.value = null;
+    toast.error(err?.response?.data?.error || '刷新用户歌单失败');
   }
 }
 
-async function handleImportAllChannelPlaylists() {
-  if (importingAllChannel.value || channelPlaylists.value.length === 0) return;
-  importingAllChannel.value = true;
-  let okCount = 0;
+async function handleSelectChannelPlaylist(item: YtChannelPlaylistSummary) {
+  selectedChannelPlaylistId.value = item.playlistId;
+  activeView.value = 'channel-playlist';
   try {
-    for (const item of channelPlaylists.value.slice(0, 10)) {
-      if (music.playlists.some((p) => p.sourceUrl === item.url)) {
-        okCount++;
-        continue;
-      }
-      try {
-        await music.importPlaylistByUrl(item.url);
-        okCount++;
-      } catch {}
-    }
-    toast.success(`已完成采集：成功导入 ${okCount} 个歌单`);
-  } finally {
-    importingAllChannel.value = false;
+    await music.loadChannelPlaylistTracks(item);
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || `加载歌单「${item.title}」失败`);
+  }
+}
+
+async function handleRefreshRecommendations() {
+  const items = await music.fetchRecommendations(true);
+  if (items.length > 0) {
+    toast.success('已更新 YouTube Music 推荐曲目');
   }
 }
 
@@ -205,6 +203,8 @@ function onPluginSettingsToggle(e: Event) {
 
 onMounted(() => {
   void music.fetchCookieStatus();
+  void music.fetchRecommendations();
+  void music.syncBoundChannel();
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
 });
 
@@ -218,10 +218,24 @@ const activePlaylist = computed(
   () => music.playlists.find((p) => p.id === selectedPlaylistId.value) || null
 );
 
+const activeChannelPlaylist = computed(
+  () => music.channelPlaylists.find((p) => p.playlistId === selectedChannelPlaylistId.value) || null
+);
+
+const loadingActiveChannelPlaylist = computed(
+  () =>
+    activeView.value === 'channel-playlist' &&
+    Boolean(selectedChannelPlaylistId.value) &&
+    music.loadingChannelPlaylistId === selectedChannelPlaylistId.value
+);
+
 const displayedTracks = computed<YtTrack[]>(() => {
   if (activeView.value === 'favorites') return music.favorites;
   if (activeView.value === 'playlist') return activePlaylist.value?.tracks || [];
-  return hasSearched.value ? searchResults.value : music.curatedTracks;
+  if (activeView.value === 'channel-playlist') {
+    return music.channelTracksMap[selectedChannelPlaylistId.value] || [];
+  }
+  return hasSearched.value ? searchResults.value : music.recommendedTracks;
 });
 
 const progressModel = computed({
@@ -328,10 +342,10 @@ function handleToggleFav(track: YtTrack) {
             type="button"
             class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
             :class="activeView === 'discover' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-            @click="activeView = 'discover'"
+            @click="activeView = 'discover'; hasSearched = false"
           >
             <Sparkles class="size-3.5 shrink-0" />
-            <span>发现与搜索</span>
+            <span>发现歌曲</span>
           </button>
 
           <button
@@ -347,6 +361,84 @@ function handleToggleFav(track: YtTrack) {
             <span class="text-[10px] font-mono opacity-75">{{ music.favorites.length }}</span>
           </button>
 
+          <!-- Mobile: Bound User Playlists & Imported Playlists as horizontal pills -->
+          <template v-if="music.channelPlaylists.length > 0">
+            <button
+              v-for="item in music.channelPlaylists"
+              :key="`m-ch-${item.playlistId}`"
+              type="button"
+              class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[160px]"
+              :class="activeView === 'channel-playlist' && selectedChannelPlaylistId === item.playlistId ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+              @click="handleSelectChannelPlaylist(item)"
+            >
+              <ListMusic class="size-3.5 shrink-0 opacity-80" />
+              <span class="truncate">{{ item.title }}</span>
+            </button>
+          </template>
+          <template v-if="music.playlists.length > 0">
+            <button
+              v-for="pl in music.playlists"
+              :key="`m-pl-${pl.id}`"
+              type="button"
+              class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[160px]"
+              :class="activeView === 'playlist' && selectedPlaylistId === pl.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+              @click="selectedPlaylistId = pl.id; activeView = 'playlist'"
+            >
+              <ListMusic class="size-3.5 shrink-0 opacity-80" />
+              <span class="truncate">{{ pl.title }}</span>
+            </button>
+          </template>
+
+          <!-- Desktop: Bound User Playlists (auto-synced from Settings username) -->
+          <div
+            v-if="music.savedChannel"
+            class="hidden md:block pt-2 mt-1 border-t space-y-0.5"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="px-3 py-1 flex items-center justify-between gap-1">
+              <span class="text-[10px] font-semibold tracking-wider text-muted-foreground truncate" :title="music.channelTitle || music.savedChannel">
+                {{ music.channelTitle || music.savedChannel }} 的歌单
+              </span>
+              <button
+                type="button"
+                class="size-5 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
+                title="刷新用户歌单"
+                :disabled="music.loadingChannel"
+                @click="handleRefreshBoundChannel"
+              >
+                <RefreshCw class="size-3" :class="music.loadingChannel ? 'animate-spin' : ''" />
+              </button>
+            </div>
+            <div v-if="music.loadingChannel && music.channelPlaylists.length === 0" class="px-3 py-2 text-[11px] text-muted-foreground flex items-center gap-1.5">
+              <Loader2 class="size-3 animate-spin shrink-0" />
+              <span>正在同步歌单...</span>
+            </div>
+            <div v-else-if="music.channelPlaylists.length === 0" class="px-3 py-1.5 text-[11px] text-muted-foreground">
+              暂无公开歌单
+            </div>
+            <button
+              v-for="item in music.channelPlaylists"
+              :key="item.playlistId"
+              type="button"
+              class="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
+              :class="activeView === 'channel-playlist' && selectedChannelPlaylistId === item.playlistId ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
+              @click="handleSelectChannelPlaylist(item)"
+            >
+              <span class="flex items-center gap-2 min-w-0">
+                <Loader2
+                  v-if="music.loadingChannelPlaylistId === item.playlistId"
+                  class="size-3.5 shrink-0 animate-spin"
+                />
+                <ListMusic v-else class="size-3.5 shrink-0 opacity-80" />
+                <span class="truncate">{{ item.title }}</span>
+              </span>
+              <span v-if="item.trackCountText" class="text-[10px] opacity-65 shrink-0 truncate max-w-[44px]">
+                {{ item.trackCountText }}
+              </span>
+            </button>
+          </div>
+
+          <!-- Desktop: Manually Imported URL Playlists -->
           <div
             v-if="music.playlists.length > 0"
             class="hidden md:block pt-2 mt-1 border-t space-y-0.5"
@@ -386,7 +478,7 @@ function handleToggleFav(track: YtTrack) {
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5">
-              导入歌单链接、采集指定 YouTube / YouTube Music 用户歌单，以及配置播放引擎与解析节点
+              绑定 YouTube / YouTube Music 用户自动在侧边栏显示歌单、导入歌单链接，以及配置播放引擎与解析节点
             </p>
           </div>
 
@@ -496,93 +588,72 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <!-- 1. 采集用户歌单 -->
+          <!-- 2. 绑定 YouTube / YouTube Music 用户（默认在侧边栏展示歌单） -->
           <div
             class="rounded-2xl border p-4 space-y-3"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
           >
-            <div class="flex items-center gap-2">
-              <UserSearch class="size-4 text-primary shrink-0" />
-              <div>
-                <div class="text-xs font-semibold text-foreground">采集 YouTube / YouTube Music 用户歌单</div>
-                <div class="text-[11px] text-muted-foreground">
-                  支持输入频道 @handle（如 @LofiGirl）、频道 ID（UC...）或完整频道主页链接
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-2 min-w-0">
+                <UserSearch class="size-4 text-primary shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-foreground">绑定 YouTube / YouTube Music 用户</div>
+                  <div class="text-[11px] text-muted-foreground">
+                    填入用户名（如 LofiGirl、@LofiGirl）、频道 ID（UC...）或频道主页链接，保存后自动在左侧边栏持续展示该用户的公开歌单
+                  </div>
                 </div>
               </div>
+              <span
+                v-if="music.savedChannel"
+                class="px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+              >
+                已绑定 · {{ music.channelPlaylists.length }} 个歌单
+              </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
               <Input
                 v-model="channelInput"
-                placeholder="例如：@LofiGirl 或 https://music.youtube.com/channel/UC..."
-                class="flex-1 min-w-[220px] h-8 text-xs"
-                @keyup.enter="handleFetchChannelPlaylists"
+                placeholder="例如：@LofiGirl、LofiGirl 或 https://music.youtube.com/channel/UC..."
+                class="flex-1 min-w-[200px] h-8 text-xs"
+                @keyup.enter="handleBindChannel"
               />
               <Button
                 size="sm"
-                class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                :disabled="fetchingChannel || !channelInput.trim()"
-                @click="handleFetchChannelPlaylists"
+                class="h-8 px-3 text-xs gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                :disabled="bindingChannel || !channelInput.trim()"
+                @click="handleBindChannel"
               >
-                <Loader2 v-if="fetchingChannel" class="size-3.5 animate-spin" />
-                <Download v-else class="size-3.5" />
-                <span>{{ fetchingChannel ? '采集中...' : '采集用户歌单' }}</span>
+                <Loader2 v-if="bindingChannel" class="size-3.5 animate-spin" />
+                <Check v-else class="size-3.5" />
+                <span>{{ bindingChannel ? '同步中...' : '保存并绑定' }}</span>
+              </Button>
+              <Button
+                v-if="music.savedChannel"
+                size="sm"
+                variant="outline"
+                class="h-8 px-2.5 text-xs text-destructive hover:text-destructive whitespace-nowrap shrink-0 cursor-pointer"
+                :disabled="bindingChannel"
+                @click="handleUnbindChannel"
+              >
+                解除绑定
               </Button>
             </div>
 
-            <div v-if="channelPlaylists.length > 0" class="pt-2 border-t space-y-2.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-medium text-foreground">
-                  「{{ channelTitle }}」公开歌单 ({{ channelPlaylists.length }})
-                </span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="h-7 px-2.5 text-xs gap-1 cursor-pointer"
-                  :disabled="importingAllChannel"
-                  @click="handleImportAllChannelPlaylists"
-                >
-                  <Loader2 v-if="importingAllChannel" class="size-3 animate-spin" />
-                  <span>{{ importingAllChannel ? '批量导入中...' : '一键导入前 10 个' }}</span>
-                </Button>
-              </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-64 overflow-y-auto pr-1">
-                <div
-                  v-for="item in channelPlaylists"
-                  :key="item.playlistId"
-                  class="rounded-xl border p-2 flex items-center gap-2.5"
-                  :style="{ borderColor: 'var(--zen-glass-border)' }"
-                >
-                  <div class="size-10 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center">
-                    <img
-                      v-if="isThumbOk(item.thumbnail)"
-                      :src="item.thumbnail"
-                      :alt="item.title"
-                      referrerpolicy="no-referrer"
-                      class="w-full h-full object-cover"
-                      loading="lazy"
-                      @error="markThumbFailed(item.thumbnail)"
-                    />
-                    <ListMusic v-else class="size-4 text-muted-foreground" />
-                  </div>
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-medium text-foreground truncate">{{ item.title }}</div>
-                    <div class="text-[10px] text-muted-foreground truncate">{{ item.trackCountText || item.playlistId }}</div>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    class="h-7 px-2 text-[11px] shrink-0 cursor-pointer"
-                    :disabled="importingPlaylistId === item.playlistId"
-                    @click="handleImportSingleChannelPlaylist(item)"
-                  >
-                    <Loader2 v-if="importingPlaylistId === item.playlistId" class="size-3 animate-spin" />
-                    <Check v-else-if="music.playlists.some((p) => p.sourceUrl === item.url)" class="size-3 text-emerald-500" />
-                    <span v-else>导入</span>
-                  </Button>
-                </div>
-              </div>
+            <div
+              v-if="music.savedChannel && music.channelPlaylists.length > 0"
+              class="rounded-xl bg-foreground/[0.04] px-3 py-2 text-[11px] text-muted-foreground flex items-center justify-between gap-2 flex-wrap"
+            >
+              <span>
+                已将「<strong class="text-foreground">{{ music.channelTitle || music.savedChannel }}</strong>」的 {{ music.channelPlaylists.length }} 个公开歌单固定到侧边栏，点击即可直接播放。
+              </span>
+              <button
+                type="button"
+                class="text-primary hover:underline font-medium shrink-0 cursor-pointer"
+                @click="handleSelectChannelPlaylist(music.channelPlaylists[0])"
+              >
+                立即查看 →
+              </button>
             </div>
           </div>
 
@@ -678,7 +749,17 @@ function handleToggleFav(track: YtTrack) {
             <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-semibold">
-                  {{ music.playing ? '正在播放' : activeView === 'favorites' ? '我的收藏' : activeView === 'playlist' ? '导入歌单' : '精选推荐' }}
+                  {{
+                    music.playing
+                      ? '正在播放'
+                      : activeView === 'favorites'
+                        ? '我的收藏'
+                        : activeView === 'channel-playlist'
+                          ? music.channelTitle || '用户歌单'
+                          : activeView === 'playlist'
+                            ? '导入歌单'
+                            : '发现歌曲'
+                  }}
                 </span>
                 <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
                   {{ music.cookieConfigured ? '已登录原版音源' : '免登录纯音频直连' }}
@@ -718,21 +799,44 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0">
-              <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
-              <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
-              <template v-else-if="hasSearched">搜索「{{ searchQuery }}」({{ searchResults.length }})</template>
-              <template v-else>热门推荐曲目</template>
-            </h4>
+          <div class="flex items-center justify-between gap-2 flex-nowrap">
+            <div class="flex items-center gap-2 min-w-0 shrink-0">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 whitespace-nowrap">
+                <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
+                <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
+                <template v-else-if="activeView === 'channel-playlist'">{{ activeChannelPlaylist?.title || '用户歌单' }} ({{ displayedTracks.length }})</template>
+                <template v-else-if="hasSearched">搜索「{{ searchQuery }}」({{ searchResults.length }})</template>
+                <template v-else>{{ music.recommendationsSource || 'YouTube Music 推荐' }}</template>
+              </h4>
+              <button
+                v-if="activeView === 'discover' && !hasSearched"
+                type="button"
+                class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
+                title="刷新推荐歌曲"
+                :disabled="music.loadingRecs"
+                @click="handleRefreshRecommendations"
+              >
+                <RefreshCw class="size-3" :class="music.loadingRecs ? 'animate-spin' : ''" />
+              </button>
+              <button
+                v-else-if="activeView === 'channel-playlist' && activeChannelPlaylist"
+                type="button"
+                class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
+                title="刷新当前歌单"
+                :disabled="loadingActiveChannelPlaylist"
+                @click="music.loadChannelPlaylistTracks(activeChannelPlaylist, true)"
+              >
+                <RefreshCw class="size-3" :class="loadingActiveChannelPlaylist ? 'animate-spin' : ''" />
+              </button>
+            </div>
 
             <!-- Hot Search Pills -->
-            <div v-if="activeView === 'discover'" class="flex items-center gap-1.5 flex-wrap">
+            <div v-if="activeView === 'discover'" class="flex-1 min-w-0 flex items-center justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
               <button
                 v-for="tag in HOT_QUERIES"
                 :key="tag"
                 type="button"
-                class="px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
+                class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
                 @click="handleSearch(tag)"
               >
                 {{ tag }}
@@ -740,14 +844,22 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <div v-if="searching" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          <div v-if="searching || loadingActiveChannelPlaylist" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2 class="size-6 animate-spin text-primary" />
-            <span>正在检索 YouTube Music 曲库...</span>
+            <span>{{ searching ? '正在检索 YouTube Music 曲库...' : '正在加载歌单曲目...' }}</span>
           </div>
 
           <div v-else-if="displayedTracks.length === 0" class="py-16 text-center text-xs text-muted-foreground space-y-2">
             <Music class="size-8 mx-auto opacity-30" />
-            <div>{{ activeView === 'favorites' ? '还没有收藏歌曲，点击任意曲目红心即可收藏' : '暂无曲目，请搜索歌曲或在右上角设置导入歌单' }}</div>
+            <div>
+              {{
+                activeView === 'favorites'
+                  ? '还没有收藏歌曲，点击任意曲目红心即可收藏'
+                  : activeView === 'channel-playlist'
+                    ? '该歌单暂无公开曲目，可点击右上角刷新重试'
+                    : '暂无曲目，请搜索歌曲或在右上角设置绑定用户 / 导入歌单'
+              }}
+            </div>
           </div>
 
           <div v-else class="space-y-1">
