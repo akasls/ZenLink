@@ -71,7 +71,11 @@ export interface CinemaVodItem {
 }
 
 const DOUBAN_CACHE_TTL_MS = 15 * 60 * 1000;
+const POSTER_CACHE_TTL_MS = 60 * 60 * 1000;
+const POSTER_CACHE_MAX_ITEMS = 120;
 const doubanCache = new Map<string, { expiresAt: number; items: DoubanSubjectItem[] }>();
+const posterCache = new Map<string, { expiresAt: number; buf: Buffer; contentType: string }>();
+const posterInFlight = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
 // 按 CDN 域名记忆最优拉流路径（direct 优先避免海外代理被国内视频 CDN 403 拦截，失败自动切 proxy）
 const hlsHostRouteCache = new Map<string, { mode: 'direct' | 'proxy'; expiresAt: number }>();
 const cinemaFanoutRateMap = new Map<string, { count: number; resetAt: number }>();
@@ -99,6 +103,9 @@ const cinemaCacheCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of doubanCache.entries()) {
     if (v.expiresAt <= now) doubanCache.delete(k);
+  }
+  for (const [k, v] of posterCache.entries()) {
+    if (v.expiresAt <= now) posterCache.delete(k);
   }
   for (const [k, v] of hlsHostRouteCache.entries()) {
     if (v.expiresAt <= now) hlsHostRouteCache.delete(k);
@@ -302,7 +309,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       const items: DoubanSubjectItem[] = subjects
         .filter((s) => s && s.title)
         .map((s) => {
-          const rawCover = String(s.cover || '').trim();
+          const rawCover = String(s.cover || '').trim().replace(/^http:\/\/(img\d*\.doubanio\.com\/)/i, 'https://$1');
           const proxiedCover = /^https:\/\/img\d*\.doubanio\.com\//i.test(rawCover)
             ? `/api/cinema/poster?url=${encodeURIComponent(rawCover)}`
             : rawCover;
@@ -326,7 +333,52 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 1.5 豆瓣海报同源防盗链代理（严格限定 doubanio.com 域名白名单）
+  // 1.5 豆瓣海报同源防盗链代理（严格限定 doubanio.com 域名白名单 + LRU 缓存 + 多 CDN 镜像与直连/代理自动回退）
+  async function fetchDoubanPosterSmart(parsed: URL): Promise<{ buf: Buffer; contentType: string } | null> {
+    const mirrorHosts = [parsed.hostname.toLowerCase(), 'img1.doubanio.com', 'img2.doubanio.com', 'img3.doubanio.com', 'img9.doubanio.com'];
+    const uniqueHosts = Array.from(new Set(mirrorHosts)).slice(0, 3);
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+      Referer: 'https://movie.douban.com/',
+      Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+    };
+
+    const tryOnce = async (targetUrl: string, direct: boolean, timeoutMs: number): Promise<{ buf: Buffer; contentType: string } | null> => {
+      try {
+        const upstream = await safeFetch(targetUrl, {
+          headers,
+          direct,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (!upstream.ok) {
+          try { await upstream.body?.cancel(); } catch {}
+          return null;
+        }
+        const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+        if (ct && !ct.startsWith('image/')) {
+          try { await upstream.body?.cancel(); } catch {}
+          return null;
+        }
+        const buf = await getBoundedResponseBuffer(upstream, 5 * 1024 * 1024);
+        if (buf.length < 128) return null;
+        return { buf, contentType: ct.startsWith('image/') ? ct : 'image/jpeg' };
+      } catch {
+        return null;
+      }
+    };
+
+    for (const host of uniqueHosts) {
+      const candidate = new URL(parsed.toString());
+      candidate.hostname = host;
+      const targetUrl = candidate.toString();
+      const directHit = await tryOnce(targetUrl, true, 5500);
+      if (directHit) return directHit;
+      const proxyHit = await tryOnce(targetUrl, false, 8000);
+      if (proxyHit) return proxyHit;
+    }
+    return null;
+  }
+
   fastify.get('/api/cinema/poster', async (request: FastifyRequest, reply: FastifyReply) => {
     const { url } = request.query as { url?: string };
     const raw = String(url || '').trim();
@@ -339,27 +391,44 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     if (parsed.protocol !== 'https:' || !/^img\d*\.doubanio\.com$/i.test(parsed.hostname)) {
       return reply.status(400).send({ error: '仅允许代理豆瓣官方海报域名' });
     }
-    try {
-      const upstream = await safeFetch(parsed.toString(), {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Referer: 'https://movie.douban.com/',
-          Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
-        },
-      });
-      if (!upstream.ok) {
-        return reply.status(502).send({ error: `海报拉取失败 (HTTP ${upstream.status})` });
-      }
-      const buf = await getBoundedResponseBuffer(upstream, 5 * 1024 * 1024);
-      const ct = upstream.headers.get('content-type') || 'image/jpeg';
+    const cacheKey = `${parsed.pathname}${parsed.search}`;
+    const now = Date.now();
+    const cached = posterCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      posterCache.delete(cacheKey);
+      posterCache.set(cacheKey, cached);
       return reply
-        .header('Content-Type', ct)
+        .header('Content-Type', cached.contentType)
         .header('Cache-Control', 'public, max-age=86400')
         .header('X-Content-Type-Options', 'nosniff')
-        .send(buf);
-    } catch {
-      return reply.status(502).send({ error: '拉取海报失败' });
+        .send(cached.buf);
     }
+
+    let pending = posterInFlight.get(cacheKey);
+    if (!pending) {
+      pending = fetchDoubanPosterSmart(parsed).finally(() => {
+        posterInFlight.delete(cacheKey);
+      });
+      posterInFlight.set(cacheKey, pending);
+    }
+    const result = await pending;
+    if (!result) {
+      return reply.status(502).send({ error: '海报拉取失败' });
+    }
+    if (posterCache.size >= POSTER_CACHE_MAX_ITEMS) {
+      const oldest = posterCache.keys().next().value;
+      if (oldest) posterCache.delete(oldest);
+    }
+    posterCache.set(cacheKey, {
+      expiresAt: Date.now() + POSTER_CACHE_TTL_MS,
+      buf: result.buf,
+      contentType: result.contentType,
+    });
+    return reply
+      .header('Content-Type', result.contentType)
+      .header('Cache-Control', 'public, max-age=86400')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(result.buf);
   });
 
   // 2. 苹果 CMS v10 多资源站聚合搜索（SSRF 防护 + 并发容错 + 单 IP 限流）

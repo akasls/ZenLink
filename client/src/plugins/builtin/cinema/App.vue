@@ -120,6 +120,16 @@ function loadHistory(): CinemaHistoryEntry[] {
 
 const sources = ref<CmsSource[]>(loadSources());
 const historyList = ref<CinemaHistoryEntry[]>(loadHistory());
+const failedImages = ref<Record<string, boolean>>({});
+
+function isImageOk(url?: string): boolean {
+  return Boolean(url && !failedImages.value[url]);
+}
+
+function markImageFailed(url?: string) {
+  if (!url) return;
+  failedImages.value = { ...failedImages.value, [url]: true };
+}
 const pingResults = ref<Record<string, SourcePingResult>>({});
 const pingingSources = ref(false);
 const activeTab = ref<'movie' | 'tv' | 'search' | 'history' | 'sources'>('movie');
@@ -747,20 +757,25 @@ onUnmounted(() => {
             @click="searchCmsVod(doubanItems[0].title)"
           >
             <img
+              v-if="isImageOk(doubanItems[0].cover)"
               :src="doubanItems[0].cover"
               alt=""
               referrerpolicy="no-referrer"
               class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none"
+              @error="markImageFailed(doubanItems[0].cover)"
             />
             <div class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/60 to-background/25 pointer-events-none" />
 
-            <div class="relative z-10 w-16 sm:w-20 aspect-[2/3] rounded-2xl overflow-hidden bg-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15">
+            <div class="relative z-10 w-16 sm:w-20 aspect-[2/3] rounded-2xl overflow-hidden bg-gradient-to-br from-orange-500/20 via-amber-500/10 to-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15 flex items-center justify-center">
               <img
+                v-if="isImageOk(doubanItems[0].cover)"
                 :src="doubanItems[0].cover"
                 :alt="doubanItems[0].title"
                 referrerpolicy="no-referrer"
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                @error="markImageFailed(doubanItems[0].cover)"
               />
+              <Film v-else class="size-6 text-orange-500/70" />
             </div>
 
             <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
@@ -801,14 +816,20 @@ onUnmounted(() => {
             :title="`点击搜索「${item.title}」在线观影`"
             @click="searchCmsVod(item.title)"
           >
-            <div class="aspect-[2/3] w-full bg-muted relative overflow-hidden">
+            <div class="aspect-[2/3] w-full bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 relative overflow-hidden flex items-center justify-center">
               <img
+                v-if="isImageOk(item.cover)"
                 :src="item.cover"
                 :alt="item.title"
                 referrerpolicy="no-referrer"
                 loading="lazy"
                 class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                @error="markImageFailed(item.cover)"
               />
+              <div v-else class="flex flex-col items-center justify-center gap-1.5 px-3 text-center text-white/60">
+                <Film class="size-7 text-orange-400/75" />
+                <span class="text-[11px] font-medium line-clamp-2 text-white/75">{{ item.title }}</span>
+              </div>
               <span
                 v-if="item.rate"
                 class="absolute top-2 right-2 px-1.5 py-0.5 rounded-lg bg-black/70 backdrop-blur-sm text-[11px] font-bold text-amber-400 inline-flex items-center gap-0.5 tabular-nums"
@@ -1064,15 +1085,17 @@ onUnmounted(() => {
                 :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
                 @click="openVodPlayer(vod)"
               >
-                <div class="w-20 aspect-[2/3] rounded-xl overflow-hidden bg-muted shrink-0">
+                <div class="w-20 aspect-[2/3] rounded-xl overflow-hidden bg-gradient-to-br from-orange-500/15 via-muted to-muted shrink-0 flex items-center justify-center">
                   <img
-                    v-if="vod.pic"
+                    v-if="isImageOk(vod.pic)"
                     :src="vod.pic"
                     :alt="vod.title"
                     referrerpolicy="no-referrer"
                     loading="lazy"
                     class="w-full h-full object-cover"
+                    @error="markImageFailed(vod.pic)"
                   />
+                  <Film v-else class="size-6 text-muted-foreground/55" />
                 </div>
                 <div class="min-w-0 flex-1 flex flex-col justify-between">
                   <div>
@@ -1130,15 +1153,17 @@ onUnmounted(() => {
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
             @click="openVodPlayer(item.vod, item)"
           >
-            <div class="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-muted shrink-0">
+            <div class="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-gradient-to-br from-orange-500/15 via-muted to-muted shrink-0 flex items-center justify-center">
               <img
-                v-if="item.vod.pic"
+                v-if="isImageOk(item.vod.pic)"
                 :src="item.vod.pic"
                 :alt="item.vod.title"
                 referrerpolicy="no-referrer"
                 loading="lazy"
                 class="w-full h-full object-cover"
+                @error="markImageFailed(item.vod.pic)"
               />
+              <Film v-else class="size-5 text-muted-foreground/55" />
             </div>
             <div class="min-w-0 flex-1 flex flex-col justify-between">
               <div>

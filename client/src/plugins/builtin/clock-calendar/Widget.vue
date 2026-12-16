@@ -349,10 +349,19 @@ function openReminderDetail(item?: any) {
     @click="openReminderDetail()"
   >
     <div
-      class="zen-widget-header py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
+      class="zen-widget-header relative py-2 px-3 text-center text-white text-xs font-bold tracking-wide shrink-0"
       style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
     >
-      {{ year }}年{{ month }}月
+      <span>{{ year }}年{{ month }}月</span>
+      <button
+        type="button"
+        class="absolute right-2.5 top-1/2 -translate-y-1/2 size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center active:scale-90 transition-all cursor-pointer"
+        title="新建待办"
+        aria-label="新建待办"
+        @click.stop="isLoggedIn ? emit('openApp', 'reminders', { createNew: true }) : emit('openLogin', 'reminders')"
+      >
+        <Plus class="size-3 stroke-[2.5]" />
+      </button>
     </div>
     <div class="flex-1 bg-card flex flex-col items-center justify-center px-3 py-2 text-center">
       <div class="text-[3.25rem] font-bold tracking-tight tabular-nums leading-none text-foreground">

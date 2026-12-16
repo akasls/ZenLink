@@ -274,8 +274,20 @@ function dispatchAppPayload(viewId: string, payload?: PluginOpenPayload, attempt
 
   if (viewId === 'reminders') {
     if (!remindersPanelRef.value) return retry();
-    if (payload.query) {
+    if (payload.createNew) {
+      remindersPanelRef.value.openCreate?.();
+    } else if (payload.query) {
       remindersPanelRef.value.setSearchQuery?.(payload.query);
+    }
+    return;
+  }
+
+  if (viewId === 'imgbed') {
+    if (!imageHostPanelRef.value) return retry();
+    if (payload.createNew) {
+      imageHostPanelRef.value.triggerUpload?.();
+    } else if (payload.query) {
+      imageHostPanelRef.value.setSearchQuery?.(payload.query);
     }
     return;
   }

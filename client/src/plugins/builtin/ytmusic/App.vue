@@ -58,6 +58,16 @@ const channelPlaylists = ref<YtChannelPlaylistSummary[]>([]);
 const importingPlaylistId = ref<string | null>(null);
 const importingAllChannel = ref(false);
 const importing = ref(false);
+const failedThumbs = ref<Record<string, boolean>>({});
+
+function isThumbOk(url?: string): boolean {
+  return Boolean(url && !failedThumbs.value[url]);
+}
+
+function markThumbFailed(url?: string) {
+  if (!url) return;
+  failedThumbs.value = { ...failedThumbs.value, [url]: true };
+}
 
 function handleSavePipedNode() {
   const raw = pipedApiInput.value.trim();
@@ -545,7 +555,15 @@ function handleToggleFav(track: YtTrack) {
                   :style="{ borderColor: 'var(--zen-glass-border)' }"
                 >
                   <div class="size-10 rounded-lg overflow-hidden bg-muted shrink-0 flex items-center justify-center">
-                    <img v-if="item.thumbnail" :src="item.thumbnail" :alt="item.title" class="w-full h-full object-cover" loading="lazy" />
+                    <img
+                      v-if="isThumbOk(item.thumbnail)"
+                      :src="item.thumbnail"
+                      :alt="item.title"
+                      referrerpolicy="no-referrer"
+                      class="w-full h-full object-cover"
+                      loading="lazy"
+                      @error="markThumbFailed(item.thumbnail)"
+                    />
                     <ListMusic v-else class="size-4 text-muted-foreground" />
                   </div>
                   <div class="min-w-0 flex-1">
@@ -636,19 +654,25 @@ function handleToggleFav(track: YtTrack) {
             }"
           >
             <img
-              v-if="(music.currentTrack || displayedTracks[0])?.thumbnail"
+              v-if="isThumbOk((music.currentTrack || displayedTracks[0])?.thumbnail)"
               :src="(music.currentTrack || displayedTracks[0]).thumbnail"
               alt=""
+              referrerpolicy="no-referrer"
               class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none select-none"
+              @error="markThumbFailed((music.currentTrack || displayedTracks[0]).thumbnail)"
             />
             <div class="absolute inset-0 bg-gradient-to-r from-background/80 via-background/55 to-background/30 pointer-events-none" />
 
-            <div class="relative z-10 size-20 sm:size-24 rounded-2xl overflow-hidden bg-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15">
+            <div class="relative z-10 size-20 sm:size-24 rounded-2xl overflow-hidden bg-gradient-to-br from-rose-500/20 via-pink-500/10 to-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15 flex items-center justify-center">
               <img
+                v-if="isThumbOk((music.currentTrack || displayedTracks[0])?.thumbnail)"
                 :src="(music.currentTrack || displayedTracks[0]).thumbnail"
                 :alt="(music.currentTrack || displayedTracks[0]).title"
+                referrerpolicy="no-referrer"
                 class="w-full h-full object-cover"
+                @error="markThumbFailed((music.currentTrack || displayedTracks[0]).thumbnail)"
               />
+              <Music v-else class="size-8 text-rose-500/75" />
             </div>
 
             <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
@@ -751,8 +775,17 @@ function handleToggleFav(track: YtTrack) {
                   {{ String(idx + 1).padStart(2, '0') }}
                 </span>
               </div>
-              <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0 shadow-xs">
-                <img :src="track.thumbnail" :alt="track.title" class="w-full h-full object-cover" loading="lazy" />
+              <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0 shadow-xs flex items-center justify-center">
+                <img
+                  v-if="isThumbOk(track.thumbnail)"
+                  :src="track.thumbnail"
+                  :alt="track.title"
+                  referrerpolicy="no-referrer"
+                  class="w-full h-full object-cover"
+                  loading="lazy"
+                  @error="markThumbFailed(track.thumbnail)"
+                />
+                <Music v-else class="size-4 text-muted-foreground/70" />
                 <div
                   class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"
                   :class="music.currentTrack?.videoId === track.videoId ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
@@ -804,10 +837,12 @@ function handleToggleFav(track: YtTrack) {
       <div class="flex items-center gap-2.5 w-full sm:w-56 min-w-0 shrink-0">
         <div class="size-10 rounded-xl overflow-hidden bg-muted shrink-0 flex items-center justify-center">
           <img
-            v-if="music.currentTrack"
-            :src="music.currentTrack.thumbnail"
-            :alt="music.currentTrack.title"
+            v-if="isThumbOk(music.currentTrack?.thumbnail)"
+            :src="music.currentTrack!.thumbnail"
+            :alt="music.currentTrack!.title"
+            referrerpolicy="no-referrer"
             class="w-full h-full object-cover"
+            @error="markThumbFailed(music.currentTrack!.thumbnail)"
           />
           <Music v-else class="size-4 text-muted-foreground" />
         </div>

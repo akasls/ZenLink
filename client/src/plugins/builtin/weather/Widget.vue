@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
-import { MapPin, RefreshCw, Droplets, Thermometer } from 'lucide-vue-next';
+import { computed, onMounted, watch } from 'vue';
+import { MapPin, Droplets, Thermometer } from 'lucide-vue-next';
 import { useWeatherStore } from '@/stores/weather';
-import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
@@ -52,28 +51,6 @@ watch(
 
 const w = computed(() => weatherStore.data);
 const cardSkyBg = computed(() => getSkyGradient(w.value?.current, 'card'));
-const refreshing = ref(false);
-
-async function handleRefresh() {
-  if (refreshing.value) return;
-  refreshing.value = true;
-  const startedAt = Date.now();
-  try {
-    const cfgCity = typeof props.config?.city === 'string' ? props.config.city.trim() : '';
-    const res = await weatherStore.fetchWeather(cfgCity || weatherStore.city, true);
-    if (res) {
-      toast.success(`${res.city}天气实况已更新`);
-    } else {
-      toast.error(weatherStore.error || '刷新天气失败');
-    }
-  } finally {
-    const elapsed = Date.now() - startedAt;
-    if (elapsed < 350) {
-      await new Promise((r) => setTimeout(r, 350 - elapsed));
-    }
-    refreshing.value = false;
-  }
-}
 </script>
 
 <template>
@@ -132,28 +109,16 @@ async function handleRefresh() {
       </div>
     </div>
 
-    <!-- 2x2 体感温度 + 湿度微信息胶囊 + 悬停显现刷新按钮（平时零干扰，贴近 Apple Weather） -->
-    <div v-if="size === '2x2' && w" class="flex items-center justify-between gap-1 text-[10px] text-white/85 tabular-nums">
-      <div class="flex items-center gap-1.5 min-w-0">
-        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
-          <Thermometer class="size-2.5 opacity-80" />
-          体感 {{ w.current.feelsLike }}°
-        </span>
-        <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
-          <Droplets class="size-2.5 opacity-80" />
-          {{ w.current.humidity }}%
-        </span>
-      </div>
-      <button
-        type="button"
-        class="size-5 rounded-full bg-white/15 hover:bg-white/25 text-white/90 flex items-center justify-center transition-opacity cursor-pointer shrink-0"
-        :class="refreshing || weatherStore.loading ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'"
-        title="刷新天气实况"
-        aria-label="刷新天气实况"
-        @click.stop="handleRefresh"
-      >
-        <RefreshCw class="size-2.5" :class="refreshing || weatherStore.loading ? 'animate-spin' : ''" />
-      </button>
+    <!-- 2x2 体感温度 + 湿度微信息胶囊（纯粹 Apple Weather 层次，大窗顶部提供手动刷新） -->
+    <div v-if="size === '2x2' && w" class="flex items-center gap-1.5 text-[10px] text-white/85 tabular-nums">
+      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
+        <Thermometer class="size-2.5 opacity-80" />
+        体感 {{ w.current.feelsLike }}°
+      </span>
+      <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-white/12 shrink-0">
+        <Droplets class="size-2.5 opacity-80" />
+        {{ w.current.humidity }}%
+      </span>
     </div>
 
     <!-- 4x2 附带未来 4 日天气预报（含天气文字） -->

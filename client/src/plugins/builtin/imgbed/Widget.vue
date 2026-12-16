@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, watch } from 'vue';
-import { Image as ImageIcon } from 'lucide-vue-next';
+import { Image as ImageIcon, Plus } from 'lucide-vue-next';
 import { imgbedApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { useSiteStore } from '@/stores/site';
@@ -13,7 +13,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  openApp: [viewId: string];
+  openApp: [viewId: string, payload?: Record<string, any>];
   openLogin: [targetView: string];
 }>();
 
@@ -44,9 +44,9 @@ async function load(force = false) {
   }
 }
 
-function openImgbed() {
+function openImgbed(upload = false) {
   if (props.isLoggedIn || siteStore.publicImgbedEnabled) {
-    emit('openApp', 'imgbed');
+    emit('openApp', 'imgbed', upload ? { createNew: true } : undefined);
   } else {
     emit('openLogin', 'imgbed');
   }
@@ -63,7 +63,7 @@ useWindowCloseRefresh('imgbed', () => load(true));
 <template>
   <div
     class="h-full flex flex-col bg-card text-foreground select-none overflow-hidden cursor-pointer"
-    @click="openImgbed"
+    @click="openImgbed(false)"
   >
     <!-- Rose-Magenta iOS Photos/Imgbed Header -->
     <div
@@ -74,6 +74,15 @@ useWindowCloseRefresh('imgbed', () => load(true));
         <ImageIcon class="size-3.5 stroke-[2.2] shrink-0" />
         <span class="text-xs font-bold tracking-wide truncate">{{ config?.title || '图床管理' }}</span>
       </div>
+      <button
+        type="button"
+        class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all cursor-pointer"
+        title="快速上传图片"
+        aria-label="快速上传图片"
+        @click.stop="openImgbed(true)"
+      >
+        <Plus class="size-3 stroke-[2.5]" />
+      </button>
     </div>
 
     <div class="flex-1 min-h-0 px-3 py-2.5 flex flex-col justify-center">

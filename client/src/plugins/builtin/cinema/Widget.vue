@@ -28,6 +28,16 @@ const FALLBACK_MOVIES: MovieItem[] = [
 const hotMovies = ref<MovieItem[]>([]);
 const featuredIdx = ref(0);
 const loading = ref(true);
+const failedCovers = ref<Record<string, boolean>>({});
+
+function isCoverOk(url?: string): boolean {
+  return Boolean(url && !failedCovers.value[url]);
+}
+
+function markCoverFailed(url?: string) {
+  if (!url) return;
+  failedCovers.value = { ...failedCovers.value, [url]: true };
+}
 
 const activeList = computed(() => (hotMovies.value.length > 0 ? hotMovies.value : FALLBACK_MOVIES));
 const featured = computed(() => activeList.value[featuredIdx.value % activeList.value.length] || FALLBACK_MOVIES[0]);
@@ -79,19 +89,21 @@ onMounted(async () => {
     @click="emit('openApp', 'cinema')"
   >
     <img
-      v-if="featured.cover"
+      v-if="isCoverOk(featured.cover)"
       :src="featured.cover"
       alt=""
       referrerpolicy="no-referrer"
       class="absolute inset-0 w-full h-full object-cover opacity-25 blur-md scale-110 pointer-events-none"
+      @error="markCoverFailed(featured.cover)"
     />
     <div class="relative z-10 size-11 rounded-lg overflow-hidden bg-white/10 shrink-0 flex items-center justify-center shadow">
       <img
-        v-if="featured.cover"
+        v-if="isCoverOk(featured.cover)"
         :src="featured.cover"
         :alt="featured.title"
         referrerpolicy="no-referrer"
         class="w-full h-full object-cover"
+        @error="markCoverFailed(featured.cover)"
       />
       <Clapperboard v-else class="size-4 text-orange-400" />
     </div>
@@ -122,11 +134,12 @@ onMounted(async () => {
     @click="emit('openApp', 'cinema')"
   >
     <img
-      v-if="featured.cover"
+      v-if="isCoverOk(featured.cover)"
       :src="featured.cover"
       :alt="featured.title"
       referrerpolicy="no-referrer"
       class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
+      @error="markCoverFailed(featured.cover)"
     />
     <div
       class="absolute inset-0 pointer-events-none"
@@ -247,12 +260,16 @@ onMounted(async () => {
           @click.stop="openAndSearchMovie(m.title)"
         >
           <img
-            v-if="m.cover"
+            v-if="isCoverOk(m.cover)"
             :src="m.cover"
             :alt="m.title"
             referrerpolicy="no-referrer"
             class="size-7 rounded object-cover shrink-0"
+            @error="markCoverFailed(m.cover)"
           />
+          <span v-else class="size-7 rounded bg-white/10 flex items-center justify-center shrink-0">
+            <Clapperboard class="size-3.5 text-orange-400/80" />
+          </span>
           <div class="min-w-0 flex-1">
             <div class="text-[11px] font-medium text-white truncate">{{ m.title }}</div>
             <div v-if="m.rate" class="text-[9.5px] text-amber-400 tabular-nums">★ {{ m.rate }}</div>
