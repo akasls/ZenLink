@@ -171,12 +171,9 @@ onMounted(async () => {
     </div>
 
     <!-- 底部精选影片名 + 直连播放按钮 -->
-    <div class="relative z-10 flex items-end justify-between gap-2 mt-auto">
-      <div class="min-w-0 flex-1">
-        <div class="text-[13.5px] font-bold leading-snug text-white line-clamp-2 drop-shadow-sm">
-          {{ featured.title }}
-        </div>
-        <div class="text-[10px] text-white/75 truncate mt-0.5">豆瓣热映精选</div>
+    <div class="relative z-10 flex items-center justify-between gap-2 mt-auto">
+      <div class="min-w-0 flex-1 text-[13.5px] font-bold leading-snug text-white line-clamp-2 drop-shadow-sm">
+        {{ featured.title }}
       </div>
       <button
         type="button"
@@ -201,11 +198,12 @@ onMounted(async () => {
       class="col-span-7 relative overflow-hidden p-3.5 flex flex-col justify-between group"
     >
       <img
-        v-if="featured.cover"
+        v-if="isCoverOk(featured.cover)"
         :src="featured.cover"
         :alt="featured.title"
         referrerpolicy="no-referrer"
         class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
+        @error="markCoverFailed(featured.cover)"
       />
       <div
         class="absolute inset-0 pointer-events-none"
@@ -223,10 +221,9 @@ onMounted(async () => {
           <Star class="size-2.5 fill-current" />{{ featured.rate }}
         </span>
       </div>
-      <div class="relative z-10 flex items-end justify-between gap-2">
-        <div class="min-w-0 flex-1">
-          <div class="text-sm font-bold text-white truncate drop-shadow-sm">{{ featured.title }}</div>
-          <div class="text-[10.5px] text-white/75 mt-0.5">多源高清直连播放</div>
+      <div class="relative z-10 flex items-center justify-between gap-2">
+        <div class="min-w-0 flex-1 text-sm font-bold text-white truncate drop-shadow-sm">
+          {{ featured.title }}
         </div>
         <button
           type="button"

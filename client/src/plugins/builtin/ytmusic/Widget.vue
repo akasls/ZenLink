@@ -151,19 +151,10 @@ function handleSeekBarClick(e: MouseEvent) {
         <Music v-else class="size-5 text-white/65" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-1.5">
-          <span
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium shrink-0"
-            :class="music.playing ? 'bg-rose-500/35 text-rose-200' : 'bg-white/12 text-white/75'"
-          >
-            <Music class="size-2.5" />
-            <span>{{ music.playing ? '播放中' : music.currentTime > 1 ? '待续播' : '音乐' }}</span>
-          </span>
-        </div>
-        <div class="text-xs font-bold text-white truncate mt-1">
+        <div class="text-[13px] font-bold text-white truncate leading-snug">
           {{ activeTrack?.title || 'YouTube Music' }}
         </div>
-        <div class="text-[10.5px] text-white/70 truncate">
+        <div class="text-[11px] text-white/70 truncate mt-0.5">
           {{ activeTrack?.artist || '点击播放音乐' }}
         </div>
       </div>
@@ -253,17 +244,10 @@ function handleSeekBarClick(e: MouseEvent) {
           <Music v-else class="size-6 text-white/65" />
         </div>
         <div class="min-w-0 flex-1">
-          <span
-            class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-medium"
-            :class="music.playing ? 'bg-rose-500/35 text-rose-200' : 'bg-white/12 text-white/75'"
-          >
-            <Music class="size-2.5" />
-            <span>{{ music.playing ? '正在播放' : music.currentTime > 1 ? '上次播放' : 'YouTube Music' }}</span>
-          </span>
-          <div class="text-sm font-bold text-white truncate mt-1">
+          <div class="text-sm font-bold text-white truncate leading-snug">
             {{ activeTrack?.title || 'YouTube Music' }}
           </div>
-          <div class="text-[11px] text-white/70 truncate">
+          <div class="text-xs text-white/70 truncate mt-0.5">
             {{ activeTrack?.artist || '点击播放音乐' }}
           </div>
         </div>
