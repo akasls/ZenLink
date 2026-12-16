@@ -37,19 +37,11 @@ node node_modules/vue-demi/scripts/postinstall.js
 - `client/package.json` 里 `vue-tsc` 锁死为精确版本 `3.3.1`。`3.3.14` 存在同类模板类型回归，升级前必须先在本地跑通 `npx vue-tsc --noEmit`。
 - `client/tsconfig.json` 不使用 `baseUrl`（TS 6 已将其标记为废弃并会直接报错），`paths` 用相对路径写法即可。
 
-## 坑 3：npm test 会改写数据库中的管理员密码
+## 坑 3：自动化测试已默认使用临时隔离目录
 
-`server/src/test/full-test.ts` 与 `security-blackbox-test.ts` 会直接 `UPDATE users` 重置 admin 密码并开关 2FA，运行对象是 `server/data/zenlink.db` 这个真实数据文件。
+`server/src/test/full-test.ts` 与 `security-blackbox-test.ts` 通过 `server/src/test/test-env.ts` 在未指定 `ZENLINK_DATA_DIR` 时自动创建并挂载独立临时目录运行（退出自动清理），**不再改写** `server/data/zenlink.db` 中的真实数据与管理员密码。
 
-上线/自查前请先备份：
-
-```bash
-cp server/data/zenlink.db server/data/zenlink.db.bak
-npm test
-cp server/data/zenlink.db.bak server/data/zenlink.db   # 还原
-```
-
-需要重置管理员密码（不依赖测试）时，用环境变量：
+需要重置真实实例管理员密码时，用环境变量：
 
 ```bash
 ADMIN_PASSWORD='new-strong-password' npm run dev:server        # 首次建库
@@ -66,4 +58,4 @@ RESET_ADMIN_PASSWORD='new-strong-password' npm run dev:server  # 重置既有实
 - 入口 `onRequest` 钩子拦截 `/../`、反斜杠、空字节、重复斜杠与点段路径，命中即 400。新增路由不需要重复做这些判断。
 - 出站抓取（书签元信息、favicon、AI 接口）统一走 `services/meta-scraper.ts` 的 `safeFetch`：校验协议、禁止私有网段/环回/云元数据地址、锁定解析后的 IP 防 DNS Rebinding、限制响应体大小。
 - 认证仅接受 `Authorization: Bearer` 或 HttpOnly Cookie，禁止 URL query 传 token；JWT 校验固定 `HS256` 并比对数据库 `token_version`。
-- 安全回归测试位于 `server/src/test/security-blackbox-test.ts`（106 项），新增攻击面请在其中补用例。
+- 安全回归测试位于 `server/src/test/security-blackbox-test.ts`（148 项），新增攻击面请在其中补用例。

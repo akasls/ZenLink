@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import crypto from 'crypto';
 import { promisify } from 'util';
-import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
+import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
 import { buildWeakEtag } from '../utils/cache.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
@@ -27,11 +27,13 @@ function isShareActive(expiresAt: string | null | undefined): boolean {
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const UPLOAD_DIR = existsSync(resolve(__dirname, '../../data/uploads'))
-  ? resolve(__dirname, '../../data/uploads')
-  : (existsSync(resolve(__dirname, '../../../data/uploads'))
-    ? resolve(__dirname, '../../../data/uploads')
-    : resolve(__dirname, '../../data/uploads'));
+const UPLOAD_DIR = process.env.ZENLINK_DATA_DIR
+  ? resolve(DATA_DIR, 'uploads')
+  : (existsSync(resolve(__dirname, '../../data/uploads'))
+    ? resolve(__dirname, '../../data/uploads')
+    : (existsSync(resolve(__dirname, '../../../data/uploads'))
+      ? resolve(__dirname, '../../../data/uploads')
+      : resolve(__dirname, '../../data/uploads')));
 
 if (!existsSync(UPLOAD_DIR)) {
   mkdirSync(UPLOAD_DIR, { recursive: true });

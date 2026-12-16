@@ -1,5 +1,5 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
-import dbHelper, { saveDatabase } from '../db/index.js';
+import dbHelper, { saveDatabase, DATA_DIR } from '../db/index.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { resolve, dirname, basename, sep } from 'path';
 import { fileURLToPath } from 'url';
@@ -8,11 +8,13 @@ import crypto from 'crypto';
 import { encryptAtRest, decryptAtRest } from './crypto-at-rest.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const UPLOAD_DIR = existsSync(resolve(__dirname, '../../data/uploads'))
-  ? resolve(__dirname, '../../data/uploads')
-  : (existsSync(resolve(__dirname, '../../../data/uploads'))
-    ? resolve(__dirname, '../../../data/uploads')
-    : resolve(__dirname, '../../data/uploads'));
+const UPLOAD_DIR = process.env.ZENLINK_DATA_DIR
+  ? resolve(DATA_DIR, 'uploads')
+  : (existsSync(resolve(__dirname, '../../data/uploads'))
+    ? resolve(__dirname, '../../data/uploads')
+    : (existsSync(resolve(__dirname, '../../../data/uploads'))
+      ? resolve(__dirname, '../../../data/uploads')
+      : resolve(__dirname, '../../data/uploads')));
 
 if (!existsSync(UPLOAD_DIR)) {
   mkdirSync(UPLOAD_DIR, { recursive: true });

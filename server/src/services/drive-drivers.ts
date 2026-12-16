@@ -2411,7 +2411,7 @@ export async function driverRemove(mount: DriveMountRow, cfg: Record<string, any
   if (mount.driver === 'local') {
     for (const n of names) {
       const full = await resolveLocalMountPath(mount.id, cfg, joinItem(n));
-      await fsPromises.rm(full, { recursive: true, force: true });
+      await fsPromises.rm(full, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
     return;
   }

@@ -1,7 +1,5 @@
 import { pushIslandToast, dismissIslandToast, type IslandToastType } from '@/stores/island-toast';
 
-export { default as Toaster } from './Toaster.vue';
-
 type ToastOptions = {
   description?: string;
   duration?: number;

@@ -5,7 +5,7 @@ import { join, dirname, resolve, basename } from 'path';
 import { fileURLToPath } from 'url';
 import { existsSync, mkdirSync, readdirSync, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
-import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
+import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
@@ -14,11 +14,13 @@ import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../service
 import { recordSystemLog } from '../services/system-log-service.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const FAVICON_DIR = existsSync(resolve(__dirname, '../../data/favicons'))
-  ? resolve(__dirname, '../../data/favicons')
-  : (existsSync(resolve(__dirname, '../../../data/favicons'))
-    ? resolve(__dirname, '../../../data/favicons')
-    : resolve(__dirname, '../../data/favicons'));
+const FAVICON_DIR = process.env.ZENLINK_DATA_DIR
+  ? resolve(DATA_DIR, 'favicons')
+  : (existsSync(resolve(__dirname, '../../data/favicons'))
+    ? resolve(__dirname, '../../data/favicons')
+    : (existsSync(resolve(__dirname, '../../../data/favicons'))
+      ? resolve(__dirname, '../../../data/favicons')
+      : resolve(__dirname, '../../data/favicons')));
 if (!existsSync(FAVICON_DIR)) {
   mkdirSync(FAVICON_DIR, { recursive: true });
 }

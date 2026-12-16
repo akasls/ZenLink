@@ -37,8 +37,10 @@ FROM node:22-alpine AS runner
 
 WORKDIR /app
 
-# 安装 su-exec 用于安全自动修复宿主机挂载目录权限并降权运行
-RUN apk add --no-cache su-exec
+# 安装 su-exec（降权运行）与按需内置 yt-dlp（支持 YouTube Music Cookie 原版音频解析，零常驻进程；可通过 --build-arg INSTALL_YTDLP=false 关闭）
+ARG INSTALL_YTDLP=true
+RUN apk add --no-cache su-exec && \
+    if [ "$INSTALL_YTDLP" = "true" ]; then apk add --no-cache yt-dlp; fi
 
 ENV NODE_ENV=production
 ENV PORT=3000

@@ -1,4 +1,4 @@
-process.env.NODE_ENV = 'test';
+import './test-env.js';
 process.env.JWT_SECRET = 'test-secret-key-12345678901234567890';
 
 const { fastify } = await import('../index.js');
