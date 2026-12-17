@@ -42,6 +42,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   const user = ref<User | null>(initialUser);
   const token = ref<string | null>(initialToken);
+  let clearedByBootstrap = false;
 
   const isLoggedIn = computed(() => !!token.value);
 
@@ -117,9 +118,16 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = bootUser;
       persistUserIfChanged(bootUser);
     } else if (token.value) {
-      // 本地存有过期/已吊销 token，服务端未识别为有效会话，立即清理本地态
+      // 本地存有过期/已吊销 token，服务端未识别为有效会话，立即清理本地态并标记避免首页重复拉取公开数据
+      clearedByBootstrap = true;
       clearLocalAuth();
     }
+  }
+
+  function consumeBootstrapAuthCleared(): boolean {
+    if (!clearedByBootstrap) return false;
+    clearedByBootstrap = false;
+    return true;
   }
 
   async function logout() {
@@ -129,5 +137,17 @@ export const useAuthStore = defineStore('auth', () => {
     clearLocalAuth();
   }
 
-  return { user, token, isLoggedIn, login, loginWithPasskey, completeTokenLogin, clearLocalAuth, fetchUser, applyBootstrappedUser, logout };
+  return {
+    user,
+    token,
+    isLoggedIn,
+    login,
+    loginWithPasskey,
+    completeTokenLogin,
+    clearLocalAuth,
+    fetchUser,
+    applyBootstrappedUser,
+    consumeBootstrapAuthCleared,
+    logout,
+  };
 });

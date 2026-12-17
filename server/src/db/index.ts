@@ -290,7 +290,7 @@ export function getTrashRetentionDays(): number {
 
 function autoInvalidateCacheForSql(sql: string): void {
   if (!/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i.test(sql)) return;
-  if (/\b(notes|note_categories)\b/i.test(sql)) bumpCacheVersion('notes');
+  if (/\b(notes|note_categories|note_shares)\b/i.test(sql)) bumpCacheVersion('notes');
   if (/\bsnippets\b/i.test(sql)) bumpCacheVersion('snippets');
   if (/\breminders\b/i.test(sql)) bumpCacheVersion('reminders');
   if (/\bbookmarks\b/i.test(sql)) bumpCacheVersion('bookmarks');

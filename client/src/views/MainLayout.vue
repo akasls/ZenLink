@@ -488,6 +488,9 @@ watch(
       currentView.value = 'home';
       router.push('/');
     }
+    if (!isLogged && authStore.consumeBootstrapAuthCleared()) {
+      return;
+    }
     Promise.all([loadCategories(), loadBookmarks(false), siteStore.fetchSettings()]);
   }
 );

@@ -5,7 +5,7 @@ import { resolve, sep } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
-import { isSafeUrl, safeFetch } from '../services/meta-scraper.js';
+import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { validateR2Settings, uploadBackupSnapshotToR2 } from '../utils/s3.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
@@ -577,7 +577,7 @@ async function uploadBackupSnapshotToWebDav(
         0
       );
       if (listRes.ok || listRes.status === 207) {
-        xmlText = (await listRes.text()).slice(0, 512 * 1024);
+        xmlText = await getBoundedResponseText(listRes, 512 * 1024);
       }
     } finally {
       clearTimeout(listTimer);
@@ -1760,7 +1760,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
   );
 
   fastify.get('/api/backup/storage-stats', { preHandler: [requireAuth] }, async () => {
-    const s = scanStorageUsage(process.env.NODE_ENV === 'test' ? 0 : 60_000);
+    const s = await scanStorageUsage(process.env.NODE_ENV === 'test' ? 0 : 60_000);
     const totalBytes =
       s.dbBytes +
       s.staleTmp.bytes +
@@ -1836,38 +1836,44 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
 // ==========================================
 // 磁盘存储空间扫描 & 自动定时孤儿文件/临时文件清理调度
 // ==========================================
-function scanStorageUsage(orphanMinAgeMs = 60_000) {
+async function scanStorageUsage(orphanMinAgeMs = 60_000) {
   const now = Date.now();
-  const dbBytes = existsSync(DB_PATH) ? statSync(DB_PATH).size : 0;
+  let dbBytes = 0;
+  try {
+    dbBytes = (await fsPromises.stat(DB_PATH)).size;
+  } catch {}
 
   // 1. 统计遗留的 zenlink.db.*.tmp
   const staleTmpPaths: Array<{ path: string; size: number }> = [];
-  if (existsSync(DATA_DIR)) {
-    for (const name of readdirSync(DATA_DIR)) {
+  try {
+    const entries = await fsPromises.readdir(DATA_DIR);
+    for (const name of entries) {
       if (!name.startsWith('zenlink.db.') || !name.endsWith('.tmp')) continue;
       const full = resolve(DATA_DIR, name);
       try {
-        const st = statSync(full);
+        const st = await fsPromises.stat(full);
         if (st.isFile() && now - st.mtimeMs >= 5000) {
           staleTmpPaths.push({ path: full, size: st.size });
         }
       } catch {}
     }
-  }
+  } catch {}
 
   // 2. 统计图标缓存 (favicons + favicons_private)
   const faviconFiles: Array<{ path: string; size: number }> = [];
   for (const dir of [FAVICONS_DIR, FAVICONS_PRIVATE_DIR]) {
-    if (!existsSync(dir)) continue;
-    for (const name of readdirSync(dir)) {
-      if (!name || name === '.gitkeep') continue;
-      const full = resolve(dir, name);
-      if (!full.startsWith(dir + sep)) continue;
-      try {
-        const st = statSync(full);
-        if (st.isFile()) faviconFiles.push({ path: full, size: st.size });
-      } catch {}
-    }
+    try {
+      const entries = await fsPromises.readdir(dir);
+      for (const name of entries) {
+        if (!name || name === '.gitkeep') continue;
+        const full = resolve(dir, name);
+        if (!full.startsWith(dir + sep)) continue;
+        try {
+          const st = await fsPromises.stat(full);
+          if (st.isFile()) faviconFiles.push({ path: full, size: st.size });
+        } catch {}
+      }
+    } catch {}
   }
 
   // 3. 收集所有仍被引用的文件名（单次正则扫描提取 Set<string>，覆盖 /api/notes/raw、/uploads 等任意路径前缀）
@@ -1931,24 +1937,29 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
       } catch {}
     }
   }
-  const scanBucket = (
+  const scanBucket = async (
     dir: string,
     isReferenced: (filename: string) => boolean
-  ): {
+  ): Promise<{
     totalCount: number;
     totalBytes: number;
     orphans: Array<{ path: string; size: number }>;
-  } => {
+  }> => {
     let totalCount = 0;
     let totalBytes = 0;
     const orphans: Array<{ path: string; size: number }> = [];
-    if (!existsSync(dir)) return { totalCount, totalBytes, orphans };
-    for (const name of readdirSync(dir)) {
+    let entries: string[];
+    try {
+      entries = await fsPromises.readdir(dir);
+    } catch {
+      return { totalCount, totalBytes, orphans };
+    }
+    for (const name of entries) {
       if (!name || name === '.gitkeep') continue;
       const full = resolve(dir, name);
       if (!full.startsWith(dir + sep)) continue;
       try {
-        const st = statSync(full);
+        const st = await fsPromises.stat(full);
         if (!st.isFile()) continue;
         totalCount++;
         totalBytes += st.size;
@@ -1960,12 +1971,14 @@ function scanStorageUsage(orphanMinAgeMs = 60_000) {
     return { totalCount, totalBytes, orphans };
   };
 
-  const uploads = scanBucket(
-    UPLOADS_DIR,
-    (name) => referencedUploadNames.has(name) || referencedUploadNames.has(encodeURIComponent(name))
-  );
-  const imgbed = scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name));
-  const clipboard = scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name));
+  const [uploads, imgbed, clipboard] = await Promise.all([
+    scanBucket(
+      UPLOADS_DIR,
+      (name) => referencedUploadNames.has(name) || referencedUploadNames.has(encodeURIComponent(name))
+    ),
+    scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name)),
+    scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name)),
+  ]);
 
   const sumBytes = (arr: Array<{ size: number }>) => arr.reduce((acc, x) => acc + x.size, 0);
 
@@ -2018,7 +2031,7 @@ export async function executeStorageCleanup(opts: {
     onlyLogIfRemoved = false,
   } = opts;
 
-  const s = scanStorageUsage(orphanMinAgeMs);
+  const s = await scanStorageUsage(orphanMinAgeMs);
 
   let removedCount = 0;
   let freedBytes = 0;

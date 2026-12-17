@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildWeakEtag } from '../utils/cache.js';
-import { isSafeUrl, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
   hasExplicitReminderIntent,
   parseReminderFromNaturalText,
@@ -491,7 +491,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       }, 0);
 
       if (!res.ok) {
-        const txt = await res.text();
+        const txt = await getBoundedResponseText(res, 16 * 1024);
         return reply.status(res.status).send({ error: `接口响应异常 (${res.status}): ${txt.slice(0, 150)}` });
       }
 
@@ -1038,7 +1038,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           body: JSON.stringify(llmPayload),
         }, 0);
         if (!response.ok) {
-          const errText = (await response.text()).slice(0, 300);
+          const errText = (await getBoundedResponseText(response, 16 * 1024)).slice(0, 300);
           const errData = `AI 服务响应错误 (${response.status}): ${errText}`;
           safeSseWrite(reply, `data: ${JSON.stringify({ text: errData, conversation_id })}\n\n`);
           safeSseEnd(reply, true);
@@ -1301,7 +1301,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
         }, 0);
 
         if (!upstreamRes.ok) {
-          const errBody = (await upstreamRes.text()).slice(0, 300);
+          const errBody = (await getBoundedResponseText(upstreamRes, 16 * 1024)).slice(0, 300);
           safeSseWrite(reply, `data: ${JSON.stringify({ error: `大模型请求异常 (${upstreamRes.status}): ${errBody}` })}\n\n`);
           safeSseEnd(reply, true);
           return;

@@ -8,7 +8,7 @@ import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/i
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
-import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
@@ -2051,19 +2051,42 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return reply.status(502).send({ error: '所有可用渠道均加载失败' });
   });
 
+let trashedImgbedKeyCache: { version: number; keys: Set<string> } | null = null;
+
+function isTrashedImgbedStorageKey(filename: string): boolean {
+  const ver = getCacheVersion('imgbed');
+  if (!trashedImgbedKeyCache || trashedImgbedKeyCache.version !== ver) {
+    const keys = new Set<string>();
+    const rows = dbHelper.all(
+      'SELECT storage_key, replicas FROM image_host_items WHERE deleted_at IS NOT NULL'
+    ) as Array<{ storage_key?: string; replicas?: string }>;
+    for (const r of rows) {
+      const sk = String(r.storage_key || '').trim();
+      if (sk) keys.add(sk);
+      if (r.replicas) {
+        try {
+          const arr = JSON.parse(r.replicas);
+          if (Array.isArray(arr)) {
+            for (const rep of arr) {
+              const rsk = String(rep?.storage_key || '').trim();
+              if (rsk) keys.add(rsk);
+            }
+          }
+        } catch {}
+      }
+    }
+    trashedImgbedKeyCache = { version: ver, keys };
+  }
+  return trashedImgbedKeyCache.keys.has(filename);
+}
+
   fastify.get('/api/imgbed/raw/:filename', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { filename } = request.params as { filename: string };
     if (!RAW_FILENAME_REGEX.test(filename)) {
       return reply.status(400).send({ error: '非法文件名' });
     }
-    if (!request.user) {
-      const trashed = dbHelper.get(
-        `SELECT id FROM image_host_items WHERE deleted_at IS NOT NULL AND (storage_key = ? OR replicas LIKE ?) LIMIT 1`,
-        [filename, `%"storage_key":"${filename}"%`]
-      );
-      if (trashed) {
-        return reply.status(404).send({ error: '图片不存在' });
-      }
+    if (!request.user && isTrashedImgbedStorageKey(filename)) {
+      return reply.status(404).send({ error: '图片不存在' });
     }
 
     const fullPath = resolve(IMGBED_DIR, filename);

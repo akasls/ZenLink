@@ -118,9 +118,7 @@ const selectedMetrics = computed(() => {
   return selectedEvent.value ? computeCountdownMetrics(selectedEvent.value) : null;
 });
 
-const formattedUnitValue = computed(() => {
-  if (!selectedMetrics.value) return { num: '0', unitText: '天' };
-  const days = selectedMetrics.value.absDays;
+function formatDaysByUnit(days: number): { num: string; unitText: string } {
   if (unit.value === 'week') {
     return { num: (days / 7).toFixed(1).replace(/\.0$/, ''), unitText: '周' };
   }
@@ -131,6 +129,16 @@ const formattedUnitValue = computed(() => {
     return { num: (days / 365.25).toFixed(2).replace(/\.?0+$/, ''), unitText: '年' };
   }
   return { num: String(days), unitText: '天' };
+}
+
+const formattedUnitValue = computed(() => {
+  if (!selectedMetrics.value) return { num: '0', unitText: '天' };
+  return formatDaysByUnit(selectedMetrics.value.absDays);
+});
+
+const heroUnitValue = computed(() => {
+  if (!heroMetrics.value) return { num: '0', unitText: '天' };
+  return formatDaysByUnit(heroMetrics.value.absDays);
 });
 
 const REPEAT_LABELS: Record<CountdownRepeat, string> = {
@@ -602,14 +610,36 @@ defineExpose({
           @keydown.enter.prevent="store.selectEvent(heroEvent.id)"
           @keydown.space.prevent="store.selectEvent(heroEvent.id)"
         >
-          <div class="text-xs text-white/80 font-medium">
-            {{ heroEvent.title }} {{ heroMetrics.statusLabel }}
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-xs text-white/80 font-medium truncate">
+              {{ heroEvent.title }} {{ heroMetrics.statusLabel }}
+            </div>
+            <!-- Mobile Unit Switcher (日 / 周 / 月 / 年) -->
+            <div
+              class="lg:hidden inline-flex items-center p-0.5 rounded-full bg-white/15 shrink-0"
+              @click.stop
+            >
+              <button
+                v-for="u in UNIT_OPTIONS"
+                :key="`m-u-${u.id}`"
+                type="button"
+                class="h-5 px-2 rounded-full text-[10px] font-medium transition-all cursor-pointer"
+                :class="unit === u.id ? 'bg-white text-zinc-900 font-semibold' : 'text-white/80 hover:text-white'"
+                @click="unit = u.id"
+              >
+                {{ u.label }}
+              </button>
+            </div>
           </div>
           <div class="mt-2 flex items-baseline gap-1.5">
             <span class="text-4xl sm:text-5xl font-bold tabular-nums tracking-tight leading-none">
-              {{ heroMetrics.absDays }}
+              <span class="lg:hidden">{{ heroUnitValue.num }}</span>
+              <span class="hidden lg:inline">{{ heroMetrics.absDays }}</span>
             </span>
-            <span class="text-sm text-white/80 font-medium">天</span>
+            <span class="text-sm text-white/80 font-medium">
+              <span class="lg:hidden">{{ heroUnitValue.unitText }}</span>
+              <span class="hidden lg:inline">天</span>
+            </span>
           </div>
           <div class="mt-3 flex items-center justify-between gap-2">
             <span class="text-[11px] text-white/65 tabular-nums">
@@ -721,10 +751,10 @@ defineExpose({
             <span class="text-xs font-normal text-muted-foreground ml-1">{{ selectedMetrics.statusLabel }}</span>
           </div>
           <div class="mt-1.5 flex items-baseline gap-1">
-            <span class="text-4xl font-bold tabular-nums tracking-tight text-amber-500 leading-none">
+            <span class="text-4xl font-bold tabular-nums tracking-tight text-amber-600 dark:text-amber-400 leading-none">
               {{ formattedUnitValue.num }}
             </span>
-            <span class="text-sm font-medium text-amber-500/80">{{ formattedUnitValue.unitText }}</span>
+            <span class="text-sm font-medium text-amber-600/80 dark:text-amber-400/80">{{ formattedUnitValue.unitText }}</span>
           </div>
           <div class="mt-1 text-xs text-muted-foreground tabular-nums">
             {{ selectedMetrics.displayDate }}

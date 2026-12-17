@@ -43,6 +43,26 @@ interface ShareAttempt {
 const shareVerifyAttempts = new Map<string, ShareAttempt>();
 const shareCodeAttempts = new Map<string, ShareAttempt>();
 const shareGetRateLimits = new Map<string, { count: number; resetAt: number }>();
+const SHARE_ATTEMPT_MAP_MAX = 5000;
+
+function recordShareAttempt(store: Map<string, ShareAttempt>, key: string, nowTime: number, maxFails: number) {
+  if (store.size >= SHARE_ATTEMPT_MAP_MAX && !store.has(key)) {
+    for (const [k, v] of store.entries()) {
+      if (v.lockedUntil < nowTime && nowTime - v.lastAttempt > 15 * 60 * 1000) store.delete(k);
+    }
+    if (store.size >= SHARE_ATTEMPT_MAP_MAX) {
+      const oldest = store.keys().next().value;
+      if (oldest) store.delete(oldest);
+    }
+  }
+  const rec = store.get(key) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
+  rec.count += 1;
+  rec.lastAttempt = nowTime;
+  if (rec.count >= maxFails) {
+    rec.lockedUntil = nowTime + 15 * 60 * 1000;
+  }
+  store.set(key, rec);
+}
 
 function checkShareGetRateLimit(ip: string, limit = 60, windowMs = 60_000): boolean {
   const now = Date.now();
@@ -209,22 +229,8 @@ export default async function shareRoutes(fastify: FastifyInstance) {
 
     const inputPassword = typeof password === 'string' ? password : String(password ?? '');
     if (noteShare.password && !(await verifySharePassword(noteShare.password, inputPassword))) {
-      const rec = shareVerifyAttempts.get(rateLimitKey) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
-      rec.count += 1;
-      rec.lastAttempt = nowTime;
-      if (rec.count >= 5) {
-        rec.lockedUntil = nowTime + 15 * 60 * 1000;
-      }
-      shareVerifyAttempts.set(rateLimitKey, rec);
-
-      const codeRec = shareCodeAttempts.get(code) || { count: 0, lockedUntil: 0, lastAttempt: nowTime };
-      codeRec.count += 1;
-      codeRec.lastAttempt = nowTime;
-      if (codeRec.count >= 15) {
-        codeRec.lockedUntil = nowTime + 15 * 60 * 1000;
-      }
-      shareCodeAttempts.set(code, codeRec);
-
+      recordShareAttempt(shareVerifyAttempts, rateLimitKey, nowTime, 5);
+      recordShareAttempt(shareCodeAttempts, code, nowTime, 15);
       return reply.status(401).send({ error: '提取密码错误' });
     }
 

@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readdirSync, promises as fsPromises } from 'fs';
 import crypto from 'crypto';
 import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
-import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
@@ -1555,7 +1555,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           }),
         }, 0);
         if (res.ok) {
-          data = await res.json();
+          const rawJsonText = await getBoundedResponseText(res, 128 * 1024);
+          data = JSON.parse(rawJsonText);
         } else {
           try { await res.body?.cancel(); } catch {}
         }
@@ -1600,7 +1601,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
               }),
             }, 0);
             if (transRes.ok) {
-              const transData: any = await transRes.json();
+              const rawTransText = await getBoundedResponseText(transRes, 64 * 1024);
+              const transData: any = JSON.parse(rawTransText);
               const zhText = transData.choices?.[0]?.message?.content?.trim();
               if (zhText && /[\u4e00-\u9fa5]/.test(zhText)) {
                 parsedDesc = zhText;

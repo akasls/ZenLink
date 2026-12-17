@@ -947,40 +947,82 @@ function handleToggleFav(track: YtTrack) {
       </section>
     </div>
 
-    <!-- Persistent Bottom iOS Player Dock -->
+    <!-- Persistent Bottom iOS Player Dock (Compact 2-row on mobile, 3-col on desktop) -->
     <footer
-      class="px-4 py-2.5 border-t flex flex-col sm:flex-row items-center gap-3 shrink-0"
+      class="px-3 sm:px-4 py-2 sm:py-2.5 border-t flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <!-- Track Info -->
-      <div class="flex items-center gap-2.5 w-full sm:w-56 min-w-0 shrink-0">
-        <div class="size-10 rounded-xl overflow-hidden bg-muted shrink-0 flex items-center justify-center">
-          <img
-            v-if="isThumbOk(music.currentTrack?.thumbnail)"
-            :src="music.currentTrack!.thumbnail"
-            :alt="music.currentTrack!.title"
-            referrerpolicy="no-referrer"
-            class="w-full h-full object-cover"
-            @error="markThumbFailed(music.currentTrack!.thumbnail)"
-          />
-          <Music v-else class="size-4 text-muted-foreground" />
+      <!-- Track Info + Mobile Compact Controls -->
+      <div class="flex items-center justify-between gap-2 w-full sm:w-56 min-w-0 shrink-0">
+        <div class="flex items-center gap-2.5 min-w-0 flex-1">
+          <div class="size-9 sm:size-10 rounded-xl overflow-hidden bg-muted shrink-0 flex items-center justify-center">
+            <img
+              v-if="isThumbOk(music.currentTrack?.thumbnail)"
+              :src="music.currentTrack!.thumbnail"
+              :alt="music.currentTrack!.title"
+              referrerpolicy="no-referrer"
+              class="w-full h-full object-cover"
+              @error="markThumbFailed(music.currentTrack!.thumbnail)"
+            />
+            <Music v-else class="size-4 text-muted-foreground" />
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="text-xs font-semibold text-foreground truncate">
+              {{ music.currentTrack?.title || '未在播放' }}
+            </div>
+            <div class="text-[11px] text-muted-foreground truncate">
+              {{ music.errorMsg || music.currentTrack?.artist || '点击任意歌曲开始播放' }}
+            </div>
+          </div>
         </div>
-        <div class="min-w-0 flex-1">
-          <div class="text-xs font-semibold text-foreground truncate">
-            {{ music.currentTrack?.title || '未在播放' }}
-          </div>
-          <div class="text-[11px] text-muted-foreground truncate">
-            {{ music.errorMsg || music.currentTrack?.artist || '点击任意歌曲开始播放' }}
-          </div>
+
+        <!-- Mobile-only Inline Controls -->
+        <div class="flex sm:hidden items-center gap-1 shrink-0">
+          <button
+            type="button"
+            class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground cursor-pointer"
+            title="切换循环模式"
+            @click="music.cycleRepeatMode()"
+          >
+            <Repeat1 v-if="music.repeatMode === 'one'" class="size-3.5 text-primary" />
+            <Shuffle v-else-if="music.repeatMode === 'shuffle'" class="size-3.5 text-primary" />
+            <Repeat v-else class="size-3.5" />
+          </button>
+          <button
+            type="button"
+            class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-foreground cursor-pointer"
+            title="上一曲"
+            @click="music.prevTrack()"
+          >
+            <SkipBack class="size-3.5 fill-current" />
+          </button>
+          <button
+            type="button"
+            class="size-8 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-sm active:scale-95 transition-all cursor-pointer"
+            :title="music.playing ? '暂停' : '播放'"
+            @click="music.togglePlay()"
+          >
+            <Loader2 v-if="music.loadingTrack" class="size-3.5 animate-spin" />
+            <Pause v-else-if="music.playing" class="size-3.5 fill-current" />
+            <Play v-else class="size-3.5 fill-current ml-0.5" />
+          </button>
+          <button
+            type="button"
+            class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-foreground cursor-pointer"
+            title="下一曲"
+            @click="music.nextTrack()"
+          >
+            <SkipForward class="size-3.5 fill-current" />
+          </button>
         </div>
       </div>
 
-      <!-- Center Controls & Scrubber -->
+      <!-- Center Controls (Desktop) & Scrubber -->
       <div class="flex-1 w-full flex flex-col items-center gap-1 min-w-0">
-        <div class="flex items-center gap-3">
+        <div class="hidden sm:flex items-center gap-3">
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"

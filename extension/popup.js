@@ -514,6 +514,74 @@ function showToast(message, duration = 2200) {
   }, duration);
 }
 
+/**
+ * 扩展内置轻量异步确认弹窗（替代同步 window.confirm，防止 Chrome MV3 Popup 浮窗失焦自动关闭）
+ */
+function showPopupConfirm(message, confirmLabel = '确认删除') {
+  return new Promise((resolve) => {
+    const existing = document.getElementById('zenlink-ext-confirm-overlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'zenlink-ext-confirm-overlay';
+    overlay.style.cssText =
+      'position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,0.45);backdrop-filter:blur(4px);display:flex;align-items:center;justify-content:center;padding:16px;';
+
+    const card = document.createElement('div');
+    card.style.cssText =
+      'width:100%;max-width:300px;background:var(--bg-card,#ffffff);color:var(--text-main,#0f172a);border:1px solid var(--border-color,rgba(148,163,184,0.28));border-radius:14px;padding:16px;box-shadow:0 16px 40px rgba(0,0,0,0.24);font-size:13px;line-height:1.5;';
+
+    const msgEl = document.createElement('div');
+    msgEl.textContent = String(message || '确认执行此操作？');
+    msgEl.style.cssText = 'margin-bottom:14px;word-break:break-word;font-weight:500;';
+
+    const actions = document.createElement('div');
+    actions.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;';
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.textContent = '取消';
+    cancelBtn.style.cssText =
+      'padding:6px 12px;border-radius:8px;border:1px solid var(--border-color,rgba(148,163,184,0.35));background:transparent;color:inherit;font-size:12px;cursor:pointer;';
+
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.textContent = confirmLabel;
+    okBtn.style.cssText =
+      'padding:6px 12px;border-radius:8px;border:none;background:#ef4444;color:#ffffff;font-size:12px;font-weight:600;cursor:pointer;';
+
+    const finish = (val) => {
+      document.removeEventListener('keydown', onKey);
+      overlay.remove();
+      resolve(val);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        finish(true);
+      }
+    };
+
+    cancelBtn.addEventListener('click', () => finish(false));
+    okBtn.addEventListener('click', () => finish(true));
+    overlay.addEventListener('click', (e) => {
+      if (e.target === overlay) finish(false);
+    });
+    document.addEventListener('keydown', onKey);
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(okBtn);
+    card.appendChild(msgEl);
+    card.appendChild(actions);
+    overlay.appendChild(card);
+    document.body.appendChild(overlay);
+    okBtn.focus();
+  });
+}
+
 function switchView(viewName) {
   state.currentView = viewName;
   Object.keys(elements.views).forEach((name) => {
@@ -2817,7 +2885,7 @@ async function openConversation(conversationId, options = {}) {
 }
 
 async function deleteConversation(conversationId) {
-  if (!confirm('确定要删除此条历史会话吗？')) return;
+  if (!(await showPopupConfirm('确定要删除此条历史会话吗？'))) return;
   try {
     await request(`/api/ai/conversations/${encodeURIComponent(conversationId)}`, { method: 'DELETE' });
     showToast('会话已删除');
@@ -2831,7 +2899,7 @@ async function deleteConversation(conversationId) {
 }
 
 async function clearAllConversations() {
-  if (!confirm('确定要清空全部 AI 历史对话记录吗？此操作不可撤销。')) return;
+  if (!(await showPopupConfirm('确定要清空全部 AI 历史对话记录吗？此操作不可撤销。', '确认清空'))) return;
   try {
     await request('/api/ai/conversations/clear', { method: 'POST' });
     showToast('已清空全部历史对话');
@@ -3278,7 +3346,7 @@ function renderImgbedItems() {
   elements.imgbedList.querySelectorAll('.btn-ib-del').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.dataset.id;
-      if (!id || !confirm('确定删除该图床记录？（所有已同步渠道的本机/R2 文件将一并清理）')) return;
+      if (!id || !(await showPopupConfirm('确定删除该图床记录？（所有已同步渠道的本机/R2 文件将一并清理）'))) return;
       try {
         await request(`/api/imgbed/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
         state.imgbedItems = state.imgbedItems.filter((x) => x.id !== id);
@@ -3795,7 +3863,7 @@ async function notifyReminderNow(item) {
 }
 
 async function deleteReminderItem(item) {
-  if (!confirm(`确定删除「${item.title}」吗？`)) return;
+  if (!(await showPopupConfirm(`确定删除「${item.title}」吗？`))) return;
   try {
     await request(`/api/reminders/${encodeURIComponent(item.id)}`, { method: 'DELETE' });
     showToast('已删除');

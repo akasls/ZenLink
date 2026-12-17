@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { promisify } from 'util';
 import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
-import { buildWeakEtag } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
@@ -24,6 +24,44 @@ function isShareActive(expiresAt: string | null | undefined): boolean {
   if (!expiresAt) return true;
   const ts = new Date(expiresAt.endsWith('Z') ? expiresAt : expiresAt + 'Z').getTime();
   return Number.isFinite(ts) && ts > Date.now();
+}
+
+let publicShareAttachCache: { version: number; map: Map<string, Array<string | null>> } | null = null;
+const NOTE_ATTACH_REF_RE = /\/api\/notes\/(?:raw|download)\/([a-zA-Z0-9._%+-]{1,240})/g;
+
+function getPublicShareAttachmentExpires(filename: string): Array<string | null> | undefined {
+  const ver = getCacheVersion('notes');
+  if (!publicShareAttachCache || publicShareAttachCache.version !== ver) {
+    const map = new Map<string, Array<string | null>>();
+    const rows = dbHelper.all(
+      "SELECT s.expires_at, n.content FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE n.deleted_at IS NULL AND (s.password IS NULL OR s.password = '')"
+    ) as Array<{ expires_at?: string | null; content?: string }>;
+    for (const r of rows) {
+      const content = String(r.content || '');
+      if (!content) continue;
+      const exp = r.expires_at ?? null;
+      NOTE_ATTACH_REF_RE.lastIndex = 0;
+      let m: RegExpExecArray | null;
+      while ((m = NOTE_ATTACH_REF_RE.exec(content)) !== null) {
+        const rawName = m[1];
+        const names = [rawName];
+        try {
+          const dec = decodeURIComponent(rawName);
+          if (dec !== rawName) names.push(dec);
+        } catch {}
+        for (const name of names) {
+          let arr = map.get(name);
+          if (!arr) {
+            arr = [];
+            map.set(name, arr);
+          }
+          arr.push(exp);
+        }
+      }
+    }
+    publicShareAttachCache = { version: ver, map };
+  }
+  return publicShareAttachCache.map.get(filename);
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -977,13 +1015,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       }
     } catch {}
 
-    // 检查是否属于当前生效中的无密码公开笔记分享（精确匹配附件引用路径，排除已入回收站笔记，JS 层严格比对 ISO 过期时间戳）
+    // 检查是否属于当前生效中的无密码公开笔记分享（按 notes 版本号构建 O(1) 索引缓存，实时校验 ISO 过期时间戳）
     try {
-      const shares = dbHelper.all(
-        "SELECT s.expires_at FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE n.deleted_at IS NULL AND (instr(n.content, ?) > 0 OR instr(n.content, ?) > 0) AND (s.password IS NULL OR s.password = '')",
-        [rawPathRef, downloadPathRef]
-      );
-      if (shares.some((s: any) => isShareActive(s.expires_at))) {
+      const expiresList = getPublicShareAttachmentExpires(safeFile);
+      if (expiresList && expiresList.some((exp) => isShareActive(exp))) {
         return { allowed: true, isAuthed: false };
       }
     } catch {}

@@ -260,8 +260,20 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   }
 }
 
+const IP_HISTORY_MAX_ENTRIES = 5000;
+
 function checkAndRecordIpRate(ip: string): { allowed: boolean; waitSeconds: number } {
   const now = Date.now();
+  if (ipRequestHistory.size >= IP_HISTORY_MAX_ENTRIES && !ipRequestHistory.has(ip)) {
+    for (const [k, v] of ipRequestHistory.entries()) {
+      const fresh = v.filter((ts) => now - ts < IP_RATE_LIMIT_WINDOW_MS);
+      if (fresh.length === 0) ipRequestHistory.delete(k);
+    }
+    if (ipRequestHistory.size >= IP_HISTORY_MAX_ENTRIES) {
+      const oldest = ipRequestHistory.keys().next().value;
+      if (oldest) ipRequestHistory.delete(oldest);
+    }
+  }
   const list = (ipRequestHistory.get(ip) || []).filter((ts) => now - ts < IP_RATE_LIMIT_WINDOW_MS);
   if (list.length >= IP_RATE_LIMIT_MAX) {
     const oldest = list[0];
