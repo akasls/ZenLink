@@ -154,6 +154,7 @@ const isDragging = ref(false);
 let dragCounter = 0;
 const uploading = ref(false);
 const uploadStatusText = ref('');
+const uploadPercent = ref(0);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
 // 新建文件夹 & 重命名弹窗
@@ -526,11 +527,39 @@ function clearSearch() {
   searchHits.value = [];
 }
 
+let previewReqSeq = 0;
+
+const previewableFiles = computed(() =>
+  displayEntries.value.filter((item) => !item.is_dir)
+);
+
+const previewIndex = computed(() => {
+  if (!previewPath.value) return -1;
+  return previewableFiles.value.findIndex(
+    (item) => joinPath(currentPath.value, item.name) === previewPath.value
+  );
+});
+
+const canStepPreview = computed(
+  () => previewIndex.value >= 0 && previewableFiles.value.length > 1
+);
+
+function stepPreview(delta: 1 | -1) {
+  const list = previewableFiles.value;
+  if (list.length <= 1 || previewIndex.value < 0) return;
+  const nextIdx = (previewIndex.value + delta + list.length) % list.length;
+  const target = list[nextIdx];
+  if (target) {
+    void openFilePreview(joinPath(currentPath.value, target.name));
+  }
+}
+
 async function openFilePreview(fullPath: string) {
   if (!canDownload.value && !authStore.isLoggedIn) {
     toast.warning('该网盘未开放访客下载与预览权限');
     return;
   }
+  const reqId = ++previewReqSeq;
   previewPath.value = fullPath;
   previewFile.value = null;
   previewTextContent.value = '';
@@ -546,6 +575,7 @@ async function openFilePreview(fullPath: string) {
       path: fullPath,
       password: getEffectivePassword(fullPath),
     });
+    if (reqId !== previewReqSeq) return;
     previewFile.value = data.file;
     if (data.file && !data.file.is_dir && isPreviewableText(data.file.name) && data.file.size <= 2 * 1024 * 1024) {
       previewTextLoading.value = true;
@@ -554,19 +584,22 @@ async function openFilePreview(fullPath: string) {
           path: fullPath,
           password: getEffectivePassword(fullPath),
         });
+        if (reqId !== previewReqSeq) return;
         previewTextContent.value = textRes.data.content || '';
         previewTextTruncated.value = Boolean(textRes.data.truncated);
       } catch (tErr: any) {
+        if (reqId !== previewReqSeq) return;
         previewTextError.value = tErr?.response?.data?.error || '文本预览加载失败';
       } finally {
-        previewTextLoading.value = false;
+        if (reqId === previewReqSeq) previewTextLoading.value = false;
       }
     }
   } catch (err: any) {
+    if (reqId !== previewReqSeq) return;
     toast.error(err?.response?.data?.error || '获取文件详情失败');
     showPreviewDialog.value = false;
   } finally {
-    previewLoading.value = false;
+    if (reqId === previewReqSeq) previewLoading.value = false;
   }
 }
 
@@ -739,12 +772,16 @@ async function uploadFiles(files: FileList | File[]) {
     for (let i = 0; i < list.length; i++) {
       const f = list[i];
       uploadStatusText.value = `正在上传 (${i + 1}/${list.length}) ${f.name}`;
+      uploadPercent.value = 0;
       if (f.size > 50 * 1024 * 1024) {
         lastErr = `${f.name} 超过单次上传上限 (50MB)`;
         continue;
       }
       try {
-        await openlistApi.upload(f, currentPath.value);
+        await openlistApi.upload(f, currentPath.value, (pct) => {
+          uploadPercent.value = pct;
+        });
+        uploadPercent.value = 100;
         okCount++;
       } catch (err: any) {
         lastErr = err?.response?.data?.error || `${f.name} 上传失败`;
@@ -758,6 +795,7 @@ async function uploadFiles(files: FileList | File[]) {
   } finally {
     uploading.value = false;
     uploadStatusText.value = '';
+    uploadPercent.value = 0;
   }
 }
 
@@ -918,6 +956,20 @@ function closeDriveContextMenu() {
 function onDriveCtxKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && driveCtxMenu.value.open) {
     closeDriveContextMenu();
+    return;
+  }
+  if (!props.active || !showPreviewDialog.value || !canStepPreview.value) return;
+  const activeEl = document.activeElement as HTMLElement | null;
+  const tag = (activeEl?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'video' || tag === 'audio' || activeEl?.isContentEditable) {
+    return;
+  }
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    stepPreview(-1);
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    stepPreview(1);
   }
 }
 
@@ -1106,9 +1158,20 @@ onUnmounted(() => {
       </div>
 
       <!-- 上传进度条提示 -->
-      <div v-if="uploading && uploadStatusText" class="text-[0.6875rem] text-primary flex items-center gap-1.5">
-        <Loader2 class="size-3 animate-spin" />
-        <span>{{ uploadStatusText }}</span>
+      <div v-if="uploading && uploadStatusText" class="space-y-1 max-w-sm">
+        <div class="text-[0.6875rem] text-primary flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <Loader2 class="size-3 animate-spin shrink-0" />
+            <span class="truncate">{{ uploadStatusText }}</span>
+          </span>
+          <span class="font-mono tabular-nums shrink-0">{{ uploadPercent }}%</span>
+        </div>
+        <div class="h-1 w-full rounded-full bg-primary/15 overflow-hidden">
+          <div
+            class="h-full rounded-full bg-primary transition-[width] duration-150 ease-out"
+            :style="{ width: `${Math.max(4, uploadPercent)}%` }"
+          />
+        </div>
       </div>
     </header>
 
@@ -1653,6 +1716,31 @@ onUnmounted(() => {
 
           <!-- 顶栏右侧纯图标操作与关闭图标同一 Flex 行对齐（无新标签打开按钮） -->
           <div class="flex items-center gap-0.5 shrink-0">
+            <div v-if="canStepPreview" class="inline-flex items-center gap-0.5 mr-1 pr-1.5 border-r border-border/60">
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="上一个文件 (←)"
+                aria-label="上一个文件"
+                @click="stepPreview(-1)"
+              >
+                <ChevronLeft class="size-3.5" />
+              </Button>
+              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground px-1 select-none">
+                {{ previewIndex + 1 }} / {{ previewableFiles.length }}
+              </span>
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="下一个文件 (→)"
+                aria-label="下一个文件"
+                @click="stepPreview(1)"
+              >
+                <ChevronRight class="size-3.5" />
+              </Button>
+            </div>
             <template v-if="previewFile">
               <Button
                 v-if="previewCategory === 'image' && previewFile.raw_url"

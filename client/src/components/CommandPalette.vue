@@ -32,11 +32,12 @@ import {
   SlidersHorizontal,
   X,
   Clock,
+  FileCode2,
 } from 'lucide-vue-next';
 
 interface CommandItem {
   id: string;
-  group: 'quick_create' | 'apps' | 'actions' | 'bookmarks' | 'notes' | 'reminders' | 'clipboard' | 'imgbed';
+  group: 'quick_create' | 'apps' | 'actions' | 'bookmarks' | 'notes' | 'snippets' | 'reminders' | 'clipboard' | 'imgbed';
   title: string;
   subtitle?: string;
   keywords?: string;
@@ -118,6 +119,7 @@ const remoteResults = ref<GlobalSearchResult>({
   query: '',
   bookmarks: [],
   notes: [],
+  snippets: [],
   reminders: [],
   clipboard: [],
   imgbed: [],
@@ -144,6 +146,7 @@ function resetRemoteResults() {
     query: '',
     bookmarks: [],
     notes: [],
+    snippets: [],
     reminders: [],
     clipboard: [],
     imgbed: [],
@@ -505,6 +508,32 @@ const results = computed<CommandItem[]>(() => {
       }
     }
 
+    // 2.5 代码片段库全文匹配（回车直接复制代码！）
+    if (siteStore.enableSnippets && Array.isArray(remoteResults.value.snippets)) {
+      for (const s of remoteResults.value.snippets) {
+        out.push({
+          id: `snip-${s.id}`,
+          group: 'snippets',
+          title: s.title || '未命名片段',
+          subtitle: s.snippet || s.language || '代码片段',
+          badge: s.language ? s.language.toUpperCase() : '片段',
+          run: async () => {
+            if (s.copyContent) {
+              try {
+                await navigator.clipboard.writeText(s.copyContent);
+                toast.success(`已复制片段「${s.title || '未命名片段'}」`);
+              } catch {
+                emit('navigate', 'snippets');
+              }
+            } else {
+              emit('navigate', 'snippets');
+            }
+            close();
+          },
+        });
+      }
+    }
+
     // 3. 待办 / 订阅匹配
     if (siteStore.enableReminders) {
       for (const r of remoteResults.value.reminders) {
@@ -764,6 +793,7 @@ function handleKeydown(e: KeyboardEvent) {
               <Zap v-else-if="item.group === 'quick_create'" class="h-4 w-4 text-primary shrink-0" />
               <Bookmark v-else-if="item.group === 'bookmarks'" class="h-4 w-4 text-muted-foreground shrink-0" />
               <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <FileCode2 v-else-if="item.group === 'snippets'" class="h-4 w-4 text-muted-foreground shrink-0" />
               <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
               <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />
               <ImageIcon v-else-if="item.group === 'imgbed' || item.id === 'act-wallpaper'" class="h-4 w-4 text-muted-foreground shrink-0" />
@@ -791,7 +821,7 @@ function handleKeydown(e: KeyboardEvent) {
               </span>
               <CornerDownLeft v-if="item.group === 'quick_create'" class="h-3 w-3 text-primary" />
               <ExternalLink v-else-if="item.group === 'bookmarks'" class="h-3 w-3 text-muted-foreground" />
-              <Copy v-else-if="item.group === 'clipboard' || item.group === 'imgbed'" class="h-3 w-3 text-muted-foreground" />
+              <Copy v-else-if="item.group === 'clipboard' || item.group === 'imgbed' || item.group === 'snippets'" class="h-3 w-3 text-muted-foreground" />
             </div>
           </button>
         </template>

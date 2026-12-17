@@ -80,6 +80,7 @@ const items = ref<ClipboardItem[]>([]);
 const loading = ref(false);
 const saving = ref(false);
 const uploadingAsset = ref(false);
+const uploadAssetPercent = ref(0);
 const organizing = ref(false);
 const isDragging = ref(false);
 const copiedId = ref<string | null>(null);
@@ -246,8 +247,12 @@ async function uploadAssetFile(file: File) {
     return;
   }
   uploadingAsset.value = true;
+  uploadAssetPercent.value = 0;
   try {
-    const { data } = await clipboardApi.uploadAsset(file);
+    const { data } = await clipboardApi.uploadAsset(file, (pct) => {
+      uploadAssetPercent.value = pct;
+    });
+    uploadAssetPercent.value = 100;
     if (data?.asset) {
       draftAttachments.value.push(data.asset);
       toast.success(data.asset.isImage ? '图片已添加到编辑区' : `文件「${data.asset.filename}」已添加`);
@@ -256,6 +261,7 @@ async function uploadAssetFile(file: File) {
     toast.error(err?.response?.data?.error || '上传附件失败');
   } finally {
     uploadingAsset.value = false;
+    uploadAssetPercent.value = 0;
   }
 }
 
@@ -1036,9 +1042,10 @@ defineExpose({
               title="上传图片或文件"
               @click="fileInputRef?.click()"
             >
-              <Loader2 v-if="uploadingAsset" class="size-3.5 animate-spin" />
+              <Loader2 v-if="uploadingAsset" class="size-3.5 animate-spin text-primary" />
               <Paperclip v-else class="size-3.5" />
-              <span class="hidden sm:inline">附件</span>
+              <span v-if="uploadingAsset" class="font-mono tabular-nums text-primary">{{ uploadAssetPercent }}%</span>
+              <span v-else class="hidden sm:inline">附件</span>
             </button>
 
             <button

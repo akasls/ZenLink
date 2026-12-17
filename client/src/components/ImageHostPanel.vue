@@ -84,6 +84,7 @@ const searchQuery = ref('');
 const loading = ref(false);
 const uploading = ref(false);
 const uploadText = ref('');
+const uploadPercent = ref(0);
 const isDragging = ref(false);
 let dragCounter = 0;
 const fileInputRef = ref<HTMLInputElement | null>(null);
@@ -437,8 +438,15 @@ async function uploadFiles(fileList: File[] | FileList) {
         }
       }
       uploadText.value = `正在上传 (${i + 1}/${files.length})...`;
+      uploadPercent.value = 0;
       try {
-        const { data } = await imgbedApi.upload(fileToUpload, { categoryId: targetCatId });
+        const { data } = await imgbedApi.upload(fileToUpload, {
+          categoryId: targetCatId,
+          onProgress: (pct) => {
+            uploadPercent.value = pct;
+          },
+        });
+        uploadPercent.value = 100;
         if (data?.item) {
           okCount++;
           last = data.item;
@@ -471,6 +479,7 @@ async function uploadFiles(fileList: File[] | FileList) {
   } finally {
     uploading.value = false;
     uploadText.value = '';
+    uploadPercent.value = 0;
     if (fileInputRef.value) fileInputRef.value.value = '';
   }
 }
@@ -1004,10 +1013,21 @@ onUnmounted(() => {
       <template v-else>
       <div
         v-if="uploading"
-        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-xs text-primary font-medium"
+        class="inline-flex flex-col gap-1.5 px-3.5 py-2 rounded-2xl bg-primary/10 text-xs text-primary font-medium min-w-[200px] max-w-xs"
       >
-        <Loader2 class="h-3.5 w-3.5 animate-spin" />
-        <span>{{ uploadText }}</span>
+        <div class="flex items-center justify-between gap-2">
+          <span class="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <Loader2 class="h-3.5 w-3.5 animate-spin shrink-0" />
+            <span class="truncate">{{ uploadText }}</span>
+          </span>
+          <span class="text-[11px] font-mono tabular-nums shrink-0">{{ uploadPercent }}%</span>
+        </div>
+        <div class="h-1 w-full rounded-full bg-primary/20 overflow-hidden">
+          <div
+            class="h-full rounded-full bg-primary transition-[width] duration-150 ease-out"
+            :style="{ width: `${Math.max(4, uploadPercent)}%` }"
+          />
+        </div>
       </div>
 
       <!-- 清爽图片网格 -->

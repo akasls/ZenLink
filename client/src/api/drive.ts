@@ -238,13 +238,20 @@ export const openlistApi = {
   remove(data: { dir: string; names: string[] }) {
     return api.post<{ success: boolean }>('/openlist/remove', data);
   },
-  upload(file: File, dirPath: string) {
+  upload(file: File, dirPath: string, onProgress?: (percent: number) => void) {
     const formData = new FormData();
     formData.append('dir', dirPath);
     formData.append('file', file);
     return api.post<{ success: boolean; path: string }>('/openlist/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 120000,
+      onUploadProgress: onProgress
+        ? (ev) => {
+            if (ev.total && ev.total > 0) {
+              onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+          }
+        : undefined,
     });
   },
   listShares() {

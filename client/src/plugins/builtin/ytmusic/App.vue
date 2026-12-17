@@ -12,6 +12,8 @@ import {
   Loader2,
   Trash2,
   Volume2,
+  VolumeX,
+  Moon,
   Repeat,
   Repeat1,
   Shuffle,
@@ -27,6 +29,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from '@/components/ui/sonner';
 import { useAuthStore } from '@/stores/auth';
 import {
@@ -37,6 +40,21 @@ import {
 
 const authStore = useAuthStore();
 const music = useYtMusicStore();
+const rootEl = ref<HTMLElement | null>(null);
+const sleepPopoverOpen = ref(false);
+const SLEEP_OPTIONS: Array<{ label: string; value: 0 | 'end-of-track' | number }> = [
+  { label: '关闭定时', value: 0 },
+  { label: '播完当前曲目', value: 'end-of-track' },
+  { label: '15 分钟', value: 15 },
+  { label: '30 分钟', value: 30 },
+  { label: '45 分钟', value: 45 },
+  { label: '60 分钟', value: 60 },
+];
+
+function selectSleepOption(val: 0 | 'end-of-track' | number) {
+  music.setSleepTimer(val);
+  sleepPopoverOpen.value = false;
+}
 
 const activeView = ref<'discover' | 'favorites' | 'playlist' | 'channel-playlist' | 'settings'>('discover');
 const lastNonSettingsView = ref<'discover' | 'favorites' | 'playlist' | 'channel-playlist'>('discover');
@@ -202,15 +220,50 @@ function onPluginSettingsToggle(e: Event) {
   }
 }
 
+function onPlayerKeydown(e: KeyboardEvent) {
+  if (!rootEl.value || rootEl.value.offsetParent === null) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (document.querySelector('[role="dialog"]:not([data-zen-window-shell="true"])')) return;
+  const target = e.target as HTMLElement | null;
+  const tag = (target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+
+  if (e.code === 'Space' || e.key === ' ') {
+    if (tag === 'button' || tag === 'a') return;
+    e.preventDefault();
+    music.togglePlay();
+  } else if (e.key === 'ArrowLeft') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      music.prevTrack();
+    } else {
+      music.seek(Math.max(0, music.currentTime - 10));
+    }
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault();
+    if (e.shiftKey) {
+      music.nextTrack();
+    } else {
+      const cap = music.duration > 0 ? music.duration : music.currentTime + 10;
+      music.seek(Math.min(cap, music.currentTime + 10));
+    }
+  } else if (e.key.toLowerCase() === 'm') {
+    e.preventDefault();
+    music.toggleMute();
+  }
+}
+
 onMounted(() => {
   void music.fetchCookieStatus();
   void music.fetchRecommendations();
   void music.syncBoundChannel();
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+  window.addEventListener('keydown', onPlayerKeydown);
 });
 
 onUnmounted(() => {
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+  window.removeEventListener('keydown', onPlayerKeydown);
 });
 
 const HOT_QUERIES = ['周杰伦', '陈奕迅', 'Lofi Hip Hop', '久石让', 'City Pop', '林俊杰'];
@@ -299,7 +352,7 @@ function handleToggleFav(track: YtTrack) {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+  <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
     <div class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
       <!-- Left Sidebar -->
       <aside
@@ -981,6 +1034,38 @@ function handleToggleFav(track: YtTrack) {
 
         <!-- Mobile-only Inline Controls -->
         <div class="flex sm:hidden items-center gap-1 shrink-0">
+          <Popover>
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="h-7 px-1.5 rounded-full hover:bg-foreground/[0.08] flex items-center gap-1 justify-center cursor-pointer transition-colors"
+                :class="music.sleepMode !== 'off' ? 'text-primary bg-primary/10' : 'text-muted-foreground'"
+                :title="music.sleepLabel ? `睡眠定时：${music.sleepLabel}` : '睡眠定时'"
+                aria-label="睡眠定时"
+              >
+                <Moon class="size-3.5 shrink-0" />
+                <span v-if="music.sleepMode === 'timer'" class="text-[10px] font-mono tabular-nums">{{ music.sleepLabel }}</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="top" class="w-40 p-1.5 space-y-0.5">
+              <div class="px-2 py-1 text-[11px] font-medium text-muted-foreground">睡眠定时</div>
+              <button
+                v-for="opt in SLEEP_OPTIONS"
+                :key="String(opt.value)"
+                type="button"
+                class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer"
+                :class="
+                  (opt.value === 0 && music.sleepMode === 'off') ||
+                  (opt.value === 'end-of-track' && music.sleepMode === 'end-of-track')
+                    ? 'text-primary font-semibold bg-primary/10'
+                    : 'text-foreground/90'
+                "
+                @click="music.setSleepTimer(opt.value)"
+              >
+                {{ opt.label }}
+              </button>
+            </PopoverContent>
+          </Popover>
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground cursor-pointer"
@@ -1074,10 +1159,58 @@ function handleToggleFav(track: YtTrack) {
         </div>
       </div>
 
-      <!-- Volume -->
-      <div class="hidden sm:flex items-center gap-2 w-28 shrink-0">
-        <Volume2 class="size-3.5 text-muted-foreground shrink-0" />
-        <Slider v-model="volumeModel" :min="0" :max="100" :step="1" class="flex-1" />
+      <!-- Sleep Timer & Volume -->
+      <div class="hidden sm:flex items-center gap-2 shrink-0">
+        <Popover v-model:open="sleepPopoverOpen">
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              class="h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+              :class="
+                music.sleepMode !== 'off'
+                  ? 'bg-primary/15 text-primary font-medium'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08]'
+              "
+              :title="music.sleepLabel ? `睡眠定时：${music.sleepLabel}` : '睡眠定时'"
+              aria-label="睡眠定时"
+            >
+              <Moon class="size-3.5 shrink-0" />
+              <span v-if="music.sleepLabel" class="font-mono tabular-nums whitespace-nowrap">{{ music.sleepLabel }}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="top" class="w-40 p-1.5 space-y-0.5">
+            <div class="px-2 py-1 text-[11px] font-medium text-muted-foreground">睡眠定时</div>
+            <button
+              v-for="opt in SLEEP_OPTIONS"
+              :key="String(opt.value)"
+              type="button"
+              class="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-foreground/[0.07] transition-colors cursor-pointer"
+              :class="
+                (opt.value === 0 && music.sleepMode === 'off') ||
+                (opt.value === 'end-of-track' && music.sleepMode === 'end-of-track')
+                  ? 'text-primary font-semibold bg-primary/10'
+                  : 'text-foreground/90'
+              "
+              @click="selectSleepOption(opt.value)"
+            >
+              {{ opt.label }}
+            </button>
+          </PopoverContent>
+        </Popover>
+
+        <div class="flex items-center gap-1.5 w-28">
+          <button
+            type="button"
+            class="size-6 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer shrink-0 transition-colors"
+            :title="music.muted || music.volume === 0 ? '取消静音 (M)' : '静音 (M)'"
+            :aria-label="music.muted || music.volume === 0 ? '取消静音' : '静音'"
+            @click="music.toggleMute()"
+          >
+            <VolumeX v-if="music.muted || music.volume === 0" class="size-3.5 text-rose-500" />
+            <Volume2 v-else class="size-3.5" />
+          </button>
+          <Slider v-model="volumeModel" :min="0" :max="100" :step="1" class="flex-1" />
+        </div>
       </div>
     </footer>
   </div>

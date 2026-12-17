@@ -129,7 +129,10 @@ export const imgbedApi = {
   deleteCategory(id: number) {
     return api.delete(`/imgbed/categories/${id}`);
   },
-  upload(file: File, options?: { profileId?: string; categoryId?: number | null }) {
+  upload(
+    file: File,
+    options?: { profileId?: string; categoryId?: number | null; onProgress?: (percent: number) => void }
+  ) {
     const formData = new FormData();
     if (options?.profileId) formData.append('profileId', options.profileId);
     if (options?.categoryId) formData.append('categoryId', String(options.categoryId));
@@ -146,6 +149,13 @@ export const imgbedApi = {
     }>('/imgbed/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 60000,
+      onUploadProgress: options?.onProgress
+        ? (ev) => {
+            if (ev.total && ev.total > 0) {
+              options.onProgress!(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+          }
+        : undefined,
     });
   },
   transferUrls(data: { urls: string[]; referer?: string; profileId?: string; categoryId?: number | null }) {
@@ -182,7 +192,7 @@ export const imgbedApi = {
       channels: PublicImgbedChannel[];
     }>('/imgbed/public/channels');
   },
-  publicUpload(file: File, profileId?: string) {
+  publicUpload(file: File, profileId?: string, onProgress?: (percent: number) => void) {
     const formData = new FormData();
     if (profileId) formData.append('profileId', profileId);
     formData.append('file', file);
@@ -195,6 +205,13 @@ export const imgbedApi = {
     }>('/imgbed/public/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 60000,
+      onUploadProgress: onProgress
+        ? (ev) => {
+            if (ev.total && ev.total > 0) {
+              onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+          }
+        : undefined,
     });
   },
   updateItem(id: string, data: { categoryId: number | null }) {

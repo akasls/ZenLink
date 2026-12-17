@@ -70,6 +70,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
         query: '',
         bookmarks: [],
         notes: [],
+        snippets: [],
         reminders: [],
         clipboard: [],
         imgbed: [],
@@ -77,7 +78,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
     }
 
     const searchVer = isLoggedIn
-      ? `auth:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}:r${getCacheVersion('reminders')}:cl${getCacheVersion('clipboard')}:im${getCacheVersion('imgbed')}`
+      ? `auth:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}:sn${getCacheVersion('snippets')}:r${getCacheVersion('reminders')}:cl${getCacheVersion('clipboard')}:im${getCacheVersion('imgbed')}`
       : `pub:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}`;
     const etag = buildWeakEtag('bookmarks', `search:${searchVer}:${limit}:${rawQ}`);
     reply.header('ETag', etag).header('Vary', 'Cookie, Authorization').header('Cache-Control', 'private, no-cache');
@@ -125,6 +126,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
         query: rawQ,
         bookmarks,
         notes: [],
+        snippets: [],
         reminders: [],
         clipboard: [],
         imgbed: [],
@@ -152,6 +154,30 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       category_id: n.category_id ?? null,
       is_encrypted: Boolean(n.is_encrypted),
       updated_at: n.updated_at || '',
+    }));
+
+    // 2.5 代码片段库全文检索（回车直接复制）
+    const snippetRows = dbHelper.all(
+      `SELECT id, title, category, language, description, content, tags
+         FROM snippets
+        WHERE deleted_at IS NULL
+          AND (
+            title LIKE ? ESCAPE '\\'
+            OR description LIKE ? ESCAPE '\\'
+            OR content LIKE ? ESCAPE '\\'
+            OR tags LIKE ? ESCAPE '\\'
+          )
+        ORDER BY is_pinned DESC, updated_at DESC
+        LIMIT ?`,
+      [likePattern, likePattern, likePattern, likePattern, limit]
+    );
+    const snippets = snippetRows.map((s: any) => ({
+      id: s.id,
+      title: s.title || '未命名片段',
+      category: s.category || 'command',
+      language: s.language || 'bash',
+      snippet: buildServerSnippet(s.description || s.content || '', rawQ, 80) || s.language || '代码片段',
+      copyContent: String(s.content || '').slice(0, 20000),
     }));
 
     // 3. 待办与订阅检索
@@ -216,6 +242,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       query: rawQ,
       bookmarks,
       notes,
+      snippets,
       reminders,
       clipboard,
       imgbed,

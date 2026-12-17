@@ -3623,6 +3623,7 @@ async function runTests() {
     const tokenKey = `ZenSearchNeedle_${Date.now()}`;
     let bmId: number | null = null;
     let noteId: number | null = null;
+    let snippetId: string | null = null;
     try {
       const bmRes = await fastify.inject({
         method: 'POST',
@@ -3645,15 +3646,29 @@ async function runTests() {
       });
       noteId = JSON.parse(nRes.body).note.id;
 
+      const sRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/snippets',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          title: `检索片段 ${tokenKey}`,
+          category: 'command',
+          language: 'bash',
+          content: `echo "${tokenKey}"`,
+        },
+      });
+      snippetId = JSON.parse(sRes.body).snippet?.id || null;
+
       // 1. 匿名用户不可看到私密书签或任何私密模块结果
       const anonRes = await fastify.inject({ method: 'GET', url: `/api/search?q=${encodeURIComponent(tokenKey)}` });
       assertEqual(anonRes.statusCode, 200, '匿名检索应返回 200');
       const anonData = JSON.parse(anonRes.body);
       assertEqual(anonData.bookmarks.length, 0, '匿名检索绝不可返回私密书签');
       assertEqual(anonData.notes.length, 0, '匿名检索绝不可返回云笔记');
+      assertEqual(anonData.snippets.length, 0, '匿名检索绝不可返回代码片段');
       assertEqual(anonData.clipboard.length, 0, '匿名检索绝不可返回闪传');
 
-      // 2. 登录用户命中私密书签与长文笔记，且仅返回上下文摘要而非完整长正文
+      // 2. 登录用户命中私密书签、长文笔记与代码片段
       const authRes = await fastify.inject({
         method: 'GET',
         url: `/api/search?q=${encodeURIComponent(tokenKey)}`,
@@ -3666,6 +3681,9 @@ async function runTests() {
       assert(Boolean(hitNote), '登录态检索应命中长文笔记');
       assert(String(hitNote.snippet || '').includes(tokenKey), '笔记命中应返回包含关键词的上下文摘要');
       assert(hitNote.content === undefined && String(hitNote.snippet).length <= 100, '接口应仅下发轻量摘要，不下发整篇长文');
+      const hitSnippet = (authData.snippets || []).find((s: any) => s.id === snippetId);
+      assert(Boolean(hitSnippet), '登录态检索应命中代码片段');
+      assertEqual(hitSnippet.copyContent, `echo "${tokenKey}"`, '代码片段命中应返回可直接复制的正文');
     } finally {
       if (bmId) {
         await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${bmId}`, headers: { authorization: `Bearer ${adminToken}` } });
@@ -3674,6 +3692,10 @@ async function runTests() {
       if (noteId) {
         await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}`, headers: { authorization: `Bearer ${adminToken}` } });
         await fastify.inject({ method: 'DELETE', url: `/api/notes/${noteId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+      }
+      if (snippetId) {
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}`, headers: { authorization: `Bearer ${adminToken}` } });
+        await fastify.inject({ method: 'DELETE', url: `/api/snippets/${snippetId}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
       }
     }
   });

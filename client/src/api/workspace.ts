@@ -234,21 +234,35 @@ export const clipboardApi = {
   generateQr(text: string) {
     return api.post<{ dataUrl: string }>('/clipboard/qr', { text });
   },
-  uploadAsset(file: File) {
+  uploadAsset(file: File, onProgress?: (percent: number) => void) {
     const formData = new FormData();
     formData.append('file', file);
     return api.post<{ asset: ClipboardAttachment }>('/clipboard/upload-asset', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 60000,
+      onUploadProgress: onProgress
+        ? (ev) => {
+            if (ev.total && ev.total > 0) {
+              onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+          }
+        : undefined,
     });
   },
-  uploadFile(file: File, ttlMinutes = 0, title = '') {
+  uploadFile(file: File, ttlMinutes = 0, title = '', onProgress?: (percent: number) => void) {
     const formData = new FormData();
     formData.append('file', file);
     return api.post<{ item: ClipboardItem }>('/clipboard/upload', formData, {
       params: { ttlMinutes, title: title || undefined },
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 60000,
+      onUploadProgress: onProgress
+        ? (ev) => {
+            if (ev.total && ev.total > 0) {
+              onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+            }
+          }
+        : undefined,
     });
   },
   aiOrganize(content: string) {
@@ -409,6 +423,7 @@ export interface GlobalSearchResult {
   query: string;
   bookmarks: Array<{ id: number; title: string; url: string; description: string; snippet: string }>;
   notes: Array<{ id: number; title: string; snippet: string; category_id: number | null; updated_at: string }>;
+  snippets?: Array<{ id: string; title: string; category: string; language: string; snippet: string; copyContent: string }>;
   reminders: Array<{ id: string; title: string; type: 'todo' | 'subscription'; status: 'pending' | 'completed'; snippet: string; due_at: string | null }>;
   clipboard: Array<{ id: string; type: 'text' | 'image' | 'file'; title: string; filename: string; snippet: string; copyContent: string }>;
   imgbed: Array<{ id: string; filename: string; category_name: string; failover_url: string }>;

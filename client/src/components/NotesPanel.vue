@@ -1223,16 +1223,50 @@ function formatFileSize(bytes?: number | null): string {
 // 粘贴上传支持：图片或任意文件精准插入到当前光标所在位置
 async function handleNotesPaste(e: ClipboardEvent) {
   const items = e.clipboardData?.items;
-  if (!items) return;
+  if (items) {
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i];
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          await uploadFileToNotes(file);
+          return;
+        }
+      }
+    }
+  }
 
-  for (let i = 0; i < items.length; i++) {
-    const item = items[i];
-    if (item.kind === "file") {
-      const file = item.getAsFile();
-      if (file) {
+  // 智能粘贴链接：选中单行文本时粘贴 http(s):// 链接自动包裹为 [选中文本](URL)
+  const textarea = textareaRef.value;
+  const rawUrl = e.clipboardData?.getData("text/plain")?.trim() || "";
+  if (textarea && rawUrl && /^https?:\/\/\S+$/i.test(rawUrl)) {
+    let validUrl = false;
+    try {
+      const parsed = new URL(rawUrl);
+      validUrl = parsed.protocol === "http:" || parsed.protocol === "https:";
+    } catch {}
+    const start = textarea.selectionStart ?? 0;
+    const end = textarea.selectionEnd ?? 0;
+    if (validUrl && end > start) {
+      const selected = editContent.value.slice(start, end);
+      if (selected.trim().length > 0 && !selected.includes("\n") && !/^https?:\/\/\S+$/i.test(selected.trim())) {
         e.preventDefault();
-        await uploadFileToNotes(file);
-        return;
+        const safeUrl = rawUrl.replace(/\)/g, "%29");
+        const wrapped = `[${selected}](${safeUrl})`;
+        let appliedViaExec = false;
+        try {
+          appliedViaExec = document.execCommand("insertText", false, wrapped);
+        } catch {}
+        if (!appliedViaExec) {
+          editContent.value =
+            editContent.value.slice(0, start) + wrapped + editContent.value.slice(end);
+          nextTick(() => {
+            textarea.focus();
+            const pos = start + wrapped.length;
+            textarea.setSelectionRange(pos, pos);
+          });
+        }
       }
     }
   }

@@ -4,6 +4,42 @@ let sharedProbeCanvas: HTMLCanvasElement | null = null;
 let sharedProbeCtx: CanvasRenderingContext2D | null = null;
 const placeholderProbeCache = new Map<string, boolean>();
 const MAX_PROBE_CACHE = 1024;
+const FAILED_FAVICON_STORAGE_KEY = 'zl_failed_favicons_v1';
+const MAX_FAILED_FAVICON_CACHE = 512;
+
+function loadFailedFavicons(): Set<string> {
+  const set = new Set<string>();
+  if (typeof sessionStorage === 'undefined') return set;
+  try {
+    const raw = sessionStorage.getItem(FAILED_FAVICON_STORAGE_KEY);
+    if (!raw) return set;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      for (const item of parsed) {
+        if (typeof item === 'string' && item) set.add(item);
+        if (set.size >= MAX_FAILED_FAVICON_CACHE) break;
+      }
+    }
+  } catch {}
+  return set;
+}
+
+const failedFaviconCache = loadFailedFavicons();
+
+function markFaviconFailed(src: string) {
+  if (!src) return;
+  if (failedFaviconCache.has(src)) return;
+  if (failedFaviconCache.size >= MAX_FAILED_FAVICON_CACHE) {
+    const oldest = failedFaviconCache.values().next().value;
+    if (oldest !== undefined) failedFaviconCache.delete(oldest);
+  }
+  failedFaviconCache.add(src);
+  if (typeof sessionStorage !== 'undefined') {
+    try {
+      sessionStorage.setItem(FAILED_FAVICON_STORAGE_KEY, JSON.stringify(Array.from(failedFaviconCache)));
+    } catch {}
+  }
+}
 
 function getProbeCtx(): CanvasRenderingContext2D | null {
   if (sharedProbeCtx) return sharedProbeCtx;
@@ -123,6 +159,7 @@ const faviconSrc = computed(() => {
 
 const showFavicon = computed(() => {
   if (parsedMonogram.value || !faviconSrc.value || imgFailed.value) return false;
+  if (failedFaviconCache.has(faviconSrc.value)) return false;
   return placeholderProbeCache.get(faviconSrc.value) !== true;
 });
 
@@ -141,10 +178,15 @@ const monogram = computed(
   () => parsedMonogram.value?.text || getMonogram(props.bookmark.title, props.bookmark.url)
 );
 
+function onImgError() {
+  imgFailed.value = true;
+  markFaviconFailed(faviconSrc.value);
+}
+
 function onImgLoad(e: Event) {
   const img = e.target as HTMLImageElement | null;
   if (!img || img.naturalWidth < 16 || img.naturalHeight < 16 || isGrayPlaceholderIcon(img, faviconSrc.value)) {
-    imgFailed.value = true;
+    onImgError();
   }
 }
 </script>
@@ -172,7 +214,7 @@ function onImgLoad(e: Event) {
       loading="lazy"
       decoding="async"
       @load="onImgLoad"
-      @error="imgFailed = true"
+      @error="onImgError"
     />
     <span
       v-else

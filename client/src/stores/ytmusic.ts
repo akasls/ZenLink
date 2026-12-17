@@ -197,6 +197,63 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   let lastPersistAt = 0;
   let lastPositionSyncAt = 0;
 
+  const muted = ref(false);
+  let lastNonZeroVolume = volume.value > 0 ? volume.value : 0.85;
+  const sleepMode = ref<'off' | 'end-of-track' | 'timer'>('off');
+  const sleepRemainingSec = ref(0);
+  let sleepEndAt = 0;
+  let sleepTickInterval: ReturnType<typeof setInterval> | null = null;
+
+  function clearSleepInterval() {
+    if (sleepTickInterval) {
+      clearInterval(sleepTickInterval);
+      sleepTickInterval = null;
+    }
+  }
+
+  const sleepLabel = computed(() => {
+    if (sleepMode.value === 'off') return '';
+    if (sleepMode.value === 'end-of-track') return '播完本曲';
+    const sec = Math.max(0, sleepRemainingSec.value);
+    const m = Math.floor(sec / 60);
+    const s = sec % 60;
+    return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  });
+
+  function setSleepTimer(option: 0 | 'end-of-track' | number) {
+    clearSleepInterval();
+    sleepEndAt = 0;
+    if (option === 0) {
+      sleepMode.value = 'off';
+      sleepRemainingSec.value = 0;
+      toast.info('已关闭睡眠定时');
+      return;
+    }
+    if (option === 'end-of-track') {
+      sleepMode.value = 'end-of-track';
+      sleepRemainingSec.value = 0;
+      toast.success('已设为播完当前曲目后自动停止');
+      return;
+    }
+    const mins = Math.max(1, Math.min(240, Math.round(option)));
+    sleepMode.value = 'timer';
+    sleepEndAt = Date.now() + mins * 60_000;
+    sleepRemainingSec.value = mins * 60;
+    sleepTickInterval = setInterval(() => {
+      const rem = Math.ceil((sleepEndAt - Date.now()) / 1000);
+      if (rem <= 0) {
+        clearSleepInterval();
+        sleepMode.value = 'off';
+        sleepRemainingSec.value = 0;
+        pause();
+        toast.info('睡眠定时已到，音乐已自动停止');
+      } else {
+        sleepRemainingSec.value = rem;
+      }
+    }, 1000);
+    toast.success(`已开启睡眠定时：${mins} 分钟后自动停止`);
+  }
+
   function syncMediaSessionPlaybackState(state: MediaSessionPlaybackState) {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
     try {
@@ -286,6 +343,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       syncMediaSessionPosition(true);
     });
     el.addEventListener('ended', () => {
+      if (sleepMode.value === 'end-of-track') {
+        clearSleepInterval();
+        sleepMode.value = 'off';
+        sleepRemainingSec.value = 0;
+        playing.value = false;
+        syncMediaSessionPlaybackState('paused');
+        toast.info('当前曲目播完，音乐已自动停止');
+        return;
+      }
       if (repeatMode.value === 'one') {
         el.currentTime = 0;
         el.play().catch(() => {});
@@ -586,7 +652,36 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   function setVolume(v: number) {
     const clamped = Math.max(0, Math.min(1, v));
     volume.value = clamped;
-    if (audioEl) audioEl.volume = clamped;
+    if (clamped > 0) {
+      lastNonZeroVolume = clamped;
+      muted.value = false;
+    } else {
+      muted.value = true;
+    }
+    if (audioEl) {
+      audioEl.volume = clamped;
+      audioEl.muted = muted.value;
+    }
+  }
+
+  function toggleMute() {
+    if (muted.value || volume.value === 0) {
+      const restored = lastNonZeroVolume > 0 ? lastNonZeroVolume : 0.85;
+      muted.value = false;
+      volume.value = restored;
+      if (audioEl) {
+        audioEl.muted = false;
+        audioEl.volume = restored;
+      }
+    } else {
+      if (volume.value > 0) lastNonZeroVolume = volume.value;
+      muted.value = true;
+      volume.value = 0;
+      if (audioEl) {
+        audioEl.muted = true;
+        audioEl.volume = 0;
+      }
+    }
   }
 
   function cycleRepeatMode() {
@@ -756,6 +851,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     currentTime,
     duration,
     volume,
+    muted,
+    sleepMode,
+    sleepRemainingSec,
+    sleepLabel,
     repeatMode,
     errorMsg,
     curatedTracks: CURATED_DEMO_TRACKS,
@@ -771,11 +870,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     clearCookies,
     testCookies,
     playTrack,
+    play,
+    pause,
     togglePlay,
     nextTrack,
     prevTrack,
     seek,
     setVolume,
+    toggleMute,
+    setSleepTimer,
     cycleRepeatMode,
     stop,
     isFavorite,
