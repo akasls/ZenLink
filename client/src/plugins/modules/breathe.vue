@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { Play, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 
@@ -57,7 +57,6 @@ const stepIndex = ref(0);
 const stepRemaining = ref(4);
 const completedCycles = ref(0);
 const sessionSeconds = ref(0);
-const mobileSidebarOpen = ref(false);
 let audioCtx: AudioContext | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -69,26 +68,13 @@ function stopSession() {
   }
 }
 
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
 watch(
   () => props.active,
   (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
+    if (isActive === false) {
       stopSession();
     }
-  },
-  { immediate: true }
+  }
 );
 
 const activePattern = computed(
@@ -187,79 +173,47 @@ watch(selectedPatternId, () => {
 
 onUnmounted(() => {
   stopSession();
-  mobileSidebarHost?.register(null);
 });
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[240px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
-    >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+  <main
+    class="h-full w-full flex flex-col items-center justify-between p-4 sm:p-7 select-none text-white overflow-y-auto"
+    style="background: radial-gradient(circle at 50% 45%, #115e59 0%, #0b1320 100%)"
+  >
+    <!-- Top Floating Pattern Pills & Sound Toggle -->
+    <div class="w-full max-w-xl flex items-center justify-between gap-2 shrink-0 min-w-0">
+      <div class="flex-1 min-w-0 flex items-center gap-1 p-1 rounded-full bg-white/10 backdrop-blur-md overflow-x-auto no-scrollbar sm:flex-initial">
         <button
           v-for="p in PATTERNS"
           :key="p.id"
           type="button"
-          class="w-full px-3 py-3 rounded-xl text-left transition-colors cursor-pointer"
+          class="h-7 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-100 cursor-pointer shrink-0"
           :class="
             selectedPatternId === p.id
-              ? 'bg-primary text-primary-foreground'
-              : 'hover:bg-muted/60 text-foreground'
+              ? 'bg-white text-slate-900 font-semibold shadow-sm'
+              : 'text-white/80 hover:text-white hover:bg-white/10'
           "
-          @click="selectedPatternId = p.id; mobileSidebarOpen = false"
+          @click="selectedPatternId = p.id"
         >
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold">{{ p.name }}</span>
-            <span class="text-[10px] font-mono opacity-80">{{ p.rhythm }}</span>
-          </div>
-          <div class="text-[10.5px] opacity-70 mt-1">{{ p.desc }}</div>
+          {{ p.name }}
         </button>
       </div>
+      <button
+        type="button"
+        class="size-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        :title="soundEnabled ? '关闭轻柔提示音' : '开启轻柔提示音'"
+        @click="soundEnabled = !soundEnabled"
+      >
+        <Volume2 v-if="soundEnabled" class="size-4" />
+        <VolumeX v-else class="size-4 opacity-65" />
+      </button>
+    </div>
 
-      <div class="p-3.5 border-t border-border/60 space-y-1 text-xs">
-        <div class="flex items-center justify-between text-muted-foreground">
-          <span>今日正念累计</span>
-          <span class="font-semibold text-foreground tabular-nums">
-            {{ Math.floor(todayTotalSeconds / 60) }} 分 {{ todayTotalSeconds % 60 }} 秒
-          </span>
-        </div>
-        <div class="flex items-center justify-between text-muted-foreground">
-          <span>本次完成轮次</span>
-          <span class="font-semibold text-foreground tabular-nums">{{ completedCycles }} 轮</span>
-        </div>
-      </div>
-    </aside>
-
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Immersive Breathing Stage -->
-    <main
-      class="flex-1 min-w-0 flex flex-col items-center justify-between p-6 sm:p-8 select-none text-white"
-      style="background: radial-gradient(circle at 50% 45%, #115e59 0%, #0b1320 100%)"
-    >
-      <div class="w-full max-w-md flex items-center justify-between text-xs text-white/75">
-        <span>{{ activePattern.name }} · {{ activePattern.rhythm }}</span>
-        <button
-          type="button"
-          class="size-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
-          :title="soundEnabled ? '关闭轻柔提示音' : '开启轻柔提示音'"
-          @click="soundEnabled = !soundEnabled"
-        >
-          <Volume2 v-if="soundEnabled" class="size-4" />
-          <VolumeX v-else class="size-4 opacity-65" />
-        </button>
-      </div>
+    <!-- Pattern Subtitle -->
+    <p class="text-xs text-teal-100/75 mt-2 text-center">
+      {{ activePattern.rhythm }} · {{ activePattern.desc }}
+    </p>
 
       <!-- Flower Animation -->
       <div class="flex flex-col items-center justify-center gap-6 my-auto">
@@ -301,26 +255,33 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Controls -->
-      <div class="flex items-center gap-3">
-        <button
-          type="button"
-          class="h-11 px-7 rounded-full bg-white text-slate-900 text-sm font-semibold inline-flex items-center gap-2 hover:bg-white/95 active:scale-95 transition-all cursor-pointer shadow-lg"
-          @click="toggleRun"
-        >
-          <Pause v-if="running" class="size-4 fill-current" />
-          <Play v-else class="size-4 fill-current" />
-          <span>{{ running ? '暂停呼吸' : '开始练习' }}</span>
-        </button>
-        <button
-          type="button"
-          class="size-11 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
-          title="重置"
-          @click="resetSession"
-        >
-          <RotateCcw class="size-4" />
-        </button>
+      <!-- Controls & Stats -->
+      <div class="flex flex-col items-center gap-3 shrink-0">
+        <div class="flex items-center gap-3">
+          <button
+            type="button"
+            class="h-11 px-7 rounded-full bg-white text-slate-900 text-sm font-semibold inline-flex items-center gap-2 hover:bg-white/95 active:scale-95 transition-all cursor-pointer shadow-lg"
+            @click="toggleRun"
+          >
+            <Pause v-if="running" class="size-4 fill-current" />
+            <Play v-else class="size-4 fill-current" />
+            <span>{{ running ? '暂停呼吸' : '开始练习' }}</span>
+          </button>
+          <button
+            type="button"
+            class="size-11 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+            title="重置"
+            @click="resetSession"
+          >
+            <RotateCcw class="size-4" />
+          </button>
+        </div>
+
+        <div class="flex items-center gap-4 text-[11px] text-white/65 tabular-nums">
+          <span>今日正念 {{ Math.floor(todayTotalSeconds / 60) }} 分 {{ todayTotalSeconds % 60 }} 秒</span>
+          <span>·</span>
+          <span>已完成 {{ completedCycles }} 轮</span>
+        </div>
       </div>
-    </main>
-  </div>
+  </main>
 </template>

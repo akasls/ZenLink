@@ -104,9 +104,9 @@ async function copySvg() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full grid grid-cols-1 md:grid-cols-[1fr_320px] overflow-hidden">
+  <div class="flex-1 min-h-0 h-full flex flex-col md:grid md:grid-cols-[1fr_320px] overflow-y-auto md:overflow-hidden">
     <!-- Left Preview Stage -->
-    <section class="flex flex-col items-center justify-center p-6 gap-6 overflow-y-auto">
+    <section class="flex flex-col items-center justify-center p-5 sm:p-6 gap-5 shrink-0 md:overflow-y-auto">
       <div class="flex items-end gap-6">
         <!-- Large 160px preview -->
         <div
@@ -168,7 +168,7 @@ async function copySvg() {
 
     <!-- Right Inspector Controls -->
     <aside
-      class="border-t md:border-t-0 md:border-l p-5 space-y-4 overflow-y-auto"
+      class="border-t md:border-t-0 md:border-l p-5 space-y-4 shrink-0 md:overflow-y-auto"
       :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
     >
       <label class="block space-y-1.5">

@@ -18,12 +18,20 @@ const props = withDefaults(
     active?: boolean;
     searchable?: boolean;
     searchPlaceholder?: string;
+    layout?: 'auto' | 'tabs' | 'sidebar';
   }>(),
   {
     active: true,
     searchable: false,
     searchPlaceholder: '搜索工具... (按 / 聚焦)',
+    layout: 'auto',
   }
+);
+
+const useTopTabs = computed(
+  () =>
+    props.layout === 'tabs' ||
+    (props.layout === 'auto' && !props.searchable && props.tools.length <= 7)
 );
 
 function loadInitialToolId(): string {
@@ -53,17 +61,43 @@ const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void }
   null
 );
 
-// 屏蔽子模块劫持窗口顶栏的移动端侧边栏按钮，统一由套件壳接管
-provide('zenWindowMobileSidebar', null);
-
 const toggleMobileSidebar = () => {
   mobileSidebarOpen.value = !mobileSidebarOpen.value;
 };
 
+// 顶部标签模式：按当前活跃工具 ID 透明转发子模块的移动端侧栏开关（完全兼容 KeepAlive）
+// 左侧栏模式（如 21 工具开发者工具箱）：统一由套件壳接管移动端抽屉
+const childSidebarMap = new Map<string, () => void>();
+function syncTopTabsMobileSidebar() {
+  if (!useTopTabs.value) return;
+  if (props.active === false) {
+    mobileSidebarHost?.register(null);
+    return;
+  }
+  mobileSidebarHost?.register(childSidebarMap.get(activeToolId.value) ?? null);
+}
+
+provide(
+  'zenWindowMobileSidebar',
+  useTopTabs.value
+    ? {
+        register(fn: (() => void) | null) {
+          const id = activeToolId.value;
+          if (!id) return;
+          if (fn) childSidebarMap.set(id, fn);
+          else childSidebarMap.delete(id);
+          syncTopTabsMobileSidebar();
+        },
+      }
+    : null
+);
+
 watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
+  [() => props.active, activeToolId],
+  ([isActive]) => {
+    if (useTopTabs.value) {
+      syncTopTabsMobileSidebar();
+    } else if (isActive !== false) {
       mobileSidebarHost?.register(toggleMobileSidebar);
     } else {
       mobileSidebarOpen.value = false;
@@ -132,9 +166,12 @@ function handleSuiteKeydown(e: KeyboardEvent) {
     searchInputRef.value?.select();
     return;
   }
-  if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+  if (
+    e.altKey &&
+    (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+  ) {
     e.preventDefault();
-    stepTool(e.key === 'ArrowDown' ? 1 : -1);
+    stepTool(e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
   }
 }
 
@@ -151,7 +188,49 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative flex-1 min-h-0 h-full flex overflow-hidden">
+  <!-- 顶部 iOS 胶囊标签导航模式（3–7 个工具的轻量套件：无冗余左侧栏，PC/移动端一触直达） -->
+  <div v-if="useTopTabs" class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <nav
+      class="px-3 sm:px-5 py-2 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
+      :style="{
+        backgroundColor: 'var(--zen-window-header)',
+        borderColor: 'var(--zen-glass-border)',
+      }"
+      aria-label="工具切换"
+    >
+      <div class="flex items-center gap-1.5 sm:mx-auto">
+        <button
+          v-for="item in props.tools"
+          :key="item.id"
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-colors duration-100 cursor-pointer"
+          :class="
+            activeToolId === item.id
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="selectTool(item.id)"
+        >
+          <component :is="item.icon" class="size-3.5 shrink-0 opacity-90" />
+          <span>{{ item.label }}</span>
+        </button>
+      </div>
+    </nav>
+
+    <main class="zen-suite-pane flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+      <KeepAlive :max="6">
+        <component
+          :is="currentTool.component"
+          v-if="currentTool"
+          :key="currentTool.id"
+          :active="active"
+        />
+      </KeepAlive>
+    </main>
+  </div>
+
+  <!-- 左侧可搜索分组导航模式（8+ 工具的重型套件，如 21 工具开发者工具箱） -->
+  <div v-else class="relative flex-1 min-h-0 h-full flex overflow-hidden">
     <!-- 移动端侧栏遮罩 -->
     <div
       v-if="mobileSidebarOpen"

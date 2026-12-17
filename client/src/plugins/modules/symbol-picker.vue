@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Search } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import { useAuthStore } from '@/stores/auth';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const GROUPS = [
   {
@@ -40,7 +40,6 @@ function getRecentKey() {
 }
 const activeGroupId = ref('arrows');
 const query = ref('');
-const mobileSidebarOpen = ref(false);
 const recent = ref<string[]>(loadRecent());
 
 watch(() => authStore.isLoggedIn, () => {
@@ -56,31 +55,6 @@ function loadRecent(): string[] {
     return [];
   }
 }
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 const visibleGroups = computed(() => {
   if (query.value.trim()) {
@@ -105,55 +79,43 @@ async function pickSymbol(sym: string) {
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[216px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- Top Category Pill Strip + Compact Search -->
+    <div
+      class="px-4 sm:px-5 py-2.5 border-b flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="p-3">
-        <div class="relative">
-          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-          <input
-            v-model="query"
-            type="text"
-            placeholder="搜索分类..."
-            class="w-full h-8 pl-8 pr-2.5 rounded-full bg-muted/60 text-xs outline-none"
-          />
-        </div>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-2.5 space-y-1">
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar min-w-0 flex-1 py-0.5">
         <button
           v-for="g in GROUPS"
           :key="g.id"
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
+          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer shrink-0"
           :class="
             activeGroupId === g.id && !query.trim()
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-transparent hover:bg-muted/60 text-foreground'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1] hover:text-foreground'
           "
-          @click="activeGroupId = g.id; query = ''; mobileSidebarOpen = false"
+          @click="activeGroupId = g.id; query = ''"
         >
           <span>{{ g.name }}</span>
-          <span class="text-[10.5px] opacity-70 tabular-nums">{{ g.items.length }}</span>
+          <span class="text-[10px] opacity-70 tabular-nums">{{ g.items.length }}</span>
         </button>
       </div>
-    </aside>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
+      <div class="relative w-full sm:w-44 shrink-0">
+        <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+        <input
+          v-model="query"
+          type="text"
+          placeholder="搜索符号或分类..."
+          class="w-full h-8 pl-8 pr-2.5 rounded-full bg-foreground/[0.06] text-xs outline-none focus:bg-foreground/[0.1] transition-colors"
+        />
+      </div>
+    </div>
 
-    <!-- Right Grid -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7 space-y-6">
+    <!-- Main Grid -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6 space-y-6">
       <!-- Recently Used -->
       <div v-if="recent.length > 0" class="space-y-2">
         <div class="text-xs font-semibold text-muted-foreground">最近使用</div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { ArrowLeftRight, Copy, Check } from 'lucide-vue-next';
 import {
   CONVERTER_CATEGORIES,
@@ -16,39 +16,13 @@ import {
 } from '@/components/ui/select';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const activeCatId = ref<ConverterCategoryId>('currency');
 const inputValue = ref('100');
 const fromUnitId = ref('USD');
 const toUnitId = ref('CNY');
 const copiedId = ref<string | null>(null);
-const mobileSidebarOpen = ref(false);
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 const activeCategory = computed(
   () => CONVERTER_CATEGORIES.find((c) => c.id === activeCatId.value) || CONVERTER_CATEGORIES[0]

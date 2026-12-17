@@ -656,28 +656,90 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-full md:w-56 border-b md:border-b-0 md:border-r flex flex-col shrink-0 overflow-hidden"
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- Apple TV Style Unified Top Navigation & Search Bar -->
+    <div
+      class="px-3.5 sm:px-5 py-2.5 border-b flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="p-3 flex items-center gap-2 shrink-0">
+      <nav class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeTab === 'movie'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="switchTab('movie')"
+        >
+          <Film class="size-3.5 shrink-0" />
+          <span>热门电影</span>
+        </button>
+
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeTab === 'tv'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="switchTab('tv')"
+        >
+          <Tv class="size-3.5 shrink-0" />
+          <span>热门剧集</span>
+        </button>
+
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeTab === 'search'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="activeTab = 'search'"
+        >
+          <Play class="size-3.5 shrink-0" />
+          <span>搜索观影</span>
+          <span v-if="vodResults.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ vodResults.length }}</span>
+        </button>
+
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeTab === 'history'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="switchTab('history')"
+        >
+          <History class="size-3.5 shrink-0" />
+          <span>观看历史</span>
+          <span v-if="historyList.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ historyList.length }}</span>
+        </button>
+      </nav>
+
+      <!-- Right Compact Search Input -->
+      <div class="flex items-center gap-1.5 w-full md:w-64 lg:w-72 shrink-0">
         <div class="relative flex-1 min-w-0">
           <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="searchQuery"
             type="text"
             placeholder="搜片名直连资源站..."
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] transition-all"
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] focus:ring-2 focus:ring-primary/20 transition-all"
             @keyup.enter="searchCmsVod()"
           />
           <button
             v-if="searchQuery"
             type="button"
+            aria-label="清空搜索"
             class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer"
             @click="searchQuery = ''"
           >
@@ -688,65 +750,18 @@ onUnmounted(() => {
           type="button"
           class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
           title="搜索影片"
+          aria-label="搜索影片"
           @click="searchCmsVod()"
         >
           <Loader2 v-if="searchingVod" class="size-3.5 animate-spin" />
           <Search v-else class="size-3.5" />
         </button>
       </div>
+    </div>
 
-      <nav class="flex md:flex-col gap-1 px-2 pb-2 md:flex-1 overflow-x-auto md:overflow-y-auto scrollbar-none">
-        <button
-          type="button"
-          class="shrink-0 md:w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-          :class="activeTab === 'movie' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-          @click="switchTab('movie')"
-        >
-          <Film class="size-3.5 shrink-0" />
-          <span>热门电影</span>
-        </button>
-
-        <button
-          type="button"
-          class="shrink-0 md:w-full flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-          :class="activeTab === 'tv' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-          @click="switchTab('tv')"
-        >
-          <Tv class="size-3.5 shrink-0" />
-          <span>热门剧集</span>
-        </button>
-
-        <button
-          type="button"
-          class="shrink-0 md:w-full flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-          :class="activeTab === 'search' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-          @click="activeTab = 'search'"
-        >
-          <span class="flex items-center gap-1.5 sm:gap-2">
-            <Play class="size-3.5 shrink-0" />
-            <span>搜索观影</span>
-          </span>
-          <span v-if="vodResults.length > 0" class="text-[10px] font-mono opacity-80">{{ vodResults.length }}</span>
-        </button>
-
-        <button
-          type="button"
-          class="shrink-0 md:w-full flex items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 sm:py-2 rounded-xl text-[11px] sm:text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-          :class="activeTab === 'history' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-          @click="switchTab('history')"
-        >
-          <span class="flex items-center gap-1.5 sm:gap-2">
-            <History class="size-3.5 shrink-0" />
-            <span>观看历史</span>
-          </span>
-          <span v-if="historyList.length > 0" class="text-[10px] font-mono opacity-80">{{ historyList.length }}</span>
-        </button>
-      </nav>
-    </aside>
-
-    <!-- Main Content -->
+    <!-- Main Full-Width Content -->
     <section
-      class="flex-1 min-w-0 p-4 sm:p-5"
+      class="flex-1 min-h-0 min-w-0 p-4 sm:p-5"
       :class="
         activeTab === 'search' && activeVod
           ? 'overflow-y-auto lg:overflow-hidden flex flex-col gap-3'
@@ -790,7 +805,7 @@ onUnmounted(() => {
         </div>
 
         <div v-else-if="doubanItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-          <div>暂未获取到片单，可直接在左侧搜索影片名称观影</div>
+          <div>暂未获取到片单，可直接在顶部搜索影片名称观影</div>
         </div>
 
         <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
@@ -1181,6 +1196,7 @@ onUnmounted(() => {
 
       <!-- 3. 苹果 CMS 资源站管理 -->
       <template v-else>
+        <div class="max-w-3xl mx-auto space-y-4">
         <!-- 访客访问权限开关（仅管理员可见） -->
         <div
           v-if="authStore.isLoggedIn"
@@ -1289,6 +1305,7 @@ onUnmounted(() => {
               <Trash2 class="size-3.5" />
             </button>
           </div>
+        </div>
         </div>
       </template>
     </section>

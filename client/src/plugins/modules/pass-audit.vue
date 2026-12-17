@@ -1,38 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed } from 'vue';
 import { ShieldCheck, KeyRound, Copy, RefreshCw, Eye, EyeOff, AlertTriangle } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const activeTab = ref<'audit' | 'passphrase'>('audit');
-const mobileSidebarOpen = ref(false);
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 async function copyText(val: string) {
   if (!val) return;
@@ -152,53 +126,36 @@ generatePassphrases();
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[232px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-center shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06]">
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'audit' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'audit'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'audit' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'audit'"
         >
-          <ShieldCheck class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">密码强度体检</div>
-            <div class="text-[10.5px] opacity-70 truncate">熵值与抗破解评估</div>
-          </div>
+          <ShieldCheck class="size-3.5 shrink-0" />
+          <span>密码强度体检</span>
         </button>
-
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'passphrase' ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'passphrase'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'passphrase' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'passphrase'"
         >
-          <KeyRound class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">易记词组密码</div>
-            <div class="text-[10.5px] opacity-70 truncate">高熵 Diceware 风格</div>
-          </div>
+          <KeyRound class="size-3.5 shrink-0" />
+          <span>易记词组密码</span>
         </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- 1. Audit -->
       <div v-if="activeTab === 'audit'" class="max-w-2xl mx-auto space-y-5">
         <div>

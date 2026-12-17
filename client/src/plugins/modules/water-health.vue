@@ -1,39 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Droplets, Activity, Plus, RotateCcw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const authStore = useAuthStore();
 const activeTab = ref<'water' | 'bmi'>('water');
-const mobileSidebarOpen = ref(false);
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 function getTodayKey() {
   const d = new Date();
@@ -123,53 +97,36 @@ const healthMetrics = computed(() => {
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[228px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-center shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06]">
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'water' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'water'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'water' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'water'"
         >
-          <Droplets class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">每日饮水追踪</div>
-            <div class="text-[10.5px] opacity-70 truncate">今日 {{ intake }} / {{ goal }} ml</div>
-          </div>
+          <Droplets class="size-3.5 shrink-0" />
+          <span>每日饮水</span>
         </button>
-
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'bmi' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'bmi'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'bmi' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'bmi'"
         >
-          <Activity class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">BMI 与基础代谢</div>
-            <div class="text-[10.5px] opacity-70 truncate">科学体态与饮水建议</div>
-          </div>
+          <Activity class="size-3.5 shrink-0" />
+          <span>BMI 与代谢</span>
         </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- Water Tracker -->
       <div v-if="activeTab === 'water'" class="max-w-2xl mx-auto space-y-6">
         <div

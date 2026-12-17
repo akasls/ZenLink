@@ -10,7 +10,6 @@ import {
   ListMusic,
   Link2,
   Loader2,
-  Trash2,
   Volume2,
   VolumeX,
   Moon,
@@ -371,195 +370,157 @@ function handleToggleFav(track: YtTrack) {
 
 <template>
   <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
-    <div class="flex-1 min-h-0 flex flex-col md:flex-row overflow-hidden">
-      <!-- Left Sidebar -->
-      <aside
-        class="w-full md:w-56 border-b md:border-b-0 md:border-r flex flex-col shrink-0 overflow-hidden"
-        :style="{
-          backgroundColor: 'var(--zen-window-header)',
-          borderColor: 'var(--zen-glass-border)',
-        }"
-      >
-        <div class="p-3 flex items-center gap-2 shrink-0">
-          <div class="relative flex-1 min-w-0">
-            <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              v-model="searchQuery"
-              type="text"
-              placeholder="搜索歌曲、歌手..."
-              class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] transition-all"
-              @keyup.enter="handleSearch()"
+    <!-- Apple Music Style Unified Top Navigation & Search Bar -->
+    <div
+      class="px-3.5 sm:px-5 py-2.5 border-b flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0"
+      :style="{
+        backgroundColor: 'var(--zen-window-header)',
+        borderColor: 'var(--zen-glass-border)',
+      }"
+    >
+      <!-- Top Horizontal Pill Tabs + Bound/Imported Playlists -->
+      <nav class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeView === 'discover'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="activeView = 'discover'; hasSearched = false"
+        >
+          <Sparkles class="size-3.5 shrink-0" />
+          <span>发现歌曲</span>
+        </button>
+
+        <button
+          type="button"
+          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeView === 'favorites'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="activeView = 'favorites'"
+        >
+          <Heart class="size-3.5 shrink-0" />
+          <span>我的收藏</span>
+          <span class="text-[10px] font-mono tabular-nums opacity-75">{{ music.favorites.length }}</span>
+        </button>
+
+        <!-- Bound User Channel Playlists -->
+        <template v-if="music.savedChannel">
+          <span class="w-px h-4 bg-foreground/15 shrink-0 mx-0.5" aria-hidden="true" />
+          <button
+            type="button"
+            class="shrink-0 size-7 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.12] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+            :title="`刷新 ${music.channelTitle || music.savedChannel} 的歌单`"
+            :disabled="music.loadingChannel"
+            @click="handleRefreshBoundChannel"
+          >
+            <RefreshCw class="size-3" :class="music.loadingChannel ? 'animate-spin' : ''" />
+          </button>
+          <span
+            v-if="music.loadingChannel && music.channelPlaylists.length === 0"
+            class="shrink-0 text-[11px] text-muted-foreground inline-flex items-center gap-1 px-1 whitespace-nowrap"
+          >
+            <Loader2 class="size-3 animate-spin" />
+            <span>同步歌单...</span>
+          </span>
+          <button
+            v-for="item in music.channelPlaylists"
+            :key="item.playlistId"
+            type="button"
+            class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer max-w-[168px]"
+            :class="
+              activeView === 'channel-playlist' && selectedChannelPlaylistId === item.playlistId
+                ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+            "
+            @click="handleSelectChannelPlaylist(item)"
+          >
+            <Loader2
+              v-if="music.loadingChannelPlaylistId === item.playlistId"
+              class="size-3 shrink-0 animate-spin"
             />
+            <ListMusic v-else class="size-3 shrink-0 opacity-80" />
+            <span class="truncate">{{ item.title }}</span>
+          </button>
+        </template>
+
+        <!-- Imported URL Playlists -->
+        <template v-if="music.playlists.length > 0">
+          <span class="w-px h-4 bg-foreground/15 shrink-0 mx-0.5" aria-hidden="true" />
+          <div
+            v-for="pl in music.playlists"
+            :key="pl.id"
+            class="group shrink-0 inline-flex items-center gap-1 h-8 pl-3 pr-1.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer max-w-[180px]"
+            :class="
+              activeView === 'playlist' && selectedPlaylistId === pl.id
+                ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+            "
+            @click="selectedPlaylistId = pl.id; activeView = 'playlist'"
+          >
+            <ListMusic class="size-3 shrink-0 opacity-80" />
+            <span class="truncate">{{ pl.title }}</span>
             <button
-              v-if="searchQuery"
               type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer"
-              @click="searchQuery = ''; hasSearched = false"
+              class="size-4 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer opacity-70 group-hover:opacity-100 transition-opacity"
+              title="删除歌单"
+              aria-label="删除歌单"
+              @click.stop="music.removePlaylist(pl.id); if (activeView === 'playlist' && selectedPlaylistId === pl.id) activeView = 'discover'"
             >
               <X class="size-2.5" />
             </button>
           </div>
+        </template>
+      </nav>
+
+      <!-- Right Compact Search Input -->
+      <div class="flex items-center gap-1.5 w-full md:w-64 lg:w-72 shrink-0">
+        <div class="relative flex-1 min-w-0">
+          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            v-model="searchQuery"
+            type="text"
+            placeholder="搜索歌曲、歌手..."
+            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] focus:ring-2 focus:ring-primary/20 transition-all"
+            @keyup.enter="handleSearch()"
+          />
           <button
+            v-if="searchQuery"
             type="button"
-            class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
-            title="搜索曲目"
-            @click="handleSearch()"
+            aria-label="清空搜索"
+            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer"
+            @click="searchQuery = ''; hasSearched = false"
           >
-            <Loader2 v-if="searching" class="size-3.5 animate-spin" />
-            <Search v-else class="size-3.5" />
+            <X class="size-2.5" />
           </button>
         </div>
+        <button
+          type="button"
+          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
+          title="搜索曲目"
+          aria-label="搜索曲目"
+          @click="handleSearch()"
+        >
+          <Loader2 v-if="searching" class="size-3.5 animate-spin" />
+          <Search v-else class="size-3.5" />
+        </button>
+      </div>
+    </div>
 
-        <nav class="flex md:flex-col gap-1 px-2 pb-2 md:flex-1 overflow-x-auto md:overflow-y-auto scrollbar-none">
-          <button
-            type="button"
-            class="shrink-0 md:w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-            :class="activeView === 'discover' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-            @click="activeView = 'discover'; hasSearched = false"
-          >
-            <Sparkles class="size-3.5 shrink-0" />
-            <span>发现歌曲</span>
-          </button>
-
-          <button
-            type="button"
-            class="shrink-0 md:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer text-left"
-            :class="activeView === 'favorites' ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-            @click="activeView = 'favorites'"
-          >
-            <span class="flex items-center gap-2">
-              <Heart class="size-3.5 shrink-0" />
-              <span>我的收藏</span>
-            </span>
-            <span class="text-[10px] font-mono opacity-75">{{ music.favorites.length }}</span>
-          </button>
-
-          <!-- Mobile: Bound User Playlists & Imported Playlists as horizontal pills -->
-          <template v-if="music.channelPlaylists.length > 0">
-            <button
-              v-for="item in music.channelPlaylists"
-              :key="`m-ch-${item.playlistId}`"
-              type="button"
-              class="md:hidden shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[160px]"
-              :class="activeView === 'channel-playlist' && selectedChannelPlaylistId === item.playlistId ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-              @click="handleSelectChannelPlaylist(item)"
-            >
-              <ListMusic class="size-3.5 shrink-0 opacity-80" />
-              <span class="truncate">{{ item.title }}</span>
-            </button>
-          </template>
-          <template v-if="music.playlists.length > 0">
-            <div
-              v-for="pl in music.playlists"
-              :key="`m-pl-${pl.id}`"
-              class="md:hidden shrink-0 inline-flex items-center gap-1 pl-3 pr-1.5 py-1.5 rounded-xl text-xs whitespace-nowrap transition-colors cursor-pointer max-w-[180px]"
-              :class="activeView === 'playlist' && selectedPlaylistId === pl.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-              @click="selectedPlaylistId = pl.id; activeView = 'playlist'"
-            >
-              <ListMusic class="size-3.5 shrink-0 opacity-80" />
-              <span class="truncate">{{ pl.title }}</span>
-              <button
-                type="button"
-                class="size-4 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer"
-                title="删除歌单"
-                aria-label="删除歌单"
-                @click.stop="music.removePlaylist(pl.id); if (activeView === 'playlist' && selectedPlaylistId === pl.id) activeView = 'discover'"
-              >
-                <X class="size-2.5" />
-              </button>
-            </div>
-          </template>
-
-          <!-- Desktop: Bound User Playlists (auto-synced from Settings username) -->
-          <div
-            v-if="music.savedChannel"
-            class="hidden md:block pt-2 mt-1 border-t space-y-0.5"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="px-3 py-1 flex items-center justify-between gap-1">
-              <span class="text-[10px] font-semibold tracking-wider text-muted-foreground truncate" :title="music.channelTitle || music.savedChannel">
-                {{ music.channelTitle || music.savedChannel }} 的歌单
-              </span>
-              <button
-                type="button"
-                class="size-5 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
-                title="刷新用户歌单"
-                :disabled="music.loadingChannel"
-                @click="handleRefreshBoundChannel"
-              >
-                <RefreshCw class="size-3" :class="music.loadingChannel ? 'animate-spin' : ''" />
-              </button>
-            </div>
-            <div v-if="music.loadingChannel && music.channelPlaylists.length === 0" class="px-3 py-2 text-[11px] text-muted-foreground flex items-center gap-1.5">
-              <Loader2 class="size-3 animate-spin shrink-0" />
-              <span>正在同步歌单...</span>
-            </div>
-            <div v-else-if="music.channelPlaylists.length === 0" class="px-3 py-1.5 text-[11px] text-muted-foreground">
-              暂无公开歌单
-            </div>
-            <button
-              v-for="item in music.channelPlaylists"
-              :key="item.playlistId"
-              type="button"
-              class="w-full flex items-center justify-between gap-1.5 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer text-left"
-              :class="activeView === 'channel-playlist' && selectedChannelPlaylistId === item.playlistId ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-              @click="handleSelectChannelPlaylist(item)"
-            >
-              <span class="flex items-center gap-2 min-w-0">
-                <Loader2
-                  v-if="music.loadingChannelPlaylistId === item.playlistId"
-                  class="size-3.5 shrink-0 animate-spin"
-                />
-                <ListMusic v-else class="size-3.5 shrink-0 opacity-80" />
-                <span class="truncate">{{ item.title }}</span>
-              </span>
-              <span v-if="item.trackCountText" class="text-[10px] opacity-65 shrink-0 truncate max-w-[44px]">
-                {{ item.trackCountText }}
-              </span>
-            </button>
-          </div>
-
-          <!-- Desktop: Manually Imported URL Playlists -->
-          <div
-            v-if="music.playlists.length > 0"
-            class="hidden md:block pt-2 mt-1 border-t space-y-0.5"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              已导入歌单
-            </div>
-            <div
-              v-for="pl in music.playlists"
-              :key="pl.id"
-              class="group flex items-center justify-between gap-1 px-3 py-2 rounded-xl text-xs transition-colors cursor-pointer"
-              :class="activeView === 'playlist' && selectedPlaylistId === pl.id ? 'bg-primary text-primary-foreground font-semibold shadow-sm' : 'text-foreground/85 hover:bg-foreground/[0.06]'"
-              @click="selectedPlaylistId = pl.id; activeView = 'playlist'"
-            >
-              <span class="flex items-center gap-2 min-w-0">
-                <ListMusic class="size-3.5 shrink-0 opacity-80" />
-                <span class="truncate">{{ pl.title }}</span>
-              </span>
-              <button
-                type="button"
-                class="opacity-0 group-hover:opacity-100 size-5 rounded-full hover:bg-black/15 flex items-center justify-center shrink-0 cursor-pointer"
-                title="删除歌单"
-                @click.stop="music.removePlaylist(pl.id)"
-              >
-                <Trash2 class="size-3" />
-              </button>
-            </div>
-          </div>
-        </nav>
-      </aside>
-
-      <!-- Main Workspace -->
-      <section class="flex-1 min-w-0 flex flex-col overflow-hidden">
-        <!-- Settings View (Triggered by Top-Right Gear Button) -->
-        <div v-if="activeView === 'settings'" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+    <!-- Main Full-Width Workspace -->
+    <section class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <!-- Settings View (Triggered by Top-Right Gear Button) -->
+      <div v-if="activeView === 'settings'" class="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div class="max-w-3xl mx-auto space-y-5">
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5">
-              绑定 YouTube / YouTube Music 用户自动在侧边栏显示歌单、导入歌单链接，以及配置播放引擎、访客权限与解析节点
+              绑定 YouTube / YouTube Music 用户自动在顶部栏展示歌单、导入歌单链接，以及配置播放引擎、访客权限与解析节点
             </p>
           </div>
 
@@ -798,9 +759,10 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
         </div>
+      </div>
 
-        <!-- Track List Body -->
-        <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
+      <!-- Track List Body -->
+      <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           <!-- Error Status Banner (Only shown when a specific track fails to resolve) -->
           <div
             v-if="music.errorMsg"
@@ -850,7 +812,7 @@ function handleToggleFav(track: YtTrack) {
               <Music v-else class="size-8 text-rose-500/75" />
             </div>
 
-            <div class="relative z-10 min-w-0 flex-1 space-y-1.5">
+            <div class="relative z-10 w-full sm:w-auto min-w-0 flex-1 space-y-1.5">
               <div class="flex items-center gap-2 flex-wrap">
                 <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-semibold">
                   {{
@@ -903,9 +865,9 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <div class="flex items-center justify-between gap-2 flex-nowrap">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0 shrink-0">
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 whitespace-nowrap">
+              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 truncate">
                 <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
                 <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
                 <template v-else-if="activeView === 'channel-playlist'">{{ activeChannelPlaylist?.title || '用户歌单' }} ({{ displayedTracks.length }})</template>
@@ -935,7 +897,7 @@ function handleToggleFav(track: YtTrack) {
             </div>
 
             <!-- Hot Search Pills -->
-            <div v-if="activeView === 'discover'" class="flex-1 min-w-0 flex items-center justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
+            <div v-if="activeView === 'discover'" class="w-full sm:w-auto sm:flex-1 min-w-0 flex items-center sm:justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
               <button
                 v-for="tag in HOT_QUERIES"
                 :key="tag"
@@ -966,7 +928,7 @@ function handleToggleFav(track: YtTrack) {
             </div>
           </div>
 
-          <div v-else class="space-y-1">
+          <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-1.5 sm:gap-2">
             <div
               v-for="(track, idx) in displayedTracks"
               :key="track.videoId"
@@ -1039,7 +1001,6 @@ function handleToggleFav(track: YtTrack) {
           </div>
         </div>
       </section>
-    </div>
 
     <!-- Persistent Bottom iOS Player Dock (Compact 2-row on mobile, 3-col on desktop) -->
     <footer

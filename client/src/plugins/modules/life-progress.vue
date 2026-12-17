@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { Clock, Grid3x3, Target, Plus, Trash2 } from 'lucide-vue-next';
 import { useClockTick } from '@/composables/useClockTick';
 import { useAuthStore } from '@/stores/auth';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 interface CustomGoal {
   id: string;
@@ -20,33 +20,7 @@ const GOAL_COLORS = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
 const authStore = useAuthStore();
 const { now } = useClockTick(false);
 const activeTab = ref<'overview' | 'matrix' | 'goals'>('overview');
-const mobileSidebarOpen = ref(false);
 const newGoalTitle = ref('');
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 function getGoalsKey() {
   return authStore.isLoggedIn ? 'zl_life_goals_v1' : 'zl_life_goals_guest_v1';
@@ -158,43 +132,33 @@ const TABS = [
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[228px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center sm:justify-center shrink-0 overflow-x-auto no-scrollbar"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06] shrink-0">
         <button
           v-for="tab in TABS"
           :key="tab.id"
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-xs font-medium transition-colors cursor-pointer"
+          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
           :class="
             activeTab === tab.id
-              ? 'bg-primary text-primary-foreground'
-              : 'hover:bg-muted/60 text-foreground'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'text-foreground/80 hover:text-foreground'
           "
-          @click="activeTab = tab.id; mobileSidebarOpen = false"
+          @click="activeTab = tab.id"
         >
-          <component :is="tab.icon" class="size-4 shrink-0" />
+          <component :is="tab.icon" class="size-3.5 shrink-0" />
           <span>{{ tab.label }}</span>
         </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- Overview -->
       <div v-if="activeTab === 'overview'" class="max-w-2xl mx-auto space-y-4">
         <div>

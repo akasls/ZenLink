@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed, watch, onUnmounted } from 'vue';
 import { Plus, Trash2, Coins, Dices, RotateCw, Sparkles, History, RotateCcw } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const STORAGE_KEY = 'zl_decision_wheel_v2';
 
@@ -60,7 +60,6 @@ const coinResult = ref('');
 const coinFlipping = ref(false);
 const diceResult = ref<number | null>(null);
 const diceRolling = ref(false);
-const mobileSidebarOpen = ref(false);
 
 watch(
   [activePresetId, options, history],
@@ -79,31 +78,6 @@ watch(
   },
   { deep: true }
 );
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 const slices = computed(() => {
   const list = options.value.length >= 2 ? options.value : ['选项 A', '选项 B'];
@@ -164,7 +138,6 @@ function applyPreset(preset: DecisionPreset) {
   activePresetId.value = preset.id;
   options.value = [...preset.options];
   winner.value = '';
-  mobileSidebarOpen.value = false;
 }
 
 function addOption() {
@@ -222,225 +195,226 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="relative flex-1 min-h-0 h-full flex overflow-hidden">
-    <!-- 移动端侧栏遮罩 -->
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-20 bg-black/35 backdrop-blur-[2px]"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- 左侧：场景模板 + 选项编辑 -->
-    <aside
-      class="w-56 sm:w-60 shrink-0 border-r flex flex-col overflow-hidden transition-transform duration-200 z-30"
-      :class="[
-        'absolute md:static inset-y-0 left-0',
-        mobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0',
-      ]"
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- Top iOS Preset Pill Strip -->
+    <nav
+      class="px-3.5 sm:px-5 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
+      aria-label="决策场景"
     >
-      <div class="p-3 space-y-2 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75 px-1">
-          决策场景
-        </div>
-        <div class="grid grid-cols-2 gap-1.5">
-          <button
-            v-for="p in PRESETS"
-            :key="p.id"
-            type="button"
-            class="h-8 px-2 rounded-xl text-xs truncate cursor-pointer text-center"
-            :class="
-              activePresetId === p.id
-                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-                : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
-            "
-            @click="applyPreset(p)"
-          >
-            {{ p.name }}
-          </button>
-        </div>
-      </div>
-
-      <div class="p-3 pb-2 shrink-0">
-        <div class="flex items-center gap-1.5">
-          <input
-            v-model="newOption"
-            type="text"
-            maxlength="12"
-            placeholder="添加自定义选项..."
-            class="flex-1 min-w-0 h-8 px-3 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
-            @keydown.enter.prevent="addOption"
-          />
-          <button
-            type="button"
-            class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
-            title="添加选项"
-            @click="addOption"
-          >
-            <Plus class="size-4" />
-          </button>
-        </div>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-2.5 pb-3 space-y-1">
-        <div
-          v-for="(opt, idx) in options"
-          :key="`${opt}-${idx}`"
-          class="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl hover:bg-foreground/[0.05] text-xs"
+      <div class="flex items-center gap-1.5 sm:mx-auto">
+        <button
+          v-for="p in PRESETS"
+          :key="p.id"
+          type="button"
+          class="shrink-0 h-8 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activePresetId === p.id
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
+          "
+          @click="applyPreset(p)"
         >
-          <span class="flex items-center gap-2 min-w-0">
-            <span
-              class="size-2.5 rounded-full shrink-0"
-              :style="{ backgroundColor: SLICE_COLORS[idx % SLICE_COLORS.length] }"
-            />
-            <span class="truncate text-foreground/90">{{ opt }}</span>
-          </span>
-          <button
-            type="button"
-            class="opacity-60 sm:opacity-0 sm:group-hover:opacity-100 size-5 rounded-full flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-all"
-            title="删除选项"
-            @click="removeOption(idx)"
-          >
-            <Trash2 class="size-3" />
-          </button>
-        </div>
+          {{ p.name }}
+        </button>
       </div>
-    </aside>
+    </nav>
 
-    <!-- 右侧：幸运转盘主舞台 + 抛硬币 / 掷骰子 / 历史记录 -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7 flex flex-col items-center justify-center gap-6">
-      <!-- 结果横幅 -->
-      <div class="h-10 flex items-center justify-center">
-        <div
-          v-if="winner"
-          class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/15 text-primary text-sm font-bold shadow-xs animate-in fade-in zoom-in-95 duration-200"
-        >
-          <Sparkles class="size-4" />
-          <span>抽中结果：{{ winner }}</span>
-        </div>
-        <div v-else class="text-xs text-muted-foreground">
-          {{ spinning ? '命运齿轮转动中...' : '点击中心按钮或下方「开始抽签」做出决定' }}
-        </div>
-      </div>
+    <!-- Responsive Centered Stage: Wheel + Options Studio -->
+    <main class="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6">
+      <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">
+        <!-- Left Main Wheel Stage -->
+        <div class="flex flex-col items-center justify-center gap-5 min-w-0">
+          <!-- 结果横幅 -->
+          <div class="h-10 flex items-center justify-center">
+            <div
+              v-if="winner"
+              class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-primary/15 text-primary text-sm font-bold shadow-xs animate-in fade-in zoom-in-95 duration-200"
+            >
+              <Sparkles class="size-4" />
+              <span>抽中结果：{{ winner }}</span>
+            </div>
+            <div v-else class="text-xs text-muted-foreground text-center">
+              {{ spinning ? '命运齿轮转动中...' : '点击中心按钮或下方「开始抽签」做出决定' }}
+            </div>
+          </div>
 
-      <!-- 转盘主体 -->
-      <div class="relative flex items-center justify-center select-none">
-        <!-- 顶部指针 -->
-        <div class="absolute -top-3 left-1/2 -translate-x-1/2 z-20 drop-shadow-md">
-          <svg width="24" height="28" viewBox="0 0 24 28" fill="none">
-            <path d="M12 26L2 6C2 3.2 4.2 1 7 1H17C19.8 1 22 3.2 22 6L12 26Z" fill="hsl(var(--primary))" stroke="white" stroke-width="2" />
-          </svg>
-        </div>
+          <!-- 转盘主体 -->
+          <div class="relative flex items-center justify-center select-none">
+            <!-- 顶部指针 -->
+            <div class="absolute -top-3 left-1/2 -translate-x-1/2 z-20 drop-shadow-md">
+              <svg width="24" height="28" viewBox="0 0 24 28" fill="none">
+                <path d="M12 26L2 6C2 3.2 4.2 1 7 1H17C19.8 1 22 3.2 22 6L12 26Z" fill="hsl(var(--primary))" stroke="white" stroke-width="2" />
+              </svg>
+            </div>
 
-        <div
-          class="relative size-[17.5rem] sm:size-[20rem] rounded-full p-2 shadow-xl border"
-          :style="{
-            backgroundColor: 'var(--zen-window-card)',
-            borderColor: 'var(--zen-glass-border)',
-          }"
-        >
-          <svg
-            viewBox="0 0 300 300"
-            class="size-full rounded-full"
-            :style="{
-              transform: `rotate(${rotation}deg)`,
-              transition: spinning ? 'transform 3.6s cubic-bezier(0.16, 1, 0.2, 1)' : 'none',
-            }"
-          >
-            <g v-for="(s, i) in slices" :key="i">
-              <path :d="s.path" :fill="s.color" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" />
-              <text
-                :x="s.tx"
-                :y="s.ty"
-                fill="white"
-                font-size="11.5"
-                font-weight="700"
-                text-anchor="middle"
-                dominant-baseline="middle"
-                :transform="`rotate(${s.midAngle}, ${s.tx}, ${s.ty})`"
+            <div
+              class="relative size-[17rem] sm:size-[20rem] rounded-full p-2 shadow-xl border"
+              :style="{
+                backgroundColor: 'var(--zen-window-card)',
+                borderColor: 'var(--zen-glass-border)',
+              }"
+            >
+              <svg
+                viewBox="0 0 300 300"
+                class="size-full rounded-full"
+                :style="{
+                  transform: `rotate(${rotation}deg)`,
+                  transition: spinning ? 'transform 3.6s cubic-bezier(0.16, 1, 0.2, 1)' : 'none',
+                }"
               >
-                {{ s.label.length > 6 ? s.label.slice(0, 6) + '…' : s.label }}
-              </text>
-            </g>
-          </svg>
+                <g v-for="(s, i) in slices" :key="i">
+                  <path :d="s.path" :fill="s.color" stroke="rgba(255,255,255,0.28)" stroke-width="1.5" />
+                  <text
+                    :x="s.tx"
+                    :y="s.ty"
+                    fill="white"
+                    font-size="11.5"
+                    font-weight="700"
+                    text-anchor="middle"
+                    dominant-baseline="middle"
+                    :transform="`rotate(${s.midAngle}, ${s.tx}, ${s.ty})`"
+                  >
+                    {{ s.label.length > 6 ? s.label.slice(0, 6) + '…' : s.label }}
+                  </text>
+                </g>
+              </svg>
 
-          <!-- 中心启动圆钮 -->
-          <button
-            type="button"
-            :disabled="spinning"
-            class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 rounded-full bg-card text-foreground shadow-lg ring-4 ring-white/85 dark:ring-zinc-800 flex items-center justify-center font-bold text-xs hover:scale-105 active:scale-95 disabled:opacity-75 transition-transform cursor-pointer"
-            @click="spinWheel"
-          >
-            {{ spinning ? '抽取中' : 'GO' }}
-          </button>
+              <!-- 中心启动圆钮 -->
+              <button
+                type="button"
+                :disabled="spinning"
+                class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 rounded-full bg-card text-foreground shadow-lg ring-4 ring-white/85 dark:ring-zinc-800 flex items-center justify-center font-bold text-xs hover:scale-105 active:scale-95 disabled:opacity-75 transition-transform cursor-pointer"
+                @click="spinWheel"
+              >
+                {{ spinning ? '抽取中' : 'GO' }}
+              </button>
+            </div>
+          </div>
+
+          <!-- 主操作与快捷工具 -->
+          <div class="w-full max-w-lg space-y-3">
+            <div class="flex items-center justify-center gap-2.5 flex-wrap">
+              <button
+                type="button"
+                :disabled="spinning"
+                class="h-9 px-6 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
+                @click="spinWheel"
+              >
+                <RotateCw class="size-3.5" :class="{ 'animate-spin': spinning }" />
+                <span>{{ spinning ? '正在抽签...' : '开始抽签' }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="h-9 px-4 rounded-full border text-xs font-medium text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+                @click="flipCoin"
+              >
+                <Coins class="size-3.5 text-amber-500" />
+                <span>{{ coinFlipping ? '翻转中...' : (coinResult || '抛硬币') }}</span>
+              </button>
+
+              <button
+                type="button"
+                class="h-9 px-4 rounded-full border text-xs font-medium text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+                @click="rollDice"
+              >
+                <Dices class="size-3.5 text-pink-500" />
+                <span>{{ diceRolling ? '摇晃中...' : (diceResult ? `掷出 ${diceResult} 点` : '掷骰子') }}</span>
+              </button>
+            </div>
+
+            <!-- 最近抽签记录 -->
+            <div
+              v-if="history.length > 0"
+              class="rounded-2xl border px-3.5 py-2.5 space-y-2"
+              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            >
+              <div class="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span class="inline-flex items-center gap-1">
+                  <History class="size-3" />
+                  <span>最近记录</span>
+                </span>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
+                  @click="history = []"
+                >
+                  <RotateCcw class="size-2.5" />
+                  <span>清空</span>
+                </button>
+              </div>
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span
+                  v-for="(h, idx) in history"
+                  :key="`${h}-${idx}`"
+                  class="px-2.5 py-0.5 rounded-full text-[11px] bg-foreground/[0.06] text-foreground/85"
+                >
+                  {{ h }}
+                </span>
+              </div>
+            </div>
+          </div>
         </div>
-      </div>
 
-      <!-- 主操作与快捷工具卡片 -->
-      <div class="w-full max-w-lg space-y-3">
-        <div class="flex items-center justify-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            :disabled="spinning"
-            class="h-9 px-6 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-90 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
-            @click="spinWheel"
-          >
-            <RotateCw class="size-3.5" :class="{ 'animate-spin': spinning }" />
-            <span>{{ spinning ? '正在抽签...' : '开始抽签' }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="h-9 px-4 rounded-full border text-xs font-medium text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1.5 transition-all cursor-pointer"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-            @click="flipCoin"
-          >
-            <Coins class="size-3.5 text-amber-500" />
-            <span>{{ coinFlipping ? '翻转中...' : (coinResult || '抛硬币') }}</span>
-          </button>
-
-          <button
-            type="button"
-            class="h-9 px-4 rounded-full border text-xs font-medium text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1.5 transition-all cursor-pointer"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-            @click="rollDice"
-          >
-            <Dices class="size-3.5 text-pink-500" />
-            <span>{{ diceRolling ? '摇晃中...' : (diceResult ? `掷出 ${diceResult} 点` : '掷骰子') }}</span>
-          </button>
-        </div>
-
-        <!-- 最近抽签记录 -->
+        <!-- Right Options Manager Card (always visible, stacks cleanly on mobile) -->
         <div
-          v-if="history.length > 0"
-          class="rounded-2xl border px-3.5 py-2.5 space-y-2"
+          class="rounded-2xl border p-3.5 sm:p-4 space-y-3"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="flex items-center justify-between text-[11px] text-muted-foreground">
-            <span class="inline-flex items-center gap-1">
-              <History class="size-3" />
-              <span>最近记录</span>
-            </span>
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-foreground">转盘选项</span>
+            <span class="text-[11px] font-mono tabular-nums text-muted-foreground">{{ options.length }} / 12</span>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <input
+              v-model="newOption"
+              type="text"
+              maxlength="12"
+              placeholder="添加自定义选项..."
+              class="flex-1 min-w-0 h-8 px-3 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+              @keydown.enter.prevent="addOption"
+            />
             <button
               type="button"
-              class="inline-flex items-center gap-1 hover:text-foreground cursor-pointer"
-              @click="history = []"
+              class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs"
+              title="添加选项"
+              aria-label="添加选项"
+              @click="addOption"
             >
-              <RotateCcw class="size-2.5" />
-              <span>清空</span>
+              <Plus class="size-4" />
             </button>
           </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span
-              v-for="(h, idx) in history"
-              :key="`${h}-${idx}`"
-              class="px-2.5 py-0.5 rounded-full text-[11px] bg-foreground/[0.06] text-foreground/85"
+
+          <div class="grid grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-[320px] overflow-y-auto pr-0.5">
+            <div
+              v-for="(opt, idx) in options"
+              :key="`${opt}-${idx}`"
+              class="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] text-xs transition-colors"
             >
-              {{ h }}
-            </span>
+              <span class="flex items-center gap-2 min-w-0">
+                <span
+                  class="size-2.5 rounded-full shrink-0"
+                  :style="{ backgroundColor: SLICE_COLORS[idx % SLICE_COLORS.length] }"
+                />
+                <span class="truncate text-foreground/90">{{ opt }}</span>
+              </span>
+              <button
+                type="button"
+                class="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 size-5 rounded-full flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-all shrink-0"
+                title="删除选项"
+                aria-label="删除选项"
+                @click="removeOption(idx)"
+              >
+                <Trash2 class="size-3" />
+              </button>
+            </div>
           </div>
         </div>
       </div>

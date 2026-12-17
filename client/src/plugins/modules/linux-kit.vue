@@ -1,13 +1,12 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed } from 'vue';
 import { Shield, Terminal, Copy, Check, Search, X } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 type TabId = 'chmod' | 'cheatsheet';
 const activeTab = ref<TabId>('chmod');
-const mobileSidebarOpen = ref(false);
 
 // 1. Chmod 3x3 matrix [owner, group, public] -> [r, w, x]
 const bits = ref<[boolean[], boolean[], boolean[]]>([
@@ -91,60 +90,39 @@ async function copyText(text: string) {
     toast.error('复制失败');
   }
 }
-
-const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>('zenWindowMobileSidebar', null);
-function syncMobileSidebar() {
-  if (props.active === false) return;
-  windowMobileSidebar?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-}
-watch(() => props.active, (val) => {
-  if (val !== false) syncMobileSidebar();
-});
-onMounted(syncMobileSidebar);
-onUnmounted(() => {
-  if (props.active !== false) windowMobileSidebar?.register(null);
-});
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
     <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
-      aria-hidden="true"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Left Sidebar -->
-    <aside
-      class="w-56 border-r flex-col shrink-0 overflow-y-auto z-20 p-3 space-y-1.5"
-      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-center shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <button
-        type="button"
-        class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors"
-        :class="activeTab === 'chmod' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground/80 hover:bg-foreground/[0.06]'"
-        @click="activeTab = 'chmod'; mobileSidebarOpen = false"
-      >
-        <Shield class="size-3.5" />
-        <span>Chmod 权限计算</span>
-      </button>
-      <button
-        type="button"
-        class="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-medium cursor-pointer transition-colors"
-        :class="activeTab === 'cheatsheet' ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground/80 hover:bg-foreground/[0.06]'"
-        @click="activeTab = 'cheatsheet'; mobileSidebarOpen = false"
-      >
-        <Terminal class="size-3.5" />
-        <span>高频命令速查</span>
-      </button>
-    </aside>
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06]">
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'chmod' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'chmod'"
+        >
+          <Shield class="size-3.5 shrink-0" />
+          <span>Chmod 权限计算</span>
+        </button>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'cheatsheet' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'cheatsheet'"
+        >
+          <Terminal class="size-3.5 shrink-0" />
+          <span>高频命令速查</span>
+        </button>
+      </div>
+    </div>
 
     <!-- Main Stage -->
-    <section class="flex-1 min-w-0 p-5 overflow-y-auto">
+    <section class="flex-1 min-h-0 min-w-0 p-4 sm:p-6 overflow-y-auto">
       <!-- TAB 1: Chmod Calculator -->
       <div v-if="activeTab === 'chmod'" class="max-w-2xl mx-auto space-y-5">
         <!-- Octal & Symbolic Banner -->

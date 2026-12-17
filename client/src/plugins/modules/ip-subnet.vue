@@ -1,37 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed } from 'vue';
 import { Network, Server, Search, Copy } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const activeTab = ref<'cidr' | 'ports'>('cidr');
-const mobileSidebarOpen = ref(false);
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 async function copyText(val: string) {
   try {
@@ -124,53 +98,36 @@ const filteredPorts = computed(() => {
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[228px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-center shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06]">
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'cidr' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'cidr'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'cidr' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'cidr'"
         >
-          <Network class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">CIDR 子网计算</div>
-            <div class="text-[10.5px] opacity-70 truncate">网段、掩码与可用主机</div>
-          </div>
+          <Network class="size-3.5 shrink-0" />
+          <span>CIDR 子网计算</span>
         </button>
-
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'ports' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'ports'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'ports' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'ports'"
         >
-          <Server class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">常用端口速查</div>
-            <div class="text-[10.5px] opacity-70 truncate">TCP / UDP 协议一览</div>
-          </div>
+          <Server class="size-3.5 shrink-0" />
+          <span>常用端口速查</span>
         </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- CIDR -->
       <div v-if="activeTab === 'cidr'" class="max-w-2xl mx-auto space-y-5">
         <div>

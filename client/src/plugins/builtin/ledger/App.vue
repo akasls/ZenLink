@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
-import { Plus, Trash2, TrendingDown, TrendingUp, PiggyBank } from 'lucide-vue-next';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Plus, Trash2, TrendingDown, TrendingUp, PiggyBank, SlidersHorizontal } from 'lucide-vue-next';
 import {
   useLedgerStore,
   EXPENSE_CATEGORIES,
@@ -9,14 +9,15 @@ import {
   type LedgerType,
 } from '@/stores/ledger';
 import { toast } from '@/components/ui/sonner';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import DateTimePicker from '@/components/DateTimePicker.vue';
 
 const props = defineProps<{ active?: boolean }>();
 
 const store = useLedgerStore();
 const filterType = ref<'all' | LedgerType>('all');
-const mobileSidebarOpen = ref(false);
 const showCreateForm = ref(false);
+const budgetPopoverOpen = ref(false);
 
 const formType = ref<LedgerType>('expense');
 const formAmount = ref('');
@@ -32,21 +33,11 @@ watch(
   }
 );
 
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
 function consumePendingCreate() {
   try {
     if (sessionStorage.getItem('zl_ledger_pending_create') === '1') {
       sessionStorage.removeItem('zl_ledger_pending_create');
       showCreateForm.value = true;
-      mobileSidebarOpen.value = false;
     }
   } catch {}
 }
@@ -56,17 +47,13 @@ function handleExternalCreate() {
     sessionStorage.removeItem('zl_ledger_pending_create');
   } catch {}
   showCreateForm.value = true;
-  mobileSidebarOpen.value = false;
 }
 
 watch(
   () => props.active,
   (isActive) => {
     if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
       consumePendingCreate();
-    } else {
-      mobileSidebarOpen.value = false;
     }
   },
   { immediate: true }
@@ -78,7 +65,6 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  mobileSidebarHost?.register(null);
   window.removeEventListener('zenlink:ledger-create', handleExternalCreate);
 });
 
@@ -141,6 +127,7 @@ function saveBudget() {
   const n = Number(budgetInput.value);
   if (!Number.isFinite(n) || n < 0) return;
   store.setBudget(n);
+  budgetPopoverOpen.value = false;
   toast.success('月度预算已更新');
 }
 
@@ -150,82 +137,83 @@ function fmtMoney(n: number): string {
 </script>
 
 <template>
-  <div class="h-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-48 sm:w-52 shrink-0 border-r flex flex-col z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- Unified iOS Finance Top Bar -->
+    <div
+      class="px-3.5 sm:px-5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="p-3">
-        <button
-          type="button"
-          class="w-full h-9 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer"
-          @click="showCreateForm = true; mobileSidebarOpen = false"
-        >
-          <Plus class="size-3.5" />
-          <span>记一笔</span>
-        </button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-2.5 space-y-1">
+      <div class="flex items-center gap-1.5 min-w-0 overflow-x-auto scrollbar-none py-0.5">
         <button
           v-for="tab in [
-            { id: 'all', label: '本月全部明细' },
-            { id: 'expense', label: '仅看支出' },
-            { id: 'income', label: '仅看收入' },
+            { id: 'all', label: '全部明细' },
+            { id: 'expense', label: '支出' },
+            { id: 'income', label: '收入' },
           ]"
           :key="tab.id"
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl text-left text-xs font-medium transition-colors cursor-pointer"
+          class="shrink-0 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
           :class="
             filterType === tab.id && !showCreateForm
-              ? 'bg-primary text-primary-foreground'
-              : 'hover:bg-muted/60 text-foreground'
+              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
           "
-          @click="filterType = tab.id as any; showCreateForm = false; mobileSidebarOpen = false"
+          @click="filterType = tab.id as any; showCreateForm = false"
         >
           {{ tab.label }}
         </button>
       </div>
 
-      <!-- Monthly Budget Quick Setting -->
-      <div class="p-3 border-t space-y-2" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="text-[11px] font-medium text-muted-foreground">月度支出预算 (¥)</div>
-        <div class="flex items-center gap-1.5">
-          <input
-            v-model="budgetInput"
-            type="number"
-            min="0"
-            class="flex-1 min-w-0 h-8 px-2.5 rounded-xl bg-muted/60 text-xs tabular-nums outline-none"
-            @keydown.enter="saveBudget"
-          />
-          <button
-            type="button"
-            class="h-8 px-2.5 rounded-xl bg-muted hover:bg-muted/80 text-xs font-medium cursor-pointer shrink-0"
-            @click="saveBudget"
-          >
-            保存
-          </button>
-        </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <Popover v-model:open="budgetPopoverOpen">
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              class="h-8 px-2.5 sm:px-3 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs text-foreground/85 inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              title="设置月度预算"
+            >
+              <SlidersHorizontal class="size-3.5 text-muted-foreground shrink-0" />
+              <span class="hidden sm:inline text-muted-foreground">预算</span>
+              <span class="font-mono tabular-nums font-medium">¥{{ fmtMoney(store.budget) }}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" class="w-60 p-3 space-y-2.5">
+            <div class="text-xs font-semibold text-foreground">月度支出预算 (¥)</div>
+            <div class="flex items-center gap-1.5">
+              <input
+                v-model="budgetInput"
+                type="number"
+                min="0"
+                class="flex-1 min-w-0 h-8 px-2.5 rounded-xl bg-muted/60 text-xs tabular-nums outline-none"
+                @keydown.enter="saveBudget"
+              />
+              <button
+                type="button"
+                class="h-8 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-medium cursor-pointer shrink-0"
+                @click="saveBudget"
+              >
+                保存
+              </button>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <button
+          type="button"
+          class="h-8 px-3.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 hover:opacity-90 active:scale-95 transition-all whitespace-nowrap cursor-pointer shadow-xs"
+          @click="showCreateForm = !showCreateForm"
+        >
+          <Plus class="size-3.5" />
+          <span>{{ showCreateForm ? '返回明细' : '记一笔' }}</span>
+        </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Full-Width Content -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- Inline Create Form -->
       <div v-if="showCreateForm" class="max-w-xl mx-auto space-y-5">
         <div class="flex items-center justify-between">
@@ -334,26 +322,29 @@ function fmtMoney(n: number): string {
       </div>
 
       <!-- Dashboard & Ledger List -->
-      <div v-else class="max-w-3xl mx-auto space-y-6">
-        <div class="flex items-center justify-between gap-2 flex-nowrap">
+      <div v-else class="max-w-4xl mx-auto space-y-5">
+        <div class="flex items-center justify-between gap-3 flex-wrap">
           <div class="min-w-0">
             <h2 class="text-base sm:text-lg font-semibold truncate">{{ store.currentMonth }} 收支总览</h2>
-            <p class="text-xs text-muted-foreground mt-0.5 truncate">
+            <p class="text-xs text-muted-foreground mt-0.5 truncate tabular-nums">
               预算已用 {{ store.budgetUsagePercent }}%（¥{{ fmtMoney(store.monthExpense) }} / ¥{{ fmtMoney(store.budget) }}）
             </p>
           </div>
-          <button
-            type="button"
-            class="md:hidden h-8 px-3.5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer"
-            @click="showCreateForm = true"
-          >
-            <Plus class="size-3.5" />记一笔
-          </button>
+          <div class="w-full sm:w-44 h-2 rounded-full bg-foreground/[0.08] overflow-hidden shrink-0">
+            <div
+              class="h-full rounded-full transition-all duration-300"
+              :class="store.budgetUsagePercent > 90 ? 'bg-rose-500' : store.budgetUsagePercent > 70 ? 'bg-amber-500' : 'bg-emerald-500'"
+              :style="{ width: `${Math.min(100, store.budgetUsagePercent)}%` }"
+            />
+          </div>
         </div>
 
         <!-- Summary 3 Cards -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
-          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
+          <div
+            class="rounded-2xl p-3.5 sm:p-4 border min-w-0"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
               <TrendingDown class="size-3.5 text-rose-500 shrink-0" />
               <span>本月支出</span>
@@ -363,7 +354,10 @@ function fmtMoney(n: number): string {
             </div>
           </div>
 
-          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
+          <div
+            class="rounded-2xl p-3.5 sm:p-4 border min-w-0"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
               <TrendingUp class="size-3.5 text-emerald-500 shrink-0" />
               <span>本月收入</span>
@@ -373,7 +367,10 @@ function fmtMoney(n: number): string {
             </div>
           </div>
 
-          <div class="rounded-2xl p-3.5 sm:p-4 bg-muted/35 border border-border/50 min-w-0">
+          <div
+            class="rounded-2xl p-3.5 sm:p-4 border min-w-0"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
             <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
               <PiggyBank class="size-3.5 text-sky-500 shrink-0" />
               <span>本月结余</span>
@@ -384,66 +381,71 @@ function fmtMoney(n: number): string {
           </div>
         </div>
 
-        <!-- Category Distribution -->
-        <div
-          v-if="categoryBreakdown.length > 0"
-          class="rounded-2xl p-4 bg-muted/30 border border-border/50 space-y-2.5"
-        >
-          <div class="text-xs font-semibold">支出分类占比</div>
-          <div class="space-y-2">
-            <div v-for="c in categoryBreakdown" :key="c.name" class="space-y-1">
-              <div class="flex items-center justify-between text-xs">
-                <span class="font-medium">{{ c.name }}</span>
-                <span class="tabular-nums text-muted-foreground">
-                  ¥{{ fmtMoney(c.amount) }} ({{ c.pct }}%)
+        <!-- Responsive 2-Column Content (Breakdown + Entries) -->
+        <div :class="categoryBreakdown.length > 0 ? 'grid grid-cols-1 lg:grid-cols-[1fr_1.45fr] gap-5 items-start' : 'space-y-4'">
+          <!-- Category Distribution -->
+          <div
+            v-if="categoryBreakdown.length > 0"
+            class="rounded-2xl p-4 border space-y-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="text-xs font-semibold">支出分类占比</div>
+            <div class="space-y-2.5">
+              <div v-for="c in categoryBreakdown" :key="c.name" class="space-y-1">
+                <div class="flex items-center justify-between text-xs">
+                  <span class="font-medium">{{ c.name }}</span>
+                  <span class="tabular-nums text-muted-foreground">
+                    ¥{{ fmtMoney(c.amount) }} ({{ c.pct }}%)
+                  </span>
+                </div>
+                <div class="h-1.5 rounded-full bg-foreground/[0.08] overflow-hidden">
+                  <div class="h-full rounded-full" :style="{ width: `${c.pct}%`, backgroundColor: c.color }" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Entries List -->
+          <div class="space-y-2 min-w-0">
+            <div class="text-xs font-semibold px-1">收支明细（{{ filteredEntries.length }} 笔）</div>
+            <div
+              v-if="filteredEntries.length === 0"
+              class="py-12 rounded-2xl border border-dashed border-border/60 text-center text-xs text-muted-foreground"
+            >
+              暂无收支记录，点击右上角「记一笔」开始记录
+            </div>
+            <div
+              v-for="item in filteredEntries"
+              :key="item.id"
+              class="rounded-2xl px-4 py-3 border flex items-center justify-between gap-3 group"
+              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <span class="px-2.5 py-1 rounded-xl bg-foreground/[0.06] text-xs font-semibold shrink-0">
+                  {{ item.category }}
                 </span>
+                <div class="min-w-0">
+                  <div class="text-xs font-medium truncate">{{ item.note || item.category }}</div>
+                  <div class="text-[10.5px] text-muted-foreground tabular-nums mt-0.5">{{ item.date }}</div>
+                </div>
               </div>
-              <div class="h-1.5 rounded-full bg-muted overflow-hidden">
-                <div class="h-full rounded-full" :style="{ width: `${c.pct}%`, backgroundColor: c.color }" />
-              </div>
-            </div>
-          </div>
-        </div>
 
-        <!-- Entries List -->
-        <div class="space-y-2">
-          <div class="text-xs font-semibold px-1">收支明细（{{ filteredEntries.length }} 笔）</div>
-          <div
-            v-if="filteredEntries.length === 0"
-            class="py-12 rounded-2xl border border-dashed border-border/60 text-center text-xs text-muted-foreground"
-          >
-            暂无收支记录，点击「记一笔」开始记录
-          </div>
-          <div
-            v-for="item in filteredEntries"
-            :key="item.id"
-            class="rounded-2xl px-4 py-3 bg-muted/30 border border-border/50 flex items-center justify-between gap-3 group"
-          >
-            <div class="flex items-center gap-3 min-w-0">
-              <span class="px-2.5 py-1 rounded-xl bg-background text-xs font-semibold shrink-0 border border-border/40">
-                {{ item.category }}
-              </span>
-              <div class="min-w-0">
-                <div class="text-xs font-medium truncate">{{ item.note || item.category }}</div>
-                <div class="text-[10.5px] text-muted-foreground tabular-nums mt-0.5">{{ item.date }}</div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                <span
+                  class="text-sm font-bold tabular-nums"
+                  :class="item.type === 'expense' ? 'text-rose-500' : 'text-emerald-500'"
+                >
+                  {{ item.type === 'expense' ? '-' : '+' }}¥{{ fmtMoney(item.amount) }}
+                </span>
+                <button
+                  type="button"
+                  class="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 opacity-70 group-hover:opacity-100 transition-all cursor-pointer"
+                  title="删除"
+                  @click="store.deleteEntry(item.id)"
+                >
+                  <Trash2 class="size-3.5" />
+                </button>
               </div>
-            </div>
-
-            <div class="flex items-center gap-2.5 shrink-0">
-              <span
-                class="text-sm font-bold tabular-nums"
-                :class="item.type === 'expense' ? 'text-rose-500' : 'text-emerald-500'"
-              >
-                {{ item.type === 'expense' ? '-' : '+' }}¥{{ fmtMoney(item.amount) }}
-              </span>
-              <button
-                type="button"
-                class="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 opacity-70 group-hover:opacity-100 transition-all cursor-pointer"
-                title="删除"
-                @click="store.deleteEntry(item.id)"
-              >
-                <Trash2 class="size-3.5" />
-              </button>
             </div>
           </div>
         </div>

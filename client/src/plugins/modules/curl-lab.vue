@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
-import { Copy, Check, Sparkles, Code2, ListFilter } from 'lucide-vue-next';
+import { ref, computed } from 'vue';
+import { Copy, Check, Sparkles } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 type TargetLang = 'fetch' | 'axios' | 'python';
 
@@ -15,7 +15,6 @@ const SAMPLE_CURL = `curl -X POST 'https://api.example.com/v1/notes?limit=20&sor
 const rawCurl = ref(SAMPLE_CURL);
 const targetLang = ref<TargetLang>('fetch');
 const copied = ref(false);
-const mobileSidebarOpen = ref(false);
 
 function tokenizeShell(input: string): string[] {
   // Collapse backslash-newlines
@@ -164,91 +163,51 @@ async function copyCode() {
     toast.error('复制失败');
   }
 }
-
-const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>('zenWindowMobileSidebar', null);
-function syncMobileSidebar() {
-  if (props.active === false) return;
-  windowMobileSidebar?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-}
-watch(() => props.active, (val) => {
-  if (val !== false) syncMobileSidebar();
-});
-onMounted(syncMobileSidebar);
-onUnmounted(() => {
-  if (props.active !== false) windowMobileSidebar?.register(null);
-});
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
+    <!-- In-Page Top Bar: Target Language & Quick Actions -->
     <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
-      aria-hidden="true"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Left Sidebar: Target Language & Structured Summary -->
-    <aside
-      class="w-60 border-r flex-col shrink-0 overflow-y-auto z-20 p-3 space-y-4"
-      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
+      class="px-4 sm:px-5 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="space-y-1">
-        <div class="text-[11px] font-semibold text-muted-foreground px-2 mb-1.5 flex items-center gap-1.5">
-          <Code2 class="size-3.5" />
-          <span>目标语言</span>
-        </div>
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06] overflow-x-auto no-scrollbar max-w-full">
         <button
           v-for="opt in [
-            { id: 'fetch' as TargetLang, label: 'JavaScript Fetch' },
-            { id: 'axios' as TargetLang, label: 'Axios (JS/TS)' },
-            { id: 'python' as TargetLang, label: 'Python Requests' },
+            { id: 'fetch' as TargetLang, label: 'JS Fetch' },
+            { id: 'axios' as TargetLang, label: 'Axios' },
+            { id: 'python' as TargetLang, label: 'Python' },
           ]"
           :key="opt.id"
           type="button"
-          class="w-full text-left px-3 py-2 rounded-xl text-xs font-medium transition-colors cursor-pointer"
-          :class="targetLang === opt.id ? 'bg-primary text-primary-foreground shadow-sm' : 'text-foreground/80 hover:bg-foreground/[0.06]'"
-          @click="targetLang = opt.id; mobileSidebarOpen = false"
+          class="h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer shrink-0"
+          :class="targetLang === opt.id ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="targetLang = opt.id"
         >
           {{ opt.label }}
         </button>
       </div>
 
-      <div class="border-t pt-3 space-y-2.5" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="text-[11px] font-semibold text-muted-foreground px-1 flex items-center gap-1.5">
-          <ListFilter class="size-3.5" />
-          <span>解析摘要</span>
-        </div>
-        <div class="rounded-xl bg-foreground/[0.05] p-2.5 space-y-1.5 text-[11px]">
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">方法</span>
-            <span class="font-mono font-bold text-sky-500">{{ parsed.method }}</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">Headers</span>
-            <span class="font-mono text-foreground">{{ parsed.headers.length }} 项</span>
-          </div>
-          <div class="flex items-center justify-between">
-            <span class="text-muted-foreground">Query 参数</span>
-            <span class="font-mono text-foreground">{{ parsed.queryParams.length }} 项</span>
-          </div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="hidden sm:inline-flex items-center gap-2 px-2.5 h-7 rounded-full bg-foreground/[0.05] text-[11px] tabular-nums">
+          <span class="font-mono font-bold text-sky-500">{{ parsed.method }}</span>
+          <span class="text-muted-foreground">Headers {{ parsed.headers.length }}</span>
+          <span class="text-muted-foreground">Query {{ parsed.queryParams.length }}</span>
         </div>
         <button
           type="button"
-          class="w-full h-8 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
           @click="rawCurl = SAMPLE_CURL"
         >
-          <Sparkles class="size-3.5 text-sky-500" />
-          <span>载入示例 cURL</span>
+          <Sparkles class="size-3.5 text-sky-500 shrink-0" />
+          <span>示例 cURL</span>
         </button>
       </div>
-    </aside>
+    </div>
 
     <!-- Main Stage -->
-    <section class="flex-1 min-w-0 flex flex-col p-5 gap-4 overflow-y-auto">
+    <section class="flex-1 min-h-0 min-w-0 flex flex-col p-4 sm:p-5 gap-4 overflow-y-auto">
       <div class="space-y-1.5">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-foreground">输入 cURL 命令</span>

@@ -1,37 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { ref, computed } from 'vue';
 import { CalendarRange, CalendarPlus, Leaf } from 'lucide-vue-next';
 import { getLunarInfo } from '@/utils/lunar';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const activeTab = ref<'diff' | 'offset' | 'solar'>('diff');
-const mobileSidebarOpen = ref(false);
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 function fmtYmd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -103,66 +77,45 @@ const SOLAR_TERMS = [
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[228px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full w-full flex flex-col overflow-hidden">
+    <!-- In-Page iOS Segmented Top Switcher -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center sm:justify-center shrink-0 overflow-x-auto no-scrollbar"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-2.5 space-y-1">
+      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06] shrink-0">
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'diff' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'diff'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'diff' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'diff'"
         >
-          <CalendarRange class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">日期间隔与工作日</div>
-            <div class="text-[10.5px] opacity-70 truncate">自动剔除周末</div>
-          </div>
+          <CalendarRange class="size-3.5 shrink-0" />
+          <span>日期间隔</span>
         </button>
-
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'offset' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'offset'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'offset' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'offset'"
         >
-          <CalendarPlus class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">±N 天日期推算</div>
-            <div class="text-[10.5px] opacity-70 truncate">同步换算农历星期</div>
-          </div>
+          <CalendarPlus class="size-3.5 shrink-0" />
+          <span>±N 天推算</span>
         </button>
-
         <button
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center gap-2.5 text-left transition-colors cursor-pointer"
-          :class="activeTab === 'solar' ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-transparent hover:bg-muted/60 text-foreground'"
-          @click="activeTab = 'solar'; mobileSidebarOpen = false"
+          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="activeTab === 'solar' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
+          @click="activeTab = 'solar'"
         >
-          <Leaf class="size-4 shrink-0" />
-          <div class="min-w-0">
-            <div class="text-xs font-semibold">二十四节气</div>
-            <div class="text-[10.5px] opacity-70 truncate">四季农时速查</div>
-          </div>
+          <Leaf class="size-3.5 shrink-0" />
+          <span>二十四节气</span>
         </button>
       </div>
-    </aside>
+    </div>
 
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Main Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <!-- 1. Date Diff -->
       <div v-if="activeTab === 'diff'" class="max-w-2xl mx-auto space-y-5">
         <h2 class="text-lg font-semibold">日期间隔与工作日计算</h2>
