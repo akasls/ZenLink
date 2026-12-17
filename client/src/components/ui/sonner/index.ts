@@ -1,9 +1,16 @@
-import { pushIslandToast, dismissIslandToast, type IslandToastType } from '@/stores/island-toast';
+import {
+  pushIslandToast,
+  dismissIslandToast,
+  type IslandToastType,
+  type IslandToastAction,
+} from '@/stores/island-toast';
 
 type ToastOptions = {
   description?: string;
   duration?: number;
   id?: number | string;
+  action?: IslandToastAction;
+  persistent?: boolean;
 };
 
 type ToastCallable = ((message: string, opts?: ToastOptions) => number) & {

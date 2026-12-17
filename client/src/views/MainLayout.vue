@@ -7,6 +7,7 @@ import { usePluginStore } from '@/stores/plugins';
 import { bookmarkApi, categoryApi, bootstrapApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
+import { defineAsyncApp } from '@/utils/async-app';
 import { getAppPlugins, getAppPluginByViewId, getDynamicAppPlugins, resolvePluginAppComponent } from '@/plugins/registry';
 import { hydrateRemoteCustomPlugins, loadRemoteCustomPlugins } from '@/plugins/sandbox-runtime';
 import type { Bookmark, CategoryItem } from '@/types/bookmark';
@@ -32,27 +33,27 @@ import type {
 
 import DesktopHome from '@/components/desktop/DesktopHome.vue';
 
-// 所有插件窗口、抽屉与重型弹窗均按需异步懒加载
+// 所有插件窗口、抽屉与重型弹窗均按需异步懒加载（内置核心应用统一具备加载态与 Chunk 过期一键恢复）
 const PluginAppWindow = defineAsyncComponent(() => import('@/components/desktop/PluginAppWindow.vue'));
-const PluginCenterApp = defineAsyncComponent(() => import('@/components/desktop/PluginCenterApp.vue'));
-const WallpaperCenterApp = defineAsyncComponent(() => import('@/components/desktop/WallpaperCenterApp.vue'));
+const PluginCenterApp = defineAsyncApp(() => import('@/components/desktop/PluginCenterApp.vue'));
+const WallpaperCenterApp = defineAsyncApp(() => import('@/components/desktop/WallpaperCenterApp.vue'));
 const IosShortcutsOverlay = defineAsyncComponent(() => import('@/components/desktop/IosShortcutsOverlay.vue'));
 import IosDynamicIsland from '@/components/desktop/IosDynamicIsland.vue';
 const AddBookmarkDialog = defineAsyncComponent(() => import('@/components/AddBookmarkDialog.vue'));
 const EditBookmarkDialog = defineAsyncComponent(() => import('@/components/EditBookmarkDialog.vue'));
 const LoginDialog = defineAsyncComponent(() => import('@/components/LoginDialog.vue'));
-const AdminPanel = defineAsyncComponent(() => import('@/components/AdminPanel.vue'));
-const NotesPanel = defineAsyncComponent(() => import('@/components/NotesPanel.vue'));
-const SnippetsPanel = defineAsyncComponent(() => import('@/components/SnippetsPanel.vue'));
-const AIChatPanel = defineAsyncComponent(() => import('@/components/AIChatPanel.vue'));
-const ImageHostPanel = defineAsyncComponent(() => import('@/components/ImageHostPanel.vue'));
-const PublicImgbedPanel = defineAsyncComponent(() => import('@/components/PublicImgbedPanel.vue'));
-const OpenListPanel = defineAsyncComponent(() => import('@/components/OpenListPanel.vue'));
-const RemindersPanel = defineAsyncComponent(() => import('@/components/RemindersPanel.vue'));
-const ClipboardPanel = defineAsyncComponent(() => import('@/components/ClipboardPanel.vue'));
-const MemoApp = defineAsyncComponent(() => import('@/plugins/builtin/quick-memo/MemoApp.vue'));
-const CountdownApp = defineAsyncComponent(() => import('@/plugins/builtin/countdown/CountdownApp.vue'));
-const WeatherApp = defineAsyncComponent(() => import('@/plugins/builtin/weather/WeatherApp.vue'));
+const AdminPanel = defineAsyncApp(() => import('@/components/AdminPanel.vue'));
+const NotesPanel = defineAsyncApp(() => import('@/components/NotesPanel.vue'));
+const SnippetsPanel = defineAsyncApp(() => import('@/components/SnippetsPanel.vue'));
+const AIChatPanel = defineAsyncApp(() => import('@/components/AIChatPanel.vue'));
+const ImageHostPanel = defineAsyncApp(() => import('@/components/ImageHostPanel.vue'));
+const PublicImgbedPanel = defineAsyncApp(() => import('@/components/PublicImgbedPanel.vue'));
+const OpenListPanel = defineAsyncApp(() => import('@/components/OpenListPanel.vue'));
+const RemindersPanel = defineAsyncApp(() => import('@/components/RemindersPanel.vue'));
+const ClipboardPanel = defineAsyncApp(() => import('@/components/ClipboardPanel.vue'));
+const MemoApp = defineAsyncApp(() => import('@/plugins/builtin/quick-memo/MemoApp.vue'));
+const CountdownApp = defineAsyncApp(() => import('@/plugins/builtin/countdown/CountdownApp.vue'));
+const WeatherApp = defineAsyncApp(() => import('@/plugins/builtin/weather/WeatherApp.vue'));
 const CommandPalette = defineAsyncComponent(() => import('@/components/CommandPalette.vue'));
 
 const router = useRouter();

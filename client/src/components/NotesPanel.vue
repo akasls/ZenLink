@@ -2016,6 +2016,27 @@ function handleNoteShortcuts(e: KeyboardEvent) {
   }
 }
 
+function flushPendingSave() {
+  if (autoSaveTimer.value) {
+    clearTimeout(autoSaveTimer.value);
+    autoSaveTimer.value = null;
+  }
+  if (selectedNote.value && saveStatus.value === 'unsaved') {
+    void saveNote();
+  }
+}
+
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (!selectedNote.value) return;
+  if (saveStatus.value === 'unsaved' || saveStatus.value === 'saving') {
+    if (saveStatus.value === 'unsaved') {
+      flushPendingSave();
+    }
+    e.preventDefault();
+    e.returnValue = '';
+  }
+}
+
 onMounted(() => {
   loadCategories();
   loadTags();
@@ -2024,10 +2045,12 @@ onMounted(() => {
   if (typeof window !== 'undefined') {
     window.addEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
     window.addEventListener('keydown', handleNoteShortcuts);
+    window.addEventListener('beforeunload', handleBeforeUnload);
   }
 });
 
 onUnmounted(() => {
+  flushPendingSave();
   if (aiAbortController) {
     aiAbortController.abort();
     aiAbortController = null;
@@ -2039,6 +2062,7 @@ onUnmounted(() => {
   if (typeof window !== 'undefined') {
     window.removeEventListener('zenlink:notes-updated', handleExternalNotesUpdated);
     window.removeEventListener('keydown', handleNoteShortcuts);
+    window.removeEventListener('beforeunload', handleBeforeUnload);
   }
 });
 
@@ -2049,6 +2073,8 @@ watch(
       loadCategories();
       loadTags();
       loadNotes();
+    } else {
+      flushPendingSave();
     }
   }
 );

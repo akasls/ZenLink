@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { Search, X, ChevronDown, Command, Settings } from 'lucide-vue-next';
+import { Search, X, ChevronDown, Command, Settings, Clock, Trash2 } from 'lucide-vue-next';
 import SearchEngineIcon from './SearchEngineIcon.vue';
 import {
   useSiteStore,
@@ -24,16 +24,103 @@ const siteStore = useSiteStore();
 const wallpaperStore = useWallpaperStore();
 
 const ENGINE_ACTIVE_KEY = 'zenlink_search_hero_engine';
+const SEARCH_HISTORY_KEY = 'zenlink_search_history_v1';
+const SEARCH_HISTORY_MAX = 6;
+
+function loadSearchHistory(): string[] {
+  try {
+    const raw = localStorage.getItem(SEARCH_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+      .slice(0, SEARCH_HISTORY_MAX);
+  } catch {
+    return [];
+  }
+}
+
+const searchBoxRef = ref<HTMLElement | null>(null);
 const inputRef = ref<HTMLInputElement | null>(null);
 const engineMenuOpen = ref(false);
 const menuWrapperRef = ref<HTMLElement | null>(null);
 const menuDropdownRef = ref<HTMLElement | null>(null);
 const menuCoords = ref<{ left: number; top: number }>({ left: 0, top: 0 });
+const searchHistory = ref<string[]>(loadSearchHistory());
+const historyOpen = ref(false);
+const historyDropdownRef = ref<HTMLElement | null>(null);
+const historyCoords = ref<{ left: number; top: number; width: number }>({ left: 0, top: 0, width: 320 });
+const historyActiveIdx = ref(-1);
 const isNarrow = ref(typeof window !== 'undefined' ? window.innerWidth < 640 : false);
+
+function persistSearchHistory() {
+  try {
+    localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(searchHistory.value));
+  } catch {}
+}
+
+function recordSearchHistory(term: string) {
+  const clean = term.trim();
+  if (!clean || clean.length > 120) return;
+  const lower = clean.toLowerCase();
+  searchHistory.value = [
+    clean,
+    ...searchHistory.value.filter((item) => item.toLowerCase() !== lower),
+  ].slice(0, SEARCH_HISTORY_MAX);
+  persistSearchHistory();
+}
+
+function removeHistoryItem(term: string) {
+  searchHistory.value = searchHistory.value.filter((item) => item !== term);
+  persistSearchHistory();
+  if (searchHistory.value.length === 0) {
+    historyOpen.value = false;
+  }
+  historyActiveIdx.value = -1;
+}
+
+function clearSearchHistory() {
+  searchHistory.value = [];
+  persistSearchHistory();
+  historyOpen.value = false;
+  historyActiveIdx.value = -1;
+}
+
+function updateHistoryCoords() {
+  const el = searchBoxRef.value;
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const width = Math.min(rect.width, window.innerWidth - 16);
+  const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+  historyCoords.value = {
+    left,
+    top: rect.bottom + 8,
+    width,
+  };
+}
+
+function openHistoryDropdown() {
+  if (engineMenuOpen.value || modelValue.value.trim() || searchHistory.value.length === 0) {
+    historyOpen.value = false;
+    return;
+  }
+  updateHistoryCoords();
+  historyActiveIdx.value = -1;
+  historyOpen.value = true;
+}
+
+function closeHistoryDropdown() {
+  if (historyOpen.value) {
+    historyOpen.value = false;
+    historyActiveIdx.value = -1;
+  }
+}
 
 function handleViewportResize() {
   isNarrow.value = window.innerWidth < 640;
   closeEngineMenu();
+  closeHistoryDropdown();
 }
 
 const searchPlaceholder = computed(() =>
@@ -59,6 +146,7 @@ function toggleEngineMenu() {
     engineMenuOpen.value = false;
     return;
   }
+  closeHistoryDropdown();
   updateMenuCoords();
   engineMenuOpen.value = true;
 }
@@ -129,9 +217,11 @@ function buildEngineUrl(template: string, query: string): string {
   return template + encoded;
 }
 
-function handleSearch() {
-  const q = modelValue.value.trim();
+function handleSearch(explicitQuery?: string) {
+  const q = (explicitQuery ?? modelValue.value).trim();
   if (!q) return;
+  recordSearchHistory(q);
+  closeHistoryDropdown();
   const hasHttpProto = /^https?:\/\//i.test(q);
   const looksLikeDomain = !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(q) && q.includes('.') && !q.includes(' ');
   if (hasHttpProto || looksLikeDomain) {
@@ -150,13 +240,66 @@ function handleSearch() {
   }
 }
 
-function handleDocClick(e: MouseEvent) {
-  if (!engineMenuOpen.value) return;
-  const target = e.target as Node | null;
-  if (menuWrapperRef.value?.contains(target) || menuDropdownRef.value?.contains(target)) {
+function selectHistoryItem(term: string) {
+  modelValue.value = term;
+  handleSearch(term);
+}
+
+function handleInputKeydown(e: KeyboardEvent) {
+  if (e.isComposing) return;
+  if (e.key === 'Tab') {
+    e.preventDefault();
+    cycleSearchEngine(e.shiftKey ? -1 : 1);
     return;
   }
-  engineMenuOpen.value = false;
+  if (e.key === 'Escape') {
+    if (historyOpen.value) {
+      closeHistoryDropdown();
+      return;
+    }
+    if (modelValue.value) {
+      modelValue.value = '';
+    } else {
+      inputRef.value?.blur();
+    }
+    return;
+  }
+  if (historyOpen.value && searchHistory.value.length > 0) {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      historyActiveIdx.value = (historyActiveIdx.value + 1) % searchHistory.value.length;
+      return;
+    }
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      historyActiveIdx.value =
+        historyActiveIdx.value <= 0 ? searchHistory.value.length - 1 : historyActiveIdx.value - 1;
+      return;
+    }
+    if (e.key === 'Enter' && historyActiveIdx.value >= 0) {
+      e.preventDefault();
+      const picked = searchHistory.value[historyActiveIdx.value];
+      if (picked) selectHistoryItem(picked);
+      return;
+    }
+  }
+  if (e.key === 'Enter') {
+    handleSearch();
+  }
+}
+
+function handleDocClick(e: MouseEvent) {
+  const target = e.target as Node | null;
+  if (engineMenuOpen.value) {
+    if (!menuWrapperRef.value?.contains(target) && !menuDropdownRef.value?.contains(target)) {
+      engineMenuOpen.value = false;
+    }
+  }
+  if (historyOpen.value) {
+    if (!searchBoxRef.value?.contains(target) && !historyDropdownRef.value?.contains(target)) {
+      closeHistoryDropdown();
+    }
+  }
 }
 
 function closeEngineMenu() {
@@ -175,28 +318,50 @@ function handleKeydown(e: KeyboardEvent) {
     !e.ctrlKey &&
     !e.metaKey &&
     !e.altKey &&
+    !e.isComposing &&
+    !wallpaperStore.cleanMode &&
+    !document.querySelector('[role="dialog"], [data-zen-window-shell="true"]') &&
     document.activeElement?.tagName !== 'INPUT' &&
     document.activeElement?.tagName !== 'TEXTAREA' &&
     !(document.activeElement as HTMLElement)?.isContentEditable
   ) {
     e.preventDefault();
-    inputRef.value?.focus();
+    e.stopPropagation();
+    requestAnimationFrame(() => {
+      inputRef.value?.focus();
+    });
   }
 }
 
-function attachMenuListeners() {
+function handleOverlayScroll() {
+  closeEngineMenu();
+  closeHistoryDropdown();
+}
+
+function attachOverlayListeners() {
   document.addEventListener('click', handleDocClick);
-  window.addEventListener('scroll', closeEngineMenu, { capture: true, passive: true });
+  window.addEventListener('scroll', handleOverlayScroll, { capture: true, passive: true });
 }
 
-function detachMenuListeners() {
+function detachOverlayListeners() {
   document.removeEventListener('click', handleDocClick);
-  window.removeEventListener('scroll', closeEngineMenu, true);
+  window.removeEventListener('scroll', handleOverlayScroll, true);
 }
 
-watch(engineMenuOpen, (open) => {
-  if (open) attachMenuListeners();
-  else detachMenuListeners();
+watch(
+  () => engineMenuOpen.value || historyOpen.value,
+  (anyOpen) => {
+    if (anyOpen) attachOverlayListeners();
+    else detachOverlayListeners();
+  }
+);
+
+watch(modelValue, (val) => {
+  if (val.trim()) {
+    closeHistoryDropdown();
+  } else if (document.activeElement === inputRef.value && searchHistory.value.length > 0) {
+    openHistoryDropdown();
+  }
 });
 
 onMounted(() => {
@@ -205,7 +370,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
-  detachMenuListeners();
+  detachOverlayListeners();
   window.removeEventListener('keydown', handleKeydown);
   window.removeEventListener('resize', handleViewportResize);
 });
@@ -250,6 +415,7 @@ const containerClass = computed(() => {
 <template>
   <div class="w-full mx-auto relative transition-all duration-200" :class="widthClass">
     <div
+      ref="searchBoxRef"
       class="w-full h-12 sm:h-[3.25rem] flex items-center gap-1.5 transition-all duration-200"
       :class="containerClass"
     >
@@ -331,9 +497,9 @@ const containerClass = computed(() => {
         "
         :placeholder="searchPlaceholder"
         autocomplete="off"
-        @keyup.enter="handleSearch"
-        @keydown.tab.prevent="(e: KeyboardEvent) => cycleSearchEngine(e.shiftKey ? -1 : 1)"
-        @keydown.esc="modelValue ? (modelValue = '') : inputRef?.blur()"
+        @focus="openHistoryDropdown"
+        @click="openHistoryDropdown"
+        @keydown="handleInputKeydown"
       />
 
       <!-- Clear -->
@@ -344,7 +510,7 @@ const containerClass = computed(() => {
         class="size-7 rounded-lg flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         :class="darkTextOnSurface ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/5' : 'text-white/60 hover:text-white hover:bg-white/10'"
         title="清空"
-        @click="modelValue = ''; inputRef?.focus()"
+        @click.stop="modelValue = ''; inputRef?.focus(); openHistoryDropdown()"
       >
         <X class="size-3.5" />
       </button>
@@ -379,10 +545,78 @@ const containerClass = computed(() => {
             : 'text-white/85 hover:text-white hover:bg-white/15',
         ]"
         :title="`使用 ${selectedEngine.name} 搜索`"
-        @click="handleSearch"
+        @click="handleSearch()"
       >
         <Search class="size-4" />
       </button>
     </div>
+
+    <!-- Recent Search History Dropdown -->
+    <Teleport to="body">
+      <Transition name="zen-menu-pop">
+        <div
+          v-if="historyOpen && searchHistory.length > 0"
+          ref="historyDropdownRef"
+          role="listbox"
+          aria-label="最近搜索历史"
+          class="zen-os-menu fixed z-[68] p-1.5 rounded-2xl border text-popover-foreground"
+          :style="{
+            left: `${historyCoords.left}px`,
+            top: `${historyCoords.top}px`,
+            width: `${historyCoords.width}px`,
+          }"
+          @mousedown.prevent
+        >
+          <div class="flex items-center justify-between px-2.5 pt-1 pb-1.5">
+            <span class="text-[11px] font-medium text-muted-foreground">最近搜索</span>
+            <button
+              type="button"
+              class="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              @click="clearSearchHistory"
+            >
+              <Trash2 class="size-3" />
+              <span>清空</span>
+            </button>
+          </div>
+          <div class="space-y-0.5">
+            <div
+              v-for="(item, idx) in searchHistory"
+              :key="item"
+              role="option"
+              :aria-selected="historyActiveIdx === idx"
+              class="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer"
+              :class="
+                historyActiveIdx === idx
+                  ? 'bg-primary text-primary-foreground font-medium'
+                  : 'text-foreground/90 hover:bg-foreground/[0.07]'
+              "
+              @mouseenter="historyActiveIdx = idx"
+              @click="selectHistoryItem(item)"
+            >
+              <span class="flex items-center gap-2 min-w-0">
+                <Clock
+                  class="size-3.5 shrink-0"
+                  :class="historyActiveIdx === idx ? 'text-primary-foreground/80' : 'text-muted-foreground'"
+                />
+                <span class="truncate">{{ item }}</span>
+              </span>
+              <button
+                type="button"
+                aria-label="移除该记录"
+                class="size-5 rounded-md flex items-center justify-center opacity-60 hover:opacity-100 transition-opacity cursor-pointer shrink-0"
+                :class="
+                  historyActiveIdx === idx
+                    ? 'hover:bg-white/20 text-primary-foreground'
+                    : 'hover:bg-foreground/10 text-muted-foreground hover:text-foreground'
+                "
+                @click.stop="removeHistoryItem(item)"
+              >
+                <X class="size-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </Transition>
+    </Teleport>
   </div>
 </template>

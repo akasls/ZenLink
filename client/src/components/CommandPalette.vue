@@ -31,6 +31,7 @@ import {
   EyeOff,
   SlidersHorizontal,
   X,
+  Clock,
 } from 'lucide-vue-next';
 
 interface CommandItem {
@@ -43,7 +44,23 @@ interface CommandItem {
   pluginId?: string;
   icon?: any;
   iconBg?: string;
+  isRecent?: boolean;
   run: () => void | Promise<void>;
+}
+
+const SPOTLIGHT_RECENT_KEY = 'zl_spotlight_recent_v1';
+const SPOTLIGHT_RECENT_MAX = 4;
+
+function loadRecentIds(): string[] {
+  try {
+    const raw = localStorage.getItem(SPOTLIGHT_RECENT_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((id): id is string => typeof id === 'string' && id.length > 0).slice(0, SPOTLIGHT_RECENT_MAX);
+  } catch {
+    return [];
+  }
 }
 
 const props = defineProps<{
@@ -73,6 +90,29 @@ const activeIndex = ref(0);
 const inputRef = ref<HTMLInputElement | null>(null);
 const listRef = ref<HTMLElement | null>(null);
 const searching = ref(false);
+const recentIds = ref<string[]>(loadRecentIds());
+
+function recordRecentItem(id: string) {
+  if (!id || id === 'spotlight-math') return;
+  if (!id.startsWith('app-') && !id.startsWith('act-') && !id.startsWith('bm-')) return;
+  recentIds.value = [id, ...recentIds.value.filter((x) => x !== id)].slice(0, SPOTLIGHT_RECENT_MAX);
+  try {
+    localStorage.setItem(SPOTLIGHT_RECENT_KEY, JSON.stringify(recentIds.value));
+  } catch {}
+}
+
+function clearRecentItems() {
+  recentIds.value = [];
+  try {
+    localStorage.removeItem(SPOTLIGHT_RECENT_KEY);
+  } catch {}
+  activeIndex.value = 0;
+}
+
+function executeItem(item: CommandItem) {
+  recordRecentItem(item.id);
+  void item.run();
+}
 
 const remoteResults = ref<GlobalSearchResult>({
   query: '',
@@ -535,18 +575,57 @@ const results = computed<CommandItem[]>(() => {
     }
   }
 
+  // 0. 空输入时置顶「最近使用」（最多 4 项，回车秒开高频工具/书签）
+  const recentUsedIdSet = new Set<string>();
+  if (!q && recentIds.value.length > 0) {
+    const actionMap = new Map<string, CommandItem>(quickActions.value.map((a) => [a.id, a]));
+    const bmMap = new Map<number, any>((props.bookmarks || []).map((b) => [Number(b.id), b]));
+    for (const rid of recentIds.value) {
+      const act = actionMap.get(rid);
+      if (act) {
+        recentUsedIdSet.add(rid);
+        out.push({ ...act, isRecent: true });
+        continue;
+      }
+      if (rid.startsWith('bm-')) {
+        const bmId = Number(rid.slice(3));
+        const bm = bmMap.get(bmId);
+        if (bm) {
+          recentUsedIdSet.add(rid);
+          out.push({
+            id: rid,
+            group: 'bookmarks',
+            title: bm.title || bm.url,
+            subtitle: buildMatchSnippet(bm.description || bm.url, '', 76),
+            badge: '最近',
+            isRecent: true,
+            run: () => {
+              if (/^https?:\/\//i.test(String(bm.url || ''))) {
+                window.open(bm.url, '_blank', 'noopener,noreferrer');
+              }
+              close();
+            },
+          });
+        }
+      }
+    }
+  }
+
   // 5. 快捷指令与插件应用匹配（支持名称、描述与英文 ID 搜索）
   const actMatches = quickActions.value.filter(
     (a) =>
-      !q ||
-      a.title.toLowerCase().includes(q) ||
-      String(a.subtitle || '').toLowerCase().includes(q) ||
-      String(a.keywords || '').toLowerCase().includes(q)
+      (!q && !recentUsedIdSet.has(a.id)) ||
+      (q &&
+        (a.title.toLowerCase().includes(q) ||
+          String(a.subtitle || '').toLowerCase().includes(q) ||
+          String(a.keywords || '').toLowerCase().includes(q)))
   );
   out.push(...actMatches);
 
   return out;
 });
+
+const recentCount = computed(() => results.value.filter((item) => item.isRecent).length);
 
 watch(results, () => {
   activeIndex.value = 0;
@@ -575,9 +654,10 @@ function handleKeydown(e: KeyboardEvent) {
     e.stopPropagation();
     query.value = '';
   } else if (e.key === 'Enter') {
+    if (e.isComposing) return;
     e.preventDefault();
     const item = results.value[activeIndex.value];
-    if (item) item.run();
+    if (item) executeItem(item);
   }
 }
 </script>
@@ -632,67 +712,89 @@ function handleKeydown(e: KeyboardEvent) {
           </button>
         </div>
 
-        <button
-          v-for="(item, idx) in results"
-          :key="item.id"
-          :data-cmd-idx="idx"
-          type="button"
-          class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-all active:scale-[0.99] cursor-pointer"
-          :class="[
-            idx === activeIndex ? 'bg-foreground/10 ring-1 ring-primary/25 text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
-            item.group === 'quick_create' ? 'border border-primary/30 bg-primary/5 mb-1' : '',
-          ]"
-          @mouseenter="activeIndex = idx"
-          @click="item.run()"
-        >
-          <div class="flex items-center gap-2.5 min-w-0">
-            <IosAppIcon
-              v-if="item.pluginId"
-              :plugin-id="item.pluginId"
-              size="sm"
-              class="!size-7 !rounded-[8px] shrink-0 shadow-xs"
-            />
-            <span
-              v-else-if="item.icon && item.iconBg"
-              class="zen-os-squircle size-7 rounded-[8px] flex items-center justify-center text-white shrink-0"
-              :style="{ background: item.iconBg }"
-            >
-              <component :is="item.icon" class="size-3.5 stroke-[2]" />
+        <template v-for="(item, idx) in results" :key="item.id">
+          <div
+            v-if="idx === 0 && item.isRecent"
+            class="flex items-center justify-between px-3 pt-1.5 pb-1 text-[11px] font-medium text-muted-foreground select-none"
+          >
+            <span class="inline-flex items-center gap-1">
+              <Clock class="size-3" />
+              <span>最近使用</span>
             </span>
-            <Repeat v-else-if="item.id === 'quick-sub'" class="h-4 w-4 text-primary shrink-0" />
-            <Zap v-else-if="item.group === 'quick_create'" class="h-4 w-4 text-primary shrink-0" />
-            <Bookmark v-else-if="item.group === 'bookmarks'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <ImageIcon v-else-if="item.group === 'imgbed' || item.id === 'act-wallpaper'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Blocks v-else-if="item.id === 'act-plugins'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Shuffle v-else-if="item.id === 'act-rotate-wp'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <EyeOff v-else-if="item.id === 'act-clean'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <SlidersHorizontal v-else-if="item.id === 'act-edit-layout'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Plus v-else-if="item.id === 'act-add-bm'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Settings v-else-if="item.id === 'act-admin'" class="h-4 w-4 text-muted-foreground shrink-0" />
-            <Sparkles v-else class="h-4 w-4 text-muted-foreground shrink-0" />
+            <button
+              type="button"
+              class="text-[11px] text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              @click="clearRecentItems"
+            >
+              清除
+            </button>
+          </div>
+          <div
+            v-else-if="!query.trim() && recentCount > 0 && idx === recentCount"
+            class="px-3 pt-2.5 pb-1 text-[11px] font-medium text-muted-foreground select-none"
+          >
+            全部应用与指令
+          </div>
+          <button
+            :data-cmd-idx="idx"
+            type="button"
+            class="w-full flex items-center justify-between gap-3 px-3 py-2 rounded-xl text-left transition-all active:scale-[0.99] cursor-pointer"
+            :class="[
+              idx === activeIndex ? 'bg-foreground/10 ring-1 ring-primary/25 text-foreground' : 'text-foreground/90 hover:bg-foreground/[0.05]',
+              item.group === 'quick_create' ? 'border border-primary/30 bg-primary/5 mb-1' : '',
+            ]"
+            @mouseenter="activeIndex = idx"
+            @click="executeItem(item)"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <IosAppIcon
+                v-if="item.pluginId"
+                :plugin-id="item.pluginId"
+                size="sm"
+                class="!size-7 !rounded-[8px] shrink-0 shadow-xs"
+              />
+              <span
+                v-else-if="item.icon && item.iconBg"
+                class="zen-os-squircle size-7 rounded-[8px] flex items-center justify-center text-white shrink-0"
+                :style="{ background: item.iconBg }"
+              >
+                <component :is="item.icon" class="size-3.5 stroke-[2]" />
+              </span>
+              <Repeat v-else-if="item.id === 'quick-sub'" class="h-4 w-4 text-primary shrink-0" />
+              <Zap v-else-if="item.group === 'quick_create'" class="h-4 w-4 text-primary shrink-0" />
+              <Bookmark v-else-if="item.group === 'bookmarks'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <FileText v-else-if="item.group === 'notes'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Bell v-else-if="item.group === 'reminders'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Clipboard v-else-if="item.group === 'clipboard'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <ImageIcon v-else-if="item.group === 'imgbed' || item.id === 'act-wallpaper'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Blocks v-else-if="item.id === 'act-plugins'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Shuffle v-else-if="item.id === 'act-rotate-wp'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <EyeOff v-else-if="item.id === 'act-clean'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <SlidersHorizontal v-else-if="item.id === 'act-edit-layout'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Plus v-else-if="item.id === 'act-add-bm'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Settings v-else-if="item.id === 'act-admin'" class="h-4 w-4 text-muted-foreground shrink-0" />
+              <Sparkles v-else class="h-4 w-4 text-muted-foreground shrink-0" />
 
-            <div class="min-w-0">
-              <div class="text-xs font-medium truncate">{{ item.title }}</div>
-              <div v-if="item.subtitle" class="text-[0.6875rem] text-muted-foreground truncate">{{ item.subtitle }}</div>
+              <div class="min-w-0">
+                <div class="text-xs font-medium truncate">{{ item.title }}</div>
+                <div v-if="item.subtitle" class="text-[0.6875rem] text-muted-foreground truncate">{{ item.subtitle }}</div>
+              </div>
             </div>
-          </div>
 
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span
-              v-if="item.badge"
-              class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-md"
-              :class="item.group === 'quick_create' ? 'bg-primary text-primary-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground'"
-            >
-              {{ item.badge }}
-            </span>
-            <CornerDownLeft v-if="item.group === 'quick_create'" class="h-3 w-3 text-primary" />
-            <ExternalLink v-else-if="item.group === 'bookmarks'" class="h-3 w-3 text-muted-foreground" />
-            <Copy v-else-if="item.group === 'clipboard' || item.group === 'imgbed'" class="h-3 w-3 text-muted-foreground" />
-          </div>
-        </button>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span
+                v-if="item.badge"
+                class="text-[0.625rem] font-mono px-1.5 py-0.5 rounded-md"
+                :class="item.group === 'quick_create' ? 'bg-primary text-primary-foreground font-medium' : 'bg-foreground/[0.06] text-muted-foreground'"
+              >
+                {{ item.badge }}
+              </span>
+              <CornerDownLeft v-if="item.group === 'quick_create'" class="h-3 w-3 text-primary" />
+              <ExternalLink v-else-if="item.group === 'bookmarks'" class="h-3 w-3 text-muted-foreground" />
+              <Copy v-else-if="item.group === 'clipboard' || item.group === 'imgbed'" class="h-3 w-3 text-muted-foreground" />
+            </div>
+          </button>
+        </template>
       </div>
 
       <div

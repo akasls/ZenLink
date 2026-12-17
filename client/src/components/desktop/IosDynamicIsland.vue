@@ -15,13 +15,22 @@ import {
   AlertTriangle,
   Info,
   Loader2,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-vue-next';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useEyeCareStore } from '@/stores/eyecare';
 import { useStopwatchStore } from '@/stores/stopwatch';
 import { usePomodoroStore } from '@/stores/pomodoro';
 import { useYtMusicStore } from '@/stores/ytmusic';
-import { activeIslandToast, dismissIslandToast } from '@/stores/island-toast';
+import {
+  activeIslandToast,
+  dismissIslandToast,
+  isNetworkOffline,
+  pwaUpdateAvailable,
+  applyPwaUpdate,
+  dismissPwaUpdate,
+} from '@/stores/island-toast';
 
 const emit = defineEmits<{
   openApp: [viewId: string];
@@ -64,7 +73,19 @@ const hasLiveActivity = computed(
     Boolean(runningTimer.value)
 );
 
-const hasActivity = computed(() => Boolean(activeIslandToast.value) || hasLiveActivity.value);
+const hasSystemBanner = computed(() => isNetworkOffline.value || pwaUpdateAvailable.value);
+
+const hasActivity = computed(
+  () => Boolean(activeIslandToast.value) || hasSystemBanner.value || hasLiveActivity.value
+);
+
+function handleToastAction() {
+  const item = activeIslandToast.value;
+  if (!item?.action) return;
+  const fn = item.action.onClick;
+  dismissIslandToast(item.id);
+  fn();
+}
 function openAmbienceView() {
   try {
     localStorage.setItem('zl_suite_tool_pomodoro', 'ambience');
@@ -94,21 +115,78 @@ function openAmbienceView() {
           <!-- Toast Notification Priority Pill -->
           <div
             v-if="activeIslandToast"
-            class="inline-flex items-center gap-2 min-w-0 cursor-pointer"
-            @click="dismissIslandToast(activeIslandToast.id)"
+            class="inline-flex items-center gap-2 min-w-0"
           >
-            <CheckCircle2 v-if="activeIslandToast.type === 'success'" class="size-3.5 text-emerald-400 shrink-0" />
-            <AlertCircle v-else-if="activeIslandToast.type === 'error'" class="size-3.5 text-rose-400 shrink-0" />
-            <AlertTriangle v-else-if="activeIslandToast.type === 'warning'" class="size-3.5 text-amber-400 shrink-0" />
-            <Loader2 v-else-if="activeIslandToast.type === 'loading'" class="size-3.5 text-sky-400 animate-spin shrink-0" />
-            <Info v-else class="size-3.5 text-sky-400 shrink-0" />
-            <span class="text-[12px] font-medium text-white/95 truncate max-w-[260px] sm:max-w-[380px]">
-              {{ activeIslandToast.message }}
-            </span>
+            <div
+              class="inline-flex items-center gap-2 min-w-0 cursor-pointer"
+              @click="dismissIslandToast(activeIslandToast.id)"
+            >
+              <CheckCircle2 v-if="activeIslandToast.type === 'success'" class="size-3.5 text-emerald-400 shrink-0" />
+              <AlertCircle v-else-if="activeIslandToast.type === 'error'" class="size-3.5 text-rose-400 shrink-0" />
+              <AlertTriangle v-else-if="activeIslandToast.type === 'warning'" class="size-3.5 text-amber-400 shrink-0" />
+              <Loader2 v-else-if="activeIslandToast.type === 'loading'" class="size-3.5 text-sky-400 animate-spin shrink-0" />
+              <Info v-else class="size-3.5 text-sky-400 shrink-0" />
+              <span class="text-[12px] font-medium text-white/95 truncate max-w-[220px] sm:max-w-[340px]">
+                {{ activeIslandToast.message }}
+              </span>
+            </div>
+            <button
+              v-if="activeIslandToast.action"
+              type="button"
+              class="px-2 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-[11px] font-semibold text-white transition-colors cursor-pointer shrink-0"
+              @click.stop="handleToastAction"
+            >
+              {{ activeIslandToast.action.label }}
+            </button>
           </div>
 
           <span
-            v-if="activeIslandToast && hasLiveActivity"
+            v-if="activeIslandToast && (hasSystemBanner || hasLiveActivity)"
+            class="w-px h-3 bg-white/15 shrink-0"
+          />
+
+          <!-- Network Offline Persistent Pill -->
+          <div
+            v-if="isNetworkOffline"
+            class="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-amber-300 shrink-0"
+            title="当前处于离线状态，恢复联网后将自动提示"
+          >
+            <WifiOff class="size-3.5 shrink-0" />
+            <span>网络已断开</span>
+          </div>
+
+          <span
+            v-if="isNetworkOffline && (pwaUpdateAvailable || hasLiveActivity)"
+            class="w-px h-3 bg-white/15 shrink-0"
+          />
+
+          <!-- PWA New Version Update Pill -->
+          <div
+            v-if="pwaUpdateAvailable"
+            class="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-sky-300 shrink-0"
+          >
+            <RefreshCw class="size-3 shrink-0" />
+            <span>发现新版本</span>
+            <button
+              type="button"
+              class="px-2 py-0.5 rounded-full bg-sky-500/25 hover:bg-sky-500/35 text-[10.5px] font-semibold text-sky-100 transition-colors cursor-pointer shrink-0"
+              @click="applyPwaUpdate"
+            >
+              立即刷新
+            </button>
+            <button
+              type="button"
+              class="size-4 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white/70 hover:text-white transition-colors cursor-pointer shrink-0"
+              title="稍后提醒"
+              aria-label="稍后提醒"
+              @click="dismissPwaUpdate"
+            >
+              <X class="size-2.5" />
+            </button>
+          </div>
+
+          <span
+            v-if="pwaUpdateAvailable && hasLiveActivity"
             class="w-px h-3 bg-white/15 shrink-0"
           />
 

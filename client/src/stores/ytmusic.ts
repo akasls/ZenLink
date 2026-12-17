@@ -195,6 +195,32 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   let loadedVideoId = '';
   let pendingResumeSec = 0;
   let lastPersistAt = 0;
+  let lastPositionSyncAt = 0;
+
+  function syncMediaSessionPlaybackState(state: MediaSessionPlaybackState) {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.playbackState = state;
+    } catch {}
+  }
+
+  function syncMediaSessionPosition(force = false) {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof navigator.mediaSession.setPositionState !== 'function') return;
+    const now = Date.now();
+    if (!force && now - lastPositionSyncAt < 1500) return;
+    const total = Number.isFinite(duration.value) && duration.value > 0 ? duration.value : 0;
+    if (total <= 0) return;
+    lastPositionSyncAt = now;
+    try {
+      const pos = Math.max(0, Math.min(currentTime.value || 0, total));
+      navigator.mediaSession.setPositionState({
+        duration: total,
+        playbackRate: audioEl?.playbackRate || 1,
+        position: pos,
+      });
+    } catch {}
+  }
 
   function persistPlayback(force = false) {
     const now = Date.now();
@@ -223,10 +249,14 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       playing.value = true;
       loadingTrack.value = false;
       errorMsg.value = '';
+      syncMediaSessionPlaybackState('playing');
+      syncMediaSessionPosition(true);
     });
     el.addEventListener('pause', () => {
       playing.value = false;
       persistPlayback(true);
+      syncMediaSessionPlaybackState('paused');
+      syncMediaSessionPosition(true);
     });
     el.addEventListener('waiting', () => {
       loadingTrack.value = true;
@@ -240,6 +270,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         duration.value = el.duration;
       }
       persistPlayback(false);
+      syncMediaSessionPosition(false);
     });
     el.addEventListener('loadedmetadata', () => {
       if (Number.isFinite(el.duration) && el.duration > 0) {
@@ -252,6 +283,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         } catch {}
       }
       pendingResumeSec = 0;
+      syncMediaSessionPosition(true);
     });
     el.addEventListener('ended', () => {
       if (repeatMode.value === 'one') {
@@ -264,6 +296,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     el.addEventListener('error', () => {
       loadingTrack.value = false;
       playing.value = false;
+      syncMediaSessionPlaybackState('none');
       const msg = cookieConfigured.value
         ? '音频流加载失败，请切换曲目或在右上角设置中检查 YouTube Cookie'
         : '该曲目暂未匹配到免登录音源，可在右上角设置中配置 YouTube Cookie 获取原版音源';
@@ -419,12 +452,27 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: track.title,
         artist: track.artist,
-        artwork: [{ src: track.thumbnail, sizes: '480x360', type: 'image/jpeg' }],
+        artwork: track.thumbnail ? [{ src: track.thumbnail, sizes: '480x360', type: 'image/jpeg' }] : [],
       });
-      navigator.mediaSession.setActionHandler('play', () => togglePlay());
-      navigator.mediaSession.setActionHandler('pause', () => togglePlay());
+      navigator.mediaSession.setActionHandler('play', () => play());
+      navigator.mediaSession.setActionHandler('pause', () => pause());
+      navigator.mediaSession.setActionHandler('stop', () => stop());
       navigator.mediaSession.setActionHandler('nexttrack', () => nextTrack());
       navigator.mediaSession.setActionHandler('previoustrack', () => prevTrack());
+      navigator.mediaSession.setActionHandler('seekto', (details) => {
+        if (typeof details.seekTime === 'number' && Number.isFinite(details.seekTime)) {
+          seek(details.seekTime);
+        }
+      });
+      navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+        const offset = details.seekOffset && details.seekOffset > 0 ? details.seekOffset : 10;
+        seek(Math.max(0, currentTime.value - offset));
+      });
+      navigator.mediaSession.setActionHandler('seekforward', (details) => {
+        const offset = details.seekOffset && details.seekOffset > 0 ? details.seekOffset : 10;
+        const maxDur = duration.value > 0 ? duration.value : currentTime.value + offset;
+        seek(Math.min(maxDur, currentTime.value + offset));
+      });
     } catch {}
   }
 
@@ -470,7 +518,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
-  function togglePlay() {
+  function play() {
     const el = ensureAudio();
     if (!el) return;
     if (!currentTrack.value) {
@@ -485,8 +533,22 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
     if (el.paused) {
       el.play().catch(() => {});
+    }
+  }
+
+  function pause() {
+    if (audioEl && !audioEl.paused) {
+      audioEl.pause();
+    }
+  }
+
+  function togglePlay() {
+    const el = ensureAudio();
+    if (!el) return;
+    if (!currentTrack.value || !el.src || loadedVideoId !== currentTrack.value.videoId || el.paused) {
+      play();
     } else {
-      el.pause();
+      pause();
     }
   }
 
@@ -518,6 +580,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
     currentTime.value = clamped;
     persistPlayback(true);
+    syncMediaSessionPosition(true);
   }
 
   function setVolume(v: number) {
@@ -538,6 +601,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
     playing.value = false;
     loadingTrack.value = false;
+    syncMediaSessionPlaybackState('none');
   }
 
   function isFavorite(videoId: string): boolean {
