@@ -2,7 +2,29 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { Readable, Transform } from 'stream';
 import { z } from 'zod';
+import dbHelper from '../db/index.js';
+import { optionalAuth } from '../middleware/auth.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+
+function isCinemaPublicEnabled(): boolean {
+  try {
+    const row = dbHelper.get('SELECT value FROM system_settings WHERE key = ?', ['cinema_public_enabled']) as
+      | { value?: string }
+      | undefined;
+    if (!row || row.value === undefined || row.value === null) return true;
+    return String(row.value) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+async function requireCinemaAccess(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await optionalAuth(request, reply);
+  if (!request.user && !isCinemaPublicEnabled()) {
+    reply.status(401).send({ error: '在线观影暂未向游客开放，请先登录管理员账号' });
+    return reply;
+  }
+}
 
 const HLS_SIGN_SECRET = crypto.randomBytes(32);
 const HLS_SIGN_TTL_SEC = 6 * 3600;
@@ -325,7 +347,7 @@ const pingSchema = z.object({
 
 export default async function cinemaRoutes(fastify: FastifyInstance) {
   // 1. 豆瓣热门推荐影片（电影 / 剧集 / 分类标签）
-  fastify.get('/api/cinema/douban', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/cinema/douban', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkCinemaReadRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试', items: [] });
@@ -432,7 +454,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     return null;
   }
 
-  fastify.get('/api/cinema/poster', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/cinema/poster', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkCinemaReadRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '海报请求过于频繁，请稍后再试' });
@@ -485,7 +507,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
   });
 
   // 2. 苹果 CMS v10 多资源站聚合搜索（SSRF 防护 + 并发容错 + 单 IP 限流）
-  fastify.post('/api/cinema/search', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/cinema/search', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkCinemaFanoutRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '搜索过于频繁，请稍后再试' });
@@ -547,7 +569,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
   });
 
   // 2.5 苹果 CMS 资源站并发连通性与延迟测速
-  fastify.post('/api/cinema/ping', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/cinema/ping', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkCinemaFanoutRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '测速过于频繁，请稍后再试' });
@@ -588,7 +610,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
   });
 
   // 3. HLS (.m3u8 / .ts) 同源签名安全流式代理（HMAC 签名防开放代理滥用 + SSRF 防护 + 零 CSP 放宽 + 流式零缓冲）
-  fastify.get('/api/cinema/hls', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/cinema/hls', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { url, exp, sig } = request.query as { url?: string; exp?: string; sig?: string };
     const targetUrl = String(url || '').trim();
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl) || targetUrl.length > 2048) {

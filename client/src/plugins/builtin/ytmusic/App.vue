@@ -24,14 +24,17 @@ import {
   RefreshCw,
   Check,
   KeyRound,
+  Globe,
   X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from '@/components/ui/sonner';
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import {
   useYtMusicStore,
   type YtTrack,
@@ -39,7 +42,22 @@ import {
 } from '@/stores/ytmusic';
 
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
 const music = useYtMusicStore();
+const savingGuestAccess = ref(false);
+
+async function handleToggleGuestAccess(next: boolean) {
+  if (savingGuestAccess.value) return;
+  savingGuestAccess.value = true;
+  try {
+    await siteStore.saveYtMusicPublicEnabled(next);
+    toast.success(next ? '已向游客开放 YouTube Music' : '已关闭游客访问，仅管理员可用');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存访客权限设置失败');
+  } finally {
+    savingGuestAccess.value = false;
+  }
+}
 const rootEl = ref<HTMLElement | null>(null);
 const sleepPopoverOpen = ref(false);
 const SLEEP_OPTIONS: Array<{ label: string; value: 0 | 'end-of-track' | number }> = [
@@ -541,8 +559,31 @@ function handleToggleFav(track: YtTrack) {
           <div>
             <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
             <p class="text-xs text-muted-foreground m-0 mt-0.5">
-              绑定 YouTube / YouTube Music 用户自动在侧边栏显示歌单、导入歌单链接，以及配置播放引擎与解析节点
+              绑定 YouTube / YouTube Music 用户自动在侧边栏显示歌单、导入歌单链接，以及配置播放引擎、访客权限与解析节点
             </p>
+          </div>
+
+          <!-- 0.0 访客访问权限开关（仅管理员可见） -->
+          <div
+            v-if="authStore.isLoggedIn"
+            class="rounded-2xl border p-4 flex items-center justify-between gap-3"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <Globe class="size-4 text-sky-500 shrink-0" />
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-foreground">开放给游客使用</div>
+                <div class="text-[11px] text-muted-foreground">
+                  关闭后未登录访客将无法打开 YouTube Music 或调用音乐搜索/播放接口，仅管理员登录后可用
+                </div>
+              </div>
+            </div>
+            <Switch
+              :model-value="siteStore.ytmusicPublicEnabled"
+              :disabled="savingGuestAccess"
+              aria-label="开放 YouTube Music 给游客"
+              @update:model-value="handleToggleGuestAccess"
+            />
           </div>
 
           <!-- 0. YouTube Cookie 登录（纯音频无广告播放） -->

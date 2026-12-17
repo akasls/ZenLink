@@ -120,6 +120,8 @@ export const useSiteStore = defineStore('site', () => {
   const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
   const publicImgbedEnabled = ref(localStorage.getItem('zl_public_imgbed_enabled') === 'true');
   const openlistPublicEnabled = ref(localStorage.getItem('zl_openlist_public_enabled') === 'true');
+  const ytmusicPublicEnabled = ref(localStorage.getItem('zl_ytmusic_public_enabled') !== 'false');
+  const cinemaPublicEnabled = ref(localStorage.getItem('zl_cinema_public_enabled') !== 'false');
   const sidebarModuleOrder = ref<SidebarModuleKey[]>(
     normalizeSidebarOrder(localStorage.getItem('zl_sidebar_module_order'))
   );
@@ -297,6 +299,14 @@ export const useSiteStore = defineStore('site', () => {
         if (data.settings.openlist_public_enabled !== undefined) {
           openlistPublicEnabled.value = String(data.settings.openlist_public_enabled) === 'true';
           localStorage.setItem('zl_openlist_public_enabled', String(openlistPublicEnabled.value));
+        }
+        if (data.settings.ytmusic_public_enabled !== undefined) {
+          ytmusicPublicEnabled.value = String(data.settings.ytmusic_public_enabled) !== 'false';
+          localStorage.setItem('zl_ytmusic_public_enabled', String(ytmusicPublicEnabled.value));
+        }
+        if (data.settings.cinema_public_enabled !== undefined) {
+          cinemaPublicEnabled.value = String(data.settings.cinema_public_enabled) !== 'false';
+          localStorage.setItem('zl_cinema_public_enabled', String(cinemaPublicEnabled.value));
         }
         if (data.settings.sidebar_module_order !== undefined) {
           sidebarModuleOrder.value = normalizeSidebarOrder(data.settings.sidebar_module_order);
@@ -491,6 +501,20 @@ export const useSiteStore = defineStore('site', () => {
     localStorage.setItem('zl_bookmark_view_mode', cleanVm);
   }
 
+  async function saveYtMusicPublicEnabled(enabled: boolean) {
+    const val = Boolean(enabled);
+    await settingsApi.save({ ytmusic_public_enabled: val });
+    ytmusicPublicEnabled.value = val;
+    localStorage.setItem('zl_ytmusic_public_enabled', String(val));
+  }
+
+  async function saveCinemaPublicEnabled(enabled: boolean) {
+    const val = Boolean(enabled);
+    await settingsApi.save({ cinema_public_enabled: val });
+    cinemaPublicEnabled.value = val;
+    localStorage.setItem('zl_cinema_public_enabled', String(val));
+  }
+
   return {
     enableAi,
     enableNotes,
@@ -501,6 +525,10 @@ export const useSiteStore = defineStore('site', () => {
     enableClipboard,
     publicImgbedEnabled,
     openlistPublicEnabled,
+    ytmusicPublicEnabled,
+    cinemaPublicEnabled,
+    saveYtMusicPublicEnabled,
+    saveCinemaPublicEnabled,
     sidebarModuleOrder,
     trashRetentionDays,
     bookmarkViewMode,

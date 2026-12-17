@@ -4503,6 +4503,91 @@ async function runSecurityAudit() {
     });
   });
 
+  await runSecTest('[YTM-COVER-SEC] YouTube Music 同源封面代理严格域名白名单与 SSRF/降级拦截', async () => {
+    const ssrfCover = await fastify.inject({
+      method: 'GET',
+      url: `/api/ytmusic/cover?url=${encodeURIComponent('http://169.254.169.254/latest/meta-data/')}`,
+    });
+    assertEqual(ssrfCover.statusCode, 400, '封面代理请求云元数据地址必须返回 400');
+
+    const evilHostCover = await fastify.inject({
+      method: 'GET',
+      url: `/api/ytmusic/cover?url=${encodeURIComponent('https://i.ytimg.com.evil.com/vi/abc/hqdefault.jpg')}`,
+    });
+    assertEqual(evilHostCover.statusCode, 400, '封面代理域名后缀绕过必须返回 400');
+
+    const httpCover = await fastify.inject({
+      method: 'GET',
+      url: `/api/ytmusic/cover?url=${encodeURIComponent('http://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg')}`,
+    });
+    assertEqual(httpCover.statusCode, 400, '封面代理降级 HTTP 必须返回 400');
+
+    const localCover = await fastify.inject({
+      method: 'GET',
+      url: `/api/ytmusic/cover?url=${encodeURIComponent('https://127.0.0.1:3000/api/health')}`,
+    });
+    assertEqual(localCover.statusCode, 400, '封面代理请求环回地址必须返回 400');
+  });
+
+  await runSecTest('[MEDIA-GUEST-GATE-SEC] YouTube Music 与在线观影关闭游客开放后匿名请求强制 401，管理员放行', async () => {
+    try {
+      const disableRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          ytmusic_public_enabled: false,
+          cinema_public_enabled: false,
+        },
+      });
+      assertEqual(disableRes.statusCode, 200, '管理员关闭音乐与观影游客权限应返回 200');
+
+      const pubSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings' })).body).settings;
+      assertEqual(pubSettings.ytmusic_public_enabled, 'false', '公开配置应同步 ytmusic_public_enabled=false');
+      assertEqual(pubSettings.cinema_public_enabled, 'false', '公开配置应同步 cinema_public_enabled=false');
+
+      const blockedChecks = [
+        { method: 'GET' as const, url: '/api/ytmusic/search?q=test' },
+        { method: 'GET' as const, url: '/api/ytmusic/recommendations' },
+        { method: 'GET' as const, url: '/api/ytmusic/stream/DYptgVvkVLQ' },
+        { method: 'GET' as const, url: `/api/ytmusic/cover?url=${encodeURIComponent('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg')}` },
+        { method: 'GET' as const, url: '/api/cinema/douban' },
+        { method: 'POST' as const, url: '/api/cinema/search', payload: { keyword: '测试', sources: [{ name: 't', apiUrl: 'https://example.com/api.php/provide/vod/' }] } },
+        { method: 'GET' as const, url: `/api/cinema/poster?url=${encodeURIComponent('https://img1.doubanio.com/a.jpg')}` },
+      ];
+      for (const chk of blockedChecks) {
+        const res = await fastify.inject(chk);
+        assertEqual(res.statusCode, 401, `关闭游客开放后匿名访问 ${chk.method} ${chk.url} 必须返回 401，实际 ${res.statusCode}`);
+      }
+
+      // 管理员携带合法 Token 仍可正常访问（参数校验 400 而非 401）
+      const adminYtm = await fastify.inject({
+        method: 'GET',
+        url: '/api/ytmusic/search?q=',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(adminYtm.statusCode, 400, '关闭游客开放后管理员访问音乐接口不应返回 401');
+
+      const adminCinema = await fastify.inject({
+        method: 'POST',
+        url: '/api/cinema/search',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { keyword: '   ', sources: [{ name: 't', apiUrl: 'https://example.com/api.php/provide/vod/' }] },
+      });
+      assertEqual(adminCinema.statusCode, 400, '关闭游客开放后管理员访问观影接口不应返回 401');
+    } finally {
+      await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          ytmusic_public_enabled: true,
+          cinema_public_enabled: true,
+        },
+      });
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

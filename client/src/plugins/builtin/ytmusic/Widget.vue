@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { Music, Play, Pause, SkipBack, SkipForward, Loader2, Heart } from 'lucide-vue-next';
+import { Music, Play, Pause, SkipBack, SkipForward, Loader2, Heart, Lock } from 'lucide-vue-next';
 import { useYtMusicStore } from '@/stores/ytmusic';
+import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '@/plugins/types';
 
 defineProps<{
@@ -10,7 +12,10 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ openApp: [viewId: string] }>();
+const authStore = useAuthStore();
+const siteStore = useSiteStore();
 const music = useYtMusicStore();
+const canAccess = computed(() => authStore.isLoggedIn || siteStore.ytmusicPublicEnabled);
 
 const coverFailed = ref(false);
 const failedUpcomingIds = ref<Record<string, boolean>>({});
@@ -54,9 +59,23 @@ function handleSeekBarClick(e: MouseEvent) {
 </script>
 
 <template>
+  <!-- 仅管理员可用锁态 -->
+  <div
+    v-if="!canAccess"
+    class="h-full w-full flex flex-col items-center justify-center gap-1.5 p-3 select-none cursor-pointer relative overflow-hidden text-white text-center"
+    style="background: linear-gradient(145deg, #2b1320 0%, #191421 55%, #121216 100%)"
+    @click="emit('openApp', 'ytmusic')"
+  >
+    <span class="size-9 rounded-2xl bg-white/10 ring-1 ring-white/15 flex items-center justify-center text-rose-300">
+      <Lock class="size-4" />
+    </span>
+    <div class="text-xs font-semibold text-white">YouTube Music</div>
+    <div class="text-[10.5px] text-white/65">仅管理员可用 · 点击登录</div>
+  </div>
+
   <!-- 2x1 紧凑单行播放器 -->
   <div
-    v-if="size === '2x1'"
+    v-else-if="size === '2x1'"
     class="h-full w-full flex items-center gap-2.5 px-3 py-2 select-none cursor-pointer relative overflow-hidden text-white"
     style="background: linear-gradient(135deg, #2b1320 0%, #191421 55%, #121216 100%)"
     @click="emit('openApp', 'ytmusic')"

@@ -56,6 +56,8 @@ const ALLOWED_SYSTEM_KEYS = new Set([
   'openlist_username',
   'openlist_root_path',
   'openlist_public_enabled',
+  'ytmusic_public_enabled',
+  'cinema_public_enabled',
   'sidebar_module_order',
   'trash_retention_days',
   'bookmark_view_mode',

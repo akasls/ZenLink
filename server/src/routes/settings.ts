@@ -50,6 +50,8 @@ const settingsUpdateSchema = z.object({
   enable_openlist: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_reminders: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   enable_clipboard: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  ytmusic_public_enabled: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
+  cinema_public_enabled: z.union([z.boolean(), z.enum(['true', 'false'])]).optional(),
   sidebar_module_order: z.union([z.string().max(500), z.array(z.string().max(32)).max(20)]).optional(),
   trash_retention_days: z.union([z.number().int().min(1).max(365), z.string().regex(/^\d{1,3}$/)]).optional(),
   bookmark_view_mode: z.enum(['comfortable', 'compact', 'list']).optional(),
@@ -97,6 +99,8 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     'enable_clipboard',
     'public_imgbed_enabled',
     'openlist_public_enabled',
+    'ytmusic_public_enabled',
+    'cinema_public_enabled',
     'sidebar_module_order',
     'trash_retention_days',
     'bookmark_view_mode',
@@ -145,6 +149,8 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_clipboard: 'true',
       public_imgbed_enabled: 'false',
       openlist_public_enabled: 'false',
+      ytmusic_public_enabled: 'true',
+      cinema_public_enabled: 'true',
       sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
       trash_retention_days: '30',
       bookmark_view_mode: 'comfortable',
@@ -194,6 +200,8 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enable_openlist,
       enable_reminders,
       enable_clipboard,
+      ytmusic_public_enabled,
+      cinema_public_enabled,
       sidebar_module_order,
       trash_retention_days,
       bookmark_view_mode,
@@ -253,6 +261,12 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
     if (enable_clipboard !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_clipboard', String(enable_clipboard)]);
+    }
+    if (ytmusic_public_enabled !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['ytmusic_public_enabled', String(ytmusic_public_enabled)]);
+    }
+    if (cinema_public_enabled !== undefined) {
+      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['cinema_public_enabled', String(cinema_public_enabled)]);
     }
     if (sidebar_module_order !== undefined) {
       const cleanOrder = sanitizeSidebarModuleOrder(sidebar_module_order);

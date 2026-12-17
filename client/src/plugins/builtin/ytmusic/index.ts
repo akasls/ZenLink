@@ -15,8 +15,8 @@ export default definePlugin({
     app: {
       viewId: 'ytmusic',
       component: () => import('./App.vue'),
-      requiresAuth: false,
-      canGuestAccess: () => true,
+      requiresAuth: true,
+      canGuestAccess: (siteStore) => Boolean(siteStore.ytmusicPublicEnabled),
     },
     widget: {
       component: () => import('./Widget.vue'),

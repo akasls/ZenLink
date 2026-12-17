@@ -20,11 +20,15 @@ import {
   SkipForward,
   ArrowUpDown,
   Gauge,
+  Globe,
 } from 'lucide-vue-next';
 import api from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 
 interface DoubanItem {
   id: string;
@@ -136,6 +140,23 @@ function markImageFailed(url?: string) {
 }
 const pingResults = ref<Record<string, SourcePingResult>>({});
 const pingingSources = ref(false);
+const authStore = useAuthStore();
+const siteStore = useSiteStore();
+const savingGuestAccess = ref(false);
+
+async function handleToggleGuestAccess(next: boolean) {
+  if (savingGuestAccess.value) return;
+  savingGuestAccess.value = true;
+  try {
+    await siteStore.saveCinemaPublicEnabled(next);
+    toast.success(next ? '已向游客开放在线观影' : '已关闭游客访问，仅管理员可用');
+  } catch (err: any) {
+    toast.error(err?.response?.data?.error || '保存访客权限设置失败');
+  } finally {
+    savingGuestAccess.value = false;
+  }
+}
+
 const activeTab = ref<'movie' | 'tv' | 'search' | 'history' | 'sources'>('movie');
 const activeTag = ref('热门');
 
@@ -1160,6 +1181,29 @@ onUnmounted(() => {
 
       <!-- 3. 苹果 CMS 资源站管理 -->
       <template v-else>
+        <!-- 访客访问权限开关（仅管理员可见） -->
+        <div
+          v-if="authStore.isLoggedIn"
+          class="rounded-2xl border p-3.5 sm:p-4 flex items-center justify-between gap-3"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div class="flex items-center gap-2.5 min-w-0">
+            <Globe class="size-4 text-sky-500 shrink-0" />
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-foreground">开放给游客使用</div>
+              <div class="text-[11px] text-muted-foreground">
+                关闭后未登录访客将无法打开在线观影或调用片单/搜索/流媒体接口，仅管理员登录后可用
+              </div>
+            </div>
+          </div>
+          <Switch
+            :model-value="siteStore.cinemaPublicEnabled"
+            :disabled="savingGuestAccess"
+            aria-label="开放在线观影给游客"
+            @update:model-value="handleToggleGuestAccess"
+          />
+        </div>
+
         <div class="flex items-center justify-between gap-2 flex-nowrap">
           <div class="min-w-0">
             <h3 class="text-sm font-semibold text-foreground m-0 truncate">苹果 CMS v10 资源站管理</h3>

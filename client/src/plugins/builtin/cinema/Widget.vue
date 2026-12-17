@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue';
-import { Clapperboard, Star, Play, RefreshCw } from 'lucide-vue-next';
+import { ref, computed, onMounted, watch } from 'vue';
+import { Clapperboard, Star, Play, RefreshCw, Lock } from 'lucide-vue-next';
 import api from '@/api/client';
+import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '@/plugins/types';
 
 defineProps<{
@@ -10,6 +12,9 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ openApp: [viewId: string] }>();
+const authStore = useAuthStore();
+const siteStore = useSiteStore();
+const canAccess = computed(() => authStore.isLoggedIn || siteStore.cinemaPublicEnabled);
 
 interface MovieItem {
   id: string;
@@ -63,7 +68,12 @@ function openAndSearchMovie(title: string) {
   }, 50);
 }
 
-onMounted(async () => {
+async function loadHotMovies() {
+  if (!canAccess.value) {
+    loading.value = false;
+    return;
+  }
+  loading.value = true;
   try {
     const { data } = await api.get<{ items: MovieItem[] }>('/cinema/douban', {
       params: { type: 'movie', tag: '热门', page_limit: 8 },
@@ -77,13 +87,37 @@ onMounted(async () => {
   } finally {
     loading.value = false;
   }
+}
+
+watch(canAccess, (allowed) => {
+  if (allowed && hotMovies.value.length === 0) {
+    void loadHotMovies();
+  }
+});
+
+onMounted(() => {
+  void loadHotMovies();
 });
 </script>
 
 <template>
+  <!-- 仅管理员可用锁态 -->
+  <div
+    v-if="!canAccess"
+    class="h-full w-full flex flex-col items-center justify-center gap-1.5 p-3 select-none cursor-pointer relative overflow-hidden text-white text-center"
+    style="background: linear-gradient(135deg, #271710 0%, #171316 65%, #101014 100%)"
+    @click="emit('openApp', 'cinema')"
+  >
+    <span class="size-9 rounded-2xl bg-white/10 ring-1 ring-white/15 flex items-center justify-center text-orange-300">
+      <Lock class="size-4" />
+    </span>
+    <div class="text-xs font-semibold text-white">在线观影</div>
+    <div class="text-[10.5px] text-white/65">仅管理员可用 · 点击登录</div>
+  </div>
+
   <!-- 2x1 精简推荐横条 -->
   <div
-    v-if="size === '2x1'"
+    v-else-if="size === '2x1'"
     class="h-full w-full flex items-center gap-2.5 px-3 py-2 select-none cursor-pointer relative overflow-hidden text-white"
     style="background: linear-gradient(135deg, #271710 0%, #171316 65%, #101014 100%)"
     @click="emit('openApp', 'cinema')"

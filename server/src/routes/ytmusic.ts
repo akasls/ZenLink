@@ -10,7 +10,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
-import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 
 const execFileAsync = promisify(execFile);
 const YTMUSIC_COOKIE_SETTING_KEY = 'internal_ytmusic_cookies';
@@ -154,7 +154,94 @@ const DEFAULT_INVIDIOUS_INSTANCES = [
 ];
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
+const BILI_VIDEO_ID_RE = /^bv_(BV[a-zA-Z0-9]{10})$/;
 const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]{10,64}$/;
+const COVER_HOST_RE =
+  /^((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|lh\d+\.googleusercontent\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
+const BILI_COVER_HOST_RE = /^(i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
+const YOUTUBE_DIRECT_COOLDOWN_KEY = 'https://www.youtube.com';
+
+function isValidStreamId(id: string): boolean {
+  return VIDEO_ID_RE.test(id) || BILI_VIDEO_ID_RE.test(id);
+}
+
+function toProxiedCoverUrl(rawUrl?: string): string {
+  const raw = String(rawUrl || '').trim();
+  if (!raw) return '';
+  if (raw.startsWith('/api/ytmusic/cover?')) return raw;
+  const normalized = raw.startsWith('//')
+    ? `https:${raw}`
+    : raw.replace(/^http:\/\//i, 'https://');
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol === 'https:' && COVER_HOST_RE.test(parsed.hostname)) {
+      return `/api/ytmusic/cover?url=${encodeURIComponent(parsed.toString())}`;
+    }
+  } catch {}
+  return '';
+}
+
+function decodeBasicHtmlEntities(raw: string): string {
+  return String(raw || '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isYtMusicPublicEnabled(): boolean {
+  try {
+    const row = dbHelper.get('SELECT value FROM system_settings WHERE key = ?', ['ytmusic_public_enabled']) as
+      | { value?: string }
+      | undefined;
+    if (!row || row.value === undefined || row.value === null) return true;
+    return String(row.value) !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+async function requireYtMusicAccess(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await optionalAuth(request, reply);
+  if (!request.user && !isYtMusicPublicEnabled()) {
+    reply.status(401).send({ error: 'YouTube Music 暂未向游客开放，请先登录管理员账号' });
+    return reply;
+  }
+}
+
+const COVER_CACHE_TTL_MS = 60 * 60 * 1000;
+const COVER_CACHE_MAX_ITEMS = 150;
+const COVER_CACHE_MAX_TOTAL_BYTES = 24 * 1024 * 1024;
+let coverCacheBytes = 0;
+const coverCache = new Map<string, { expiresAt: number; buf: Buffer; contentType: string }>();
+const coverInFlight = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
+
+function deleteCoverCacheEntry(key: string) {
+  const existing = coverCache.get(key);
+  if (existing) {
+    coverCacheBytes = Math.max(0, coverCacheBytes - existing.buf.length);
+    coverCache.delete(key);
+  }
+}
+
+function setCoverCacheEntry(key: string, entry: { expiresAt: number; buf: Buffer; contentType: string }) {
+  deleteCoverCacheEntry(key);
+  if (entry.buf.length > COVER_CACHE_MAX_TOTAL_BYTES / 4) return;
+  while (
+    coverCache.size >= COVER_CACHE_MAX_ITEMS ||
+    coverCacheBytes + entry.buf.length > COVER_CACHE_MAX_TOTAL_BYTES
+  ) {
+    const oldest = coverCache.keys().next().value;
+    if (!oldest) break;
+    deleteCoverCacheEntry(oldest);
+  }
+  coverCache.set(key, entry);
+  coverCacheBytes += entry.buf.length;
+}
 
 const streamUrlCache = new Map<string, { url: string; mime: string; referer?: string; direct?: boolean; expiresAt: number }>();
 const STREAM_CACHE_TTL_MS = 18 * 60 * 1000;
@@ -195,6 +282,98 @@ async function getBiliBuvidCookie(): Promise<string> {
     }
   } catch {}
   return `buvid3=${crypto.randomUUID().toUpperCase()}infoc`;
+}
+
+async function resolveAudioViaBilibiliByBvid(
+  bvid: string
+): Promise<{ url: string; mime: string; referer: string; direct: boolean } | null> {
+  if (!/^BV[a-zA-Z0-9]{10}$/.test(bvid)) return null;
+  try {
+    const buvidCookie = await getBiliBuvidCookie();
+    const commonHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      Referer: 'https://www.bilibili.com/',
+      Cookie: buvidCookie,
+    };
+
+    const viewRes = await safeFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(bvid)}`, {
+      direct: true,
+      headers: commonHeaders,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!viewRes.ok) return null;
+    const viewData = JSON.parse(await getBoundedResponseText(viewRes, 256 * 1024));
+    const cid = viewData?.data?.cid;
+    if (!cid) return null;
+
+    const playRes = await safeFetch(
+      `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(bvid)}&cid=${encodeURIComponent(String(cid))}&fnval=16`,
+      {
+        direct: true,
+        headers: commonHeaders,
+        signal: AbortSignal.timeout(6000),
+      }
+    );
+    if (!playRes.ok) return null;
+    const playData = JSON.parse(await getBoundedResponseText(playRes, 512 * 1024));
+    const audios: any[] = Array.isArray(playData?.data?.dash?.audio) ? playData.data.dash.audio : [];
+    const best = [...audios]
+      .filter((a) => typeof (a?.baseUrl || a?.base_url) === 'string')
+      .sort((a, b) => (Number(b.bandwidth) || 0) - (Number(a.bandwidth) || 0))[0];
+    const audioUrl = String(best?.baseUrl || best?.base_url || '');
+    if (!/^https?:\/\//i.test(audioUrl)) return null;
+
+    const mime = String(best?.mimeType || best?.mime_type || 'audio/mp4').split(';')[0].trim();
+    return { url: audioUrl, mime, referer: 'https://www.bilibili.com/', direct: true };
+  } catch {
+    return null;
+  }
+}
+
+async function searchViaBilibili(q: string, limit = 20): Promise<YtTrackItem[]> {
+  const keyword = String(q || '').trim().slice(0, 80);
+  if (!keyword) return [];
+  try {
+    const buvidCookie = await getBiliBuvidCookie();
+    const commonHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      Referer: 'https://www.bilibili.com/',
+      Cookie: buvidCookie,
+    };
+    const searchUrl = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}`;
+    const sRes = await safeFetch(searchUrl, {
+      direct: true,
+      headers: commonHeaders,
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!sRes.ok) return [];
+    const sData = JSON.parse(await getBoundedResponseText(sRes, 512 * 1024));
+    const list: any[] = Array.isArray(sData?.data?.result) ? sData.data.result : [];
+    const seen = new Set<string>();
+    const tracks: YtTrackItem[] = [];
+    for (const it of list) {
+      const bvid = String(it?.bvid || '').trim();
+      if (!/^BV[a-zA-Z0-9]{10}$/.test(bvid) || seen.has(bvid)) continue;
+      const title = decodeBasicHtmlEntities(String(it?.title || ''));
+      if (!title) continue;
+      seen.add(bvid);
+      const artist = decodeBasicHtmlEntities(String(it?.author || '')) || '直连音乐';
+      const durTextRaw = String(it?.duration || '').trim();
+      const durSec = parseDurationText(durTextRaw);
+      tracks.push({
+        videoId: `bv_${bvid}`,
+        title,
+        artist,
+        duration: durSec,
+        durationText: durSec > 0 ? formatDuration(durSec) : durTextRaw,
+        thumbnail: toProxiedCoverUrl(String(it?.pic || '')),
+      });
+      if (tracks.length >= limit) break;
+    }
+    return tracks;
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -241,35 +420,7 @@ async function resolveAudioViaBilibili(
         return lowerTitle.length >= 2 && t.includes(lowerTitle.slice(0, Math.min(8, lowerTitle.length)));
       }) || candidates[0];
 
-    const viewRes = await safeFetch(`https://api.bilibili.com/x/web-interface/view?bvid=${encodeURIComponent(candidate.bvid)}`, {
-      direct: true,
-      headers: commonHeaders,
-      signal: AbortSignal.timeout(6000),
-    });
-    if (!viewRes.ok) return null;
-    const viewData = JSON.parse(await getBoundedResponseText(viewRes, 256 * 1024));
-    const cid = viewData?.data?.cid;
-    if (!cid) return null;
-
-    const playRes = await safeFetch(
-      `https://api.bilibili.com/x/player/playurl?bvid=${encodeURIComponent(candidate.bvid)}&cid=${encodeURIComponent(String(cid))}&fnval=16`,
-      {
-        direct: true,
-        headers: commonHeaders,
-        signal: AbortSignal.timeout(6000),
-      }
-    );
-    if (!playRes.ok) return null;
-    const playData = JSON.parse(await getBoundedResponseText(playRes, 512 * 1024));
-    const audios: any[] = Array.isArray(playData?.data?.dash?.audio) ? playData.data.dash.audio : [];
-    const best = [...audios]
-      .filter((a) => typeof (a?.baseUrl || a?.base_url) === 'string')
-      .sort((a, b) => (Number(b.bandwidth) || 0) - (Number(a.bandwidth) || 0))[0];
-    const audioUrl = String(best?.baseUrl || best?.base_url || '');
-    if (!/^https?:\/\//i.test(audioUrl)) return null;
-
-    const mime = String(best?.mimeType || best?.mime_type || 'audio/mp4').split(';')[0].trim();
-    return { url: audioUrl, mime, referer: 'https://www.bilibili.com/', direct: true };
+    return await resolveAudioViaBilibiliByBvid(candidate.bvid);
   } catch {
     return null;
   }
@@ -326,6 +477,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of streamUrlCache.entries()) {
     if (v.expiresAt <= now) streamUrlCache.delete(k);
+  }
+  for (const [k, v] of coverCache.entries()) {
+    if (v.expiresAt <= now) deleteCoverCacheEntry(k);
   }
   for (const [k, exp] of nodeCooldownMap.entries()) {
     if (exp <= now) nodeCooldownMap.delete(k);
@@ -464,7 +618,9 @@ async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackIt
   const allBases = customBase && /^https:\/\//i.test(customBase)
     ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
     : DEFAULT_PIPED_INSTANCES;
-  const bases = getHealthyBases(allBases);
+  const now = Date.now();
+  const bases = allBases.filter((b) => (nodeCooldownMap.get(b) || 0) <= now);
+  if (bases.length === 0) return [];
 
   try {
     return await Promise.any(
@@ -473,7 +629,7 @@ async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackIt
           const url = `${base}/search?q=${encodeURIComponent(q)}&filter=music_songs`;
           const res = await safeFetch(url, {
             headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-            signal: AbortSignal.timeout(6000),
+            signal: AbortSignal.timeout(4000),
           });
           if (!res.ok) {
             markNodeFailed(base);
@@ -493,7 +649,7 @@ async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackIt
               artist: String(it?.uploaderName || 'YouTube Music').trim(),
               duration: dur > 0 ? dur : 0,
               durationText: dur > 0 ? formatDuration(dur) : '',
-              thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+              thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
             });
             if (tracks.length >= 25) break;
           }
@@ -512,46 +668,58 @@ async function searchViaPiped(q: string, customBase?: string): Promise<YtTrackIt
 }
 
 async function searchViaYoutubeHtml(q: string): Promise<YtTrackItem[]> {
-  const res = await safeFetch(
-    `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-CN`,
-    {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-      },
-      signal: AbortSignal.timeout(12000),
-    }
-  );
-  if (!res.ok) return [];
-  const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
-  const initial = extractYtInitialData(html);
-  if (!initial) return [];
-
-  const renderers: any[] = [];
-  walkCollect(initial, 'videoRenderer', renderers, 30);
-  const seen = new Set<string>();
-  const tracks: YtTrackItem[] = [];
-
-  for (const r of renderers) {
-    const vid = String(r?.videoId || '');
-    if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
-    seen.add(vid);
-    const title = readYtText(r?.title).trim();
-    if (!title) continue;
-    const artist = readYtText(r?.ownerText || r?.longBylineText || r?.shortBylineText).trim() || 'YouTube';
-    const durText = readYtText(r?.lengthText).trim();
-    const dur = parseDurationText(durText);
-    tracks.push({
-      videoId: vid,
-      title,
-      artist,
-      duration: dur,
-      durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
-      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
-    });
-    if (tracks.length >= 25) break;
+  if ((nodeCooldownMap.get(YOUTUBE_DIRECT_COOLDOWN_KEY) || 0) > Date.now()) {
+    return [];
   }
-  return tracks;
+  try {
+    const res = await safeFetch(
+      `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}&hl=zh-CN`,
+      {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!res.ok) {
+      markNodeFailed(YOUTUBE_DIRECT_COOLDOWN_KEY);
+      return [];
+    }
+    markNodeHealthy(YOUTUBE_DIRECT_COOLDOWN_KEY);
+    const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
+    const initial = extractYtInitialData(html);
+    if (!initial) return [];
+
+    const renderers: any[] = [];
+    walkCollect(initial, 'videoRenderer', renderers, 30);
+    const seen = new Set<string>();
+    const tracks: YtTrackItem[] = [];
+
+    for (const r of renderers) {
+      const vid = String(r?.videoId || '');
+      if (!VIDEO_ID_RE.test(vid) || seen.has(vid)) continue;
+      seen.add(vid);
+      const title = readYtText(r?.title).trim();
+      if (!title) continue;
+      const artist = readYtText(r?.ownerText || r?.longBylineText || r?.shortBylineText).trim() || 'YouTube';
+      const durText = readYtText(r?.lengthText).trim();
+      const dur = parseDurationText(durText);
+      tracks.push({
+        videoId: vid,
+        title,
+        artist,
+        duration: dur,
+        durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
+        thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+      });
+      if (tracks.length >= 25) break;
+    }
+    return tracks;
+  } catch {
+    markNodeFailed(YOUTUBE_DIRECT_COOLDOWN_KEY);
+    return [];
+  }
 }
 
 async function fetchPlaylistViaYoutubeHtml(listId: string): Promise<{ title: string; tracks: YtTrackItem[] }> {
@@ -595,7 +763,7 @@ async function fetchPlaylistViaYoutubeHtml(listId: string): Promise<{ title: str
       artist,
       duration: dur,
       durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
-      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
     });
   }
   return { title, tracks };
@@ -627,6 +795,16 @@ async function resolveAudioStreamUrl(
     streamUrlCache.set(videoId, entry);
     return { url: entry.url, mime: entry.mime, referer: entry.referer, direct: entry.direct };
   };
+
+  // 0. 直连 BV 曲目直接精准提取高码率纯音频 DASH 流（零翻墙秒起播）
+  const biliMatch = BILI_VIDEO_ID_RE.exec(videoId);
+  if (biliMatch) {
+    const biliDirect = await resolveAudioViaBilibiliByBvid(biliMatch[1]);
+    if (biliDirect) {
+      return cacheResult(biliDirect.url, biliDirect.mime, biliDirect.referer, biliDirect.direct);
+    }
+    return null;
+  }
 
   // 1. 已配置 YouTube Cookie 时优先使用本地 yt-dlp 解析原版 YouTube 音频流
   const storedCookies = loadStoredYouTubeCookies();
@@ -806,7 +984,7 @@ function extractTracksFromInnerTubeMusic(data: any, limit = 24): YtTrackItem[] {
       artist,
       duration: dur,
       durationText: durText || (dur > 0 ? formatDuration(dur) : ''),
-      thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+      thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
     });
   }
 
@@ -832,7 +1010,7 @@ function extractTracksFromInnerTubeMusic(data: any, limit = 24): YtTrackItem[] {
         artist,
         duration: 0,
         durationText: '',
-        thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+        thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
       });
     }
   }
@@ -893,69 +1071,76 @@ async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTr
     return { items: recommendationsCache.items, source: recommendationsCache.source };
   }
 
-  // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 排行榜 / 探索推荐
-  const browseIds = ['FEmusic_home', 'FEmusic_charts', 'FEmusic_explore'];
-  for (const browseId of browseIds) {
-    try {
-      const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-          Origin: 'https://music.youtube.com',
-          Referer: 'https://music.youtube.com/',
-          'X-YouTube-Client-Name': '67',
-          'X-YouTube-Client-Version': '1.20250101.01.00',
-        },
-        body: JSON.stringify({
-          context: {
-            client: {
-              clientName: 'WEB_REMIX',
-              clientVersion: '1.20250101.01.00',
-              hl: 'zh-CN',
-              gl: 'TW',
-            },
+  // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 排行榜 / 探索推荐（海外不可达时快速熔断转国内直连）
+  const ytCoolingDown = (nodeCooldownMap.get(YOUTUBE_DIRECT_COOLDOWN_KEY) || 0) > now;
+  if (!ytCoolingDown) {
+    const browseIds = ['FEmusic_home', 'FEmusic_charts', 'FEmusic_explore'];
+    for (const browseId of browseIds) {
+      try {
+        const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+            'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+            Origin: 'https://music.youtube.com',
+            Referer: 'https://music.youtube.com/',
+            'X-YouTube-Client-Name': '67',
+            'X-YouTube-Client-Version': '1.20250101.01.00',
           },
-          browseId,
-        }),
-        signal: AbortSignal.timeout(9000),
-      });
-      if (!res.ok) continue;
-      const text = await getBoundedResponseText(res, 2 * 1024 * 1024);
-      const data = JSON.parse(text);
-      const items = extractTracksFromInnerTubeMusic(data, 24);
-      if (items.length >= 4) {
-        const source = browseId === 'FEmusic_home' ? 'YouTube Music 首页推荐' : 'YouTube Music 热门榜单';
-        recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-        return { items, source };
+          body: JSON.stringify({
+            context: {
+              client: {
+                clientName: 'WEB_REMIX',
+                clientVersion: '1.20250101.01.00',
+                hl: 'zh-CN',
+                gl: 'TW',
+              },
+            },
+            browseId,
+          }),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok) continue;
+        markNodeHealthy(YOUTUBE_DIRECT_COOLDOWN_KEY);
+        const text = await getBoundedResponseText(res, 2 * 1024 * 1024);
+        const data = JSON.parse(text);
+        const items = extractTracksFromInnerTubeMusic(data, 24);
+        if (items.length >= 4) {
+          const source = browseId === 'FEmusic_home' ? 'YouTube Music 首页推荐' : 'YouTube Music 热门榜单';
+          recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+          return { items, source };
+        }
+      } catch {
+        markNodeFailed(YOUTUBE_DIRECT_COOLDOWN_KEY);
+        break;
       }
-    } catch {
-      // 继续尝试下一个推荐源
+    }
+
+    // 2. 回退：YouTube Music 官方全球热门歌曲榜单公开歌单
+    if ((nodeCooldownMap.get(YOUTUBE_DIRECT_COOLDOWN_KEY) || 0) <= Date.now()) {
+      const chartPlaylistIds = ['PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i', 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'];
+      for (const pid of chartPlaylistIds) {
+        try {
+          const res = await fetchPlaylistViaYoutubeHtml(pid);
+          if (res.tracks.length >= 4) {
+            const items = res.tracks.slice(0, 24);
+            const source = 'YouTube Music 热门榜单';
+            recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+            return { items, source };
+          }
+        } catch {}
+      }
     }
   }
 
-  // 2. 回退：YouTube Music 官方全球热门歌曲榜单公开歌单
-  const chartPlaylistIds = ['PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i', 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI'];
-  for (const pid of chartPlaylistIds) {
-    try {
-      const res = await fetchPlaylistViaYoutubeHtml(pid);
-      if (res.tracks.length >= 4) {
-        const items = res.tracks.slice(0, 24);
-        const source = 'YouTube Music 热门榜单';
-        recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-        return { items, source };
-      }
-    } catch {}
-  }
-
-  // 3. 兜底：YouTube 热门音乐搜索结果
+  // 3. 国内直连无翻墙热门音乐推荐兜底（秒级返回高清带封面可播放曲目）
   try {
-    const items = (await searchViaYoutubeHtml('YouTube Music 热门歌曲推荐')).slice(0, 20);
-    if (items.length > 0) {
-      const source = 'YouTube Music 精选推荐';
-      recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-      return { items, source };
+    const biliItems = await searchViaBilibili('热门华语音乐 高品质 MV', 20);
+    if (biliItems.length > 0) {
+      const source = '直连热门音乐推荐';
+      recommendationsCache = { items: biliItems, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
+      return { items: biliItems, source };
     }
   } catch {}
 
@@ -1015,7 +1200,7 @@ async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
       playlistId: pid,
       title,
       trackCountText: countText,
-      thumbnail: thumb,
+      thumbnail: toProxiedCoverUrl(thumb),
       url: `https://music.youtube.com/playlist?list=${pid}`,
     });
   }
@@ -1036,7 +1221,7 @@ async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
       playlistId: pid,
       title,
       trackCountText: countText,
-      thumbnail: thumb,
+      thumbnail: toProxiedCoverUrl(thumb),
       url: `https://music.youtube.com/playlist?list=${pid}`,
     });
   }
@@ -1106,8 +1291,90 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     });
   });
 
+  // 0.4 安全白名单封面同源代理（海外部署/本地直连均不裂图，严防 SSRF 与开放代理）
+  fastify.get('/api/ytmusic/cover', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkYtmStreamRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '封面请求过于频繁，请稍后再试' });
+    }
+    const { url } = request.query as { url?: string };
+    const raw = String(url || '').trim();
+    let parsed: URL;
+    try {
+      parsed = new URL(raw);
+    } catch {
+      return reply.status(400).send({ error: '非法封面地址' });
+    }
+    if (parsed.protocol !== 'https:' || !COVER_HOST_RE.test(parsed.hostname)) {
+      return reply.status(400).send({ error: '仅允许代理受信任的音乐封面域名' });
+    }
+
+    const cacheKey = parsed.toString();
+    const now = Date.now();
+    const cached = coverCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      coverCache.delete(cacheKey);
+      coverCache.set(cacheKey, cached);
+      return reply
+        .header('Content-Type', cached.contentType)
+        .header('Cache-Control', 'public, max-age=86400')
+        .header('X-Content-Type-Options', 'nosniff')
+        .send(cached.buf);
+    }
+
+    const isBiliHost = BILI_COVER_HOST_RE.test(parsed.hostname);
+    let pending = coverInFlight.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        try {
+          const upstream = await safeFetch(cacheKey, {
+            direct: isBiliHost,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+              Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+              ...(isBiliHost ? { Referer: 'https://www.bilibili.com/' } : {}),
+            },
+            signal: AbortSignal.timeout(7000),
+          });
+          if (!upstream.ok) {
+            try { await upstream.body?.cancel(); } catch {}
+            return null;
+          }
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (ct && !ct.startsWith('image/')) {
+            try { await upstream.body?.cancel(); } catch {}
+            return null;
+          }
+          const buf = await getBoundedResponseBuffer(upstream, 2 * 1024 * 1024);
+          if (buf.length < 64) return null;
+          return { buf, contentType: ct.startsWith('image/') ? ct : 'image/jpeg' };
+        } catch {
+          return null;
+        }
+      })().finally(() => {
+        coverInFlight.delete(cacheKey);
+      });
+      coverInFlight.set(cacheKey, pending);
+    }
+
+    const result = await pending;
+    if (!result) {
+      return reply.status(502).send({ error: '封面拉取失败' });
+    }
+    setCoverCacheEntry(cacheKey, {
+      expiresAt: Date.now() + COVER_CACHE_TTL_MS,
+      buf: result.buf,
+      contentType: result.contentType,
+    });
+    return reply
+      .header('Content-Type', result.contentType)
+      .header('Cache-Control', 'public, max-age=86400')
+      .header('X-Content-Type-Options', 'nosniff')
+      .send(result.buf);
+  });
+
   // 0.5 获取 YouTube Music 实时推荐歌曲（用于「发现歌曲」默认展示）
-  fastify.get('/api/ytmusic/recommendations', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ytmusic/recommendations', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
@@ -1124,8 +1391,8 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     }
   });
 
-  // 1. 搜索 YouTube Music 曲目
-  fastify.get('/api/ytmusic/search', async (request: FastifyRequest, reply: FastifyReply) => {
+  // 1. 搜索 YouTube Music 曲目（海外不可达时自动秒切国内直连无翻墙搜索）
+  fastify.get('/api/ytmusic/search', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '音乐搜索过于频繁，请稍后再试' });
@@ -1140,14 +1407,21 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       if (items.length === 0) {
         items = await searchViaYoutubeHtml(q);
       }
+      if (items.length === 0) {
+        items = await searchViaBilibili(q, 24);
+      }
       return reply.header('Cache-Control', 'public, max-age=300').send({ items });
     } catch {
-      return reply.status(502).send({ error: '搜索 YouTube Music 失败，请检查服务端网络连通性' });
+      const fallbackItems = await searchViaBilibili(q, 24);
+      if (fallbackItems.length > 0) {
+        return reply.header('Cache-Control', 'public, max-age=300').send({ items: fallbackItems });
+      }
+      return reply.status(502).send({ error: '搜索音乐失败，请检查网络连接' });
     }
   });
 
   // 2. 解析导入 YouTube / YouTube Music 歌单或单曲 URL
-  fastify.post('/api/ytmusic/playlist', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ytmusic/playlist', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '导入请求过于频繁，请稍后再试' });
@@ -1204,7 +1478,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
                     artist: String(it?.uploaderName || 'YouTube Music').trim(),
                     duration: dur > 0 ? dur : 0,
                     durationText: dur > 0 ? formatDuration(dur) : '',
-                    thumbnail: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
+                    thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
                   });
                 }
                 if (tracks.length === 0) throw new Error('empty');
@@ -1262,7 +1536,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
             artist,
             duration: 0,
             durationText: '',
-            thumbnail: `https://i.ytimg.com/vi/${singleVid}/hqdefault.jpg`,
+            thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${singleVid}/hqdefault.jpg`),
           },
         ],
       });
@@ -1272,7 +1546,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
   });
 
   // 2.5 采集指定 YouTube / YouTube Music 用户的公开歌单列表
-  fastify.post('/api/ytmusic/channel-playlists', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ytmusic/channel-playlists', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '采集请求过于频繁，请稍后再试' });
@@ -1297,14 +1571,14 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
   });
 
   // 3. 无广告同源音频流代理（支持 Range 拖拽进度条，单 IP 限流 + 最大字节上限防护）
-  fastify.get('/api/ytmusic/stream/:videoId', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ytmusic/stream/:videoId', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmStreamRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '音频流请求过于频繁，请稍后再试' });
     }
     const { videoId } = request.params as { videoId?: string };
     const { pipedApi, title, artist } = request.query as { pipedApi?: string; title?: string; artist?: string };
-    if (!videoId || !VIDEO_ID_RE.test(videoId)) {
+    if (!videoId || !isValidStreamId(videoId)) {
       return reply.status(400).send({ error: '非法视频 ID' });
     }
 

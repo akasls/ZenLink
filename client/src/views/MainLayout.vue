@@ -423,7 +423,7 @@ watch(
       }
     }
     if (!authStore.token && !canGuestAccessView(viewName)) {
-      if ((viewName === 'imgbed' || viewName === 'openlist') && !settingsResolvedForGuest) {
+      if ((viewName === 'imgbed' || viewName === 'openlist' || viewName === 'ytmusic' || viewName === 'cinema') && !settingsResolvedForGuest) {
         settingsResolvedForGuest = true;
         await siteStore.fetchSettings();
         if (canGuestAccessView(viewName)) {

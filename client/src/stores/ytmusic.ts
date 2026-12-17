@@ -2,7 +2,22 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import api from '@/api/client';
 import { useAuthStore } from './auth';
+import { useSiteStore } from './site';
 import { toast } from '@/components/ui/sonner';
+
+function normalizeYtCover(raw?: string): string {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.startsWith('/api/ytmusic/cover?')) return s;
+  if (/^https?:\/\/((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|lh\d+\.googleusercontent\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)\//i.test(s)) {
+    return `/api/ytmusic/cover?url=${encodeURIComponent(s.replace(/^http:\/\//i, 'https://'))}`;
+  }
+  return s;
+}
+
+function normalizeTrackList(items: YtTrack[]): YtTrack[] {
+  return items.map((t) => ({ ...t, thumbnail: normalizeYtCover(t.thumbnail) }));
+}
 
 export interface YtTrack {
   videoId: string;
@@ -50,7 +65,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: '周杰伦',
     duration: 269,
     durationText: '4:29',
-    thumbnail: 'https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg',
+    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg'),
   },
   {
     videoId: 'bu7nU9Mhpyo',
@@ -58,7 +73,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: '周杰伦',
     duration: 215,
     durationText: '3:35',
-    thumbnail: 'https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg',
+    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg'),
   },
   {
     videoId: 'lTRiuFIWV54',
@@ -66,7 +81,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3684,
     durationText: '1:01:24',
-    thumbnail: 'https://i.ytimg.com/vi/lTRiuFIWV54/hqdefault.jpg',
+    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/lTRiuFIWV54/hqdefault.jpg'),
   },
   {
     videoId: '_tV5LEBDs7w',
@@ -74,7 +89,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
-    thumbnail: 'https://i.ytimg.com/vi/_tV5LEBDs7w/hqdefault.jpg',
+    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/_tV5LEBDs7w/hqdefault.jpg'),
   },
   {
     videoId: 'DWcJFNfaw9c',
@@ -82,7 +97,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
-    thumbnail: 'https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg',
+    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg'),
   },
 ];
 
@@ -99,12 +114,16 @@ function loadJson<T>(key: string, fallback: T): T {
 
 export const useYtMusicStore = defineStore('ytmusic', () => {
   const authStore = useAuthStore();
+  const siteStore = useSiteStore();
 
   const playlists = ref<YtPlaylist[]>(
-    loadJson(authStore.isLoggedIn ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, [])
+    loadJson<YtPlaylist[]>(authStore.isLoggedIn ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []).map((pl) => ({
+      ...pl,
+      tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
+    }))
   );
   const favorites = ref<YtTrack[]>(
-    loadJson(authStore.isLoggedIn ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, [])
+    normalizeTrackList(loadJson<YtTrack[]>(authStore.isLoggedIn ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, []))
   );
   const pipedApi = ref<string>(loadJson(PIPED_API_KEY, ''));
   const savedChannel = ref<string>(loadJson(CHANNEL_SOURCE_KEY, ''));
@@ -138,7 +157,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   const initialRecsCache = loadJson<RecsCache | null>(RECS_CACHE_KEY, null);
   const recommendedTracks = ref<YtTrack[]>(
     initialRecsCache && Array.isArray(initialRecsCache.items) && initialRecsCache.items.length > 0
-      ? initialRecsCache.items
+      ? normalizeTrackList(initialRecsCache.items)
       : [...CURATED_DEMO_TRACKS]
   );
   const recommendationsSource = ref<string>(initialRecsCache?.source || 'YouTube Music 推荐');
@@ -162,14 +181,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         .filter((t): t is YtTrack => Boolean(t && typeof t.videoId === 'string' && typeof t.title === 'string'))
         .slice(0, 60);
       if (validQueue.length > 0) {
+        const normalizedQueue = normalizeTrackList(validQueue);
         const idx =
-          typeof raw.currentIndex === 'number' && raw.currentIndex >= 0 && raw.currentIndex < validQueue.length
+          typeof raw.currentIndex === 'number' && raw.currentIndex >= 0 && raw.currentIndex < normalizedQueue.length
             ? raw.currentIndex
             : 0;
         const pos = typeof raw.currentTime === 'number' && Number.isFinite(raw.currentTime) && raw.currentTime > 0
           ? raw.currentTime
           : 0;
-        return { queue: validQueue, currentIndex: idx, currentTime: pos };
+        return { queue: normalizedQueue, currentIndex: idx, currentTime: pos };
       }
     }
     return { queue: [...CURATED_DEMO_TRACKS], currentIndex: 0, currentTime: 0 };
@@ -433,6 +453,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   }
 
   async function fetchRecommendations(force = false): Promise<YtTrack[]> {
+    if (!authStore.isLoggedIn && !siteStore.ytmusicPublicEnabled) return recommendedTracks.value;
     const now = Date.now();
     if (
       !force &&

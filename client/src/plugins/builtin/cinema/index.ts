@@ -15,8 +15,8 @@ export default definePlugin({
     app: {
       viewId: 'cinema',
       component: () => import('./App.vue'),
-      requiresAuth: false,
-      canGuestAccess: () => true,
+      requiresAuth: true,
+      canGuestAccess: (siteStore) => Boolean(siteStore.cinemaPublicEnabled),
     },
     widget: {
       component: () => import('./Widget.vue'),
