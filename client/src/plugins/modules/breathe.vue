@@ -66,6 +66,7 @@ function stopSession() {
     clearInterval(timer);
     timer = null;
   }
+  flushMindfulStats();
 }
 
 watch(
@@ -92,6 +93,8 @@ function getStorageKey(): string {
 }
 
 const todayTotalSeconds = ref(0);
+let dirtySeconds = false;
+
 function loadTodayStats() {
   try {
     const raw = localStorage.getItem(getStorageKey());
@@ -103,9 +106,17 @@ function loadTodayStats() {
 }
 loadTodayStats();
 
-function addMindfulSecond() {
-  sessionSeconds.value += 1;
-  todayTotalSeconds.value += 1;
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    flushMindfulStats();
+    loadTodayStats();
+  }
+);
+
+function flushMindfulStats() {
+  if (!dirtySeconds) return;
+  dirtySeconds = false;
   try {
     const key = getStorageKey();
     const raw = localStorage.getItem(key);
@@ -113,6 +124,16 @@ function addMindfulSecond() {
     parsed[getTodayKey()] = todayTotalSeconds.value;
     localStorage.setItem(key, JSON.stringify(parsed));
   } catch {}
+}
+
+function addMindfulSecond() {
+  sessionSeconds.value += 1;
+  todayTotalSeconds.value += 1;
+  dirtySeconds = true;
+  // 每 10 秒批量落盘一次，避免每秒同步写入 localStorage
+  if (sessionSeconds.value % 10 === 0) {
+    flushMindfulStats();
+  }
 }
 
 function playSoftChime(freq = 396) {
@@ -173,6 +194,8 @@ watch(selectedPatternId, () => {
 
 onUnmounted(() => {
   stopSession();
+  audioCtx?.close().catch(() => {});
+  audioCtx = null;
 });
 </script>
 

@@ -56,14 +56,18 @@ const newPayer = ref(members.value[0] || '');
 const copied = ref(false);
 const mobileSidebarOpen = ref(false);
 
+let hydratingAuth = false;
 watch(() => authStore.isLoggedIn, () => {
+  hydratingAuth = true;
   const s = loadState();
   members.value = s.members;
   expenses.value = s.expenses;
   newPayer.value = s.members[0] || '';
+  hydratingAuth = false;
 });
 
 watch([members, expenses], () => {
+  if (hydratingAuth) return;
   try {
     localStorage.setItem(storageKey(), JSON.stringify({ members: members.value, expenses: expenses.value }));
   } catch {}

@@ -1,11 +1,18 @@
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted } from 'vue';
 import { Plus, Trash2, Coins, Dices, RotateCw, Sparkles, History, RotateCcw } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
 defineProps<{ active?: boolean }>();
 
-const STORAGE_KEY = 'zl_decision_wheel_v2';
+const authStore = useAuthStore();
+const ADMIN_STORAGE_KEY = 'zl_decision_wheel_v2';
+const GUEST_STORAGE_KEY = 'zl_decision_wheel_guest_v2';
+
+function getStorageKey(): string {
+  return authStore.isLoggedIn ? ADMIN_STORAGE_KEY : GUEST_STORAGE_KEY;
+}
 
 const SLICE_COLORS = [
   '#f43f5e',
@@ -33,7 +40,7 @@ const PRESETS: DecisionPreset[] = [
 
 function loadSavedState(): { activePresetId: string; options: string[]; history: string[] } {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.options) && parsed.options.length >= 2) {
@@ -61,12 +68,27 @@ const coinFlipping = ref(false);
 const diceResult = ref<number | null>(null);
 const diceRolling = ref(false);
 
+let hydratingAuthSwitch = false;
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    hydratingAuthSwitch = true;
+    const next = loadSavedState();
+    activePresetId.value = next.activePresetId;
+    options.value = next.options;
+    history.value = next.history;
+    winner.value = '';
+    hydratingAuthSwitch = false;
+  }
+);
+
 watch(
   [activePresetId, options, history],
   () => {
+    if (hydratingAuthSwitch) return;
     try {
       localStorage.setItem(
-        STORAGE_KEY,
+        getStorageKey(),
         JSON.stringify({
           activePresetId: activePresetId.value,
           options: options.value,

@@ -161,13 +161,13 @@ export default async function bootstrapRoutes(fastify: FastifyInstance): Promise
     const settings = loadPublicSettings();
 
     const catSql = isLoggedIn
-      ? 'SELECT c.* FROM categories c ORDER BY c.sort_order ASC, c.created_at ASC'
-      : 'SELECT c.* FROM categories c LEFT JOIN categories p ON c.parent_id = p.id WHERE c.is_private = 0 AND COALESCE(p.is_private, 0) = 0 ORDER BY c.sort_order ASC, c.created_at ASC';
+      ? 'SELECT c.id, c.name, c.icon, c.sort_order, c.is_private, c.parent_id FROM categories c ORDER BY c.sort_order ASC, c.created_at ASC'
+      : 'SELECT c.id, c.name, c.icon, c.sort_order, c.is_private, c.parent_id FROM categories c LEFT JOIN categories p ON c.parent_id = p.id WHERE c.is_private = 0 AND COALESCE(p.is_private, 0) = 0 ORDER BY c.sort_order ASC, c.created_at ASC';
     const categories = dbHelper.all(catSql);
 
     const bmSql = isLoggedIn
-      ? 'SELECT * FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC LIMIT 5000'
-      : `SELECT b.*
+      ? 'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC LIMIT 5000'
+      : `SELECT b.id, b.title, b.description, b.url, b.backup_url, b.favicon, b.category_id, b.is_private, b.sort_order, b.status
            FROM bookmarks b
            LEFT JOIN categories c ON b.category_id = c.id
            LEFT JOIN categories p ON c.parent_id = p.id

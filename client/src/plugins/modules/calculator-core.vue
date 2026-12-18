@@ -40,11 +40,15 @@ const waitingNext = ref(false);
 const copied = ref(false);
 const mobileSidebarOpen = ref(false);
 
+let hydratingAuth = false;
 watch(() => authStore.isLoggedIn, () => {
+  hydratingAuth = true;
   history.value = loadHistory();
+  hydratingAuth = false;
 });
 
 watch(history, (list) => {
+  if (hydratingAuth) return;
   try {
     localStorage.setItem(storageKey(), JSON.stringify(list.slice(0, 50)));
   } catch {}

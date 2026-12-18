@@ -57,11 +57,15 @@ function loadTasks(): MatrixTask[] {
 const tasks = ref<MatrixTask[]>(loadTasks());
 const drafts = ref<Record<QuadId, string>>({ q1: '', q2: '', q3: '', q4: '' });
 
+let hydratingAuth = false;
 watch(() => authStore.isLoggedIn, () => {
+  hydratingAuth = true;
   tasks.value = loadTasks();
+  hydratingAuth = false;
 });
 
 watch(tasks, (list) => {
+  if (hydratingAuth) return;
   try {
     localStorage.setItem(storageKey(), JSON.stringify(list));
   } catch {}

@@ -1,13 +1,20 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Dices, RotateCw, Utensils } from 'lucide-vue-next';
+import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
 defineProps<{ size: WidgetSize; config?: Record<string, any> }>();
 const emit = defineEmits<{ openApp: [viewId: string] }>();
 
-const STORAGE_KEY = 'zl_decision_wheel_v2';
+const authStore = useAuthStore();
+const ADMIN_STORAGE_KEY = 'zl_decision_wheel_v2';
+const GUEST_STORAGE_KEY = 'zl_decision_wheel_guest_v2';
+
+function getStorageKey(): string {
+  return authStore.isLoggedIn ? ADMIN_STORAGE_KEY : GUEST_STORAGE_KEY;
+}
 const DEFAULT_FOOD_OPTIONS = ['火锅', '烤肉', '拉面', '轻食沙拉', '麻辣烫', '炒菜', '寿司', '汉堡'];
 const PRESET_TITLES: Record<string, string> = {
   food: '今天吃什么',
@@ -26,7 +33,7 @@ let rollTimeout: ReturnType<typeof setTimeout> | null = null;
 
 function loadState() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(getStorageKey());
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && Array.isArray(parsed.options) && parsed.options.length >= 2) {
@@ -45,6 +52,14 @@ function loadState() {
   activePresetId.value = 'food';
   options.value = [...DEFAULT_FOOD_OPTIONS];
 }
+
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    picked.value = '';
+    loadState();
+  }
+);
 
 const topicTitle = computed(() => PRESET_TITLES[activePresetId.value] || '今天吃什么');
 
@@ -66,11 +81,12 @@ function quickPick() {
     picked.value = finalPick;
     rolling.value = false;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const key = getStorageKey();
+      const raw = localStorage.getItem(key);
       const parsed = raw ? JSON.parse(raw) : {};
       const prevHist = Array.isArray(parsed?.history) ? parsed.history : [];
       localStorage.setItem(
-        STORAGE_KEY,
+        key,
         JSON.stringify({
           activePresetId: activePresetId.value,
           options: options.value,

@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { Play, Pause, RotateCcw, Flame, Coffee, Minus, Plus } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-defineProps<{ active?: boolean }>();
+const props = defineProps<{ active?: boolean }>();
+
+const rootEl = ref<HTMLElement | null>(null);
 
 const PRESETS = [
   { name: 'Tabata 经典', work: 20, rest: 10, rounds: 8 },
@@ -20,22 +22,30 @@ const currentRound = ref(1);
 const remaining = ref(20);
 const running = ref(false);
 let timer: ReturnType<typeof setInterval> | null = null;
+let phaseEndsAt = 0;
+let lastBeepSec = -1;
+let audioCtx: AudioContext | null = null;
 
 function beep(freq: number, dur = 0.14) {
   try {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return;
-    const ctx = new Ctx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    if (!audioCtx || audioCtx.state === 'closed') {
+      audioCtx = new Ctx();
+    }
+    if (audioCtx.state === 'suspended') {
+      void audioCtx.resume();
+    }
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
     osc.type = 'sine';
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.12, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+    gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(audioCtx.destination);
     osc.start();
-    osc.stop(ctx.currentTime + dur + 0.02);
+    osc.stop(audioCtx.currentTime + dur + 0.02);
   } catch {}
 }
 
@@ -52,6 +62,7 @@ function resetWorkout() {
   phase.value = 'work';
   currentRound.value = 1;
   remaining.value = workSec.value;
+  lastBeepSec = -1;
 }
 
 function applyPreset(p: { work: number; rest: number; rounds: number }) {
@@ -61,35 +72,73 @@ function applyPreset(p: { work: number; rest: number; rounds: number }) {
   resetWorkout();
 }
 
+function tickWorkout() {
+  const now = Date.now();
+  const secsLeft = Math.ceil((phaseEndsAt - now) / 1000);
+  if (secsLeft > 0) {
+    if (secsLeft !== remaining.value) {
+      remaining.value = secsLeft;
+      if (secsLeft <= 3 && secsLeft !== lastBeepSec) {
+        lastBeepSec = secsLeft;
+        beep(520, 0.1);
+      }
+    }
+    return;
+  }
+  lastBeepSec = -1;
+  if (phase.value === 'work') {
+    if (currentRound.value >= totalRounds.value) {
+      stopLoop();
+      remaining.value = 0;
+      beep(1046, 0.35);
+      toast.success(`太棒了！完成全部 ${totalRounds.value} 轮训练！`);
+    } else {
+      phase.value = 'rest';
+      remaining.value = restSec.value;
+      phaseEndsAt = now + restSec.value * 1000;
+      beep(660, 0.18);
+    }
+  } else {
+    phase.value = 'work';
+    currentRound.value += 1;
+    remaining.value = workSec.value;
+    phaseEndsAt = now + workSec.value * 1000;
+    beep(880, 0.22);
+  }
+}
+
 function toggleRun() {
   if (running.value) {
     stopLoop();
     return;
   }
+  if (remaining.value <= 0) {
+    phase.value = 'work';
+    currentRound.value = 1;
+    remaining.value = workSec.value;
+  }
   running.value = true;
+  lastBeepSec = -1;
+  phaseEndsAt = Date.now() + remaining.value * 1000;
   beep(880, 0.16);
-  timer = setInterval(() => {
-    if (remaining.value > 1) {
-      remaining.value -= 1;
-      if (remaining.value <= 3) beep(520, 0.1);
-    } else if (phase.value === 'work') {
-      if (currentRound.value >= totalRounds.value) {
-        stopLoop();
-        remaining.value = 0;
-        beep(1046, 0.35);
-        toast.success(`太棒了！完成全部 ${totalRounds.value} 轮训练！`);
-      } else {
-        phase.value = 'rest';
-        remaining.value = restSec.value;
-        beep(660, 0.18);
-      }
-    } else {
-      phase.value = 'work';
-      currentRound.value += 1;
-      remaining.value = workSec.value;
-      beep(880, 0.22);
-    }
-  }, 1000);
+  timer = setInterval(tickWorkout, 250);
+}
+
+function onHiitKeydown(e: KeyboardEvent) {
+  if (props.active === false) return;
+  if (!rootEl.value || rootEl.value.offsetParent === null) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  const target = e.target as HTMLElement | null;
+  const tag = (target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+  if (e.code === 'Space') {
+    if (tag === 'button' || tag === 'a') return;
+    e.preventDefault();
+    toggleRun();
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    resetWorkout();
+  }
 }
 
 const totalDurationLabel = computed(() => {
@@ -103,11 +152,20 @@ const ringTotal = computed(() => (phase.value === 'work' ? Math.max(1, workSec.v
 const ringCircumference = 2 * Math.PI * 98;
 const ringOffset = computed(() => ringCircumference * (1 - remaining.value / ringTotal.value));
 
-onUnmounted(stopLoop);
+onMounted(() => {
+  window.addEventListener('keydown', onHiitKeydown);
+});
+
+onUnmounted(() => {
+  stopLoop();
+  window.removeEventListener('keydown', onHiitKeydown);
+  audioCtx?.close().catch(() => {});
+  audioCtx = null;
+});
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-6 overflow-y-auto">
+  <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-6 overflow-y-auto">
     <div class="w-full max-w-lg flex flex-col items-center gap-5">
       <!-- Preset Pills -->
       <div class="flex flex-wrap items-center justify-center gap-2">

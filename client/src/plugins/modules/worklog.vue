@@ -46,11 +46,15 @@ const state = ref<WorklogState>(loadState());
 const drafts = ref<Record<SectionKey, string>>({ done: '', doing: '', next: '' });
 const copied = ref(false);
 
+let hydratingAuth = false;
 watch(() => authStore.isLoggedIn, () => {
+  hydratingAuth = true;
   state.value = loadState();
+  hydratingAuth = false;
 });
 
 watch(state, (val) => {
+  if (hydratingAuth) return;
   try {
     localStorage.setItem(storageKey(), JSON.stringify(val));
   } catch {}

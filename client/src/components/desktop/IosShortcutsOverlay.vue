@@ -17,16 +17,35 @@ const SHORTCUT_GROUPS = [
       { keys: ['Ctrl / ⌘', 'K'], label: '打开 Spotlight 全局搜索' },
       { keys: ['Alt', 'C'], label: '打开 / 关闭 iOS 控制中心' },
       { keys: ['?'], label: '显示 / 隐藏键盘快捷键速查' },
+      { keys: ['Esc'], label: '关闭当前弹窗或退出编辑模式' },
     ],
   },
   {
-    title: '导航与窗口',
+    title: '导航与多工具套件',
     items: [
       { keys: ['Ctrl / ⌘', '1'], label: '返回桌面主页' },
       { keys: ['Ctrl / ⌘', '2–8'], label: '快速切换已启用应用' },
       { keys: ['Ctrl / ⌘', ','], label: '打开系统设置' },
+      { keys: ['Alt', '← / →'], label: '在套件插件间快速切换标签' },
+      { keys: ['/'], label: '开发工具箱内快速搜索工具' },
+    ],
+  },
+  {
+    title: '影音与流媒体',
+    items: [
+      { keys: ['Space'], label: 'YouTube Music / 观影播放与暂停' },
+      { keys: ['← / →'], label: '音频与视频快退 / 快进 10 秒' },
+      { keys: ['Shift', '← / →'], label: 'YouTube Music 切换上 / 下一曲' },
+      { keys: ['M / F'], label: '音乐静音 / 观影全屏（支持双击）' },
+    ],
+  },
+  {
+    title: '专注与效率工具',
+    items: [
+      { keys: ['Space'], label: '番茄钟 / HIIT / 速读开始与暂停' },
+      { keys: ['R'], label: '番茄钟 / HIIT 快速重置当前计时' },
+      { keys: ['← / →'], label: 'RSVP 速读步进 / 网盘预览切图' },
       { keys: ['PageUp / Down'], label: '切换桌面与网址书签页' },
-      { keys: ['Esc'], label: '关闭当前弹窗或退出编辑模式' },
     ],
   },
 ];
@@ -53,7 +72,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
         @click.self="emit('close')"
       >
         <div
-          class="w-full max-w-2xl rounded-[28px] text-white border border-white/15 shadow-2xl p-6 sm:p-7 backdrop-blur-2xl"
+          class="w-full max-w-3xl max-h-[86dvh] overflow-y-auto rounded-[28px] text-white border border-white/15 shadow-2xl p-5 sm:p-7 backdrop-blur-2xl"
           :style="{ backgroundColor: 'rgba(28, 28, 30, 0.94)' }"
           role="dialog"
           aria-label="键盘快捷键"
