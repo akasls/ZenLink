@@ -333,13 +333,37 @@ export const useAmbienceStore = defineStore('ambience', () => {
     syncAudioGraph();
   }
 
+  let sleepEndsAt = 0;
+
   function clearSleepTimer() {
     if (countdownHandle) {
       clearInterval(countdownHandle);
       countdownHandle = null;
     }
+    sleepEndsAt = 0;
     timerMinutes.value = 0;
     timerRemainingSec.value = 0;
+  }
+
+  function tickSleepTimer() {
+    if (!playing.value || !sleepEndsAt) {
+      clearSleepTimer();
+      return;
+    }
+    const left = Math.ceil((sleepEndsAt - Date.now()) / 1000);
+    if (left <= 0) {
+      playing.value = false;
+      syncAudioGraph();
+      clearSleepTimer();
+    } else if (left !== timerRemainingSec.value) {
+      timerRemainingSec.value = left;
+    }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && countdownHandle) tickSleepTimer();
+    });
   }
 
   function setSleepTimer(minutes: number) {
@@ -347,23 +371,13 @@ export const useAmbienceStore = defineStore('ambience', () => {
     if (minutes <= 0) return;
     timerMinutes.value = minutes;
     timerRemainingSec.value = minutes * 60;
+    sleepEndsAt = Date.now() + minutes * 60 * 1000;
     if (!playing.value) {
       if (activeTracks.value.length === 0) volumes.value.rain = 0.6;
       playing.value = true;
       syncAudioGraph();
     }
-    countdownHandle = setInterval(() => {
-      if (!playing.value) {
-        clearSleepTimer();
-        return;
-      }
-      timerRemainingSec.value -= 1;
-      if (timerRemainingSec.value <= 0) {
-        playing.value = false;
-        syncAudioGraph();
-        clearSleepTimer();
-      }
-    }, 1000);
+    countdownHandle = setInterval(tickSleepTimer, 500);
   }
 
   return {

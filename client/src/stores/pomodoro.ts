@@ -69,14 +69,19 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   const remainingSec = ref(25 * 60);
 
   let timer: ReturnType<typeof setInterval> | null = null;
+  let endsAt = 0;
 
+  let hydratingAuth = false;
   watch(() => authStore.isLoggedIn, (isAuth) => {
+    hydratingAuth = true;
     sessions.value = loadSessions(isAuth);
+    hydratingAuth = false;
   });
 
   watch(
     sessions,
     (list) => {
+      if (hydratingAuth) return;
       try {
         localStorage.setItem(authStore.isLoggedIn ? AUTH_KEY : GUEST_KEY, JSON.stringify(list.slice(0, 120)));
       } catch {}
@@ -130,6 +135,15 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     }
   }
 
+  function notifyCompletion(title: string, body: string) {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission === 'granted' && document.hidden) {
+      try {
+        new Notification(title, { body, tag: 'zenlink-pomodoro' });
+      } catch {}
+    }
+  }
+
   function finishPhase() {
     stopTimer();
     playPomoChime();
@@ -143,31 +157,51 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
         finishedAt: hm,
         dateKey: getPomoTodayKey(),
       });
-      toast.success(`完成 ${focusMin.value} 分钟专注，休息一下吧！`);
+      const msg = `完成 ${focusMin.value} 分钟专注，休息一下吧！`;
+      toast.success(msg);
+      notifyCompletion('番茄专注完成', msg);
       selectPhase('short');
     } else {
-      toast.success('休息结束，准备好开启下一轮专注！');
+      const msg = '休息结束，准备好开启下一轮专注！';
+      toast.success(msg);
+      notifyCompletion('休息结束', msg);
       selectPhase('focus');
+    }
+  }
+
+  function tickCountdown() {
+    if (!running.value) return;
+    const left = Math.ceil((endsAt - Date.now()) / 1000);
+    if (left > 0) {
+      if (left !== remainingSec.value) remainingSec.value = left;
+    } else {
+      remainingSec.value = 0;
+      finishPhase();
     }
   }
 
   function toggleRun() {
     if (running.value) {
+      tickCountdown();
       stopTimer();
       return;
     }
     if (remainingSec.value <= 0) {
       remainingSec.value = totalSec.value;
     }
+    // 用户主动开始专注时，按需静默请求通知权限（仅 default 状态）
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {});
+    }
     running.value = true;
-    timer = setInterval(() => {
-      if (remainingSec.value > 1) {
-        remainingSec.value -= 1;
-      } else {
-        remainingSec.value = 0;
-        finishPhase();
-      }
-    }, 1000);
+    endsAt = Date.now() + remainingSec.value * 1000;
+    timer = setInterval(tickCountdown, 250);
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && running.value) tickCountdown();
+    });
   }
 
   function resetCurrent() {

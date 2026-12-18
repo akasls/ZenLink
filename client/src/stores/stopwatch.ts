@@ -65,6 +65,7 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
   ]);
 
   let multiInterval: ReturnType<typeof setInterval> | null = null;
+  const timerEndsAt = new Map<string, number>();
 
   function playBell() {
     try {
@@ -88,6 +89,34 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
     } catch {}
   }
 
+  function tickMultiTimers() {
+    const now = Date.now();
+    let stillAny = false;
+    for (const t of timers.value) {
+      if (!t.running) continue;
+      let target = timerEndsAt.get(t.id);
+      if (!target) {
+        target = now + t.remainingSec * 1000;
+        timerEndsAt.set(t.id, target);
+      }
+      const left = Math.ceil((target - now) / 1000);
+      if (left <= 0) {
+        t.remainingSec = 0;
+        t.running = false;
+        timerEndsAt.delete(t.id);
+        playBell();
+        toast.success(`倒计时「${t.label}」时间到！`);
+      } else {
+        if (left !== t.remainingSec) t.remainingSec = left;
+        stillAny = true;
+      }
+    }
+    if (!stillAny && multiInterval) {
+      clearInterval(multiInterval);
+      multiInterval = null;
+    }
+  }
+
   function ensureMultiLoop() {
     const anyRunning = timers.value.some((t) => t.running);
     if (!anyRunning && multiInterval) {
@@ -96,32 +125,22 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
       return;
     }
     if (anyRunning && !multiInterval) {
-      multiInterval = setInterval(() => {
-        let stillAny = false;
-        for (const t of timers.value) {
-          if (!t.running) continue;
-          t.remainingSec -= 1;
-          if (t.remainingSec <= 0) {
-            t.remainingSec = 0;
-            t.running = false;
-            playBell();
-            toast.success(`倒计时「${t.label}」时间到！`);
-          } else {
-            stillAny = true;
-          }
-        }
-        if (!stillAny && multiInterval) {
-          clearInterval(multiInterval);
-          multiInterval = null;
-        }
-      }, 1000);
+      multiInterval = setInterval(tickMultiTimers, 250);
     }
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && multiInterval) tickMultiTimers();
+    });
   }
 
   function addTimer(label: string, totalSec: number) {
     const cleanSec = Math.max(5, Math.min(86400, Math.round(totalSec)));
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    timerEndsAt.set(id, Date.now() + cleanSec * 1000);
     timers.value.unshift({
-      id: `t-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      id,
       label: label.trim() || '自定义倒计时',
       totalSec: cleanSec,
       remainingSec: cleanSec,
@@ -133,8 +152,18 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
   function toggleTimer(id: string) {
     const t = timers.value.find((item) => item.id === id);
     if (!t) return;
-    if (t.remainingSec <= 0) t.remainingSec = t.totalSec;
-    t.running = !t.running;
+    if (t.running) {
+      const target = timerEndsAt.get(id);
+      if (target) {
+        t.remainingSec = Math.max(0, Math.ceil((target - Date.now()) / 1000));
+        timerEndsAt.delete(id);
+      }
+      t.running = false;
+    } else {
+      if (t.remainingSec <= 0) t.remainingSec = t.totalSec;
+      timerEndsAt.set(id, Date.now() + t.remainingSec * 1000);
+      t.running = true;
+    }
     ensureMultiLoop();
   }
 
@@ -143,11 +172,13 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
     if (!t) return;
     t.running = false;
     t.remainingSec = t.totalSec;
+    timerEndsAt.delete(id);
     ensureMultiLoop();
   }
 
   function deleteTimer(id: string) {
     timers.value = timers.value.filter((item) => item.id !== id);
+    timerEndsAt.delete(id);
     ensureMultiLoop();
   }
 

@@ -79,6 +79,8 @@ export const useEyeCareStore = defineStore('eyecare', () => {
     return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
   });
 
+  let phaseEndsAt = 0;
+
   function clearTimer() {
     if (timerHandle) {
       clearInterval(timerHandle);
@@ -86,9 +88,36 @@ export const useEyeCareStore = defineStore('eyecare', () => {
     }
   }
 
+  function tickEyeCare() {
+    if (!reminderActive.value) return;
+    const now = Date.now();
+    const left = Math.ceil((phaseEndsAt - now) / 1000);
+    if (resting.value) {
+      if (left > 0) {
+        if (left !== restSec.value) restSec.value = left;
+      } else {
+        resting.value = false;
+        todayBreaks.value += 1;
+        remainingSec.value = intervalMinutes.value * 60;
+        phaseEndsAt = now + remainingSec.value * 1000;
+        toast.success('20 秒远眺完成，眼睛放松了不少！');
+      }
+    } else {
+      if (left > 0) {
+        if (left !== remainingSec.value) remainingSec.value = left;
+      } else {
+        resting.value = true;
+        restSec.value = 20;
+        phaseEndsAt = now + 20 * 1000;
+        toast.info('护眼提醒：请向 6 米外远眺 20 秒');
+      }
+    }
+  }
+
   function startRestNow() {
     resting.value = true;
     restSec.value = 20;
+    phaseEndsAt = Date.now() + 20 * 1000;
     if (!reminderActive.value) {
       reminderActive.value = true;
       startTicking();
@@ -97,28 +126,20 @@ export const useEyeCareStore = defineStore('eyecare', () => {
 
   function startTicking() {
     clearTimer();
-    timerHandle = setInterval(() => {
-      if (resting.value) {
-        restSec.value -= 1;
-        if (restSec.value <= 0) {
-          resting.value = false;
-          todayBreaks.value += 1;
-          remainingSec.value = intervalMinutes.value * 60;
-          toast.success('20 秒远眺完成，眼睛放松了不少！');
-        }
-      } else {
-        remainingSec.value -= 1;
-        if (remainingSec.value <= 0) {
-          resting.value = true;
-          restSec.value = 20;
-          toast.info('护眼提醒：请向 6 米外远眺 20 秒');
-        }
-      }
-    }, 1000);
+    const curSec = resting.value ? restSec.value : remainingSec.value;
+    phaseEndsAt = Date.now() + Math.max(1, curSec) * 1000;
+    timerHandle = setInterval(tickEyeCare, 250);
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && reminderActive.value) tickEyeCare();
+    });
   }
 
   function toggleReminder() {
     if (reminderActive.value) {
+      tickEyeCare();
       reminderActive.value = false;
       resting.value = false;
       clearTimer();
@@ -133,6 +154,9 @@ export const useEyeCareStore = defineStore('eyecare', () => {
     intervalMinutes.value = Math.max(5, Math.min(60, mins));
     if (!resting.value) {
       remainingSec.value = intervalMinutes.value * 60;
+      if (reminderActive.value) {
+        phaseEndsAt = Date.now() + remainingSec.value * 1000;
+      }
     }
   }
 
