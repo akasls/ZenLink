@@ -55,6 +55,7 @@ const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
 const CHANNEL_CACHE_KEY = 'zl_ytmusic_channel_cache_v1';
 const RECS_CACHE_KEY = 'zl_ytmusic_recs_cache_v1';
 const LAST_PLAYBACK_KEY = 'zl_ytmusic_last_playback_v1';
+const PLAYER_PREFS_KEY = 'zl_ytmusic_prefs_v1';
 const RECS_TTL_MS = 15 * 60 * 1000;
 const CHANNEL_SYNC_TTL_MS = 10 * 60 * 1000;
 
@@ -195,6 +196,26 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     return { queue: [...CURATED_DEMO_TRACKS], currentIndex: 0, currentTime: 0 };
   }
 
+  interface SavedPlayerPrefs {
+    volume: number;
+    muted: boolean;
+    repeatMode: RepeatMode;
+  }
+
+  function loadPlayerPrefs(): SavedPlayerPrefs {
+    const raw = loadJson<Partial<SavedPlayerPrefs> | null>(PLAYER_PREFS_KEY, null);
+    const vol =
+      typeof raw?.volume === 'number' && Number.isFinite(raw.volume)
+        ? Math.max(0, Math.min(1, raw.volume))
+        : 0.8;
+    const mode: RepeatMode =
+      raw?.repeatMode === 'one' || raw?.repeatMode === 'shuffle' || raw?.repeatMode === 'list'
+        ? raw.repeatMode
+        : 'list';
+    return { volume: vol, muted: Boolean(raw?.muted), repeatMode: mode };
+  }
+
+  const initialPrefs = loadPlayerPrefs();
   const initialPlayback = loadSavedPlayback();
   const queue = ref<YtTrack[]>(initialPlayback.queue);
   const currentIndex = ref<number>(initialPlayback.currentIndex);
@@ -202,8 +223,9 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   const loadingTrack = ref(false);
   const currentTime = ref(initialPlayback.currentTime);
   const duration = ref(initialPlayback.queue[initialPlayback.currentIndex]?.duration || 0);
-  const volume = ref(0.8);
-  const repeatMode = ref<RepeatMode>('list');
+  const bufferedEnd = ref(0);
+  const volume = ref(initialPrefs.muted ? 0 : initialPrefs.volume);
+  const repeatMode = ref<RepeatMode>(initialPrefs.repeatMode);
   const errorMsg = ref('');
 
   const currentTrack = computed<YtTrack | null>(() => {
@@ -216,9 +238,24 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   let pendingResumeSec = 0;
   let lastPersistAt = 0;
   let lastPositionSyncAt = 0;
+  let retriedCurrentTrack = false;
+  let consecutiveTrackErrors = 0;
 
-  const muted = ref(false);
-  let lastNonZeroVolume = volume.value > 0 ? volume.value : 0.85;
+  const muted = ref(initialPrefs.muted);
+  let lastNonZeroVolume = initialPrefs.volume > 0 ? initialPrefs.volume : 0.85;
+
+  function persistPlayerPrefs() {
+    try {
+      localStorage.setItem(
+        PLAYER_PREFS_KEY,
+        JSON.stringify({
+          volume: muted.value ? lastNonZeroVolume : volume.value,
+          muted: muted.value,
+          repeatMode: repeatMode.value,
+        })
+      );
+    } catch {}
+  }
   const sleepMode = ref<'off' | 'end-of-track' | 'timer'>('off');
   const sleepRemainingSec = ref(0);
   let sleepEndAt = 0;
@@ -320,12 +357,22 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     if (audioEl) return audioEl;
     const el = new Audio();
     el.preload = 'auto';
-    el.volume = volume.value;
+    el.volume = muted.value ? 0 : volume.value;
+    el.muted = muted.value;
+
+    const updateBuffered = () => {
+      try {
+        if (el.buffered && el.buffered.length > 0) {
+          bufferedEnd.value = el.buffered.end(el.buffered.length - 1);
+        }
+      } catch {}
+    };
 
     el.addEventListener('play', () => {
       playing.value = true;
       loadingTrack.value = false;
       errorMsg.value = '';
+      consecutiveTrackErrors = 0;
       syncMediaSessionPlaybackState('playing');
       syncMediaSessionPosition(true);
     });
@@ -340,12 +387,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     });
     el.addEventListener('canplay', () => {
       loadingTrack.value = false;
+      updateBuffered();
     });
+    el.addEventListener('progress', updateBuffered);
     el.addEventListener('timeupdate', () => {
       currentTime.value = Number.isFinite(el.currentTime) ? el.currentTime : 0;
       if (Number.isFinite(el.duration) && el.duration > 0) {
         duration.value = el.duration;
       }
+      updateBuffered();
       persistPlayback(false);
       syncMediaSessionPosition(false);
     });
@@ -380,9 +430,32 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       }
     });
     el.addEventListener('error', () => {
+      const cur = currentTrack.value;
+      // 瞬时流错误自动静默重试一次（带 cache-bust），提高连续播歌稳定性
+      if (cur && !retriedCurrentTrack && loadedVideoId === cur.videoId) {
+        retriedCurrentTrack = true;
+        const qs = new URLSearchParams();
+        if (cur.title) qs.set('title', cur.title);
+        if (cur.artist) qs.set('artist', cur.artist);
+        if (pipedApi.value) qs.set('pipedApi', pipedApi.value);
+        qs.set('retry', '1');
+        el.src = `/api/ytmusic/stream/${encodeURIComponent(cur.videoId)}?${qs.toString()}`;
+        el.load();
+        el.play().catch(() => {});
+        return;
+      }
+
       loadingTrack.value = false;
       playing.value = false;
       syncMediaSessionPlaybackState('none');
+      consecutiveTrackErrors += 1;
+
+      if (queue.value.length > 1 && consecutiveTrackErrors <= 2 && repeatMode.value !== 'one') {
+        toast.warning(`「${cur?.title || '当前曲目'}」音源不可用，已自动切换下一曲`);
+        nextTrack(true);
+        return;
+      }
+
       const msg = cookieConfigured.value
         ? '音频流加载失败，请切换曲目或在右上角设置中检查 YouTube Cookie'
         : '该曲目暂未匹配到免登录音源，可在右上角设置中配置 YouTube Cookie 获取原版音源';
@@ -528,8 +601,13 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   watch(
     () => authStore.isLoggedIn,
     (logged) => {
-      playlists.value = loadJson(logged ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []);
-      favorites.value = loadJson(logged ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, []);
+      playlists.value = loadJson<YtPlaylist[]>(logged ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []).map((pl) => ({
+        ...pl,
+        tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
+      }));
+      favorites.value = normalizeTrackList(
+        loadJson<YtTrack[]>(logged ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, [])
+      );
     }
   );
 
@@ -563,9 +641,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
-  async function playTrack(track: YtTrack, newQueue?: YtTrack[], resumeSec = 0) {
+  async function playTrack(track: YtTrack, newQueue?: YtTrack[], resumeSec = 0, isAutoSkip = false) {
+    if (!isAutoSkip) {
+      consecutiveTrackErrors = 0;
+    }
+    retriedCurrentTrack = false;
+    bufferedEnd.value = 0;
+
     if (newQueue && newQueue.length > 0) {
-      queue.value = [...newQueue];
+      queue.value = normalizeTrackList(newQueue);
       const idx = queue.value.findIndex((t) => t.videoId === track.videoId);
       currentIndex.value = idx >= 0 ? idx : 0;
     } else {
@@ -573,7 +657,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       if (idx >= 0) {
         currentIndex.value = idx;
       } else {
-        queue.value = [track, ...queue.value];
+        queue.value = [normalizeTrackList([track])[0], ...queue.value];
         currentIndex.value = 0;
       }
     }
@@ -603,6 +687,96 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {
       loadingTrack.value = false;
     }
+  }
+
+  function playOrToggleTrack(track: YtTrack, newQueue?: YtTrack[]) {
+    if (currentTrack.value?.videoId === track.videoId && loadedVideoId === track.videoId && audioEl?.src) {
+      togglePlay();
+      return;
+    }
+    void playTrack(track, newQueue);
+  }
+
+  function shufflePlay(tracks: YtTrack[]) {
+    if (!tracks || tracks.length === 0) return;
+    repeatMode.value = 'shuffle';
+    persistPlayerPrefs();
+    const idx = Math.floor(Math.random() * tracks.length);
+    void playTrack(tracks[idx], tracks);
+  }
+
+  function addToQueueNext(track: YtTrack) {
+    const normalized = normalizeTrackList([track])[0];
+    const existingIdx = queue.value.findIndex((t) => t.videoId === normalized.videoId);
+    if (queue.value.length === 0) {
+      queue.value = [normalized];
+      currentIndex.value = 0;
+      persistPlayback(true);
+      toast.success(`已加入播放队列：「${normalized.title}」`);
+      return;
+    }
+    if (existingIdx === currentIndex.value) {
+      toast.info('该曲目正在播放中');
+      return;
+    }
+    const nextQueue = [...queue.value];
+    let curIdx = currentIndex.value;
+    if (existingIdx >= 0) {
+      nextQueue.splice(existingIdx, 1);
+      if (existingIdx < curIdx) curIdx -= 1;
+    }
+    const insertAt = Math.min(nextQueue.length, Math.max(0, curIdx + 1));
+    nextQueue.splice(insertAt, 0, normalized);
+    queue.value = nextQueue;
+    currentIndex.value = curIdx;
+    persistPlayback(true);
+    toast.success(`已添加到下一首播放：「${normalized.title}」`);
+  }
+
+  function removeFromQueue(idx: number) {
+    if (idx < 0 || idx >= queue.value.length) return;
+    const nextQueue = [...queue.value];
+    nextQueue.splice(idx, 1);
+    if (nextQueue.length === 0) {
+      stop();
+      queue.value = [];
+      currentIndex.value = 0;
+      loadedVideoId = '';
+      persistPlayback(true);
+      return;
+    }
+    if (idx === currentIndex.value) {
+      const nextIdx = Math.min(idx, nextQueue.length - 1);
+      queue.value = nextQueue;
+      currentIndex.value = nextIdx;
+      if (playing.value) {
+        void playTrack(nextQueue[nextIdx]);
+      } else {
+        loadedVideoId = '';
+        currentTime.value = 0;
+        duration.value = nextQueue[nextIdx]?.duration || 0;
+        persistPlayback(true);
+      }
+    } else {
+      queue.value = nextQueue;
+      if (idx < currentIndex.value) {
+        currentIndex.value = Math.max(0, currentIndex.value - 1);
+      }
+      persistPlayback(true);
+    }
+  }
+
+  function clearUpcomingQueue() {
+    const cur = currentTrack.value;
+    if (!cur) {
+      queue.value = [];
+      currentIndex.value = 0;
+    } else {
+      queue.value = [cur];
+      currentIndex.value = 0;
+    }
+    persistPlayback(true);
+    toast.success('已清空待播队列');
   }
 
   function play() {
@@ -639,7 +813,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
-  function nextTrack() {
+  function nextTrack(isAutoSkip = false) {
     if (queue.value.length === 0) return;
     let nextIdx = currentIndex.value + 1;
     if (repeatMode.value === 'shuffle' && queue.value.length > 1) {
@@ -649,11 +823,16 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } else if (nextIdx >= queue.value.length) {
       nextIdx = 0;
     }
-    void playTrack(queue.value[nextIdx]);
+    void playTrack(queue.value[nextIdx], undefined, 0, isAutoSkip);
   }
 
   function prevTrack() {
     if (queue.value.length === 0) return;
+    // 播放超过 5 秒时，点上一曲先回到本曲开头，5 秒内再点切换上一首
+    if (currentTime.value > 5 && loadedVideoId && audioEl?.src) {
+      seek(0);
+      return;
+    }
     const prevIdx = currentIndex.value <= 0 ? queue.value.length - 1 : currentIndex.value - 1;
     void playTrack(queue.value[prevIdx]);
   }
@@ -683,6 +862,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       audioEl.volume = clamped;
       audioEl.muted = muted.value;
     }
+    persistPlayerPrefs();
   }
 
   function toggleMute() {
@@ -703,11 +883,13 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         audioEl.volume = 0;
       }
     }
+    persistPlayerPrefs();
   }
 
   function cycleRepeatMode() {
     const order: RepeatMode[] = ['list', 'one', 'shuffle'];
     repeatMode.value = order[(order.indexOf(repeatMode.value) + 1) % order.length];
+    persistPlayerPrefs();
   }
 
   function stop() {
@@ -779,7 +961,9 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         playlists: YtChannelPlaylistSummary[];
       }>('/ytmusic/channel-playlists', { channel: cleaned }, { timeout: 25000 });
       const title = data?.channelTitle || cleaned || 'YouTube 频道';
-      const list = Array.isArray(data?.playlists) ? data.playlists : [];
+      const list = Array.isArray(data?.playlists)
+        ? data.playlists.map((item) => ({ ...item, thumbnail: normalizeYtCover(item.thumbnail) }))
+        : [];
       channelTitle.value = title;
       channelPlaylists.value = list;
       channelFetchedAt.value = Date.now();
@@ -871,6 +1055,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     loadingTrack,
     currentTime,
     duration,
+    bufferedEnd,
     volume,
     muted,
     sleepMode,
@@ -891,6 +1076,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     clearCookies,
     testCookies,
     playTrack,
+    playOrToggleTrack,
+    shufflePlay,
+    addToQueueNext,
+    removeFromQueue,
+    clearUpcomingQueue,
     play,
     pause,
     togglePlay,

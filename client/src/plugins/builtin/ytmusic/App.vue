@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   Search,
   Play,
@@ -8,7 +8,7 @@ import {
   SkipForward,
   Heart,
   ListMusic,
-  Link2,
+  ListPlus,
   Loader2,
   Volume2,
   VolumeX,
@@ -18,47 +18,29 @@ import {
   Shuffle,
   Music,
   Sparkles,
-  Server,
-  UserSearch,
   RefreshCw,
-  Check,
   KeyRound,
-  Globe,
+  Trash2,
   X,
 } from 'lucide-vue-next';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
-import { Switch } from '@/components/ui/switch';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { toast } from '@/components/ui/sonner';
-import { useAuthStore } from '@/stores/auth';
-import { useSiteStore } from '@/stores/site';
 import {
   useYtMusicStore,
   type YtTrack,
   type YtChannelPlaylistSummary,
 } from '@/stores/ytmusic';
+import YtMusicSettings from './YtMusicSettings.vue';
 
-const authStore = useAuthStore();
-const siteStore = useSiteStore();
 const music = useYtMusicStore();
-const savingGuestAccess = ref(false);
-
-async function handleToggleGuestAccess(next: boolean) {
-  if (savingGuestAccess.value) return;
-  savingGuestAccess.value = true;
-  try {
-    await siteStore.saveYtMusicPublicEnabled(next);
-    toast.success(next ? '已向游客开放 YouTube Music' : '已关闭游客访问，仅管理员可用');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '保存访客权限设置失败');
-  } finally {
-    savingGuestAccess.value = false;
-  }
-}
 const rootEl = ref<HTMLElement | null>(null);
 const sleepPopoverOpen = ref(false);
+const queuePopoverOpen = ref(false);
+const mobileSleepOpen = ref(false);
+const mobileQueueOpen = ref(false);
+
 const SLEEP_OPTIONS: Array<{ label: string; value: 0 | 'end-of-track' | number }> = [
   { label: '关闭定时', value: 0 },
   { label: '播完当前曲目', value: 'end-of-track' },
@@ -71,6 +53,7 @@ const SLEEP_OPTIONS: Array<{ label: string; value: 0 | 'end-of-track' | number }
 function selectSleepOption(val: 0 | 'end-of-track' | number) {
   music.setSleepTimer(val);
   sleepPopoverOpen.value = false;
+  mobileSleepOpen.value = false;
 }
 
 const activeView = ref<'discover' | 'favorites' | 'playlist' | 'channel-playlist' | 'settings'>('discover');
@@ -79,19 +62,16 @@ const selectedPlaylistId = ref<string>('');
 const selectedChannelPlaylistId = ref<string>('');
 const searchQuery = ref('');
 const lastSearchKeyword = ref('');
+const listFilterQuery = ref('');
 const searching = ref(false);
 const searchResults = ref<YtTrack[]>([]);
 const hasSearched = ref(false);
-
-const playlistUrlInput = ref('');
-const pipedApiInput = ref(music.pipedApi || '');
-const channelInput = ref(music.savedChannel || '');
-const cookieInput = ref('');
-const savingCookie = ref(false);
-const testingCookie = ref(false);
-const bindingChannel = ref(false);
-const importing = ref(false);
 const failedThumbs = ref<Record<string, boolean>>({});
+
+// Smooth non-stuttering scrubber state
+const progressBarRef = ref<HTMLDivElement | null>(null);
+const isScrubbing = ref(false);
+const scrubTime = ref(0);
 
 function isThumbOk(url?: string): boolean {
   return Boolean(url && !failedThumbs.value[url]);
@@ -102,91 +82,14 @@ function markThumbFailed(url?: string) {
   failedThumbs.value = { ...failedThumbs.value, [url]: true };
 }
 
-function handleSavePipedNode() {
-  const raw = pipedApiInput.value.trim();
-  if (raw && !/^https:\/\//i.test(raw)) {
-    toast.error('自定义音频节点必须以 https:// 开头');
-    return;
-  }
-  music.setPipedApi(raw);
-  toast.success(raw ? '已保存自定义 Piped 音频节点' : '已恢复默认解析策略');
-}
-
-function handleResetPipedNode() {
-  pipedApiInput.value = '';
-  music.setPipedApi('');
-  toast.success('已清除自定义节点');
-}
-
-async function handleSaveCookies() {
-  const raw = cookieInput.value.trim();
-  if (!raw || savingCookie.value) return;
-  savingCookie.value = true;
-  try {
-    const res = await music.saveCookies(raw);
-    cookieInput.value = '';
-    toast.success(`已加密保存 YouTube Cookie (${res.cookieCount} 条)`);
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '保存 Cookie 失败，请确认已登录管理员账户');
-  } finally {
-    savingCookie.value = false;
-  }
-}
-
-async function handleClearCookies() {
-  if (savingCookie.value) return;
-  savingCookie.value = true;
-  try {
-    await music.clearCookies();
-    cookieInput.value = '';
-    toast.success('已清除 YouTube Cookie');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '清除 Cookie 失败');
-  } finally {
-    savingCookie.value = false;
-  }
-}
-
-async function handleTestCookies() {
-  if (testingCookie.value) return;
-  testingCookie.value = true;
-  try {
-    const res = await music.testCookies();
-    if (res.ok) {
-      toast.success(res.message);
-    } else {
-      toast.warning(res.message);
-    }
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '连通性测试失败');
-  } finally {
-    testingCookie.value = false;
-  }
-}
-
-async function handleBindChannel() {
-  const ch = channelInput.value.trim();
-  if (!ch || bindingChannel.value) return;
-  bindingChannel.value = true;
-  try {
-    const res = await music.bindChannel(ch);
-    toast.success(`已绑定「${res.channelTitle}」，侧边栏已自动加载 ${res.playlists.length} 个歌单`);
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '绑定用户歌单失败，请检查用户名或频道链接');
-  } finally {
-    bindingChannel.value = false;
-  }
-}
-
-function handleUnbindChannel() {
-  music.unbindChannel();
-  channelInput.value = '';
-  if (activeView.value === 'channel-playlist') {
-    activeView.value = 'discover';
-    selectedChannelPlaylistId.value = '';
-  }
-  toast.success('已解除用户绑定');
-}
+watch(activeView, (view) => {
+  listFilterQuery.value = '';
+  window.dispatchEvent(
+    new CustomEvent('zenlink:plugin-settings-state', {
+      detail: { viewId: 'ytmusic', open: view === 'settings' },
+    })
+  );
+});
 
 async function handleRefreshBoundChannel() {
   if (!music.savedChannel || music.loadingChannel) return;
@@ -218,8 +121,6 @@ async function handleRefreshRecommendations() {
 function openSettingsPanel() {
   if (activeView.value !== 'settings') {
     lastNonSettingsView.value = activeView.value;
-    pipedApiInput.value = music.pipedApi || '';
-    channelInput.value = music.savedChannel || '';
     activeView.value = 'settings';
   }
 }
@@ -231,8 +132,6 @@ function onPluginSettingsToggle(e: Event) {
     activeView.value = lastNonSettingsView.value;
   } else {
     lastNonSettingsView.value = activeView.value;
-    pipedApiInput.value = music.pipedApi || '';
-    channelInput.value = music.savedChannel || '';
     activeView.value = 'settings';
   }
 }
@@ -264,9 +163,21 @@ function onPlayerKeydown(e: KeyboardEvent) {
       const cap = music.duration > 0 ? music.duration : music.currentTime + 10;
       music.seek(Math.min(cap, music.currentTime + 10));
     }
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    music.setVolume(music.volume + 0.05);
+  } else if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    music.setVolume(music.volume - 0.05);
   } else if (e.key.toLowerCase() === 'm') {
     e.preventDefault();
     music.toggleMute();
+  } else if (e.key === 'Escape' && (sleepPopoverOpen.value || queuePopoverOpen.value || mobileSleepOpen.value || mobileQueueOpen.value)) {
+    e.stopPropagation();
+    sleepPopoverOpen.value = false;
+    queuePopoverOpen.value = false;
+    mobileSleepOpen.value = false;
+    mobileQueueOpen.value = false;
   }
 }
 
@@ -300,7 +211,7 @@ const loadingActiveChannelPlaylist = computed(
     music.loadingChannelPlaylistId === selectedChannelPlaylistId.value
 );
 
-const displayedTracks = computed<YtTrack[]>(() => {
+const rawTracks = computed<YtTrack[]>(() => {
   if (activeView.value === 'favorites') return music.favorites;
   if (activeView.value === 'playlist') return activePlaylist.value?.tracks || [];
   if (activeView.value === 'channel-playlist') {
@@ -309,15 +220,65 @@ const displayedTracks = computed<YtTrack[]>(() => {
   return hasSearched.value ? searchResults.value : music.recommendedTracks;
 });
 
-const progressModel = computed({
-  get: () => [Math.floor(music.currentTime)],
-  set: (v: number[]) => music.seek(v[0] ?? 0),
+const displayedTracks = computed<YtTrack[]>(() => {
+  const q = listFilterQuery.value.trim().toLowerCase();
+  if (!q || activeView.value === 'discover') return rawTracks.value;
+  return rawTracks.value.filter(
+    (t) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q)
+  );
 });
+
+const displayCurrentTime = computed(() => (isScrubbing.value ? scrubTime.value : music.currentTime));
+
+const progressPercent = computed(() =>
+  music.duration > 0 ? Math.max(0, Math.min(100, (displayCurrentTime.value / music.duration) * 100)) : 0
+);
+
+const bufferedPercent = computed(() =>
+  music.duration > 0 ? Math.max(0, Math.min(100, (music.bufferedEnd / music.duration) * 100)) : 0
+);
 
 const volumeModel = computed({
   get: () => [Math.round(music.volume * 100)],
   set: (v: number[]) => music.setVolume((v[0] ?? 80) / 100),
 });
+
+function calcRatioFromPointer(e: PointerEvent): number {
+  const bar = progressBarRef.value;
+  if (!bar) return 0;
+  const rect = bar.getBoundingClientRect();
+  return Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+}
+
+function onProgressPointerDown(e: PointerEvent) {
+  if (music.duration <= 0) return;
+  const bar = progressBarRef.value;
+  if (bar && typeof bar.setPointerCapture === 'function') {
+    try {
+      bar.setPointerCapture(e.pointerId);
+    } catch {}
+  }
+  isScrubbing.value = true;
+  scrubTime.value = calcRatioFromPointer(e) * music.duration;
+}
+
+function onProgressPointerMove(e: PointerEvent) {
+  if (!isScrubbing.value || music.duration <= 0) return;
+  scrubTime.value = calcRatioFromPointer(e) * music.duration;
+}
+
+function onProgressPointerUp(e: PointerEvent) {
+  if (!isScrubbing.value) return;
+  const bar = progressBarRef.value;
+  if (bar && typeof bar.releasePointerCapture === 'function') {
+    try {
+      bar.releasePointerCapture(e.pointerId);
+    } catch {}
+  }
+  const target = music.duration > 0 ? calcRatioFromPointer(e) * music.duration : 0;
+  isScrubbing.value = false;
+  music.seek(target);
+}
 
 function formatTime(sec: number): string {
   const s = Math.max(0, Math.floor(sec || 0));
@@ -346,31 +307,27 @@ async function handleSearch(q?: string) {
   }
 }
 
-async function handleImportPlaylist() {
-  const url = playlistUrlInput.value.trim();
-  if (!url || importing.value) return;
-  importing.value = true;
-  try {
-    const pl = await music.importPlaylistByUrl(url);
-    playlistUrlInput.value = '';
-    selectedPlaylistId.value = pl.id;
-    activeView.value = 'playlist';
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || err?.message || '导入歌单失败');
-  } finally {
-    importing.value = false;
-  }
-}
-
 function handleToggleFav(track: YtTrack) {
   const added = music.toggleFavorite(track);
   toast.success(added ? `已收藏「${track.title}」` : `已取消收藏「${track.title}」`);
+}
+
+function handleImportedPlaylist(playlistId: string) {
+  selectedPlaylistId.value = playlistId;
+  activeView.value = 'playlist';
+}
+
+function handleUnboundChannel() {
+  if (activeView.value === 'channel-playlist') {
+    activeView.value = 'discover';
+    selectedChannelPlaylistId.value = '';
+  }
 }
 </script>
 
 <template>
   <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
-    <!-- Apple Music Style Unified Top Navigation & Search Bar -->
+    <!-- Top Navigation & Integrated Search Pill -->
     <div
       class="px-3.5 sm:px-5 py-2.5 border-b flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0"
       :style="{
@@ -478,531 +435,333 @@ function handleToggleFav(track: YtTrack) {
         </template>
       </nav>
 
-      <!-- Right Compact Search Input -->
-      <div class="flex items-center gap-1.5 w-full md:w-64 lg:w-72 shrink-0">
-        <div class="relative flex-1 min-w-0">
-          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="搜索歌曲、歌手..."
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] focus:ring-2 focus:ring-primary/20 transition-all"
-            @keyup.enter="handleSearch()"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            aria-label="清空搜索"
-            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer"
-            @click="searchQuery = ''; hasSearched = false"
-          >
-            <X class="size-2.5" />
-          </button>
-        </div>
+      <!-- Right Integrated Search Pill (Search button embedded inside right edge) -->
+      <form
+        class="relative w-full md:w-60 lg:w-68 shrink-0"
+        @submit.prevent="handleSearch()"
+      >
+        <input
+          v-model="searchQuery"
+          type="text"
+          placeholder="搜索歌曲、歌手..."
+          class="w-full h-8 pl-3.5 pr-14 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] focus:ring-2 focus:ring-primary/20 transition-all"
+        />
         <button
+          v-if="searchQuery"
           type="button"
-          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
+          aria-label="清空搜索"
+          class="absolute right-8 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer transition-colors"
+          @click="searchQuery = ''; hasSearched = false"
+        >
+          <X class="size-2.5" />
+        </button>
+        <button
+          type="submit"
+          class="absolute right-1 top-1/2 -translate-y-1/2 size-6 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center cursor-pointer shadow-xs transition-all"
           title="搜索曲目"
           aria-label="搜索曲目"
-          @click="handleSearch()"
         >
-          <Loader2 v-if="searching" class="size-3.5 animate-spin" />
-          <Search v-else class="size-3.5" />
+          <Loader2 v-if="searching" class="size-3 animate-spin" />
+          <Search v-else class="size-3" />
         </button>
-      </div>
+      </form>
     </div>
 
     <!-- Main Full-Width Workspace -->
     <section class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
-      <!-- Settings View (Triggered by Top-Right Gear Button) -->
-      <div v-if="activeView === 'settings'" class="flex-1 overflow-y-auto p-4 sm:p-6">
-        <div class="max-w-3xl mx-auto space-y-5">
-          <div>
-            <h3 class="text-sm font-semibold text-foreground m-0">YouTube Music 设置</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5">
-              绑定 YouTube / YouTube Music 用户自动在顶部栏展示歌单、导入歌单链接，以及配置播放引擎、访客权限与解析节点
-            </p>
-          </div>
-
-          <!-- 0.0 访客访问权限开关（仅管理员可见） -->
-          <div
-            v-if="authStore.isLoggedIn"
-            class="rounded-2xl border p-4 flex items-center justify-between gap-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center gap-2.5 min-w-0">
-              <Globe class="size-4 text-sky-500 shrink-0" />
-              <div class="min-w-0">
-                <div class="text-xs font-semibold text-foreground">开放给游客使用</div>
-                <div class="text-[11px] text-muted-foreground">
-                  关闭后未登录访客将无法打开 YouTube Music 或调用音乐搜索/播放接口，仅管理员登录后可用
-                </div>
-              </div>
-            </div>
-            <Switch
-              :model-value="siteStore.ytmusicPublicEnabled"
-              :disabled="savingGuestAccess"
-              aria-label="开放 YouTube Music 给游客"
-              @update:model-value="handleToggleGuestAccess"
-            />
-          </div>
-
-          <!-- 0. YouTube Cookie 登录（纯音频无广告播放） -->
-          <div
-            class="rounded-2xl border p-4 space-y-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-2 min-w-0">
-                <KeyRound class="size-4 text-amber-500 shrink-0" />
-                <div class="min-w-0">
-                  <div class="text-xs font-semibold text-foreground">YouTube Cookie 登录</div>
-                  <div class="text-[11px] text-muted-foreground">
-                    纯音频直连无广告播放（不显示视频画面）。粘贴浏览器导出的 Netscape cookies.txt 或 Cookie 请求头，服务端 AES-256 加密保存
-                  </div>
-                </div>
-              </div>
-              <span
-                class="px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0"
-                :class="
-                  music.cookieConfigured
-                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                    : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                "
-              >
-                {{ music.cookieConfigured ? `已登录 (${music.cookieCount} 条 Cookie)` : '未登录' }}
-              </span>
-            </div>
-
-            <div v-if="!authStore.isLoggedIn" class="text-[11px] text-amber-600 dark:text-amber-400 bg-amber-500/10 rounded-xl px-3 py-2">
-              请先登录 ZenLink 管理员账户，再保存或清除 YouTube Cookie。
-            </div>
-
-            <template v-else>
-              <textarea
-                v-model="cookieInput"
-                rows="3"
-                placeholder="粘贴 Netscape cookies.txt 全文，或从浏览器 F12 复制 YouTube 请求头中的 Cookie 字符串..."
-                class="w-full rounded-xl border bg-background/60 px-3 py-2 text-xs font-mono text-foreground placeholder:text-muted-foreground/70 outline-none focus:border-primary resize-y"
-                :style="{ borderColor: 'var(--zen-glass-border)' }"
-              />
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  size="sm"
-                  class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                  :disabled="savingCookie || !cookieInput.trim()"
-                  @click="handleSaveCookies"
-                >
-                  <Loader2 v-if="savingCookie" class="size-3.5 animate-spin" />
-                  <span>{{ music.cookieConfigured ? '更新 Cookie' : '保存 Cookie' }}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="h-8 px-3 text-xs gap-1.5 cursor-pointer"
-                  :disabled="testingCookie"
-                  @click="handleTestCookies"
-                >
-                  <Loader2 v-if="testingCookie" class="size-3.5 animate-spin" />
-                  <span>{{ testingCookie ? '测试中...' : '测试音频解析' }}</span>
-                </Button>
-                <Button
-                  v-if="music.cookieConfigured"
-                  size="sm"
-                  variant="outline"
-                  class="h-8 px-3 text-xs text-destructive hover:text-destructive cursor-pointer"
-                  :disabled="savingCookie"
-                  @click="handleClearCookies"
-                >
-                  清除 Cookie
-                </Button>
-              </div>
-            </template>
-          </div>
-
-          <!-- 1. 导入歌单 / 单曲 URL -->
-          <div
-            class="rounded-2xl border p-4 space-y-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center gap-2">
-              <Link2 class="size-4 text-rose-500 shrink-0" />
-              <div>
-                <div class="text-xs font-semibold text-foreground">导入歌单或单曲 URL</div>
-                <div class="text-[11px] text-muted-foreground">
-                  粘贴任意公开的 YouTube / YouTube Music 歌单或单曲链接，自动解析并加入左侧歌单
-                </div>
-              </div>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-              <Input
-                v-model="playlistUrlInput"
-                placeholder="https://music.youtube.com/playlist?list=... 或单曲链接"
-                class="flex-1 min-w-[200px] h-8 text-xs"
-                @keyup.enter="handleImportPlaylist"
-              />
-              <Button
-                size="sm"
-                class="h-8 px-3 text-xs whitespace-nowrap shrink-0 cursor-pointer"
-                :disabled="importing || !playlistUrlInput.trim()"
-                @click="handleImportPlaylist"
-              >
-                <Loader2 v-if="importing" class="size-3.5 mr-1 animate-spin" />
-                <span>{{ importing ? '解析中...' : '导入歌单' }}</span>
-              </Button>
-            </div>
-          </div>
-
-          <!-- 2. 绑定 YouTube / YouTube Music 用户（默认在侧边栏展示歌单） -->
-          <div
-            class="rounded-2xl border p-4 space-y-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-2 min-w-0">
-                <UserSearch class="size-4 text-primary shrink-0" />
-                <div class="min-w-0">
-                  <div class="text-xs font-semibold text-foreground">绑定 YouTube / YouTube Music 用户</div>
-                  <div class="text-[11px] text-muted-foreground">
-                    填入用户名（如 LofiGirl、@LofiGirl）、频道 ID（UC...）或频道主页链接，保存后自动在左侧边栏持续展示该用户的公开歌单
-                  </div>
-                </div>
-              </div>
-              <span
-                v-if="music.savedChannel"
-                class="px-2 py-0.5 rounded-full text-[10px] font-medium shrink-0 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-              >
-                已绑定 · {{ music.channelPlaylists.length }} 个歌单
-              </span>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <Input
-                v-model="channelInput"
-                placeholder="例如：@LofiGirl、LofiGirl 或 https://music.youtube.com/channel/UC..."
-                class="flex-1 min-w-[200px] h-8 text-xs"
-                @keyup.enter="handleBindChannel"
-              />
-              <Button
-                size="sm"
-                class="h-8 px-3 text-xs gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                :disabled="bindingChannel || !channelInput.trim()"
-                @click="handleBindChannel"
-              >
-                <Loader2 v-if="bindingChannel" class="size-3.5 animate-spin" />
-                <Check v-else class="size-3.5" />
-                <span>{{ bindingChannel ? '同步中...' : '保存并绑定' }}</span>
-              </Button>
-              <Button
-                v-if="music.savedChannel"
-                size="sm"
-                variant="outline"
-                class="h-8 px-2.5 text-xs text-destructive hover:text-destructive whitespace-nowrap shrink-0 cursor-pointer"
-                :disabled="bindingChannel"
-                @click="handleUnbindChannel"
-              >
-                解除绑定
-              </Button>
-            </div>
-
-            <div
-              v-if="music.savedChannel && music.channelPlaylists.length > 0"
-              class="rounded-xl bg-foreground/[0.04] px-3 py-2 text-[11px] text-muted-foreground flex items-center justify-between gap-2 flex-wrap"
-            >
-              <span>
-                已将「<strong class="text-foreground">{{ music.channelTitle || music.savedChannel }}</strong>」的 {{ music.channelPlaylists.length }} 个公开歌单固定到侧边栏，点击即可直接播放。
-              </span>
-              <button
-                type="button"
-                class="text-primary hover:underline font-medium shrink-0 cursor-pointer"
-                @click="handleSelectChannelPlaylist(music.channelPlaylists[0])"
-              >
-                立即查看 →
-              </button>
-            </div>
-          </div>
-
-          <!-- 3. 自定义 Piped 解析节点（选填备用） -->
-          <div
-            class="rounded-2xl border p-4 space-y-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center gap-2">
-              <Server class="size-4 text-primary shrink-0" />
-              <div>
-                <div class="text-xs font-semibold text-foreground">自定义 Piped 解析节点（选填备用）</div>
-                <div class="text-[11px] text-muted-foreground">
-                  当服务端未安装 yt-dlp 时，可通过自建或可用的 Piped API 节点解析无广告音频流
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2 pt-1">
-              <Input
-                v-model="pipedApiInput"
-                placeholder="自定义 Piped API 节点（选填，如 https://api.piped.private.coffee）"
-                class="flex-1 min-w-[220px] h-8 text-xs font-mono"
-                @keyup.enter="handleSavePipedNode"
-              />
-              <Button size="sm" class="h-8 px-3 text-xs cursor-pointer" @click="handleSavePipedNode">
-                保存节点
-              </Button>
-              <Button
-                v-if="music.pipedApi || pipedApiInput"
-                size="sm"
-                variant="outline"
-                class="h-8 px-2.5 text-xs cursor-pointer"
-                @click="handleResetPipedNode"
-              >
-                清除
-              </Button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <!-- Settings View (Extracted Component) -->
+      <YtMusicSettings
+        v-if="activeView === 'settings'"
+        @imported-playlist="handleImportedPlaylist"
+        @select-channel-playlist="handleSelectChannelPlaylist"
+        @unbound-channel="handleUnboundChannel"
+      />
 
       <!-- Track List Body -->
       <div v-else class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
-          <!-- Error Status Banner (Only shown when a specific track fails to resolve) -->
-          <div
-            v-if="music.errorMsg"
-            class="rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
-          >
-            <div class="flex items-center gap-2 min-w-0 flex-1">
-              <KeyRound class="size-4 shrink-0" />
-              <span class="text-xs leading-snug">{{ music.errorMsg }}</span>
-            </div>
-            <Button
-              size="sm"
-              class="h-7 px-3 text-xs shrink-0 cursor-pointer"
-              @click="openSettingsPanel"
-            >
-              前往设置
-            </Button>
+        <!-- Error Status Banner -->
+        <div
+          v-if="music.errorMsg"
+          class="rounded-2xl border border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-300 px-3.5 py-2.5 flex items-center justify-between gap-3 flex-wrap"
+        >
+          <div class="flex items-center gap-2 min-w-0 flex-1">
+            <KeyRound class="size-4 shrink-0" />
+            <span class="text-xs leading-snug">{{ music.errorMsg }}</span>
           </div>
-
-          <!-- Apple Music Style Featured / Now Playing Hero Banner -->
-          <div
-            v-if="displayedTracks.length > 0"
-            class="relative rounded-3xl overflow-hidden border p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-sm"
-            :style="{
-              backgroundColor: 'var(--zen-window-card)',
-              borderColor: 'var(--zen-glass-border)',
-            }"
+          <Button
+            size="sm"
+            class="h-7 px-3 text-xs shrink-0 cursor-pointer"
+            @click="openSettingsPanel"
           >
+            前往设置
+          </Button>
+        </div>
+
+        <!-- Featured / Now Playing Hero Card -->
+        <div
+          v-if="rawTracks.length > 0"
+          class="relative rounded-3xl overflow-hidden border p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center gap-4 shadow-sm"
+          :style="{
+            backgroundColor: 'var(--zen-window-card)',
+            borderColor: 'var(--zen-glass-border)',
+          }"
+        >
+          <img
+            v-if="isThumbOk((music.currentTrack || rawTracks[0])?.thumbnail)"
+            :src="(music.currentTrack || rawTracks[0]).thumbnail"
+            alt=""
+            referrerpolicy="no-referrer"
+            class="absolute inset-0 w-full h-full object-cover opacity-15 dark:opacity-20 blur-3xl scale-125 pointer-events-none select-none"
+            @error="markThumbFailed((music.currentTrack || rawTracks[0]).thumbnail)"
+          />
+          <div class="absolute inset-0 bg-gradient-to-r from-background/85 via-background/60 to-background/35 pointer-events-none" />
+
+          <div class="relative z-10 size-20 sm:size-24 rounded-2xl overflow-hidden bg-muted shrink-0 shadow-md ring-1 ring-black/10 dark:ring-white/15 flex items-center justify-center">
             <img
-              v-if="isThumbOk((music.currentTrack || displayedTracks[0])?.thumbnail)"
-              :src="(music.currentTrack || displayedTracks[0]).thumbnail"
-              alt=""
+              v-if="isThumbOk((music.currentTrack || rawTracks[0])?.thumbnail)"
+              :src="(music.currentTrack || rawTracks[0]).thumbnail"
+              :alt="(music.currentTrack || rawTracks[0]).title"
               referrerpolicy="no-referrer"
-              class="absolute inset-0 w-full h-full object-cover opacity-20 dark:opacity-25 blur-3xl scale-125 pointer-events-none select-none"
-              @error="markThumbFailed((music.currentTrack || displayedTracks[0]).thumbnail)"
+              class="w-full h-full object-cover"
+              @error="markThumbFailed((music.currentTrack || rawTracks[0]).thumbnail)"
             />
-            <div class="absolute inset-0 bg-gradient-to-r from-background/80 via-background/55 to-background/30 pointer-events-none" />
-
-            <div class="relative z-10 size-20 sm:size-24 rounded-2xl overflow-hidden bg-gradient-to-br from-rose-500/20 via-pink-500/10 to-muted shrink-0 shadow-lg ring-1 ring-black/10 dark:ring-white/15 flex items-center justify-center">
-              <img
-                v-if="isThumbOk((music.currentTrack || displayedTracks[0])?.thumbnail)"
-                :src="(music.currentTrack || displayedTracks[0]).thumbnail"
-                :alt="(music.currentTrack || displayedTracks[0]).title"
-                referrerpolicy="no-referrer"
-                class="w-full h-full object-cover"
-                @error="markThumbFailed((music.currentTrack || displayedTracks[0]).thumbnail)"
-              />
-              <Music v-else class="size-8 text-rose-500/75" />
-            </div>
-
-            <div class="relative z-10 w-full sm:w-auto min-w-0 flex-1 space-y-1.5">
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-semibold">
-                  {{
-                    music.playing
-                      ? '正在播放'
-                      : activeView === 'favorites'
-                        ? '我的收藏'
-                        : activeView === 'channel-playlist'
-                          ? music.channelTitle || '用户歌单'
-                          : activeView === 'playlist'
-                            ? '导入歌单'
-                            : '发现歌曲'
-                  }}
-                </span>
-                <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
-                  {{ music.cookieConfigured ? '已登录原版音源' : '免登录纯音频直连' }}
-                </span>
-              </div>
-              <h3 class="text-base sm:text-lg font-bold text-foreground truncate m-0 leading-tight">
-                {{ (music.currentTrack || displayedTracks[0]).title }}
-              </h3>
-              <p class="text-xs text-muted-foreground truncate m-0">
-                {{ (music.currentTrack || displayedTracks[0]).artist }} · 共 {{ displayedTracks.length }} 首曲目 · 无广告后台播放
-              </p>
-              <div class="flex items-center gap-2 pt-1 flex-nowrap overflow-x-auto scrollbar-none">
-                <Button
-                  size="sm"
-                  class="h-8 px-4 text-xs gap-1.5 rounded-full shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
-                  @click="
-                    music.currentTrack
-                      ? music.togglePlay()
-                      : music.playTrack(displayedTracks[0], displayedTracks)
-                  "
-                >
-                  <Loader2 v-if="music.loadingTrack" class="size-3.5 animate-spin" />
-                  <Pause v-else-if="music.playing" class="size-3.5 fill-current" />
-                  <Play v-else class="size-3.5 fill-current" />
-                  <span>{{ music.playing ? '暂停播放' : music.currentTrack ? '继续播放' : '播放全部' }}</span>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="h-8 px-3 text-xs gap-1.5 rounded-full shrink-0 whitespace-nowrap cursor-pointer"
-                  @click="music.playTrack(displayedTracks[0], displayedTracks)"
-                >
-                  <ListMusic class="size-3.5" />
-                  <span>从头播列表</span>
-                </Button>
-              </div>
-            </div>
+            <Music v-else class="size-8 text-muted-foreground/70" />
           </div>
 
-          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-            <div class="flex items-center gap-2 min-w-0 shrink-0">
-              <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 truncate">
-                <template v-if="activeView === 'favorites'">收藏曲目 ({{ music.favorites.length }})</template>
-                <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
-                <template v-else-if="activeView === 'channel-playlist'">{{ activeChannelPlaylist?.title || '用户歌单' }} ({{ displayedTracks.length }})</template>
-                <template v-else-if="hasSearched">搜索「{{ lastSearchKeyword || searchQuery }}」({{ searchResults.length }})</template>
-                <template v-else>{{ music.recommendationsSource || 'YouTube Music 推荐' }}</template>
-              </h4>
-              <button
-                v-if="activeView === 'discover' && !hasSearched"
-                type="button"
-                class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
-                title="刷新推荐歌曲"
-                :disabled="music.loadingRecs"
-                @click="handleRefreshRecommendations"
-              >
-                <RefreshCw class="size-3" :class="music.loadingRecs ? 'animate-spin' : ''" />
-              </button>
-              <button
-                v-else-if="activeView === 'channel-playlist' && activeChannelPlaylist"
-                type="button"
-                class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
-                title="刷新当前歌单"
-                :disabled="loadingActiveChannelPlaylist"
-                @click="music.loadChannelPlaylistTracks(activeChannelPlaylist, true)"
-              >
-                <RefreshCw class="size-3" :class="loadingActiveChannelPlaylist ? 'animate-spin' : ''" />
-              </button>
-            </div>
-
-            <!-- Hot Search Pills -->
-            <div v-if="activeView === 'discover'" class="w-full sm:w-auto sm:flex-1 min-w-0 flex items-center sm:justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
-              <button
-                v-for="tag in HOT_QUERIES"
-                :key="tag"
-                type="button"
-                class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
-                @click="handleSearch(tag)"
-              >
-                {{ tag }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="searching || loadingActiveChannelPlaylist" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 class="size-6 animate-spin text-primary" />
-            <span>{{ searching ? '正在检索 YouTube Music 曲库...' : '正在加载歌单曲目...' }}</span>
-          </div>
-
-          <div v-else-if="displayedTracks.length === 0" class="py-16 text-center text-xs text-muted-foreground space-y-2">
-            <Music class="size-8 mx-auto opacity-30" />
-            <div>
-              {{
-                activeView === 'favorites'
-                  ? '还没有收藏歌曲，点击任意曲目红心即可收藏'
-                  : activeView === 'channel-playlist'
-                    ? '该歌单暂无公开曲目，可点击右上角刷新重试'
-                    : '暂无曲目，请搜索歌曲或在右上角设置绑定用户 / 导入歌单'
-              }}
-            </div>
-          </div>
-
-          <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-1.5 sm:gap-2">
-            <div
-              v-for="(track, idx) in displayedTracks"
-              :key="track.videoId"
-              class="group flex items-center gap-3 px-3 py-2 rounded-2xl border transition-all cursor-pointer"
-              :class="
-                music.currentTrack?.videoId === track.videoId
-                  ? 'border-primary/50 bg-primary/[0.10] shadow-xs'
-                  : 'border-transparent hover:border-border/60 hover:bg-card'
-              "
-              @click="music.playTrack(track, displayedTracks)"
-            >
-              <div class="w-5 text-center shrink-0">
-                <span
-                  v-if="music.currentTrack?.videoId === track.videoId && music.playing"
-                  class="inline-flex items-end justify-center gap-[2px] h-3.5"
-                >
-                  <span class="w-[2.5px] h-2 bg-primary rounded-full animate-pulse" />
-                  <span class="w-[2.5px] h-3.5 bg-primary rounded-full animate-pulse [animation-delay:120ms]" />
-                  <span class="w-[2.5px] h-2.5 bg-primary rounded-full animate-pulse [animation-delay:240ms]" />
-                </span>
-                <span v-else class="text-[11px] font-mono tabular-nums text-muted-foreground/75">
-                  {{ String(idx + 1).padStart(2, '0') }}
-                </span>
-              </div>
-              <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0 shadow-xs flex items-center justify-center">
-                <img
-                  v-if="isThumbOk(track.thumbnail)"
-                  :src="track.thumbnail"
-                  :alt="track.title"
-                  referrerpolicy="no-referrer"
-                  class="w-full h-full object-cover"
-                  loading="lazy"
-                  @error="markThumbFailed(track.thumbnail)"
-                />
-                <Music v-else class="size-4 text-muted-foreground/70" />
-                <div
-                  class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"
-                  :class="music.currentTrack?.videoId === track.videoId ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
-                >
-                  <Loader2 v-if="music.currentTrack?.videoId === track.videoId && music.loadingTrack" class="size-4 text-white animate-spin" />
-                  <Pause v-else-if="music.currentTrack?.videoId === track.videoId && music.playing" class="size-4 text-white fill-current" />
-                  <Play v-else class="size-4 text-white fill-current ml-0.5" />
-                </div>
-              </div>
-
-              <div class="min-w-0 flex-1">
-                <div
-                  class="text-xs font-semibold truncate"
-                  :class="music.currentTrack?.videoId === track.videoId ? 'text-primary' : 'text-foreground'"
-                >
-                  {{ track.title }}
-                </div>
-                <div class="text-[11px] text-muted-foreground truncate mt-0.5">{{ track.artist }}</div>
-              </div>
-
-              <span v-if="track.durationText" class="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
-                {{ track.durationText }}
+          <div class="relative z-10 w-full sm:w-auto min-w-0 flex-1 space-y-1.5">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-600 dark:text-rose-300 text-[10px] font-semibold">
+                {{
+                  music.playing
+                    ? '正在播放'
+                    : activeView === 'favorites'
+                      ? '我的收藏'
+                      : activeView === 'channel-playlist'
+                        ? music.channelTitle || '用户歌单'
+                        : activeView === 'playlist'
+                          ? '导入歌单'
+                          : '发现歌曲'
+                }}
               </span>
-
-              <button
-                type="button"
-                class="size-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                :class="music.isFavorite(track.videoId) ? 'text-rose-500' : 'text-muted-foreground hover:text-foreground'"
-                :title="music.isFavorite(track.videoId) ? '取消收藏' : '收藏'"
-                @click.stop="handleToggleFav(track)"
+              <span class="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[10px] font-medium">
+                {{ music.cookieConfigured ? '已登录原版音源' : '免登录纯音频直连' }}
+              </span>
+            </div>
+            <h3 class="text-base sm:text-lg font-bold text-foreground truncate m-0 leading-tight">
+              {{ (music.currentTrack || rawTracks[0]).title }}
+            </h3>
+            <p class="text-xs text-muted-foreground truncate m-0">
+              {{ (music.currentTrack || rawTracks[0]).artist }} · 共 {{ rawTracks.length }} 首曲目
+            </p>
+            <div class="flex items-center gap-1.5 sm:gap-2 pt-1 flex-nowrap overflow-x-auto scrollbar-none">
+              <Button
+                size="sm"
+                class="h-8 px-3 sm:px-4 text-xs gap-1.5 rounded-full shadow-sm shrink-0 whitespace-nowrap cursor-pointer"
+                @click="
+                  music.currentTrack
+                    ? music.togglePlay()
+                    : music.playTrack(rawTracks[0], rawTracks)
+                "
               >
-                <Heart class="size-3.5" :class="music.isFavorite(track.videoId) ? 'fill-current' : ''" />
-              </button>
+                <Loader2 v-if="music.loadingTrack" class="size-3.5 animate-spin" />
+                <Pause v-else-if="music.playing" class="size-3.5 fill-current" />
+                <Play v-else class="size-3.5 fill-current" />
+                <span>{{ music.playing ? '暂停' : music.currentTrack ? '继续播放' : '播放全部' }}</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-8 px-2.5 sm:px-3 text-xs gap-1 rounded-full shrink-0 whitespace-nowrap cursor-pointer"
+                @click="music.shufflePlay(rawTracks)"
+              >
+                <Shuffle class="size-3.5" />
+                <span>随机播放</span>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                class="h-8 px-2.5 sm:px-3 text-xs gap-1 rounded-full shrink-0 whitespace-nowrap cursor-pointer"
+                @click="music.playTrack(rawTracks[0], rawTracks)"
+              >
+                <ListMusic class="size-3.5" />
+                <span>从头播放</span>
+              </Button>
             </div>
           </div>
         </div>
-      </section>
 
-    <!-- Persistent Bottom iOS Player Dock (Compact 2-row on mobile, 3-col on desktop) -->
+        <!-- Section Title + Hot Queries / Local Playlist Filter -->
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0 shrink-0">
+            <h4 class="text-xs font-semibold uppercase tracking-wider text-muted-foreground m-0 truncate">
+              <template v-if="activeView === 'favorites'">收藏曲目 ({{ displayedTracks.length }})</template>
+              <template v-else-if="activeView === 'playlist'">{{ activePlaylist?.title || '歌单' }} ({{ displayedTracks.length }})</template>
+              <template v-else-if="activeView === 'channel-playlist'">{{ activeChannelPlaylist?.title || '用户歌单' }} ({{ displayedTracks.length }})</template>
+              <template v-else-if="hasSearched">搜索「{{ lastSearchKeyword || searchQuery }}」({{ searchResults.length }})</template>
+              <template v-else>{{ music.recommendationsSource || 'YouTube Music 推荐' }}</template>
+            </h4>
+            <button
+              v-if="activeView === 'discover' && !hasSearched"
+              type="button"
+              class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
+              title="刷新推荐歌曲"
+              :disabled="music.loadingRecs"
+              @click="handleRefreshRecommendations"
+            >
+              <RefreshCw class="size-3" :class="music.loadingRecs ? 'animate-spin' : ''" />
+            </button>
+            <button
+              v-else-if="activeView === 'channel-playlist' && activeChannelPlaylist"
+              type="button"
+              class="size-6 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0 cursor-pointer transition-colors"
+              title="刷新当前歌单"
+              :disabled="loadingActiveChannelPlaylist"
+              @click="music.loadChannelPlaylistTracks(activeChannelPlaylist, true)"
+            >
+              <RefreshCw class="size-3" :class="loadingActiveChannelPlaylist ? 'animate-spin' : ''" />
+            </button>
+          </div>
+
+          <!-- Hot Search Pills in Discover -->
+          <div v-if="activeView === 'discover'" class="w-full sm:w-auto sm:flex-1 min-w-0 flex items-center sm:justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
+            <button
+              v-for="tag in HOT_QUERIES"
+              :key="tag"
+              type="button"
+              class="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-full text-[11px] border border-border/70 bg-card hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
+              @click="handleSearch(tag)"
+            >
+              {{ tag }}
+            </button>
+          </div>
+
+          <!-- Local Filter Input for Long Favorites / Playlists -->
+          <div v-else-if="rawTracks.length > 6" class="relative w-full sm:w-52 shrink-0">
+            <Search class="size-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              v-model="listFilterQuery"
+              type="text"
+              placeholder="筛选本列表歌名/歌手..."
+              class="w-full h-7 pl-7 pr-6 rounded-full bg-foreground/[0.06] text-[11px] text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.1]"
+            />
+            <button
+              v-if="listFilterQuery"
+              type="button"
+              aria-label="清空筛选"
+              class="absolute right-1.5 top-1/2 -translate-y-1/2 size-4 rounded-full hover:bg-foreground/15 flex items-center justify-center text-muted-foreground cursor-pointer"
+              @click="listFilterQuery = ''"
+            >
+              <X class="size-2.5" />
+            </button>
+          </div>
+        </div>
+
+        <div v-if="searching || loadingActiveChannelPlaylist" class="py-16 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          <Loader2 class="size-6 animate-spin text-primary" />
+          <span>{{ searching ? '正在检索 YouTube Music 曲库...' : '正在加载歌单曲目...' }}</span>
+        </div>
+
+        <div v-else-if="displayedTracks.length === 0" class="py-16 text-center text-xs text-muted-foreground space-y-2">
+          <Music class="size-8 mx-auto opacity-30" />
+          <div>
+            {{
+              listFilterQuery
+                ? `列表内没有匹配「${listFilterQuery}」的歌曲`
+                : activeView === 'favorites'
+                  ? '还没有收藏歌曲，点击任意曲目红心即可收藏'
+                  : activeView === 'channel-playlist'
+                    ? '该歌单暂无公开曲目，可点击刷新重试'
+                    : '暂无曲目，请搜索歌曲或在右上角设置绑定用户 / 导入歌单'
+            }}
+          </div>
+        </div>
+
+        <div v-else class="grid grid-cols-1 lg:grid-cols-2 gap-1.5 sm:gap-2">
+          <div
+            v-for="(track, idx) in displayedTracks"
+            :key="track.videoId"
+            class="group flex items-center gap-3 px-3 py-2 rounded-2xl border transition-all cursor-pointer"
+            :class="
+              music.currentTrack?.videoId === track.videoId
+                ? 'border-primary/50 bg-primary/[0.10] shadow-xs'
+                : 'border-transparent hover:border-border/60 hover:bg-card'
+            "
+            @click="music.playOrToggleTrack(track, displayedTracks)"
+          >
+            <div class="w-5 text-center shrink-0">
+              <span
+                v-if="music.currentTrack?.videoId === track.videoId && music.playing"
+                class="inline-flex items-end justify-center gap-[2px] h-3.5"
+              >
+                <span class="w-[2.5px] h-2 bg-primary rounded-full animate-pulse" />
+                <span class="w-[2.5px] h-3.5 bg-primary rounded-full animate-pulse [animation-delay:120ms]" />
+                <span class="w-[2.5px] h-2.5 bg-primary rounded-full animate-pulse [animation-delay:240ms]" />
+              </span>
+              <span v-else class="text-[11px] font-mono tabular-nums text-muted-foreground/75">
+                {{ String(idx + 1).padStart(2, '0') }}
+              </span>
+            </div>
+
+            <div class="relative size-11 rounded-xl overflow-hidden bg-muted shrink-0 shadow-xs flex items-center justify-center">
+              <img
+                v-if="isThumbOk(track.thumbnail)"
+                :src="track.thumbnail"
+                :alt="track.title"
+                referrerpolicy="no-referrer"
+                class="w-full h-full object-cover"
+                loading="lazy"
+                @error="markThumbFailed(track.thumbnail)"
+              />
+              <Music v-else class="size-4 text-muted-foreground/70" />
+              <div
+                class="absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity"
+                :class="music.currentTrack?.videoId === track.videoId ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+              >
+                <Loader2 v-if="music.currentTrack?.videoId === track.videoId && music.loadingTrack" class="size-4 text-white animate-spin" />
+                <Pause v-else-if="music.currentTrack?.videoId === track.videoId && music.playing" class="size-4 text-white fill-current" />
+                <Play v-else class="size-4 text-white fill-current ml-0.5" />
+              </div>
+            </div>
+
+            <div class="min-w-0 flex-1">
+              <div
+                class="text-xs font-semibold truncate"
+                :class="music.currentTrack?.videoId === track.videoId ? 'text-primary' : 'text-foreground'"
+              >
+                {{ track.title }}
+              </div>
+              <div class="text-[11px] text-muted-foreground truncate mt-0.5">{{ track.artist }}</div>
+            </div>
+
+            <span v-if="track.durationText" class="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+              {{ track.durationText }}
+            </span>
+
+            <button
+              type="button"
+              class="size-7 rounded-full flex items-center justify-center shrink-0 text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              title="下一首播放"
+              aria-label="下一首播放"
+              @click.stop="music.addToQueueNext(track)"
+            >
+              <ListPlus class="size-3.5" />
+            </button>
+
+            <button
+              type="button"
+              class="size-7 rounded-full flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              :class="music.isFavorite(track.videoId) ? 'text-rose-500' : 'text-muted-foreground hover:text-foreground'"
+              :title="music.isFavorite(track.videoId) ? '取消收藏' : '收藏'"
+              @click.stop="handleToggleFav(track)"
+            >
+              <Heart class="size-3.5" :class="music.isFavorite(track.videoId) ? 'fill-current' : ''" />
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Persistent Bottom iOS Player Dock -->
     <footer
       class="px-3 sm:px-4 py-2 sm:py-2.5 border-t flex flex-col sm:flex-row items-center gap-1.5 sm:gap-3 shrink-0"
       :style="{
@@ -1036,7 +795,58 @@ function handleToggleFav(track: YtTrack) {
 
         <!-- Mobile-only Inline Controls -->
         <div class="flex sm:hidden items-center gap-1 shrink-0">
-          <Popover>
+          <!-- Mobile Queue Popover -->
+          <Popover v-model:open="mobileQueueOpen">
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="h-7 px-1.5 rounded-full hover:bg-foreground/[0.08] flex items-center gap-0.5 justify-center text-muted-foreground cursor-pointer transition-colors"
+                title="播放队列"
+                aria-label="播放队列"
+              >
+                <ListMusic class="size-3.5 shrink-0" />
+                <span class="text-[10px] font-mono tabular-nums">{{ music.queue.length }}</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" side="top" class="w-72 p-2 space-y-2">
+              <div class="flex items-center justify-between px-1.5">
+                <span class="text-xs font-semibold text-foreground">播放队列 ({{ music.queue.length }})</span>
+                <button
+                  v-if="music.queue.length > 1"
+                  type="button"
+                  class="text-[11px] text-muted-foreground hover:text-destructive inline-flex items-center gap-1 cursor-pointer"
+                  @click="music.clearUpcomingQueue()"
+                >
+                  <Trash2 class="size-3" />
+                  <span>清空待播</span>
+                </button>
+              </div>
+              <div class="max-h-64 overflow-y-auto space-y-0.5">
+                <div
+                  v-for="(qt, qi) in music.queue"
+                  :key="`${qt.videoId}-${qi}`"
+                  class="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors"
+                  :class="qi === music.currentIndex ? 'bg-primary/12 text-primary font-medium' : 'hover:bg-foreground/[0.06] text-foreground'"
+                  @click="music.playOrToggleTrack(qt)"
+                >
+                  <div class="min-w-0 flex-1">
+                    <div class="text-xs truncate">{{ qt.title }}</div>
+                    <div class="text-[10px] text-muted-foreground truncate">{{ qt.artist }}</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="size-5 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0 cursor-pointer"
+                    title="移出队列"
+                    @click.stop="music.removeFromQueue(qi)"
+                  >
+                    <X class="size-3" />
+                  </button>
+                </div>
+              </div>
+            </PopoverContent>
+          </Popover>
+
+          <Popover v-model:open="mobileSleepOpen">
             <PopoverTrigger as-child>
               <button
                 type="button"
@@ -1062,22 +872,13 @@ function handleToggleFav(track: YtTrack) {
                     ? 'text-primary font-semibold bg-primary/10'
                     : 'text-foreground/90'
                 "
-                @click="music.setSleepTimer(opt.value)"
+                @click="selectSleepOption(opt.value)"
               >
                 {{ opt.label }}
               </button>
             </PopoverContent>
           </Popover>
-          <button
-            type="button"
-            class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground cursor-pointer"
-            title="切换循环模式"
-            @click="music.cycleRepeatMode()"
-          >
-            <Repeat1 v-if="music.repeatMode === 'one'" class="size-3.5 text-primary" />
-            <Shuffle v-else-if="music.repeatMode === 'shuffle'" class="size-3.5 text-primary" />
-            <Repeat v-else class="size-3.5" />
-          </button>
+
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-foreground cursor-pointer"
@@ -1107,13 +908,13 @@ function handleToggleFav(track: YtTrack) {
         </div>
       </div>
 
-      <!-- Center Controls (Desktop) & Scrubber -->
+      <!-- Center Controls (Desktop) & Smooth Non-Stuttering Scrubber with Buffer Track -->
       <div class="flex-1 w-full flex flex-col items-center gap-1 min-w-0">
         <div class="hidden sm:flex items-center gap-3">
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
-            title="切换循环模式"
+            :title="music.repeatMode === 'one' ? '单曲循环' : music.repeatMode === 'shuffle' ? '随机播放' : '列表循环'"
             @click="music.cycleRepeatMode()"
           >
             <Repeat1 v-if="music.repeatMode === 'one'" class="size-3.5 text-primary" />
@@ -1123,7 +924,7 @@ function handleToggleFav(track: YtTrack) {
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-foreground cursor-pointer"
-            title="上一曲"
+            title="上一曲 (Shift+←)"
             @click="music.prevTrack()"
           >
             <SkipBack class="size-4 fill-current" />
@@ -1131,7 +932,7 @@ function handleToggleFav(track: YtTrack) {
           <button
             type="button"
             class="size-9 rounded-full bg-primary text-primary-foreground flex items-center justify-center shadow-sm hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-            :title="music.playing ? '暂停' : '播放'"
+            :title="music.playing ? '暂停 (Space)' : '播放 (Space)'"
             @click="music.togglePlay()"
           >
             <Loader2 v-if="music.loadingTrack" class="size-4 animate-spin" />
@@ -1141,7 +942,7 @@ function handleToggleFav(track: YtTrack) {
           <button
             type="button"
             class="size-7 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center text-foreground cursor-pointer"
-            title="下一曲"
+            title="下一曲 (Shift+→)"
             @click="music.nextTrack()"
           >
             <SkipForward class="size-4 fill-current" />
@@ -1149,20 +950,96 @@ function handleToggleFav(track: YtTrack) {
         </div>
 
         <div class="w-full max-w-md flex items-center gap-2 text-[10px] font-mono tabular-nums text-muted-foreground">
-          <span>{{ formatTime(music.currentTime) }}</span>
-          <Slider
-            v-model="progressModel"
-            :min="0"
-            :max="Math.max(1, Math.floor(music.duration))"
-            :step="1"
-            class="flex-1"
-          />
-          <span>{{ formatTime(music.duration) }}</span>
+          <span class="w-8 text-right shrink-0">{{ formatTime(displayCurrentTime) }}</span>
+          <div
+            ref="progressBarRef"
+            class="relative flex-1 h-4 flex items-center cursor-pointer group/scrubber touch-none"
+            @pointerdown="onProgressPointerDown"
+            @pointermove="onProgressPointerMove"
+            @pointerup="onProgressPointerUp"
+            @pointercancel="onProgressPointerUp"
+          >
+            <div class="relative w-full h-1 group-hover/scrubber:h-1.5 rounded-full bg-foreground/15 transition-all">
+              <div
+                class="absolute inset-y-0 left-0 rounded-full bg-foreground/20"
+                :style="{ width: `${bufferedPercent}%` }"
+              />
+              <div
+                class="absolute inset-y-0 left-0 rounded-full bg-primary"
+                :style="{ width: `${progressPercent}%` }"
+              />
+              <div
+                v-if="music.duration > 0"
+                class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-3 rounded-full bg-primary shadow-sm ring-2 ring-background transition-opacity"
+                :class="isScrubbing ? 'opacity-100 scale-110' : 'opacity-0 group-hover/scrubber:opacity-100'"
+                :style="{ left: `${progressPercent}%` }"
+              />
+            </div>
+          </div>
+          <span class="w-8 shrink-0">{{ formatTime(music.duration) }}</span>
         </div>
       </div>
 
-      <!-- Sleep Timer & Volume -->
-      <div class="hidden sm:flex items-center gap-2 shrink-0">
+      <!-- Desktop Right Controls: Queue, Sleep Timer & Volume -->
+      <div class="hidden sm:flex items-center gap-1.5 shrink-0">
+        <!-- Play Queue Popover -->
+        <Popover v-model:open="queuePopoverOpen">
+          <PopoverTrigger as-child>
+            <button
+              type="button"
+              class="h-7 px-2 rounded-full inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer"
+              title="当前播放队列"
+              aria-label="当前播放队列"
+            >
+              <ListMusic class="size-3.5 shrink-0" />
+              <span class="font-mono tabular-nums">{{ music.queue.length }}</span>
+            </button>
+          </PopoverTrigger>
+          <PopoverContent align="end" side="top" class="w-72 p-2.5 space-y-2">
+            <div class="flex items-center justify-between px-1">
+              <span class="text-xs font-semibold text-foreground">播放队列 ({{ music.queue.length }})</span>
+              <button
+                v-if="music.queue.length > 1"
+                type="button"
+                class="text-[11px] text-muted-foreground hover:text-destructive inline-flex items-center gap-1 cursor-pointer"
+                @click="music.clearUpcomingQueue()"
+              >
+                <Trash2 class="size-3" />
+                <span>清空待播</span>
+              </button>
+            </div>
+            <div v-if="music.queue.length === 0" class="py-6 text-center text-xs text-muted-foreground">
+              播放队列为空
+            </div>
+            <div v-else class="max-h-72 overflow-y-auto space-y-0.5 pr-0.5">
+              <div
+                v-for="(qt, qi) in music.queue"
+                :key="`${qt.videoId}-${qi}`"
+                class="group/q flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer transition-colors"
+                :class="qi === music.currentIndex ? 'bg-primary/12 text-primary font-medium' : 'hover:bg-foreground/[0.06] text-foreground'"
+                @click="music.playOrToggleTrack(qt)"
+              >
+                <span class="w-4 text-[10px] font-mono tabular-nums text-muted-foreground shrink-0 text-center">
+                  {{ qi + 1 }}
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs truncate">{{ qt.title }}</div>
+                  <div class="text-[10px] text-muted-foreground truncate">{{ qt.artist }}</div>
+                </div>
+                <button
+                  type="button"
+                  class="size-5 rounded-full hover:bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0 opacity-70 group-hover/q:opacity-100 cursor-pointer"
+                  title="移出队列"
+                  @click.stop="music.removeFromQueue(qi)"
+                >
+                  <X class="size-3" />
+                </button>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <!-- Sleep Timer -->
         <Popover v-model:open="sleepPopoverOpen">
           <PopoverTrigger as-child>
             <button
