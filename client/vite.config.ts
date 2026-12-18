@@ -66,14 +66,26 @@ export default defineConfig({
         clientsClaim: true,
         cleanupOutdatedCaches: true,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        globIgnores: ['**/mod-*.js', '**/vendor-hls-*.js'],
+        globIgnores: [
+          '**/mod-*.js',
+          '**/vendor-hls-*.js',
+          '**/vendor-webauthn-*.js',
+          '**/vendor-sortable-*.js',
+          '**/Admin*.js',
+          '**/OpenListPanel-*.js',
+          '**/ImageHostPanel-*.js',
+          '**/WallpaperCenterApp-*.js',
+          '**/PluginCenterApp-*.js',
+          '**/NotesGraphDialog-*.js',
+          '**/DriveShareView-*.js',
+        ],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/mod-.*\.js$/i,
+            urlPattern: /\/assets\/(?:mod-|vendor-(?:hls|webauthn|sortable)-|Admin|OpenListPanel-|ImageHostPanel-|WallpaperCenterApp-|PluginCenterApp-|NotesGraphDialog-|DriveShareView-).*\.js$/i,
             handler: 'CacheFirst',
             options: {
-              cacheName: 'zenlink-plugin-modules',
-              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheName: 'zenlink-lazy-chunks',
+              expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {

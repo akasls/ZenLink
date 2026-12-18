@@ -79,15 +79,38 @@ function syncMobileSidebar() {
 watch(() => props.active, (val) => {
   if (val !== false) syncMobileSidebar();
 });
-onMounted(syncMobileSidebar);
+const rootEl = ref<HTMLElement | null>(null);
+
+function onPomoKeydown(e: KeyboardEvent) {
+  if (props.active === false || editingRingTime.value) return;
+  if (!rootEl.value || rootEl.value.offsetParent === null) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  const target = e.target as HTMLElement | null;
+  const tag = (target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
+  if (e.code === 'Space') {
+    if (tag === 'button' || tag === 'a') return;
+    e.preventDefault();
+    pomoStore.toggleRun();
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    pomoStore.resetCurrent();
+  }
+}
+
+onMounted(() => {
+  syncMobileSidebar();
+  window.addEventListener('keydown', onPomoKeydown);
+});
 onUnmounted(() => {
   // Keep Pomodoro running seamlessly in background via Dynamic Island!
+  window.removeEventListener('keydown', onPomoKeydown);
   if (props.active !== false) windowMobileSidebar?.register(null);
 });
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
+  <div ref="rootEl" class="flex-1 min-h-0 h-full flex overflow-hidden relative">
     <div
       v-if="mobileSidebarOpen"
       class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
@@ -304,7 +327,7 @@ onUnmounted(() => {
           <button
             type="button"
             class="size-11 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground flex items-center justify-center transition-all cursor-pointer active:scale-95"
-            title="重置计时"
+            title="重置计时 (R)"
             @click="pomoStore.resetCurrent()"
           >
             <RotateCcw class="size-4" />
@@ -314,6 +337,7 @@ onUnmounted(() => {
             type="button"
             class="h-12 px-8 rounded-full text-sm font-semibold shadow-md inline-flex items-center gap-2 transition-all cursor-pointer active:scale-95"
             :class="phaseAccent.pill"
+            title="开始 / 暂停 (Space)"
             @click="pomoStore.toggleRun()"
           >
             <Pause v-if="pomoStore.running" class="size-4" />

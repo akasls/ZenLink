@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { existsSync, readdirSync, statSync, createReadStream, promises as fsPromises } from 'fs';
+import { createReadStream, promises as fsPromises } from 'fs';
 import { resolve, sep } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
@@ -643,22 +643,30 @@ export function getAutoBackupSettings(): AutoBackupSettings {
   };
 }
 
-function listLocalBackupSnapshots(): Array<{ filename: string; size: number; createdAt: string }> {
-  if (!existsSync(BACKUPS_DIR)) return [];
-  const list: Array<{ filename: string; size: number; createdAt: string }> = [];
-  for (const name of readdirSync(BACKUPS_DIR)) {
-    if (!AUTO_SNAPSHOT_FILENAME_RE.test(name)) continue;
-    const full = resolve(BACKUPS_DIR, name);
-    if (!full.startsWith(BACKUPS_DIR + sep)) continue;
-    try {
-      const st = statSync(full);
-      if (!st.isFile()) continue;
-      list.push({
+async function listLocalBackupSnapshots(): Promise<Array<{ filename: string; size: number; createdAt: string }>> {
+  let names: string[];
+  try {
+    names = await fsPromises.readdir(BACKUPS_DIR);
+  } catch {
+    return [];
+  }
+  const candidates = names.filter((name) => AUTO_SNAPSHOT_FILENAME_RE.test(name));
+  const results = await Promise.allSettled(
+    candidates.map(async (name) => {
+      const full = resolve(BACKUPS_DIR, name);
+      if (!full.startsWith(BACKUPS_DIR + sep)) return null;
+      const st = await fsPromises.stat(full);
+      if (!st.isFile()) return null;
+      return {
         filename: name,
         size: st.size,
         createdAt: st.mtime.toISOString(),
-      });
-    } catch {}
+      };
+    })
+  );
+  const list: Array<{ filename: string; size: number; createdAt: string }> = [];
+  for (const r of results) {
+    if (r.status === 'fulfilled' && r.value) list.push(r.value);
   }
   return list.sort((a, b) => b.filename.localeCompare(a.filename));
 }
@@ -715,10 +723,10 @@ export async function executeAutoBackup(opts: {
     await fsPromises.writeFile(targetPath, jsonBuf, { mode: 0o600 });
     savedLocal = true;
 
-    const existing = listLocalBackupSnapshots();
+    const existing = await listLocalBackupSnapshots();
     for (const victim of existing.slice(settings.keepCount)) {
       const victimPath = resolve(BACKUPS_DIR, victim.filename);
-      if (victimPath.startsWith(BACKUPS_DIR + sep) && existsSync(victimPath)) {
+      if (victimPath.startsWith(BACKUPS_DIR + sep)) {
         try {
           await fsPromises.unlink(victimPath);
           prunedLocal++;
@@ -828,7 +836,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
   fastify.get('/api/backup/auto-settings', { preHandler: [requireAuth] }, async () => {
     return {
       settings: getAutoBackupSettings(),
-      snapshots: listLocalBackupSnapshots(),
+      snapshots: await listLocalBackupSnapshots(),
     };
   });
 
@@ -887,7 +895,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     return {
       success: true,
       settings: getAutoBackupSettings(),
-      snapshots: listLocalBackupSnapshots(),
+      snapshots: await listLocalBackupSnapshots(),
     };
   });
 
@@ -948,7 +956,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         success: true,
         result,
         settings: getAutoBackupSettings(),
-        snapshots: listLocalBackupSnapshots(),
+        snapshots: await listLocalBackupSnapshots(),
       };
     } catch (err: any) {
       const msg = err?.message || '自动备份执行失败';
@@ -996,7 +1004,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       return reply.status(400).send({ error: '无效的快照文件名' });
     }
     const full = resolve(BACKUPS_DIR, filename);
-    if (!full.startsWith(BACKUPS_DIR + sep) || !existsSync(full)) {
+    if (!full.startsWith(BACKUPS_DIR + sep)) {
       return reply.status(404).send({ error: '备份快照不存在' });
     }
     try {
@@ -1007,7 +1015,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       }
       return reply.status(500).send({ error: '删除备份快照失败' });
     }
-    return { success: true, snapshots: listLocalBackupSnapshots() };
+    return { success: true, snapshots: await listLocalBackupSnapshots() };
   });
 
   // 2. 还原完整项目备份（自动支持明文与 AES-256-GCM 端到端加密备份，事务内原子覆盖业务数据与系统配置）

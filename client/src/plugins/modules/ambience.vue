@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
+import { computed } from 'vue';
 import {
   Play,
   Pause,
@@ -19,11 +19,11 @@ import {
   type AmbienceTrackId,
 } from '@/stores/ambience';
 import { Slider } from '@/components/ui/slider';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 
 const store = useAmbienceStore();
-const mobileSidebarOpen = ref(false);
 
 const TRACK_ICONS: Record<AmbienceTrackId, any> = {
   rain: CloudRain,
@@ -35,31 +35,6 @@ const TRACK_ICONS: Record<AmbienceTrackId, any> = {
 };
 
 const TIMER_OPTIONS = [0, 15, 30, 45, 60];
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 const masterVolModel = computed({
   get: () => [Math.round(store.masterVolume * 100)],
@@ -76,42 +51,47 @@ const formattedRemaining = computed(() => {
 </script>
 
 <template>
-  <div class="h-full flex relative overflow-hidden">
-    <!-- Left Sidebar: Scene Presets + Sleep Timer -->
-    <aside
-      class="w-[244px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="h-full flex flex-col overflow-hidden">
+    <!-- Top Bar: Scene Presets Pills + Sleep Timer Popover -->
+    <div
+      class="px-3.5 sm:px-5 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="flex-1 overflow-y-auto p-3 space-y-5">
-        <div class="space-y-1.5">
-          <div class="px-2 text-[11px] font-medium text-muted-foreground">精选氛围预设</div>
-          <button
-            v-for="preset in AMBIENCE_PRESETS"
-            :key="preset.id"
-            type="button"
-            class="w-full px-3 py-2.5 rounded-xl text-left hover:bg-muted/70 active:scale-[0.99] transition-all cursor-pointer"
-            @click="store.applyPreset(preset); mobileSidebarOpen = false"
-          >
-            <div class="text-xs font-semibold text-foreground">{{ preset.name }}</div>
-            <div class="text-[11px] text-muted-foreground mt-0.5">{{ preset.desc }}</div>
-          </button>
-        </div>
+      <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
+        <button
+          v-for="preset in AMBIENCE_PRESETS"
+          :key="preset.id"
+          type="button"
+          class="shrink-0 h-7 px-3 rounded-full bg-foreground/[0.05] hover:bg-primary hover:text-primary-foreground text-xs font-medium text-foreground/85 whitespace-nowrap transition-colors cursor-pointer"
+          :title="preset.desc"
+          @click="store.applyPreset(preset)"
+        >
+          {{ preset.name }}
+        </button>
+      </div>
 
-        <div class="space-y-2">
-          <div class="px-2 flex items-center justify-between text-[11px] font-medium text-muted-foreground">
-            <span class="inline-flex items-center gap-1">
-              <Timer class="size-3.5" />
-              定时淡出关闭
-            </span>
-            <span v-if="formattedRemaining" class="tabular-nums text-primary font-semibold">
-              {{ formattedRemaining }}
-            </span>
+      <Popover>
+        <PopoverTrigger as-child>
+          <button
+            type="button"
+            class="shrink-0 h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+            :class="
+              formattedRemaining
+                ? 'bg-primary/15 text-primary'
+                : 'bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground/85'
+            "
+            title="定时淡出关闭"
+          >
+            <Timer class="size-3.5 shrink-0" />
+            <span class="tabular-nums">{{ formattedRemaining || '定时' }}</span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent align="end" class="w-56 p-3 space-y-2.5">
+          <div class="flex items-center justify-between text-xs font-semibold">
+            <span>定时淡出关闭</span>
+            <span v-if="formattedRemaining" class="tabular-nums text-primary">{{ formattedRemaining }}</span>
           </div>
-          <div class="grid grid-cols-3 gap-1.5 px-1">
+          <div class="grid grid-cols-3 gap-1.5">
             <button
               v-for="mins in TIMER_OPTIONS"
               :key="mins"
@@ -127,58 +107,38 @@ const formattedRemaining = computed(() => {
               {{ mins === 0 ? '关闭' : `${mins}m` }}
             </button>
           </div>
-        </div>
-      </div>
+        </PopoverContent>
+      </Popover>
+    </div>
 
-      <!-- Master Control Footer -->
-      <div class="p-3.5 border-t border-border/60 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="inline-flex items-center gap-1.5 text-xs font-medium">
-            <Volume2 class="size-3.5 text-muted-foreground" />
-            总音量
-          </span>
-          <span class="text-[11px] tabular-nums text-muted-foreground">
-            {{ Math.round(store.masterVolume * 100) }}%
-          </span>
-        </div>
-        <Slider v-model="masterVolModel" :min="0" :max="100" :step="1" />
-        <button
-          type="button"
-          class="w-full h-9 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer"
-          @click="store.togglePlay()"
-        >
-          <Pause v-if="store.playing" class="size-3.5 fill-current" />
-          <Play v-else class="size-3.5 fill-current" />
-          <span>{{ store.playing ? '暂停全部声景' : '开始播放混音' }}</span>
-        </button>
-      </div>
-    </aside>
-
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Mixer Grid -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-7">
+    <!-- Centered Full-Width Mixer Stage -->
+    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
       <div class="max-w-3xl mx-auto space-y-5">
-        <div class="flex items-center justify-between gap-3">
-          <div>
-            <h2 class="text-lg font-semibold">自然声景混音台</h2>
-            <p class="text-xs text-muted-foreground mt-0.5">
-              纯本地 Web Audio 实时合成，自由叠加多路环境音
-            </p>
-          </div>
+        <!-- Master Play & Volume Strip -->
+        <div
+          class="rounded-2xl p-3.5 sm:p-4 border flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
+          :style="{
+            backgroundColor: 'var(--zen-window-card)',
+            borderColor: 'var(--zen-glass-border)',
+          }"
+        >
           <button
             type="button"
-            class="md:hidden h-9 px-4 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            class="h-9 px-4 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap shadow-xs"
             @click="store.togglePlay()"
           >
             <Pause v-if="store.playing" class="size-3.5 fill-current" />
             <Play v-else class="size-3.5 fill-current" />
-            <span>{{ store.playing ? '暂停' : '播放' }}</span>
+            <span>{{ store.playing ? '暂停声景' : '开始播放' }}</span>
           </button>
+
+          <div class="flex-1 min-w-[160px] flex items-center gap-3">
+            <Volume2 class="size-4 text-muted-foreground shrink-0" />
+            <Slider v-model="masterVolModel" :min="0" :max="100" :step="1" class="flex-1" />
+            <span class="text-xs font-mono tabular-nums text-muted-foreground w-9 text-right shrink-0">
+              {{ Math.round(store.masterVolume * 100) }}%
+            </span>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

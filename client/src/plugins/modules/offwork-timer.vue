@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
+import { computed } from 'vue';
 import { Briefcase, Eye, EyeOff, Calendar, Coins, Sparkles, SlidersHorizontal } from 'lucide-vue-next';
 import { useClockTick } from '@/composables/useClockTick';
 import { useOffworkStore, computeOffworkStats } from '@/stores/offwork';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-const props = defineProps<{ active?: boolean }>();
+defineProps<{ active?: boolean }>();
 const store = useOffworkStore();
 const { now } = useClockTick(true);
-const mobileSidebarOpen = ref(false);
 
 const stats = computed(() => computeOffworkStats(now.value, store.config));
 
@@ -20,114 +20,101 @@ const statusTitle = computed(() => {
 
 const ringCircumference = 2 * Math.PI * 102;
 const ringOffset = computed(() => ringCircumference * (1 - stats.value.progress / 100));
-
-const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>('zenWindowMobileSidebar', null);
-function syncMobileSidebar() {
-  if (props.active === false) return;
-  windowMobileSidebar?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-}
-watch(() => props.active, (val) => {
-  if (val !== false) syncMobileSidebar();
-});
-onMounted(syncMobileSidebar);
-onUnmounted(() => {
-  if (props.active !== false) windowMobileSidebar?.register(null);
-});
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative">
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
-      aria-hidden="true"
-      @click="mobileSidebarOpen = false"
-    />
+  <section class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div class="w-full max-w-xl flex flex-col items-center gap-5 sm:gap-6">
+      <!-- Top Action Bar: Status Pill + Privacy Toggle + Schedule/Salary Popover -->
+      <div class="w-full flex items-center justify-between gap-2">
+        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400 text-xs font-semibold min-w-0">
+          <Briefcase class="size-3.5 shrink-0" />
+          <span class="truncate">{{ statusTitle }}</span>
+        </div>
 
-    <!-- Left Sidebar: Schedule & Salary Settings -->
-    <aside
-      class="w-64 border-r flex-col shrink-0 overflow-y-auto z-20 p-4 space-y-4"
-      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
-        <SlidersHorizontal class="size-3.5 text-amber-500" />
-        <span>作息与薪资参数</span>
-      </div>
-
-      <div class="space-y-3">
-        <label class="block space-y-1">
-          <span class="text-[11px] text-muted-foreground">上班时间</span>
-          <input
-            type="time"
-            :value="store.config.startTime"
-            class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground outline-none focus:bg-foreground/[0.1]"
-            @input="store.updateConfig({ startTime: ($event.target as HTMLInputElement).value })"
-          />
-        </label>
-
-        <label class="block space-y-1">
-          <span class="text-[11px] text-muted-foreground">下班时间</span>
-          <input
-            type="time"
-            :value="store.config.endTime"
-            class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground outline-none focus:bg-foreground/[0.1]"
-            @input="store.updateConfig({ endTime: ($event.target as HTMLInputElement).value })"
-          />
-        </label>
-
-        <label class="block space-y-1">
-          <span class="text-[11px] text-muted-foreground">每月发薪日（1–31 号）</span>
-          <input
-            type="number"
-            min="1"
-            max="31"
-            :value="store.config.payday"
-            class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground outline-none focus:bg-foreground/[0.1]"
-            @input="store.updateConfig({ payday: Math.max(1, Math.min(31, Number(($event.target as HTMLInputElement).value) || 15)) })"
-          />
-        </label>
-
-        <label class="block space-y-1">
-          <span class="text-[11px] text-muted-foreground">月薪估算（仅本地计算）</span>
-          <input
-            type="number"
-            min="0"
-            step="500"
-            :value="store.config.monthlySalary"
-            class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground outline-none focus:bg-foreground/[0.1]"
-            @input="store.updateConfig({ monthlySalary: Math.max(0, Number(($event.target as HTMLInputElement).value) || 0) })"
-          />
-        </label>
-
-        <button
-          type="button"
-          class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground flex items-center justify-between cursor-pointer transition-colors"
-          @click="store.updateConfig({ hideSalary: !store.config.hideSalary })"
-        >
-          <span class="inline-flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            class="h-8 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            :title="store.config.hideSalary ? '显示薪资金额' : '隐私隐藏金额'"
+            @click="store.updateConfig({ hideSalary: !store.config.hideSalary })"
+          >
             <EyeOff v-if="store.config.hideSalary" class="size-3.5 text-amber-500" />
             <Eye v-else class="size-3.5 text-muted-foreground" />
-            <span>隐私隐藏金额</span>
-          </span>
-          <span class="text-[11px] text-muted-foreground">{{ store.config.hideSalary ? '已隐藏' : '显示中' }}</span>
-        </button>
-      </div>
+            <span class="hidden sm:inline">{{ store.config.hideSalary ? '已隐藏' : '隐藏金额' }}</span>
+          </button>
 
-      <div class="mt-auto pt-3 border-t text-[11px] text-muted-foreground leading-relaxed" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        所有作息与薪资数据仅保存在本机浏览器中，不上传云端。
-      </div>
-    </aside>
+          <Popover>
+            <PopoverTrigger as-child>
+              <button
+                type="button"
+                class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+              >
+                <SlidersHorizontal class="size-3.5 text-amber-500 shrink-0" />
+                <span>作息设置</span>
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="end" class="w-72 p-4 space-y-3">
+              <div class="text-xs font-semibold text-foreground flex items-center gap-1.5">
+                <SlidersHorizontal class="size-3.5 text-amber-500" />
+                <span>作息与薪资参数</span>
+              </div>
 
-    <!-- Main Stage -->
-    <section class="flex-1 min-w-0 flex flex-col items-center justify-center p-6 overflow-y-auto">
-      <div class="w-full max-w-xl flex flex-col items-center gap-6">
-        <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400 text-xs font-semibold">
-          <Briefcase class="size-3.5" />
-          <span>{{ statusTitle }}</span>
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-muted-foreground">上班时间</span>
+                  <input
+                    type="time"
+                    :value="store.config.startTime"
+                    class="w-full h-9 px-2.5 rounded-xl bg-muted/60 text-xs font-mono text-foreground outline-none"
+                    @input="store.updateConfig({ startTime: ($event.target as HTMLInputElement).value })"
+                  />
+                </label>
+
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-muted-foreground">下班时间</span>
+                  <input
+                    type="time"
+                    :value="store.config.endTime"
+                    class="w-full h-9 px-2.5 rounded-xl bg-muted/60 text-xs font-mono text-foreground outline-none"
+                    @input="store.updateConfig({ endTime: ($event.target as HTMLInputElement).value })"
+                  />
+                </label>
+              </div>
+
+              <div class="grid grid-cols-2 gap-2.5">
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-muted-foreground">发薪日 (1-31)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="31"
+                    :value="store.config.payday"
+                    class="w-full h-9 px-2.5 rounded-xl bg-muted/60 text-xs font-mono text-foreground outline-none"
+                    @input="store.updateConfig({ payday: Math.max(1, Math.min(31, Number(($event.target as HTMLInputElement).value) || 15)) })"
+                  />
+                </label>
+
+                <label class="block space-y-1">
+                  <span class="text-[11px] text-muted-foreground">月薪估算 (¥)</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="500"
+                    :value="store.config.monthlySalary"
+                    class="w-full h-9 px-2.5 rounded-xl bg-muted/60 text-xs font-mono text-foreground outline-none"
+                    @input="store.updateConfig({ monthlySalary: Math.max(0, Number(($event.target as HTMLInputElement).value) || 0) })"
+                  />
+                </label>
+              </div>
+
+              <p class="text-[10.5px] text-muted-foreground leading-relaxed m-0">
+                所有作息与薪资数据仅保存在本机浏览器中，不上传云端。
+              </p>
+            </PopoverContent>
+          </Popover>
         </div>
+      </div>
 
         <!-- Giant Circular Progress Ring -->
         <div class="relative size-60 flex items-center justify-center">
@@ -190,6 +177,5 @@ onUnmounted(() => {
           </div>
         </div>
       </div>
-    </section>
-  </div>
+  </section>
 </template>

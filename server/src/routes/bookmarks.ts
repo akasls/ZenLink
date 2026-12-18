@@ -570,9 +570,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const warmupTimer = setTimeout(async () => {
       try {
         const publicIdx = getPublicBookmarkIndex();
-        // 清理历史版本遗留在公开目录中的私有或已删除书签缓存文件
-        if (existsSync(FAVICON_DIR)) {
-          for (const fname of readdirSync(FAVICON_DIR)) {
+        // 清理历史版本遗留在公开目录中的私有或已删除书签缓存文件（纯异步遍历，不阻塞事件循环）
+        try {
+          const files = await fsPromises.readdir(FAVICON_DIR);
+          for (const fname of files) {
             if (fname === '.gitkeep') continue;
             const dotIdx = fname.lastIndexOf('.');
             const fkey = dotIdx > 0 ? fname.slice(0, dotIdx).toLowerCase() : '';
@@ -583,7 +584,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
               } catch {}
             }
           }
-        }
+        } catch {}
 
         const bookmarks = dbHelper.all(
           `SELECT b.id, b.title, b.url, b.favicon

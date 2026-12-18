@@ -73,7 +73,8 @@ interface CinemaVodItem {
 }
 
 const SOURCES_KEY = 'zl_cinema_cms_sources_v2';
-const HISTORY_KEY = 'zl_cinema_history_v1';
+const HISTORY_ADMIN_KEY = 'zl_cinema_history_v1';
+const HISTORY_GUEST_KEY = 'zl_cinema_history_guest_v1';
 
 interface CinemaHistoryEntry {
   key: string;
@@ -115,9 +116,9 @@ function loadSources(): CmsSource[] {
   return cloneDefaultSources();
 }
 
-function loadHistory(): CinemaHistoryEntry[] {
+function loadHistory(key: string): CinemaHistoryEntry[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY);
+    const raw = localStorage.getItem(key);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) return parsed;
@@ -126,8 +127,22 @@ function loadHistory(): CinemaHistoryEntry[] {
   return [];
 }
 
+const authStore = useAuthStore();
+const siteStore = useSiteStore();
+
+function getHistoryKey(): string {
+  return authStore.isLoggedIn ? HISTORY_ADMIN_KEY : HISTORY_GUEST_KEY;
+}
+
 const sources = ref<CmsSource[]>(loadSources());
-const historyList = ref<CinemaHistoryEntry[]>(loadHistory());
+const historyList = ref<CinemaHistoryEntry[]>(loadHistory(getHistoryKey()));
+
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    historyList.value = loadHistory(getHistoryKey());
+  }
+);
 const failedImages = ref<Record<string, boolean>>({});
 
 function isImageOk(url?: string): boolean {
@@ -140,8 +155,6 @@ function markImageFailed(url?: string) {
 }
 const pingResults = ref<Record<string, SourcePingResult>>({});
 const pingingSources = ref(false);
-const authStore = useAuthStore();
-const siteStore = useSiteStore();
 const savingGuestAccess = ref(false);
 
 async function handleToggleGuestAccess(next: boolean) {
@@ -224,7 +237,7 @@ function formatSec(sec: number): string {
 
 function persistHistory() {
   try {
-    localStorage.setItem(HISTORY_KEY, JSON.stringify(historyList.value.slice(0, 30)));
+    localStorage.setItem(getHistoryKey(), JSON.stringify(historyList.value.slice(0, 30)));
   } catch {}
 }
 
@@ -280,7 +293,16 @@ async function pingAllSources() {
       if (r.ok) okCount++;
     }
     pingResults.value = map;
-    toast.success(`测速完成：${okCount}/${sources.value.length} 个资源站可用`);
+    // 测速完成后自动按可用性与响应速度重新排序资源站，优先请求最健康低延迟节点
+    sources.value = [...sources.value].sort((a, b) => {
+      const pa = map[a.id];
+      const pb = map[b.id];
+      if (pa?.ok !== pb?.ok) return pa?.ok ? -1 : 1;
+      if (pa?.ok && pb?.ok) return pa.latencyMs - pb.latencyMs;
+      return 0;
+    });
+    persistSources();
+    toast.success(`测速完成：${okCount}/${sources.value.length} 个资源站可用，已按响应速度排序`);
   } catch {
     toast.error('资源站测速失败');
   } finally {
@@ -360,7 +382,19 @@ async function fetchDouban(force = false) {
 async function searchCmsVod(keyword?: string) {
   const kw = (keyword ?? searchQuery.value).trim();
   if (!kw || searchingVod.value) return;
-  const enabledSources = sources.value.filter((s) => s.enabled);
+  const enabledSources = [...sources.value]
+    .filter((s) => s.enabled)
+    .sort((a, b) => {
+      const pa = pingResults.value[a.id];
+      const pb = pingResults.value[b.id];
+      if (pa && pb) {
+        if (pa.ok !== pb.ok) return pa.ok ? -1 : 1;
+        return pa.latencyMs - pb.latencyMs;
+      }
+      if (pa) return pa.ok ? -1 : 1;
+      if (pb) return pb.ok ? 1 : -1;
+      return 0;
+    });
   if (enabledSources.length === 0) {
     toast.warning('请先在「资源站管理」中至少启用一个苹果 CMS 资源站');
     activeTab.value = 'sources';
@@ -568,6 +602,16 @@ function switchTab(tab: 'movie' | 'tv' | 'search' | 'history' | 'sources') {
   }
 }
 
+function toggleVideoFullscreen() {
+  const video = videoRef.value;
+  if (!video) return;
+  if (document.fullscreenElement) {
+    document.exitFullscreen().catch(() => {});
+  } else {
+    video.requestFullscreen?.().catch(() => {});
+  }
+}
+
 function onPlayerKeydown(e: KeyboardEvent) {
   if (!activeVod.value || !videoRef.value) return;
   const target = e.target as HTMLElement | null;
@@ -586,11 +630,7 @@ function onPlayerKeydown(e: KeyboardEvent) {
     video.currentTime = Math.max(0, video.currentTime - 10);
   } else if (e.key === 'f' || e.key === 'F') {
     e.preventDefault();
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    } else {
-      video.requestFullscreen?.().catch(() => {});
-    }
+    toggleVideoFullscreen();
   }
 }
 
@@ -906,6 +946,7 @@ onUnmounted(() => {
                   @timeupdate="saveWatchProgress(false)"
                   @pause="saveWatchProgress(true)"
                   @ended="onVideoEnded"
+                  @dblclick="toggleVideoFullscreen"
                 />
                 <div
                   v-if="playerError"
@@ -1041,7 +1082,7 @@ onUnmounted(() => {
 
           <div v-else-if="vodResults.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
             <Film class="size-8 mx-auto opacity-30" />
-            <div>{{ lastSearchKeyword ? `未找到「${lastSearchKeyword}」的相关播放源` : '在左侧输入片名，或从豆瓣推荐点击影片直接搜源观影' }}</div>
+            <div>{{ lastSearchKeyword ? `未找到「${lastSearchKeyword}」的相关播放源` : '在顶部搜索框输入片名，或从热门推荐点击影片直接搜源观影' }}</div>
           </div>
 
           <div v-else class="space-y-3">

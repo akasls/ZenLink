@@ -47,9 +47,14 @@ function getCityInfo(tz: string): WorldCityDef {
   return CITY_DIRECTORY.find((c) => c.tz === tz) || { tz, city: tz.split('/').pop() || tz, country: tz.split('/')[0] || '' };
 }
 
-function getTzParts(date: Date, tz: string) {
-  try {
-    const parts = new Intl.DateTimeFormat('en-US', {
+// 按时区缓存 Intl.DateTimeFormat 实例，避免每秒滴答时重复创建产生 GC 抖动
+const tzFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const LOCAL_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function getTzFormatter(tz: string): Intl.DateTimeFormat {
+  let fmt = tzFormatterCache.get(tz);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat('en-US', {
       timeZone: tz,
       year: 'numeric',
       month: '2-digit',
@@ -58,7 +63,15 @@ function getTzParts(date: Date, tz: string) {
       minute: '2-digit',
       second: '2-digit',
       hour12: false,
-    }).formatToParts(date);
+    });
+    tzFormatterCache.set(tz, fmt);
+  }
+  return fmt;
+}
+
+function getTzParts(date: Date, tz: string) {
+  try {
+    const parts = getTzFormatter(tz).formatToParts(date);
     const map: Record<string, string> = {};
     for (const p of parts) map[p.type] = p.value;
     const hour = Number(map.hour === '24' ? 0 : map.hour);
@@ -73,7 +86,7 @@ function getTzParts(date: Date, tz: string) {
 
 const clockCards = computed(() => {
   const refDate = referenceDate.value;
-  const localParts = getTzParts(refDate, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const localParts = getTzParts(refDate, LOCAL_TZ);
   const localTotalMin = localParts.hour * 60 + localParts.minute;
 
   return pinnedZones.value.map((tz) => {

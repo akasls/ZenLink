@@ -318,6 +318,16 @@ onUnmounted(() => {
 
           <div class="flex items-center gap-1.5">
             <button
+              type="button"
+              class="md:hidden h-7 px-2.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] text-foreground inline-flex items-center gap-1 cursor-pointer"
+              title="计算历史"
+              @click="mobileSidebarOpen = !mobileSidebarOpen"
+            >
+              <History class="size-3 text-amber-500" />
+              <span>历史</span>
+              <span v-if="history.length > 0" class="tabular-nums opacity-70">({{ history.length }})</span>
+            </button>
+            <button
               v-if="mode === 'scientific'"
               type="button"
               class="h-7 px-2.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] font-mono font-semibold text-foreground cursor-pointer"
