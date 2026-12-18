@@ -424,7 +424,7 @@ onUnmounted(() => {
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
         (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' ? 'dark' : '',
-        activeView === 'cinema' ? '!border-white/12 !bg-[#090a0f]' : '',
+        activeView === 'cinema' ? '!border-white/10 !bg-[#111215]' : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : activeView === 'weather'
@@ -445,8 +445,8 @@ onUnmounted(() => {
           class="size-7 rounded-full active:scale-95 backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
           :class="
             isPluginSettingsActive
-              ? 'bg-amber-400 text-zinc-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
-              : 'bg-white/15 hover:bg-white/25 text-white/90 hover:text-white ring-1 ring-white/10'
+              ? 'bg-white text-zinc-950'
+              : 'bg-white/15 hover:bg-white/25 text-white/90 hover:text-white'
           "
           :title="pluginSettingsTitle"
           :aria-label="pluginSettingsTitle"
@@ -456,7 +456,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="hidden sm:flex size-7 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white/90 hover:text-white ring-1 ring-white/10 backdrop-blur-md items-center justify-center transition-all cursor-pointer"
+          class="hidden sm:flex size-7 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white/90 hover:text-white backdrop-blur-md items-center justify-center transition-all cursor-pointer"
           :title="maximized ? '还原窗口' : '全屏展开'"
           :aria-label="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
@@ -466,7 +466,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-7 rounded-full bg-white/15 hover:bg-rose-500/80 active:scale-95 text-white/90 hover:text-white ring-1 ring-white/10 backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+          class="size-7 rounded-full bg-white/15 hover:bg-white/30 active:scale-95 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
           title="关闭窗口 (ESC)"
           aria-label="关闭窗口"
           @click="emit('close')"
