@@ -168,11 +168,13 @@ function handleSearchKeydown(e: KeyboardEvent) {
   }
 }
 
-// 天气采用全沉浸天空渐变窗口
-const isImmersiveApp = computed(() => props.activeView === 'weather');
+// 天气（天空渐变）与在线观影（黑曜影院）采用全沉浸无通用顶栏窗口
+const isImmersiveApp = computed(
+  () => props.activeView === 'weather' || props.activeView === 'cinema'
+);
 // 这些应用自带完整原生双栏，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['memo', 'countdown', 'weather', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['memo', 'countdown', 'weather', 'cinema', 'plugins', 'wallpapers'].includes(props.activeView)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
@@ -383,14 +385,23 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+function onPluginSettingsState(e: Event) {
+  const detail = (e as CustomEvent<{ viewId?: string; open?: boolean }>)?.detail;
+  if (!detail?.viewId || detail.viewId !== props.activeView) return;
+  const key = `${detail.viewId}-settings`;
+  activeBottomView.value = detail.open ? key : null;
+}
+
 let previousFocusEl: HTMLElement | null = null;
 
 onMounted(() => {
   previousFocusEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   window.addEventListener('keydown', onKeydown);
+  window.addEventListener('zenlink:plugin-settings-state', onPluginSettingsState);
 });
 onUnmounted(() => {
   window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('zenlink:plugin-settings-state', onPluginSettingsState);
   if (previousFocusEl && document.contains(previousFocusEl)) {
     try {
       previousFocusEl.focus({ preventScroll: true });
@@ -412,24 +423,40 @@ onUnmounted(() => {
       data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
-        useDarkSurface && !isImmersiveApp ? 'dark' : '',
+        (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' ? 'dark' : '',
+        activeView === 'cinema' ? '!border-white/12 !bg-[#090a0f]' : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
-          : isImmersiveApp
+          : activeView === 'weather'
             ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-2xl'
             : activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
               ? 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[64rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-2xl'
               : 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[78rem] sm:h-[88vh] sm:max-h-[88dvh] rounded-2xl',
       ]"
     >
-      <!-- Immersive App Floating Top-Right Controls (Weather) -->
+      <!-- Immersive App Floating Top-Right Controls (Weather & Cinema) -->
       <div
         v-if="isImmersiveApp"
         class="absolute top-3.5 right-4 z-30 flex items-center gap-2 select-none"
       >
         <button
+          v-if="hasPluginSettingsBtn"
           type="button"
-          class="hidden sm:flex size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white backdrop-blur-md items-center justify-center transition-all cursor-pointer"
+          class="size-7 rounded-full active:scale-95 backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+          :class="
+            isPluginSettingsActive
+              ? 'bg-amber-400 text-zinc-950 shadow-[0_0_16px_rgba(251,191,36,0.45)]'
+              : 'bg-white/15 hover:bg-white/25 text-white/90 hover:text-white ring-1 ring-white/10'
+          "
+          :title="pluginSettingsTitle"
+          :aria-label="pluginSettingsTitle"
+          @click="handleOpenPluginSettings"
+        >
+          <Settings class="size-3.5" />
+        </button>
+        <button
+          type="button"
+          class="hidden sm:flex size-7 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white/90 hover:text-white ring-1 ring-white/10 backdrop-blur-md items-center justify-center transition-all cursor-pointer"
           :title="maximized ? '还原窗口' : '全屏展开'"
           :aria-label="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
@@ -439,7 +466,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-95 text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+          class="size-7 rounded-full bg-white/15 hover:bg-rose-500/80 active:scale-95 text-white/90 hover:text-white ring-1 ring-white/10 backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
           title="关闭窗口 (ESC)"
           aria-label="关闭窗口"
           @click="emit('close')"

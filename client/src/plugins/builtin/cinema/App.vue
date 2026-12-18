@@ -23,8 +23,6 @@ import {
   Globe,
 } from 'lucide-vue-next';
 import api from '@/api/client';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/sonner';
 import { useAuthStore } from '@/stores/auth';
@@ -665,6 +663,31 @@ function onExternalCinemaSearch(e: Event) {
 }
 
 const lastNonSettingsTab = ref<'movie' | 'tv' | 'search' | 'history'>('movie');
+const hoveredCover = ref('');
+
+const ambientCover = computed(() => {
+  if (activeTab.value === 'search' && activeVod.value && isImageOk(activeVod.value.pic)) {
+    return activeVod.value.pic;
+  }
+  if (hoveredCover.value && isImageOk(hoveredCover.value)) {
+    return hoveredCover.value;
+  }
+  const first = doubanItems.value.find((item) => isImageOk(item.cover));
+  return first?.cover || '';
+});
+
+function historyProgressPct(item: CinemaHistoryEntry): number {
+  if (!item.duration || item.duration <= 0 || !item.currentTime) return 0;
+  return Math.max(4, Math.min(100, Math.round((item.currentTime / item.duration) * 100)));
+}
+
+watch(activeTab, (tab) => {
+  window.dispatchEvent(
+    new CustomEvent('zenlink:plugin-settings-state', {
+      detail: { viewId: 'cinema', open: tab === 'sources' },
+    })
+  );
+});
 
 function onPluginSettingsToggle(e: Event) {
   const detail = (e as CustomEvent<{ viewId?: string; open?: boolean }>)?.detail;
@@ -696,91 +719,127 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden">
-    <!-- Apple TV Style Unified Top Navigation & Search Bar -->
-    <div
-      class="px-3.5 sm:px-5 py-2.5 border-b flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0"
-      :style="{
-        backgroundColor: 'var(--zen-window-header)',
-        borderColor: 'var(--zen-glass-border)',
-      }"
+  <div
+    class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden text-white select-none"
+    style="background: radial-gradient(120% 85% at 12% 0%, #1c1612 0%, #0d0f17 48%, #07080d 100%)"
+  >
+    <!-- Dynamic Atmospheric Poster Ambient Backdrop (Signature Cinema Lighting) -->
+    <div class="pointer-events-none absolute inset-x-0 top-0 h-72 sm:h-80 overflow-hidden z-0">
+      <img
+        v-if="ambientCover"
+        :src="ambientCover"
+        alt=""
+        referrerpolicy="no-referrer"
+        class="w-full h-full object-cover scale-125 blur-[72px] transition-all duration-700"
+        :class="activeTab === 'search' && activeVod ? 'opacity-15' : 'opacity-28'"
+      />
+      <div
+        class="absolute -top-24 -left-16 w-96 h-64 rounded-full blur-3xl opacity-30"
+        style="background: radial-gradient(circle, rgba(245, 158, 11, 0.55) 0%, transparent 70%)"
+      />
+      <div
+        class="absolute -top-20 right-10 w-80 h-56 rounded-full blur-3xl opacity-20"
+        style="background: radial-gradient(circle, rgba(244, 63, 94, 0.45) 0%, transparent 70%)"
+      />
+      <div
+        class="absolute inset-0"
+        style="background: linear-gradient(180deg, rgba(7, 8, 13, 0.25) 0%, rgba(7, 8, 13, 0.72) 65%, #07080d 100%)"
+      />
+    </div>
+
+    <!-- Floating Frameless Cinema Top Bar (Aligned with Floating Top-Right Window Controls) -->
+    <header
+      class="relative z-10 shrink-0 px-3.5 sm:px-5 pt-3 pb-2.5 flex flex-col md:flex-row md:items-center justify-between gap-2.5 border-b border-white/[0.07] bg-black/20 backdrop-blur-xl"
     >
-      <nav class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
-        <button
-          type="button"
-          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeTab === 'movie'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
-          "
-          @click="switchTab('movie')"
+      <!-- Row 1: Brand Emblem + Frosted Cinema Pill Navigation (Clears Top-Right Floating Controls) -->
+      <div class="flex items-center gap-2.5 min-w-0 flex-1 pr-[4.8rem] md:pr-0">
+        <div
+          class="size-8 rounded-xl bg-gradient-to-br from-amber-400 via-orange-500 to-rose-500 flex items-center justify-center shrink-0 shadow-[0_4px_16px_rgba(245,158,11,0.35)] ring-1 ring-white/25"
+          title="在线观影 · 私人影院"
         >
-          <Film class="size-3.5 shrink-0" />
-          <span>热门电影</span>
-        </button>
+          <Film class="size-4 text-zinc-950 stroke-[2.3]" />
+        </div>
+        <span class="hidden lg:inline text-xs font-bold tracking-[0.18em] uppercase text-amber-200/90 shrink-0">
+          CINEMA
+        </span>
 
-        <button
-          type="button"
-          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeTab === 'tv'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
-          "
-          @click="switchTab('tv')"
-        >
-          <Tv class="size-3.5 shrink-0" />
-          <span>热门剧集</span>
-        </button>
+        <nav class="flex items-center gap-1 p-1 rounded-full bg-white/[0.06] ring-1 ring-white/[0.09] min-w-0 overflow-x-auto scrollbar-none">
+          <button
+            type="button"
+            class="shrink-0 inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+            :class="
+              activeTab === 'movie'
+                ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold shadow-[0_2px_12px_rgba(251,191,36,0.35)]'
+                : 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+            "
+            @click="switchTab('movie')"
+          >
+            <Film class="size-3.5 shrink-0" />
+            <span>电影</span>
+          </button>
 
-        <button
-          type="button"
-          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeTab === 'search'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
-          "
-          @click="activeTab = 'search'"
-        >
-          <Play class="size-3.5 shrink-0" />
-          <span>搜索观影</span>
-          <span v-if="vodResults.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ vodResults.length }}</span>
-        </button>
+          <button
+            type="button"
+            class="shrink-0 inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+            :class="
+              activeTab === 'tv'
+                ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold shadow-[0_2px_12px_rgba(251,191,36,0.35)]'
+                : 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+            "
+            @click="switchTab('tv')"
+          >
+            <Tv class="size-3.5 shrink-0" />
+            <span>剧集</span>
+          </button>
 
-        <button
-          type="button"
-          class="shrink-0 inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeTab === 'history'
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'bg-foreground/[0.05] text-foreground/85 hover:bg-foreground/[0.1]'
-          "
-          @click="switchTab('history')"
-        >
-          <History class="size-3.5 shrink-0" />
-          <span>观看历史</span>
-          <span v-if="historyList.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ historyList.length }}</span>
-        </button>
-      </nav>
+          <button
+            type="button"
+            class="shrink-0 inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+            :class="
+              activeTab === 'search'
+                ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold shadow-[0_2px_12px_rgba(251,191,36,0.35)]'
+                : 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+            "
+            @click="activeTab = 'search'"
+          >
+            <Play class="size-3.5 shrink-0" />
+            <span>放映厅</span>
+            <span v-if="vodResults.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ vodResults.length }}</span>
+          </button>
 
-      <!-- Right Compact Search Input -->
-      <div class="flex items-center gap-1.5 w-full md:w-64 lg:w-72 shrink-0">
+          <button
+            type="button"
+            class="shrink-0 inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+            :class="
+              activeTab === 'history'
+                ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold shadow-[0_2px_12px_rgba(251,191,36,0.35)]'
+                : 'text-white/75 hover:text-white hover:bg-white/[0.08]'
+            "
+            @click="switchTab('history')"
+          >
+            <History class="size-3.5 shrink-0" />
+            <span>记录</span>
+            <span v-if="historyList.length > 0" class="text-[10px] font-mono tabular-nums opacity-80">{{ historyList.length }}</span>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Smoked-Glass Search Pill (Desktop sits cleanly left of floating Settings/Max/Close buttons) -->
+      <div class="flex items-center gap-1.5 w-full md:w-64 lg:w-72 md:mr-[6.8rem] shrink-0">
         <div class="relative flex-1 min-w-0">
-          <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search class="size-3.5 text-white/45 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             v-model="searchQuery"
             type="text"
-            placeholder="搜片名直连资源站..."
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-foreground/[0.07] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:bg-foreground/[0.11] focus:ring-2 focus:ring-primary/20 transition-all"
+            placeholder="搜片名直连高清资源站..."
+            class="w-full h-8 pl-8 pr-8 rounded-full bg-white/[0.07] hover:bg-white/[0.11] focus:bg-white/[0.13] ring-1 ring-white/[0.1] focus:ring-amber-400/50 text-xs text-white placeholder:text-white/45 outline-none transition-all"
             @keyup.enter="searchCmsVod()"
           />
           <button
             v-if="searchQuery"
             type="button"
             aria-label="清空搜索"
-            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 hover:bg-foreground/20 flex items-center justify-center text-muted-foreground cursor-pointer"
+            class="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white/80 cursor-pointer"
             @click="searchQuery = ''"
           >
             <X class="size-2.5" />
@@ -788,27 +847,27 @@ onUnmounted(() => {
         </div>
         <button
           type="button"
-          class="size-8 rounded-full bg-primary text-primary-foreground hover:opacity-90 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-xs transition-all"
+          class="size-8 rounded-full bg-gradient-to-br from-amber-400 to-orange-500 text-zinc-950 hover:brightness-110 active:scale-95 flex items-center justify-center shrink-0 cursor-pointer shadow-[0_2px_12px_rgba(251,191,36,0.3)] transition-all"
           title="搜索影片"
           aria-label="搜索影片"
           @click="searchCmsVod()"
         >
           <Loader2 v-if="searchingVod" class="size-3.5 animate-spin" />
-          <Search v-else class="size-3.5" />
+          <Search v-else class="size-3.5 stroke-[2.3]" />
         </button>
       </div>
-    </div>
+    </header>
 
-    <!-- Main Full-Width Content -->
+    <!-- Main Full-Width Theatre Content -->
     <section
-      class="flex-1 min-h-0 min-w-0 p-4 sm:p-5"
+      class="relative z-10 flex-1 min-h-0 min-w-0 px-3.5 sm:px-5 py-3.5 sm:py-4"
       :class="
         activeTab === 'search' && activeVod
           ? 'overflow-y-auto lg:overflow-hidden flex flex-col gap-3'
           : 'overflow-y-auto space-y-4'
       "
     >
-      <!-- 1. 豆瓣影片/剧集推荐网格 -->
+      <!-- 1. Editorial Full-Bleed Cinema Poster Wall -->
       <template v-if="activeTab === 'movie' || activeTab === 'tv'">
         <div class="flex items-center justify-between gap-2 flex-nowrap">
           <div class="flex-1 min-w-0 flex items-center gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
@@ -816,127 +875,133 @@ onUnmounted(() => {
               v-for="t in currentTags"
               :key="t"
               type="button"
-              class="shrink-0 whitespace-nowrap h-7 px-3 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+              class="shrink-0 whitespace-nowrap h-7 px-3.5 rounded-full text-xs transition-all cursor-pointer"
               :class="
                 activeTag === t
-                  ? 'bg-primary text-primary-foreground border-primary'
-                  : 'border-border/70 bg-card text-foreground/85 hover:bg-foreground/[0.06]'
+                  ? 'bg-white text-zinc-950 font-semibold shadow-sm'
+                  : 'bg-white/[0.06] text-white/75 hover:bg-white/[0.13] hover:text-white ring-1 ring-white/[0.07]'
               "
               @click="activeTag = t"
             >
               {{ t }}
             </button>
           </div>
-          <Button
-            size="sm"
-            variant="outline"
-            class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+          <button
+            type="button"
+            class="h-7 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] ring-1 ring-white/[0.09] text-xs text-white/85 hover:text-white inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-all disabled:opacity-50"
             :disabled="loadingDouban"
+            title="换一批片单"
             @click="fetchDouban(true)"
           >
             <RefreshCw class="size-3" :class="{ 'animate-spin': loadingDouban }" />
             <span>刷新</span>
-          </Button>
+          </button>
         </div>
 
-        <div v-if="loadingDouban && doubanItems.length === 0" class="py-20 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-          <Loader2 class="size-6 animate-spin text-primary" />
-          <span>正在加载{{ activeTab === 'tv' ? '热门剧集' : '热门电影' }}...</span>
+        <div v-if="loadingDouban && doubanItems.length === 0" class="py-24 flex flex-col items-center justify-center gap-2.5 text-xs text-white/60">
+          <Loader2 class="size-7 animate-spin text-amber-400" />
+          <span>正在拉取{{ activeTab === 'tv' ? '热门剧集' : '院线热门' }}片单...</span>
         </div>
 
-        <div v-else-if="doubanItems.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-          <div>暂未获取到片单，可直接在顶部搜索影片名称观影</div>
+        <div v-else-if="doubanItems.length === 0" class="py-24 text-center text-xs text-white/55 space-y-2">
+          <Film class="size-9 mx-auto text-amber-400/40" />
+          <div>暂未获取到片单，可直接在顶部输入片名搜源观影</div>
         </div>
 
-        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-3.5">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4 pb-2">
           <button
             v-for="item in doubanItems"
             :key="item.id || item.title"
             type="button"
-            class="group text-left rounded-2xl overflow-hidden border bg-card hover:border-primary/60 hover:-translate-y-0.5 hover:shadow-md transition-all cursor-pointer flex flex-col"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            class="group relative aspect-[2/3] w-full rounded-2xl overflow-hidden bg-gradient-to-br from-zinc-800 via-zinc-900 to-black ring-1 ring-white/[0.1] hover:ring-amber-400/65 shadow-[0_12px_28px_rgba(0,0,0,0.55)] hover:shadow-[0_20px_44px_rgba(0,0,0,0.8)] hover:-translate-y-1 transition-all duration-300 cursor-pointer text-left"
             :title="`点击搜索「${item.title}」在线观影`"
+            @mouseenter="hoveredCover = item.cover"
             @click="searchCmsVod(item.title)"
           >
-            <div class="aspect-[2/3] w-full bg-gradient-to-br from-zinc-800 via-zinc-900 to-zinc-950 relative overflow-hidden flex items-center justify-center">
-              <img
-                v-if="isImageOk(item.cover)"
-                :src="item.cover"
-                :alt="item.title"
-                referrerpolicy="no-referrer"
-                loading="lazy"
-                class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                @error="markImageFailed(item.cover)"
-              />
-              <div v-else class="flex flex-col items-center justify-center gap-1.5 px-3 text-center text-white/60">
-                <Film class="size-7 text-orange-400/75" />
-                <span class="text-[11px] font-medium line-clamp-2 text-white/75">{{ item.title }}</span>
-              </div>
-              <span
-                v-if="item.rate"
-                class="absolute top-2 right-2 px-1.5 py-0.5 rounded-lg bg-black/70 backdrop-blur-sm text-[11px] font-bold text-amber-400 inline-flex items-center gap-0.5 tabular-nums"
-              >
-                <Star class="size-2.5 fill-current" />
-                {{ item.rate }}
-              </span>
-              <span
-                v-if="item.isNew"
-                class="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-emerald-500 text-white text-[10px] font-semibold"
-              >
-                新片
-              </span>
-              <div class="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                <span class="px-3 py-1.5 rounded-full bg-primary text-primary-foreground text-xs font-medium inline-flex items-center gap-1 shadow">
-                  <Play class="size-3 fill-current" />
-                  <span>搜源播放</span>
-                </span>
-              </div>
+            <img
+              v-if="isImageOk(item.cover)"
+              :src="item.cover"
+              :alt="item.title"
+              referrerpolicy="no-referrer"
+              loading="lazy"
+              class="w-full h-full object-cover group-hover:scale-[1.06] transition-transform duration-500 ease-out"
+              @error="markImageFailed(item.cover)"
+            />
+            <div v-else class="w-full h-full flex flex-col items-center justify-center gap-2 px-3 text-center text-white/60">
+              <Film class="size-8 text-amber-400/60" />
+              <span class="text-xs font-medium line-clamp-2 text-white/80">{{ item.title }}</span>
             </div>
-            <div class="p-2 sm:p-2.5">
-              <div class="text-xs font-semibold text-foreground truncate">{{ item.title }}</div>
+
+            <!-- Top-Left NEW Badge -->
+            <span
+              v-if="item.isNew"
+              class="absolute top-2 left-2 px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 text-[9.5px] font-bold tracking-wider uppercase shadow-md"
+            >
+              NEW
+            </span>
+
+            <!-- Top-Right Cinema Gold Rating -->
+            <span
+              v-if="item.rate"
+              class="absolute top-2 right-2 px-1.5 py-0.5 rounded-lg bg-black/65 backdrop-blur-md ring-1 ring-white/15 text-[11px] font-bold text-amber-300 inline-flex items-center gap-0.5 tabular-nums shadow"
+            >
+              <Star class="size-2.5 fill-current" />
+              {{ item.rate }}
+            </span>
+
+            <!-- Center Hover Glowing Play Orb -->
+            <div class="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity duration-200 flex items-center justify-center">
+              <span class="size-11 rounded-full bg-gradient-to-br from-amber-300 to-orange-500 text-zinc-950 flex items-center justify-center shadow-[0_0_28px_rgba(251,191,36,0.65)] scale-90 group-hover:scale-100 transition-transform duration-200">
+                <Play class="size-5 fill-current ml-0.5" />
+              </span>
+            </div>
+
+            <!-- Bottom Cinema Vignette Title Overlay -->
+            <div class="pointer-events-none absolute inset-x-0 bottom-0 pt-10 pb-2.5 px-2.5 bg-gradient-to-t from-black/95 via-black/55 to-transparent">
+              <div class="text-xs sm:text-[13px] font-semibold text-white truncate drop-shadow-sm">
+                {{ item.title }}
+              </div>
             </div>
           </button>
         </div>
       </template>
 
-      <!-- 2. 在线播放器 + 聚合搜索结果 -->
+      <!-- 2. Darkroom Screening Room Player & Search Results -->
       <template v-else-if="activeTab === 'search'">
-        <!-- Active Video Player (Single-Screen Split: Player Left, Episodes Right) -->
+        <!-- Active Video Player (Single-Screen Split: Darkroom Screen Left, Translucent Episodes Dock Right) -->
         <div v-if="activeVod" class="flex-1 min-h-0 flex flex-col gap-3">
           <div class="flex items-center justify-between gap-2 flex-nowrap shrink-0">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground shrink-0 whitespace-nowrap cursor-pointer"
+              class="h-7 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] ring-1 ring-white/[0.1] inline-flex items-center gap-1.5 text-xs font-medium text-white/85 hover:text-white shrink-0 whitespace-nowrap cursor-pointer transition-colors"
               @click="activeVod = null; destroyHls()"
             >
               <ArrowLeft class="size-3.5" />
-              <span>返回</span>
+              <span>返回列表</span>
             </button>
             <div class="flex items-center gap-2 min-w-0">
-              <div class="text-xs font-semibold text-foreground truncate">
+              <div class="text-xs sm:text-sm font-semibold text-white truncate">
                 {{ activeVod.title }}
-                <span v-if="activeEpisode" class="text-primary ml-1">· {{ activeEpisode.name }}</span>
-                <span class="text-muted-foreground ml-1">({{ activeVod.sourceName }})</span>
+                <span v-if="activeEpisode" class="text-amber-300 ml-1.5">· {{ activeEpisode.name }}</span>
+                <span class="text-white/45 font-normal ml-1.5 text-xs">{{ activeVod.sourceName }}</span>
               </div>
-              <Button
+              <button
                 v-if="hasNextEpisode"
-                size="sm"
-                variant="outline"
-                class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
+                type="button"
+                class="h-7 px-3 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer hover:brightness-110 active:scale-95 transition-all shadow-sm"
                 @click="playNextEpisode"
               >
                 <SkipForward class="size-3" />
                 <span>下一集</span>
-              </Button>
+              </button>
             </div>
           </div>
 
-          <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-            <!-- Left: Single-Screen Constrained Player + Speed Bar -->
+          <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3.5">
+            <!-- Left: Single-Screen Constrained Darkroom Screen + Speed Bar -->
             <div class="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
               <div
-                class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-2xl overflow-hidden bg-black relative border shadow-lg"
-                :style="{ borderColor: 'var(--zen-glass-border)' }"
+                class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-2xl overflow-hidden bg-black relative ring-1 ring-white/[0.12] shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
               >
                 <video
                   ref="videoRef"
@@ -950,14 +1015,14 @@ onUnmounted(() => {
                 />
                 <div
                   v-if="playerError"
-                  class="absolute inset-0 bg-black/80 flex flex-col items-center justify-center gap-2.5 p-4 text-center text-xs text-white/90"
+                  class="absolute inset-0 bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 text-center text-xs text-white/90"
                 >
                   <div>{{ playerError }}</div>
                   <div class="flex items-center gap-2 flex-wrap justify-center">
                     <button
                       v-if="alternativeVod"
                       type="button"
-                      class="px-3 py-1.5 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-xs font-medium cursor-pointer"
+                      class="px-3.5 py-1.5 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold text-xs cursor-pointer hover:brightness-110 transition-all"
                       @click="switchToAlternativeVod"
                     >
                       切换「{{ alternativeVod.sourceName }}」试播
@@ -967,7 +1032,7 @@ onUnmounted(() => {
                       :href="activeEpisode.url"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+                      class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
                     >
                       <ExternalLink class="size-3" />
                       <span>外部打开链接</span>
@@ -976,46 +1041,45 @@ onUnmounted(() => {
                 </div>
               </div>
 
-              <!-- Compact Playback Controls Footer (Speed + Shortcut Hints) -->
-              <div class="flex items-center justify-between gap-2 flex-nowrap px-1 shrink-0 text-[11px] text-muted-foreground">
+              <!-- Compact Playback Controls Footer -->
+              <div class="flex items-center justify-between gap-2 flex-nowrap px-1 shrink-0 text-[11px] text-white/55">
                 <div class="flex-1 min-w-0 flex items-center gap-1 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
-                  <Gauge class="size-3.5 mr-0.5 opacity-75 shrink-0" />
+                  <Gauge class="size-3.5 mr-0.5 text-amber-300/80 shrink-0" />
                   <button
                     v-for="r in PLAYBACK_RATES"
                     :key="r"
                     type="button"
-                    class="shrink-0 whitespace-nowrap h-6 px-2 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
+                    class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
                     :class="
                       playbackRate === r
-                        ? 'bg-primary text-primary-foreground font-semibold'
-                        : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.12]'
+                        ? 'bg-amber-400 text-zinc-950 font-semibold'
+                        : 'bg-white/[0.06] text-white/75 hover:bg-white/[0.13] hover:text-white'
                     "
                     @click="setPlaybackRate(r)"
                   >
                     {{ r }}x
                   </button>
                 </div>
-                <span class="hidden xl:inline text-[10px] opacity-75">
-                  Space 暂停 · ←/→ 快退快进 · F 全屏
+                <span class="hidden xl:inline text-[10.5px] text-white/45">
+                  Space 暂停 · ←/→ 10s · F / 双击全屏
                 </span>
               </div>
             </div>
 
-            <!-- Right: Play Source Groups & Episodes Sidebar -->
+            <!-- Right: Translucent Obsidian Episode Dock -->
             <div
-              class="w-full lg:w-72 xl:w-80 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-2xl border p-3 flex flex-col gap-2.5 overflow-hidden"
-              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+              class="w-full lg:w-72 xl:w-80 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-2xl bg-white/[0.04] backdrop-blur-xl ring-1 ring-white/[0.09] p-3.5 flex flex-col gap-2.5 overflow-hidden"
             >
               <div class="flex items-center justify-between gap-2 shrink-0">
-                <span class="text-xs font-semibold text-foreground">选集与线路</span>
+                <span class="text-xs font-semibold text-white">选集与线路</span>
                 <div class="flex items-center gap-1.5">
-                  <span v-if="activeGroup" class="text-[11px] font-mono text-muted-foreground">
+                  <span v-if="activeGroup" class="text-[11px] font-mono text-white/55">
                     {{ activeEpisodeIdx + 1 }} / {{ activeGroup.episodes.length }}
                   </span>
                   <button
                     v-if="activeGroup && activeGroup.episodes.length > 1"
                     type="button"
-                    class="h-6 px-2 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[10px] text-foreground/85 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                    class="h-6 px-2 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-[10px] text-white/80 inline-flex items-center gap-1 cursor-pointer transition-colors"
                     :title="episodeDescOrder ? '切换为正序' : '切换为倒序'"
                     @click="episodeDescOrder = !episodeDescOrder"
                   >
@@ -1030,11 +1094,11 @@ onUnmounted(() => {
                   v-for="(g, gi) in activeVod.groups"
                   :key="g.name + gi"
                   type="button"
-                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
                   :class="
                     activeGroupIdx === gi
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-border/70 text-muted-foreground hover:text-foreground'
+                      ? 'bg-amber-400 text-zinc-950 font-semibold'
+                      : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white'
                   "
                   @click="selectGroup(gi)"
                 >
@@ -1050,11 +1114,11 @@ onUnmounted(() => {
                   v-for="row in displayedEpisodes"
                   :key="row.ep.name + row.idx"
                   type="button"
-                  class="h-8 px-2 rounded-xl text-xs font-medium border truncate transition-colors cursor-pointer"
+                  class="h-8 px-2 rounded-xl text-xs font-medium truncate transition-all cursor-pointer"
                   :class="
                     activeEpisodeIdx === row.idx
-                      ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                      : 'border-border/70 bg-foreground/[0.04] text-foreground hover:bg-foreground/[0.08]'
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 font-semibold shadow-[0_2px_10px_rgba(251,191,36,0.3)]'
+                      : 'bg-white/[0.06] text-white/80 hover:bg-white/[0.13] hover:text-white'
                   "
                   @click="selectEpisode(row.idx)"
                 >
@@ -1064,8 +1128,7 @@ onUnmounted(() => {
 
               <div
                 v-if="activeVod.content"
-                class="pt-2 border-t text-[11px] text-muted-foreground leading-relaxed line-clamp-3 shrink-0"
-                :style="{ borderColor: 'var(--zen-glass-border)' }"
+                class="pt-2.5 border-t border-white/[0.08] text-[11px] text-white/55 leading-relaxed line-clamp-3 shrink-0"
               >
                 {{ activeVod.content }}
               </div>
@@ -1075,29 +1138,29 @@ onUnmounted(() => {
 
         <!-- Search Results Grid -->
         <template v-else>
-          <div v-if="searchingVod" class="py-20 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-            <Loader2 class="size-6 animate-spin text-primary" />
-            <span>正在聚合检索苹果 CMS 资源站「{{ lastSearchKeyword }}」...</span>
+          <div v-if="searchingVod" class="py-24 flex flex-col items-center justify-center gap-2.5 text-xs text-white/60">
+            <Loader2 class="size-7 animate-spin text-amber-400" />
+            <span>正在聚合检索高清资源站「{{ lastSearchKeyword }}」...</span>
           </div>
 
-          <div v-else-if="vodResults.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-            <Film class="size-8 mx-auto opacity-30" />
-            <div>{{ lastSearchKeyword ? `未找到「${lastSearchKeyword}」的相关播放源` : '在顶部搜索框输入片名，或从热门推荐点击影片直接搜源观影' }}</div>
+          <div v-else-if="vodResults.length === 0" class="py-24 text-center text-xs text-white/55 space-y-2.5">
+            <Film class="size-9 mx-auto text-amber-400/35" />
+            <div>{{ lastSearchKeyword ? `未找到「${lastSearchKeyword}」的相关播放源` : '在顶部搜索框输入片名，或从电影 / 剧集海报墙点选影片即刻放映' }}</div>
           </div>
 
-          <div v-else class="space-y-3">
-            <div class="flex items-center justify-between gap-2 flex-nowrap">
-              <div class="text-xs text-muted-foreground truncate shrink-0 max-w-[45%]">
-                「<span class="text-foreground font-semibold">{{ lastSearchKeyword }}</span>」{{ vodResults.length }} 条资源
+          <div v-else class="space-y-3.5 pb-2">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div class="text-xs text-white/60 truncate shrink-0">
+                「<span class="text-amber-300 font-semibold">{{ lastSearchKeyword }}</span>」共 {{ vodResults.length }} 条片源
               </div>
-              <div v-if="availableResultSources.length > 1" class="flex-1 min-w-0 flex items-center justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
+              <div v-if="availableResultSources.length > 1" class="w-full sm:w-auto sm:flex-1 min-w-0 flex items-center sm:justify-end gap-1.5 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
                 <button
                   type="button"
-                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
                   :class="
                     selectedSourceFilter === '全部'
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-border/70 bg-card text-foreground/80 hover:bg-foreground/[0.06]'
+                      ? 'bg-white text-zinc-950 font-semibold'
+                      : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.13] hover:text-white'
                   "
                   @click="selectedSourceFilter = '全部'"
                 >
@@ -1107,11 +1170,11 @@ onUnmounted(() => {
                   v-for="s in availableResultSources"
                   :key="s.name"
                   type="button"
-                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer"
+                  class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-medium transition-colors cursor-pointer"
                   :class="
                     selectedSourceFilter === s.name
-                      ? 'bg-primary text-primary-foreground border-primary'
-                      : 'border-border/70 bg-card text-foreground/80 hover:bg-foreground/[0.06]'
+                      ? 'bg-white text-zinc-950 font-semibold'
+                      : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.13] hover:text-white'
                   "
                   @click="selectedSourceFilter = s.name"
                 >
@@ -1119,43 +1182,42 @@ onUnmounted(() => {
                 </button>
               </div>
             </div>
+
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div
                 v-for="vod in filteredVodResults"
                 :key="`${vod.sourceName}-${vod.vodId}`"
-                class="group rounded-2xl border p-3 flex gap-3 hover:border-primary/60 transition-all cursor-pointer"
-                :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+                class="group rounded-2xl bg-white/[0.045] hover:bg-white/[0.08] ring-1 ring-white/[0.08] hover:ring-amber-400/50 p-3 flex gap-3 transition-all cursor-pointer"
+                @mouseenter="hoveredCover = vod.pic"
                 @click="openVodPlayer(vod)"
               >
-                <div class="w-20 aspect-[2/3] rounded-xl overflow-hidden bg-gradient-to-br from-orange-500/15 via-muted to-muted shrink-0 flex items-center justify-center">
+                <div class="w-20 aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 ring-1 ring-white/10 shrink-0 flex items-center justify-center relative">
                   <img
                     v-if="isImageOk(vod.pic)"
                     :src="vod.pic"
                     :alt="vod.title"
                     referrerpolicy="no-referrer"
                     loading="lazy"
-                    class="w-full h-full object-cover"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     @error="markImageFailed(vod.pic)"
                   />
-                  <Film v-else class="size-6 text-muted-foreground/55" />
+                  <Film v-else class="size-6 text-amber-400/45" />
                 </div>
                 <div class="min-w-0 flex-1 flex flex-col justify-between">
                   <div>
-                    <div class="flex items-center gap-1.5">
-                      <span class="text-xs font-semibold text-foreground truncate">{{ vod.title }}</span>
+                    <div class="text-xs sm:text-[13px] font-semibold text-white truncate">{{ vod.title }}</div>
+                    <div class="flex items-center gap-1.5 flex-wrap mt-1.5 text-[10px]">
+                      <span class="px-1.5 py-0.5 rounded-md bg-amber-400/18 text-amber-300 font-medium">{{ vod.sourceName }}</span>
+                      <span v-if="vod.remarks" class="px-1.5 py-0.5 rounded-md bg-white/[0.08] text-white/70">{{ vod.remarks }}</span>
+                      <span v-if="vod.year" class="text-white/45">{{ vod.year }}</span>
                     </div>
-                    <div class="flex items-center gap-1.5 flex-wrap mt-1 text-[10px]">
-                      <span class="px-1.5 py-0.5 rounded-md bg-primary/15 text-primary font-medium">{{ vod.sourceName }}</span>
-                      <span v-if="vod.remarks" class="px-1.5 py-0.5 rounded-md bg-foreground/[0.07] text-muted-foreground">{{ vod.remarks }}</span>
-                      <span v-if="vod.year" class="text-muted-foreground">{{ vod.year }}</span>
-                    </div>
-                    <p v-if="vod.content" class="text-[11px] text-muted-foreground line-clamp-2 mt-1.5 m-0">
+                    <p v-if="vod.content" class="text-[11px] text-white/55 line-clamp-2 mt-1.5 m-0">
                       {{ vod.content }}
                     </p>
                   </div>
-                  <div class="text-[11px] text-primary font-medium inline-flex items-center gap-1 mt-2">
+                  <div class="text-[11px] text-amber-300 font-semibold inline-flex items-center gap-1 mt-2 group-hover:translate-x-0.5 transition-transform">
                     <Play class="size-3 fill-current" />
-                    <span>立即播放 ({{ vod.groups[0]?.episodes.length || 0 }} 集)</span>
+                    <span>立即放映 ({{ vod.groups[0]?.episodes.length || 0 }} 集)</span>
                   </div>
                 </div>
               </div>
@@ -1164,38 +1226,37 @@ onUnmounted(() => {
         </template>
       </template>
 
-      <!-- 2.5 观看历史与断点续播 -->
+      <!-- 2.5 Continue Watching / Watch History -->
       <template v-else-if="activeTab === 'history'">
         <div class="flex items-center justify-between gap-2 flex-nowrap">
           <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-foreground m-0 truncate">观看历史与断点续播</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">自动记录每部影片的线路、集数与播放进度，点击即可续播</p>
+            <h3 class="text-sm font-semibold text-white m-0 truncate">继续观看</h3>
+            <p class="text-xs text-white/50 m-0 mt-0.5 truncate">自动记录线路、集数与精准播放进度，点选即可续播</p>
           </div>
-          <Button
+          <button
             v-if="historyList.length > 0"
-            size="sm"
-            variant="outline"
-            class="h-7 px-2.5 text-xs shrink-0 whitespace-nowrap cursor-pointer"
+            type="button"
+            class="h-7 px-3 rounded-full bg-white/[0.07] hover:bg-rose-500/20 hover:text-rose-300 ring-1 ring-white/[0.09] text-xs text-white/75 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
             @click="clearHistory"
           >
-            清空历史
-          </Button>
+            清空记录
+          </button>
         </div>
 
-        <div v-if="historyList.length === 0" class="py-20 text-center text-xs text-muted-foreground space-y-2">
-          <History class="size-8 mx-auto opacity-30" />
+        <div v-if="historyList.length === 0" class="py-24 text-center text-xs text-white/50 space-y-2.5">
+          <History class="size-9 mx-auto text-amber-400/35" />
           <div>暂无观看记录，播放任意影片后将自动保存续播进度</div>
         </div>
 
-        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pb-2">
           <div
             v-for="item in historyList"
             :key="item.key"
-            class="group rounded-2xl border p-3 flex gap-3 hover:border-primary/60 transition-all cursor-pointer relative"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            class="group rounded-2xl bg-white/[0.045] hover:bg-white/[0.08] ring-1 ring-white/[0.08] hover:ring-amber-400/50 p-3 flex gap-3 transition-all cursor-pointer relative"
+            @mouseenter="hoveredCover = item.vod.pic"
             @click="openVodPlayer(item.vod, item)"
           >
-            <div class="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-gradient-to-br from-orange-500/15 via-muted to-muted shrink-0 flex items-center justify-center">
+            <div class="w-16 aspect-[2/3] rounded-xl overflow-hidden bg-zinc-900 ring-1 ring-white/10 shrink-0 flex items-center justify-center relative">
               <img
                 v-if="isImageOk(item.vod.pic)"
                 :src="item.vod.pic"
@@ -1205,17 +1266,27 @@ onUnmounted(() => {
                 class="w-full h-full object-cover"
                 @error="markImageFailed(item.vod.pic)"
               />
-              <Film v-else class="size-5 text-muted-foreground/55" />
+              <Film v-else class="size-5 text-amber-400/45" />
+              <!-- Apple TV+ Style Poster Bottom Progress Bar -->
+              <div
+                v-if="historyProgressPct(item) > 0"
+                class="absolute inset-x-0 bottom-0 h-1 bg-black/70"
+              >
+                <div
+                  class="h-full bg-gradient-to-r from-amber-400 to-orange-500"
+                  :style="{ width: `${historyProgressPct(item)}%` }"
+                />
+              </div>
             </div>
             <div class="min-w-0 flex-1 flex flex-col justify-between">
               <div>
-                <div class="text-xs font-semibold text-foreground truncate pr-6">{{ item.vod.title }}</div>
+                <div class="text-xs sm:text-[13px] font-semibold text-white truncate pr-6">{{ item.vod.title }}</div>
                 <div class="flex items-center gap-1.5 flex-wrap mt-1 text-[10px]">
-                  <span class="px-1.5 py-0.5 rounded-md bg-primary/15 text-primary font-medium">{{ item.vod.sourceName }}</span>
-                  <span class="text-muted-foreground">{{ item.episodeName }}</span>
+                  <span class="px-1.5 py-0.5 rounded-md bg-amber-400/18 text-amber-300 font-medium">{{ item.vod.sourceName }}</span>
+                  <span class="text-white/60">{{ item.episodeName }}</span>
                 </div>
               </div>
-              <div class="text-[11px] text-primary font-medium inline-flex items-center gap-1 mt-2 tabular-nums">
+              <div class="text-[11px] text-amber-300 font-semibold inline-flex items-center gap-1 mt-2 tabular-nums">
                 <Play class="size-3 fill-current" />
                 <span>
                   继续观看
@@ -1225,7 +1296,7 @@ onUnmounted(() => {
             </div>
             <button
               type="button"
-              class="absolute top-2 right-2 size-6 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+              class="absolute top-2.5 right-2.5 size-6 rounded-full hover:bg-rose-500/20 hover:text-rose-300 text-white/45 flex items-center justify-center opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
               title="删除记录"
               @click.stop="removeHistoryItem(item.key)"
             >
@@ -1235,118 +1306,126 @@ onUnmounted(() => {
         </div>
       </template>
 
-      <!-- 3. 苹果 CMS 资源站管理 -->
+      <!-- 3. Obsidian CMS Sources & Settings -->
       <template v-else>
-        <div class="max-w-3xl mx-auto space-y-4">
-        <!-- 访客访问权限开关（仅管理员可见） -->
-        <div
-          v-if="authStore.isLoggedIn"
-          class="rounded-2xl border p-3.5 sm:p-4 flex items-center justify-between gap-3"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <div class="flex items-center gap-2.5 min-w-0">
-            <Globe class="size-4 text-sky-500 shrink-0" />
-            <div class="min-w-0">
-              <div class="text-xs font-semibold text-foreground">开放给游客使用</div>
-              <div class="text-[11px] text-muted-foreground">
-                关闭后未登录访客将无法打开在线观影或调用片单/搜索/流媒体接口，仅管理员登录后可用
-              </div>
-            </div>
-          </div>
-          <Switch
-            :model-value="siteStore.cinemaPublicEnabled"
-            :disabled="savingGuestAccess"
-            aria-label="开放在线观影给游客"
-            @update:model-value="handleToggleGuestAccess"
-          />
-        </div>
-
-        <div class="flex items-center justify-between gap-2 flex-nowrap">
-          <div class="min-w-0">
-            <h3 class="text-sm font-semibold text-foreground m-0 truncate">苹果 CMS v10 资源站管理</h3>
-            <p class="text-xs text-muted-foreground m-0 mt-0.5 truncate">支持添加任意标准苹果 CMS JSON 采集接口（/api.php/provide/vod/）</p>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <Button
-              size="sm"
-              variant="outline"
-              class="h-7 px-2.5 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer"
-              :disabled="pingingSources"
-              @click="pingAllSources"
-            >
-              <Loader2 v-if="pingingSources" class="size-3 animate-spin" />
-              <Activity v-else class="size-3" />
-              <span>一键测速</span>
-            </Button>
-            <Button size="sm" variant="outline" class="h-7 px-2.5 text-xs shrink-0 whitespace-nowrap cursor-pointer" @click="resetDefaultSources">
-              恢复默认源
-            </Button>
-          </div>
-        </div>
-
-        <div
-          class="rounded-2xl border p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          <Input v-model="newSourceName" placeholder="资源站名称（如：极速资源）" class="w-full sm:w-40 h-8 text-xs" />
-          <Input
-            v-model="newSourceUrl"
-            placeholder="苹果 CMS JSON 接口地址 (https://.../api.php/provide/vod/)"
-            class="w-full sm:flex-1 h-8 text-xs"
-            @keyup.enter="addSource"
-          />
-          <Button size="sm" class="h-8 px-3 text-xs gap-1 shrink-0 whitespace-nowrap cursor-pointer" @click="addSource">
-            <Plus class="size-3.5" />
-            <span>添加</span>
-          </Button>
-        </div>
-
-        <div class="space-y-2">
+        <div class="max-w-3xl mx-auto space-y-4 pb-2">
+          <!-- Guest Access Switch (Admin Only) -->
           <div
-            v-for="src in sources"
-            :key="src.id"
-            class="rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-3"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            v-if="authStore.isLoggedIn"
+            class="rounded-2xl bg-white/[0.045] ring-1 ring-white/[0.09] p-4 flex items-center justify-between gap-3"
           >
             <div class="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                class="size-5 rounded-md border flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-                :class="src.enabled ? 'bg-primary border-primary text-primary-foreground' : 'border-border'"
-                @click="toggleSource(src.id)"
-              >
-                <Check v-if="src.enabled" class="size-3" />
-              </button>
+              <Globe class="size-4 text-amber-300 shrink-0" />
               <div class="min-w-0">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-semibold text-foreground truncate">{{ src.name }}</span>
-                  <span
-                    v-if="pingResults[src.id]"
-                    class="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums shrink-0"
-                    :class="
-                      pingResults[src.id].ok
-                        ? pingResults[src.id].latencyMs < 1200
-                          ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-                          : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-                        : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-                    "
-                  >
-                    {{ pingResults[src.id].ok ? `${pingResults[src.id].latencyMs}ms` : '不可用' }}
-                  </span>
+                <div class="text-xs font-semibold text-white">开放给游客使用</div>
+                <div class="text-[11px] text-white/55 mt-0.5">
+                  关闭后未登录访客将无法打开在线观影或调用片单/搜索/流媒体接口，仅管理员登录后可用
                 </div>
-                <div class="text-[11px] font-mono text-muted-foreground truncate">{{ src.apiUrl }}</div>
               </div>
             </div>
+            <Switch
+              :model-value="siteStore.cinemaPublicEnabled"
+              :disabled="savingGuestAccess"
+              aria-label="开放在线观影给游客"
+              @update:model-value="handleToggleGuestAccess"
+            />
+          </div>
+
+          <div class="flex items-center justify-between gap-2 flex-nowrap">
+            <div class="min-w-0">
+              <h3 class="text-sm font-semibold text-white m-0 truncate">苹果 CMS v10 资源站管理</h3>
+              <p class="text-xs text-white/50 m-0 mt-0.5 truncate">支持添加任意标准苹果 CMS JSON 采集接口（/api.php/provide/vod/）</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                class="h-7 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] ring-1 ring-white/[0.09] text-xs text-white/85 inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-50"
+                :disabled="pingingSources"
+                @click="pingAllSources"
+              >
+                <Loader2 v-if="pingingSources" class="size-3 animate-spin" />
+                <Activity v-else class="size-3 text-amber-300" />
+                <span>一键测速</span>
+              </button>
+              <button
+                type="button"
+                class="h-7 px-3 rounded-full bg-white/[0.07] hover:bg-white/[0.14] ring-1 ring-white/[0.09] text-xs text-white/85 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                @click="resetDefaultSources"
+              >
+                恢复默认源
+              </button>
+            </div>
+          </div>
+
+          <div class="rounded-2xl bg-white/[0.045] ring-1 ring-white/[0.09] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2">
+            <input
+              v-model="newSourceName"
+              type="text"
+              placeholder="资源站名称（如：极速资源）"
+              class="w-full sm:w-40 h-8 px-3 rounded-xl bg-white/[0.07] ring-1 ring-white/[0.09] focus:ring-amber-400/50 text-xs text-white placeholder:text-white/40 outline-none"
+            />
+            <input
+              v-model="newSourceUrl"
+              type="text"
+              placeholder="苹果 CMS JSON 接口地址 (https://.../api.php/provide/vod/)"
+              class="w-full sm:flex-1 h-8 px-3 rounded-xl bg-white/[0.07] ring-1 ring-white/[0.09] focus:ring-amber-400/50 text-xs text-white placeholder:text-white/40 outline-none"
+              @keyup.enter="addSource"
+            />
             <button
               type="button"
-              class="size-7 rounded-full hover:bg-destructive/15 hover:text-destructive text-muted-foreground flex items-center justify-center shrink-0 cursor-pointer"
-              title="删除资源站"
-              @click="removeSource(src.id)"
+              class="h-8 px-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-zinc-950 text-xs font-semibold inline-flex items-center justify-center gap-1 shrink-0 whitespace-nowrap cursor-pointer hover:brightness-110 transition-all"
+              @click="addSource"
             >
-              <Trash2 class="size-3.5" />
+              <Plus class="size-3.5 stroke-[2.3]" />
+              <span>添加</span>
             </button>
           </div>
-        </div>
+
+          <div class="space-y-2">
+            <div
+              v-for="src in sources"
+              :key="src.id"
+              class="rounded-2xl bg-white/[0.045] ring-1 ring-white/[0.08] px-3.5 py-2.5 flex items-center justify-between gap-3"
+            >
+              <div class="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  class="size-5 rounded-md flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+                  :class="src.enabled ? 'bg-amber-400 text-zinc-950' : 'ring-1 ring-white/25 bg-transparent'"
+                  @click="toggleSource(src.id)"
+                >
+                  <Check v-if="src.enabled" class="size-3 stroke-[2.6]" />
+                </button>
+                <div class="min-w-0">
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs font-semibold text-white truncate">{{ src.name }}</span>
+                    <span
+                      v-if="pingResults[src.id]"
+                      class="px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums shrink-0"
+                      :class="
+                        pingResults[src.id].ok
+                          ? pingResults[src.id].latencyMs < 1200
+                            ? 'bg-emerald-400/18 text-emerald-300'
+                            : 'bg-amber-400/18 text-amber-300'
+                          : 'bg-rose-500/20 text-rose-300'
+                      "
+                    >
+                      {{ pingResults[src.id].ok ? `${pingResults[src.id].latencyMs}ms` : '不可用' }}
+                    </span>
+                  </div>
+                  <div class="text-[11px] font-mono text-white/45 truncate">{{ src.apiUrl }}</div>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="size-7 rounded-full hover:bg-rose-500/20 hover:text-rose-300 text-white/45 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="删除资源站"
+                @click="removeSource(src.id)"
+              >
+                <Trash2 class="size-3.5" />
+              </button>
+            </div>
+          </div>
         </div>
       </template>
     </section>
