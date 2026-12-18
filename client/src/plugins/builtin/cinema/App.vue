@@ -6,6 +6,7 @@ import {
   Film,
   Tv,
   Play,
+  Pause,
   Star,
   Plus,
   Trash2,
@@ -19,8 +20,16 @@ import {
   Activity,
   SkipForward,
   ArrowUpDown,
-  Gauge,
   Globe,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  ChevronDown,
+  FastForward,
+  RotateCcw,
+  RotateCw,
+  Layers,
 } from 'lucide-vue-next';
 import api from '@/api/client';
 import { Switch } from '@/components/ui/switch';
@@ -73,6 +82,8 @@ interface CinemaVodItem {
 const SOURCES_KEY = 'zl_cinema_cms_sources_v2';
 const HISTORY_ADMIN_KEY = 'zl_cinema_history_v1';
 const HISTORY_GUEST_KEY = 'zl_cinema_history_guest_v1';
+const SKIP_ADMIN_KEY = 'zl_cinema_skip_v1';
+const SKIP_GUEST_KEY = 'zl_cinema_skip_guest_v1';
 
 interface CinemaHistoryEntry {
   key: string;
@@ -132,13 +143,56 @@ function getHistoryKey(): string {
   return authStore.isLoggedIn ? HISTORY_ADMIN_KEY : HISTORY_GUEST_KEY;
 }
 
+function getSkipKey(): string {
+  return authStore.isLoggedIn ? SKIP_ADMIN_KEY : SKIP_GUEST_KEY;
+}
+
+function loadSkipPrefs(key: string): { introSec: number; outroSec: number } {
+  try {
+    const raw = localStorage.getItem(key);
+    if (raw) {
+      const p = JSON.parse(raw);
+      return {
+        introSec: Math.max(0, Math.min(600, Math.round(Number(p?.introSec) || 0))),
+        outroSec: Math.max(0, Math.min(600, Math.round(Number(p?.outroSec) || 0))),
+      };
+    }
+  } catch {}
+  return { introSec: 0, outroSec: 0 };
+}
+
 const sources = ref<CmsSource[]>(loadSources());
 const historyList = ref<CinemaHistoryEntry[]>(loadHistory(getHistoryKey()));
+const initSkip = loadSkipPrefs(getSkipKey());
+const skipIntroSec = ref<number>(initSkip.introSec);
+const skipOutroSec = ref<number>(initSkip.outroSec);
+
+function persistSkipPrefs() {
+  try {
+    localStorage.setItem(
+      getSkipKey(),
+      JSON.stringify({ introSec: skipIntroSec.value, outroSec: skipOutroSec.value })
+    );
+  } catch {}
+}
+
+function setSkipIntro(sec: number) {
+  skipIntroSec.value = Math.max(0, Math.min(600, Math.round(sec)));
+  persistSkipPrefs();
+}
+
+function setSkipOutro(sec: number) {
+  skipOutroSec.value = Math.max(0, Math.min(600, Math.round(sec)));
+  persistSkipPrefs();
+}
 
 watch(
   () => authStore.isLoggedIn,
   () => {
     historyList.value = loadHistory(getHistoryKey());
+    const nextSkip = loadSkipPrefs(getSkipKey());
+    skipIntroSec.value = nextSkip.introSec;
+    skipOutroSec.value = nextSkip.outroSec;
   }
 );
 const failedImages = ref<Record<string, boolean>>({});
@@ -204,8 +258,26 @@ const activeGroupIdx = ref(0);
 const activeEpisodeIdx = ref(0);
 const playbackRate = ref<number>(1);
 const episodeDescOrder = ref(false);
-const PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2];
+const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const SKIP_PRESETS = [0, 60, 90, 120, 150];
 const videoRef = ref<HTMLVideoElement | null>(null);
+const playerWrapRef = ref<HTMLDivElement | null>(null);
+
+// Custom in-player UI state
+const isPlaying = ref(false);
+const isBuffering = ref(false);
+const isMuted = ref(false);
+const isFullscreen = ref(false);
+const volume = ref(1);
+const currentTime = ref(0);
+const duration = ref(0);
+const bufferedEnd = ref(0);
+const controlsVisible = ref(true);
+const activePlayerMenu = ref<'none' | 'speed' | 'skip'>('none');
+const sourcePopoverOpen = ref(false);
+const loadingAltSources = ref(false);
+let controlsHideTimer: ReturnType<typeof setTimeout> | null = null;
+let outroSkippedForEpisode = false;
 
 const displayedEpisodes = computed(() => {
   const eps = activeGroup.value?.episodes || [];
@@ -218,7 +290,150 @@ function setPlaybackRate(rate: number) {
   if (videoRef.value) {
     videoRef.value.playbackRate = rate;
   }
+  activePlayerMenu.value = 'none';
 }
+
+function revealControls(autoHide = true) {
+  controlsVisible.value = true;
+  if (controlsHideTimer) {
+    clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+  }
+  if (autoHide && isPlaying.value && activePlayerMenu.value === 'none') {
+    controlsHideTimer = setTimeout(() => {
+      if (isPlaying.value && activePlayerMenu.value === 'none') {
+        controlsVisible.value = false;
+      }
+    }, 2800);
+  }
+}
+
+function togglePlayPause() {
+  const video = videoRef.value;
+  if (!video) return;
+  if (video.paused) {
+    video.play().catch(() => {});
+  } else {
+    video.pause();
+  }
+  revealControls();
+}
+
+function seekBy(deltaSec: number) {
+  const video = videoRef.value;
+  if (!video) return;
+  const max = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : video.currentTime + Math.max(0, deltaSec);
+  video.currentTime = Math.max(0, Math.min(max, video.currentTime + deltaSec));
+  currentTime.value = video.currentTime;
+  revealControls();
+}
+
+function seekToRatio(e: MouseEvent) {
+  const video = videoRef.value;
+  const bar = e.currentTarget as HTMLElement | null;
+  if (!video || !bar || !Number.isFinite(video.duration) || video.duration <= 0) return;
+  const rect = bar.getBoundingClientRect();
+  const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+  video.currentTime = ratio * video.duration;
+  currentTime.value = video.currentTime;
+  revealControls();
+}
+
+function toggleMute() {
+  const video = videoRef.value;
+  if (!video) return;
+  video.muted = !video.muted;
+  isMuted.value = video.muted;
+}
+
+function onVolumeInput(e: Event) {
+  const val = Number((e.target as HTMLInputElement).value);
+  if (!Number.isFinite(val)) return;
+  volume.value = Math.max(0, Math.min(1, val));
+  if (videoRef.value) {
+    videoRef.value.volume = volume.value;
+    videoRef.value.muted = volume.value === 0;
+    isMuted.value = videoRef.value.muted;
+  }
+}
+
+function setIntroToCurrent() {
+  const sec = Math.floor(currentTime.value);
+  if (sec <= 0) {
+    toast.info('请先播放到片头结束位置再点击');
+    return;
+  }
+  setSkipIntro(sec);
+  toast.success(`已设置跳过片头 ${formatSec(skipIntroSec.value)}`);
+}
+
+function setOutroFromCurrent() {
+  if (!duration.value || duration.value <= currentTime.value + 5) {
+    toast.info('请在片尾开始位置点击设置');
+    return;
+  }
+  const remain = Math.floor(duration.value - currentTime.value);
+  setSkipOutro(remain);
+  toast.success(`已设置跳过片尾 ${formatSec(skipOutroSec.value)}`);
+}
+
+function onVideoTimeUpdate() {
+  const video = videoRef.value;
+  if (!video) return;
+  currentTime.value = Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  if (Number.isFinite(video.duration) && video.duration > 0) {
+    duration.value = video.duration;
+  }
+  if (video.buffered && video.buffered.length > 0) {
+    bufferedEnd.value = video.buffered.end(video.buffered.length - 1);
+  }
+  saveWatchProgress(false);
+
+  // 自动跳过片尾进入下一集
+  if (
+    skipOutroSec.value > 0 &&
+    hasNextEpisode.value &&
+    !outroSkippedForEpisode &&
+    Number.isFinite(video.duration) &&
+    video.duration > skipIntroSec.value + skipOutroSec.value + 30 &&
+    video.currentTime > skipIntroSec.value + 10 &&
+    video.duration - video.currentTime <= skipOutroSec.value
+  ) {
+    outroSkippedForEpisode = true;
+    toast.info(`已跳过片尾 ${formatSec(skipOutroSec.value)}，即将播放下一集`);
+    playNextEpisode();
+  }
+}
+
+function onVideoLoadedMetadata() {
+  const video = videoRef.value;
+  if (!video) return;
+  duration.value = Number.isFinite(video.duration) ? video.duration : 0;
+  video.playbackRate = playbackRate.value;
+  video.volume = volume.value;
+  video.muted = isMuted.value;
+}
+
+function onFullscreenChange() {
+  isFullscreen.value = Boolean(document.fullscreenElement);
+}
+
+const progressPercent = computed(() =>
+  duration.value > 0 ? Math.max(0, Math.min(100, (currentTime.value / duration.value) * 100)) : 0
+);
+const bufferedPercent = computed(() =>
+  duration.value > 0 ? Math.max(0, Math.min(100, (bufferedEnd.value / duration.value) * 100)) : 0
+);
+const introMarkerPercent = computed(() =>
+  duration.value > 0 && skipIntroSec.value > 0 && skipIntroSec.value < duration.value
+    ? (skipIntroSec.value / duration.value) * 100
+    : 0
+);
+const outroMarkerPercent = computed(() =>
+  duration.value > 0 && skipOutroSec.value > 0 && skipOutroSec.value < duration.value
+    ? ((duration.value - skipOutroSec.value) / duration.value) * 100
+    : 0
+);
 const playerError = ref('');
 let hlsInstance: HlsType | null = null;
 let pendingResumeSec = 0;
@@ -458,12 +673,17 @@ function destroyHls() {
 
 function attachPendingResume(video: HTMLVideoElement, targetSec: number) {
   clearPendingSeek();
-  if (!(targetSec > 3)) return;
   const seekOnce = () => {
     clearPendingSeek();
-    if (Number.isFinite(video.duration) && targetSec < video.duration - 2) {
+    const dur = Number.isFinite(video.duration) ? video.duration : 0;
+    if (targetSec > 3 && dur > 0 && targetSec < dur - 2) {
       video.currentTime = targetSec;
+      currentTime.value = targetSec;
       toast.info(`已自动续播至 ${formatSec(targetSec)}`);
+    } else if (targetSec <= 3 && skipIntroSec.value > 0 && dur > skipIntroSec.value + 30) {
+      video.currentTime = skipIntroSec.value;
+      currentTime.value = skipIntroSec.value;
+      toast.info(`已跳过片头 ${formatSec(skipIntroSec.value)}`);
     }
   };
   video.addEventListener('loadedmetadata', seekOnce);
@@ -473,10 +693,16 @@ function attachPendingResume(video: HTMLVideoElement, targetSec: number) {
 async function playCurrentEpisode() {
   destroyHls();
   playerError.value = '';
+  outroSkippedForEpisode = false;
+  isBuffering.value = true;
+  currentTime.value = 0;
+  duration.value = 0;
+  bufferedEnd.value = 0;
   const ep = activeEpisode.value;
   const video = videoRef.value;
   if (!video) return;
   if (!ep) {
+    isBuffering.value = false;
     playerError.value = '该片源暂无可播放剧集，请切换其他资源站';
     return;
   }
@@ -501,6 +727,7 @@ async function playCurrentEpisode() {
       hls.on(Hls.Events.ERROR, (_evt, data) => {
         if (data.fatal) {
           clearPendingSeek();
+          isBuffering.value = false;
           playerError.value = '当前线路播放失败，请切换其他线路或资源站';
         }
       });
@@ -509,6 +736,7 @@ async function playCurrentEpisode() {
       video.src = proxiedUrl;
       video.play().catch(() => {});
     } else {
+      isBuffering.value = false;
       playerError.value = '当前浏览器不支持 HLS 播放';
     }
   } else {
@@ -518,25 +746,93 @@ async function playCurrentEpisode() {
   }
 }
 
+const switchableSources = computed<CinemaVodItem[]>(() => {
+  const cur = activeVod.value;
+  if (!cur) return [];
+  const norm = cur.title.trim().toLowerCase();
+  const exact = vodResults.value.filter((v) => v.title.trim().toLowerCase() === norm);
+  const pool = exact.length > 1 ? exact : vodResults.value;
+  const list: CinemaVodItem[] = [];
+  const seen = new Set<string>();
+  const addItem = (item: CinemaVodItem) => {
+    const key = `${item.sourceName}::${item.vodId}`;
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(item);
+    }
+  };
+  addItem(cur);
+  for (const item of pool) addItem(item);
+  return list;
+});
+
+async function loadSwitchableSourcesForActiveVod() {
+  const cur = activeVod.value;
+  if (!cur || loadingAltSources.value) return;
+  const enabledSources = sources.value.filter((s) => s.enabled);
+  if (enabledSources.length === 0) return;
+  loadingAltSources.value = true;
+  try {
+    const { data } = await api.post<{ results: CinemaVodItem[] }>(
+      '/cinema/search',
+      {
+        keyword: cur.title,
+        sources: enabledSources.map((s) => ({ name: s.name, apiUrl: s.apiUrl })),
+      },
+      { timeout: 20000 }
+    );
+    if (Array.isArray(data?.results) && data.results.length > 0) {
+      vodResults.value = data.results;
+      lastSearchKeyword.value = cur.title;
+    }
+  } catch {
+    toast.error('获取其他播放源失败');
+  } finally {
+    loadingAltSources.value = false;
+  }
+}
+
+function handleSourcePopoverOpen(open: boolean) {
+  sourcePopoverOpen.value = open;
+  if (open && switchableSources.value.length <= 1) {
+    void loadSwitchableSourcesForActiveVod();
+  }
+}
+
+function switchToSourceVod(next: CinemaVodItem) {
+  sourcePopoverOpen.value = false;
+  if (
+    activeVod.value &&
+    activeVod.value.sourceName === next.sourceName &&
+    activeVod.value.vodId === next.vodId
+  ) {
+    return;
+  }
+  const keepEpIdx = activeEpisodeIdx.value;
+  const keepTime = Math.floor(videoRef.value?.currentTime || 0);
+  saveWatchProgress(true);
+  activeVod.value = next;
+  activeGroupIdx.value = 0;
+  const grp = next.groups[0];
+  activeEpisodeIdx.value = grp ? Math.min(keepEpIdx, Math.max(0, grp.episodes.length - 1)) : 0;
+  pendingResumeSec = keepTime > 3 ? keepTime : 0;
+  toast.info(`已切换至「${next.sourceName}」源`);
+  nextTick(playCurrentEpisode);
+}
+
 const alternativeVod = computed<CinemaVodItem | null>(() => {
   if (!activeVod.value) return null;
   const cur = activeVod.value;
   return (
-    vodResults.value.find(
-      (v) =>
-        (v.sourceName !== cur.sourceName || v.vodId !== cur.vodId) &&
-        v.title.trim() === cur.title.trim()
-    ) ||
-    vodResults.value.find((v) => v.sourceName !== cur.sourceName) ||
-    null
+    switchableSources.value.find(
+      (v) => v.sourceName !== cur.sourceName || v.vodId !== cur.vodId
+    ) || null
   );
 });
 
 function switchToAlternativeVod() {
   if (!alternativeVod.value) return;
-  const next = alternativeVod.value;
-  toast.info(`正在切换至「${next.sourceName}」源...`);
-  openVodPlayer(next);
+  switchToSourceVod(alternativeVod.value);
 }
 
 const hasNextEpisode = computed(() => {
@@ -604,12 +900,14 @@ function switchTab(tab: 'movie' | 'tv' | 'search' | 'history' | 'sources') {
 }
 
 function toggleVideoFullscreen() {
-  const video = videoRef.value;
-  if (!video) return;
+  const wrap = playerWrapRef.value || videoRef.value;
+  if (!wrap) return;
   if (document.fullscreenElement) {
     document.exitFullscreen().catch(() => {});
   } else {
-    video.requestFullscreen?.().catch(() => {});
+    wrap.requestFullscreen?.().catch(() => {
+      videoRef.value?.requestFullscreen?.().catch(() => {});
+    });
   }
 }
 
@@ -618,20 +916,25 @@ function onPlayerKeydown(e: KeyboardEvent) {
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
-  const video = videoRef.value;
   if (e.code === 'Space') {
     e.preventDefault();
-    if (video.paused) video.play().catch(() => {});
-    else video.pause();
+    togglePlayPause();
   } else if (e.code === 'ArrowRight') {
     e.preventDefault();
-    video.currentTime = Math.min(video.duration || video.currentTime + 10, video.currentTime + 10);
+    seekBy(10);
   } else if (e.code === 'ArrowLeft') {
     e.preventDefault();
-    video.currentTime = Math.max(0, video.currentTime - 10);
+    seekBy(-10);
   } else if (e.key === 'f' || e.key === 'F') {
     e.preventDefault();
     toggleVideoFullscreen();
+  } else if (e.key === 'm' || e.key === 'M') {
+    e.preventDefault();
+    toggleMute();
+  } else if (e.key === 'Escape' && (sourcePopoverOpen.value || activePlayerMenu.value !== 'none')) {
+    e.stopPropagation();
+    sourcePopoverOpen.value = false;
+    activePlayerMenu.value = 'none';
   }
 }
 
@@ -706,13 +1009,16 @@ onMounted(() => {
   window.addEventListener('keydown', onPlayerKeydown);
   window.addEventListener('zenlink:cinema-search', onExternalCinemaSearch);
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+  document.addEventListener('fullscreenchange', onFullscreenChange);
 });
 
 onUnmounted(() => {
   saveWatchProgress(true);
+  if (controlsHideTimer) clearTimeout(controlsHideTimer);
   window.removeEventListener('keydown', onPlayerKeydown);
   window.removeEventListener('zenlink:cinema-search', onExternalCinemaSearch);
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
+  document.removeEventListener('fullscreenchange', onFullscreenChange);
   destroyHls();
 });
 </script>
@@ -774,38 +1080,36 @@ onUnmounted(() => {
         </nav>
       </div>
 
-      <!-- Minimal Search Pill (Clears top-right floating settings/max/close controls on desktop) -->
-      <div class="flex items-center gap-1.5 w-full md:w-60 lg:w-64 md:mr-[6.8rem] shrink-0">
-        <div class="relative flex-1 min-w-0">
-          <Search class="size-3.5 text-white/40 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="搜索影片名称..."
-            class="w-full h-8 pl-8 pr-7 rounded-full bg-white/[0.07] hover:bg-white/[0.1] focus:bg-white/[0.12] text-xs text-white placeholder:text-white/40 outline-none transition-colors"
-            @keyup.enter="searchCmsVod()"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            aria-label="清空搜索"
-            class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white/80 cursor-pointer"
-            @click="searchQuery = ''"
-          >
-            <X class="size-2.5" />
-          </button>
-        </div>
+      <!-- Integrated Search Pill (Search icon embedded inside right side; clears top-right floating window controls on desktop) -->
+      <form
+        class="relative w-full md:w-56 lg:w-64 md:mr-[6.8rem] shrink-0"
+        @submit.prevent="searchCmsVod()"
+      >
+        <input
+          v-model="searchQuery"
+          type="text"
+          placeholder="搜索影片名称..."
+          class="w-full h-8 pl-3.5 pr-14 rounded-full bg-white/[0.07] hover:bg-white/[0.1] focus:bg-white/[0.12] text-xs text-white placeholder:text-white/40 outline-none transition-colors"
+        />
         <button
+          v-if="searchQuery"
           type="button"
-          class="size-8 rounded-full bg-white/12 hover:bg-white/20 active:scale-95 text-white flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          aria-label="清空搜索"
+          class="absolute right-8 top-1/2 -translate-y-1/2 size-4 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white/80 cursor-pointer transition-colors"
+          @click="searchQuery = ''"
+        >
+          <X class="size-2.5" />
+        </button>
+        <button
+          type="submit"
+          class="absolute right-1 top-1/2 -translate-y-1/2 size-6 rounded-full bg-white/[0.1] hover:bg-white/[0.2] active:scale-95 text-white/85 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
           title="搜索影片"
           aria-label="搜索影片"
-          @click="searchCmsVod()"
         >
-          <Loader2 v-if="searchingVod" class="size-3.5 animate-spin" />
-          <Search v-else class="size-3.5" />
+          <Loader2 v-if="searchingVod" class="size-3 animate-spin" />
+          <Search v-else class="size-3" />
         </button>
-      </div>
+      </form>
     </header>
 
     <!-- Main Full-Width Content -->
@@ -838,13 +1142,13 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            class="h-7 px-2.5 rounded-full text-white/60 hover:text-white hover:bg-white/[0.08] text-xs inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-colors disabled:opacity-45"
+            class="size-7 rounded-full text-white/60 hover:text-white hover:bg-white/[0.08] flex items-center justify-center shrink-0 cursor-pointer transition-colors disabled:opacity-45"
             :disabled="loadingDouban"
             title="刷新片单"
+            aria-label="刷新片单"
             @click="fetchDouban(true)"
           >
-            <RefreshCw class="size-3" :class="{ 'animate-spin': loadingDouban }" />
-            <span>刷新</span>
+            <RefreshCw class="size-3.5" :class="{ 'animate-spin': loadingDouban }" />
           </button>
         </div>
 
@@ -907,21 +1211,106 @@ onUnmounted(() => {
       <template v-else-if="activeTab === 'search'">
         <!-- Active Video Player -->
         <div v-if="activeVod" class="flex-1 min-h-0 flex flex-col gap-3">
+          <!-- Player Header: Left = Back + Movie Title; Right = Quick Source Switcher + Next Episode -->
           <div class="flex items-center justify-between gap-2 flex-nowrap shrink-0">
-            <button
-              type="button"
-              class="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] inline-flex items-center gap-1 text-xs text-white/80 hover:text-white shrink-0 whitespace-nowrap cursor-pointer transition-colors"
-              @click="activeVod = null; destroyHls()"
-            >
-              <ArrowLeft class="size-3.5" />
-              <span>返回</span>
-            </button>
-            <div class="flex items-center gap-2 min-w-0">
-              <div class="text-xs sm:text-sm font-medium text-white truncate">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                class="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] inline-flex items-center gap-1 text-xs text-white/80 hover:text-white shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                @click="activeVod = null; destroyHls()"
+              >
+                <ArrowLeft class="size-3.5" />
+                <span>返回</span>
+              </button>
+              <div class="text-xs sm:text-sm font-medium text-white truncate min-w-0">
                 {{ activeVod.title }}
-                <span v-if="activeEpisode" class="text-white/70 ml-1">· {{ activeEpisode.name }}</span>
-                <span class="text-white/40 ml-1.5 text-xs">{{ activeVod.sourceName }}</span>
+                <span v-if="activeEpisode" class="text-white/55 font-normal ml-1">· {{ activeEpisode.name }}</span>
               </div>
+            </div>
+
+            <div class="flex items-center gap-1.5 shrink-0">
+              <!-- Quick Source Switcher Dropdown (Self-contained dark menu, no external theme leak) -->
+              <div class="relative">
+                <button
+                  type="button"
+                  class="h-7 px-2.5 rounded-full bg-white/[0.07] hover:bg-white/[0.14] text-xs text-white/85 hover:text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                  :aria-expanded="sourcePopoverOpen"
+                  title="快捷切换播放源"
+                  @click.stop="handleSourcePopoverOpen(!sourcePopoverOpen)"
+                >
+                  <Layers class="size-3 text-white/65 shrink-0" />
+                  <span class="max-w-[92px] sm:max-w-[120px] truncate">{{ activeVod.sourceName }}</span>
+                  <span v-if="switchableSources.length > 1" class="text-[10px] text-white/50 tabular-nums">({{ switchableSources.length }})</span>
+                  <ChevronDown
+                    class="size-3 text-white/55 shrink-0 transition-transform duration-150"
+                    :class="{ 'rotate-180': sourcePopoverOpen }"
+                  />
+                </button>
+
+                <div
+                  v-if="sourcePopoverOpen"
+                  class="fixed inset-0 z-30"
+                  @click="sourcePopoverOpen = false"
+                />
+
+                <div
+                  v-if="sourcePopoverOpen"
+                  class="absolute right-0 top-9 z-40 w-64 p-2 rounded-xl bg-[#18191e] border border-white/15 text-white shadow-2xl shadow-black/60 space-y-1.5"
+                  @click.stop
+                >
+                  <div class="flex items-center justify-between px-2 py-1">
+                    <span class="text-[11px] font-medium text-white/65">切换播放源</span>
+                    <button
+                      type="button"
+                      class="size-5 rounded-full hover:bg-white/10 text-white/55 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                      title="重新检索可用播放源"
+                      :disabled="loadingAltSources"
+                      @click="loadSwitchableSourcesForActiveVod"
+                    >
+                      <RefreshCw class="size-3" :class="{ 'animate-spin': loadingAltSources }" />
+                    </button>
+                  </div>
+
+                  <div v-if="loadingAltSources" class="py-5 flex items-center justify-center gap-1.5 text-xs text-white/55">
+                    <Loader2 class="size-3.5 animate-spin" />
+                    <span>正在查找其他播放源...</span>
+                  </div>
+
+                  <div v-else class="max-h-60 overflow-y-auto space-y-1">
+                    <button
+                      v-for="item in switchableSources"
+                      :key="`${item.sourceName}-${item.vodId}`"
+                      type="button"
+                      class="w-full px-2.5 py-2 rounded-lg text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                      :class="
+                        activeVod.sourceName === item.sourceName && activeVod.vodId === item.vodId
+                          ? 'bg-white text-zinc-950 font-medium'
+                          : 'hover:bg-white/[0.08] text-white/85'
+                      "
+                      @click="switchToSourceVod(item)"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <div class="text-xs truncate">{{ item.sourceName }}</div>
+                        <div
+                          class="text-[10px] truncate mt-0.5"
+                          :class="
+                            activeVod.sourceName === item.sourceName && activeVod.vodId === item.vodId
+                              ? 'text-zinc-600'
+                              : 'text-white/45'
+                          "
+                        >
+                          {{ item.remarks || `${item.groups[0]?.episodes.length || 0} 集` }}
+                        </div>
+                      </div>
+                      <Check
+                        v-if="activeVod.sourceName === item.sourceName && activeVod.vodId === item.vodId"
+                        class="size-3.5 shrink-0"
+                      />
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <button
                 v-if="hasNextEpisode"
                 type="button"
@@ -935,73 +1324,327 @@ onUnmounted(() => {
           </div>
 
           <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
-            <!-- Left: Clean Video Player + Speed Controls -->
-            <div class="flex-1 min-w-0 min-h-0 flex flex-col gap-2">
-              <div class="flex-1 min-w-0 min-h-[220px] lg:min-h-0 aspect-video lg:aspect-auto rounded-xl overflow-hidden bg-black relative ring-1 ring-white/[0.1]">
-                <video
-                  ref="videoRef"
-                  controls
-                  playsinline
-                  class="w-full h-full object-contain bg-black"
-                  @timeupdate="saveWatchProgress(false)"
-                  @pause="saveWatchProgress(true)"
-                  @ended="onVideoEnded"
-                  @dblclick="toggleVideoFullscreen"
-                />
+            <!-- Left: Integrated Custom-Chrome Video Player (Speed & Skip Intro/Outro Inside Player) -->
+            <div
+              ref="playerWrapRef"
+              class="flex-1 min-w-0 min-h-[230px] lg:min-h-0 aspect-video lg:aspect-auto rounded-xl overflow-hidden bg-black relative ring-1 ring-white/[0.1] group/player select-none"
+              @mousemove="revealControls(true)"
+              @mouseleave="isPlaying && activePlayerMenu === 'none' && (controlsVisible = false)"
+            >
+              <video
+                ref="videoRef"
+                playsinline
+                class="w-full h-full object-contain bg-black cursor-pointer"
+                @click="activePlayerMenu !== 'none' ? (activePlayerMenu = 'none') : togglePlayPause()"
+                @dblclick="toggleVideoFullscreen"
+                @play="isPlaying = true; isBuffering = false; revealControls(true)"
+                @pause="isPlaying = false; saveWatchProgress(true); revealControls(false)"
+                @waiting="isBuffering = true"
+                @playing="isBuffering = false"
+                @canplay="isBuffering = false"
+                @loadedmetadata="onVideoLoadedMetadata"
+                @timeupdate="onVideoTimeUpdate"
+                @ended="onVideoEnded"
+              />
+
+              <!-- Center Buffering / Paused Indicator -->
+              <div
+                v-if="isBuffering && !playerError"
+                class="pointer-events-none absolute inset-0 flex items-center justify-center"
+              >
+                <span class="size-11 rounded-full bg-black/55 backdrop-blur-md flex items-center justify-center text-white">
+                  <Loader2 class="size-5 animate-spin" />
+                </span>
+              </div>
+              <button
+                v-else-if="!isPlaying && !playerError"
+                type="button"
+                aria-label="播放"
+                class="absolute inset-0 m-auto size-13 rounded-full bg-black/50 hover:bg-black/65 backdrop-blur-md text-white flex items-center justify-center cursor-pointer transition-all"
+                @click="togglePlayPause"
+              >
+                <Play class="size-6 fill-current ml-0.5" />
+              </button>
+
+              <!-- Error Overlay -->
+              <div
+                v-if="playerError"
+                class="absolute inset-0 z-20 bg-black/85 flex flex-col items-center justify-center gap-3 p-4 text-center text-xs text-white/90"
+              >
+                <div>{{ playerError }}</div>
+                <div class="flex items-center gap-2 flex-wrap justify-center">
+                  <button
+                    v-if="alternativeVod"
+                    type="button"
+                    class="px-3.5 py-1.5 rounded-full bg-white text-zinc-950 font-medium text-xs cursor-pointer hover:bg-white/90 transition-colors"
+                    @click="switchToAlternativeVod"
+                  >
+                    切换「{{ alternativeVod.sourceName }}」试播
+                  </button>
+                  <a
+                    v-if="activeEpisode"
+                    :href="activeEpisode.url"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+                  >
+                    <ExternalLink class="size-3" />
+                    <span>外部打开链接</span>
+                  </a>
+                </div>
+              </div>
+
+              <!-- Integrated Bottom Controls Overlay (Inside Player Frame) -->
+              <div
+                v-if="!playerError"
+                class="absolute inset-x-0 bottom-0 z-10 px-3 pt-8 pb-2.5 bg-gradient-to-t from-black/90 via-black/55 to-transparent transition-opacity duration-200"
+                :class="controlsVisible || !isPlaying || activePlayerMenu !== 'none' ? 'opacity-100' : 'opacity-0 pointer-events-none'"
+                @click.stop
+              >
+                <!-- Interactive Progress Bar with Skip Intro/Outro Markers -->
                 <div
-                  v-if="playerError"
-                  class="absolute inset-0 bg-black/85 flex flex-col items-center justify-center gap-3 p-4 text-center text-xs text-white/90"
+                  class="relative h-4 flex items-center cursor-pointer group/bar"
+                  @click="seekToRatio"
                 >
-                  <div>{{ playerError }}</div>
-                  <div class="flex items-center gap-2 flex-wrap justify-center">
+                  <div class="relative w-full h-1 group-hover/bar:h-1.5 rounded-full bg-white/20 overflow-hidden transition-all">
+                    <div
+                      class="absolute inset-y-0 left-0 bg-white/30"
+                      :style="{ width: `${bufferedPercent}%` }"
+                    />
+                    <div
+                      class="absolute inset-y-0 left-0 bg-white"
+                      :style="{ width: `${progressPercent}%` }"
+                    />
+                    <div
+                      v-if="introMarkerPercent > 0"
+                      class="absolute inset-y-0 w-0.5 bg-emerald-400"
+                      :style="{ left: `${introMarkerPercent}%` }"
+                      title="片头跳过点"
+                    />
+                    <div
+                      v-if="outroMarkerPercent > 0"
+                      class="absolute inset-y-0 w-0.5 bg-amber-400"
+                      :style="{ left: `${outroMarkerPercent}%` }"
+                      title="片尾跳过点"
+                    />
+                  </div>
+                </div>
+
+                <!-- Control Buttons Row -->
+                <div class="flex items-center justify-between gap-2 mt-1 text-white">
+                  <!-- Left: Play, -10s, +10s, Next, Volume, Time -->
+                  <div class="flex items-center gap-1 sm:gap-1.5 min-w-0">
                     <button
-                      v-if="alternativeVod"
                       type="button"
-                      class="px-3.5 py-1.5 rounded-full bg-white text-zinc-950 font-medium text-xs cursor-pointer hover:bg-white/90 transition-colors"
-                      @click="switchToAlternativeVod"
+                      class="size-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      :title="isPlaying ? '暂停 (Space)' : '播放 (Space)'"
+                      @click="togglePlayPause"
                     >
-                      切换「{{ alternativeVod.sourceName }}」试播
+                      <Pause v-if="isPlaying" class="size-3.5 fill-current" />
+                      <Play v-else class="size-3.5 fill-current ml-0.5" />
                     </button>
-                    <a
-                      v-if="activeEpisode"
-                      :href="activeEpisode.url"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"
+
+                    <button
+                      type="button"
+                      class="hidden sm:flex size-7 rounded-full hover:bg-white/15 items-center justify-center cursor-pointer transition-colors shrink-0"
+                      title="快退 10 秒 (←)"
+                      @click="seekBy(-10)"
                     >
-                      <ExternalLink class="size-3" />
-                      <span>外部打开链接</span>
-                    </a>
+                      <RotateCcw class="size-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      class="hidden sm:flex size-7 rounded-full hover:bg-white/15 items-center justify-center cursor-pointer transition-colors shrink-0"
+                      title="快进 10 秒 (→)"
+                      @click="seekBy(10)"
+                    >
+                      <RotateCw class="size-3.5" />
+                    </button>
+
+                    <button
+                      v-if="hasNextEpisode"
+                      type="button"
+                      class="size-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      title="下一集"
+                      @click="playNextEpisode"
+                    >
+                      <SkipForward class="size-3.5" />
+                    </button>
+
+                    <!-- Volume -->
+                    <div class="hidden sm:flex items-center gap-1 group/vol">
+                      <button
+                        type="button"
+                        class="size-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                        title="静音 (M)"
+                        @click="toggleMute"
+                      >
+                        <VolumeX v-if="isMuted || volume === 0" class="size-3.5 text-white/65" />
+                        <Volume2 v-else class="size-3.5" />
+                      </button>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        :value="isMuted ? 0 : volume"
+                        aria-label="音量"
+                        class="w-14 h-1 accent-white cursor-pointer opacity-80 hover:opacity-100"
+                        @input="onVolumeInput"
+                      />
+                    </div>
+
+                    <span class="text-[11px] font-mono tabular-nums text-white/75 ml-1 whitespace-nowrap">
+                      {{ formatSec(currentTime) }} / {{ formatSec(duration) }}
+                    </span>
+                  </div>
+
+                  <!-- Right: In-Player Skip Intro/Outro, In-Player Playback Speed, Fullscreen -->
+                  <div class="flex items-center gap-1 shrink-0 relative">
+                    <!-- Skip Intro / Outro Control -->
+                    <div class="relative">
+                      <button
+                        type="button"
+                        class="h-7 px-2 rounded-full text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                        :class="
+                          skipIntroSec > 0 || skipOutroSec > 0
+                            ? 'bg-white/20 text-white font-medium'
+                            : 'hover:bg-white/15 text-white/75 hover:text-white'
+                        "
+                        title="跳过片头片尾设置"
+                        @click="activePlayerMenu = activePlayerMenu === 'skip' ? 'none' : 'skip'"
+                      >
+                        <FastForward class="size-3 shrink-0" />
+                        <span class="hidden sm:inline">
+                          {{ skipIntroSec > 0 || skipOutroSec > 0 ? '已设跳过' : '片头尾' }}
+                        </span>
+                      </button>
+
+                      <!-- Floating Skip Intro/Outro Panel (Inside Player, works in Fullscreen too) -->
+                      <div
+                        v-if="activePlayerMenu === 'skip'"
+                        class="absolute bottom-9 right-0 w-64 rounded-xl bg-[#18191e]/95 border border-white/12 p-3 shadow-2xl backdrop-blur-xl space-y-3 text-xs z-30"
+                      >
+                        <div class="space-y-1.5">
+                          <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-white/70">跳过片头</span>
+                            <button
+                              type="button"
+                              class="text-[10.5px] text-white/75 hover:text-white underline cursor-pointer"
+                              @click="setIntroToCurrent"
+                            >
+                              设为当前 ({{ formatSec(currentTime) }})
+                            </button>
+                          </div>
+                          <div class="grid grid-cols-5 gap-1">
+                            <button
+                              v-for="s in SKIP_PRESETS"
+                              :key="`in-${s}`"
+                              type="button"
+                              class="h-6 rounded-md text-[10.5px] font-mono cursor-pointer transition-colors"
+                              :class="
+                                skipIntroSec === s
+                                  ? 'bg-white text-zinc-950 font-semibold'
+                                  : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.15]'
+                              "
+                              @click="setSkipIntro(s)"
+                            >
+                              {{ s === 0 ? '关' : `${s}s` }}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div class="space-y-1.5 pt-2 border-t border-white/[0.08]">
+                          <div class="flex items-center justify-between">
+                            <span class="text-[11px] text-white/70">跳过片尾</span>
+                            <button
+                              type="button"
+                              class="text-[10.5px] text-white/75 hover:text-white underline cursor-pointer"
+                              @click="setOutroFromCurrent"
+                            >
+                              从当前到结尾
+                            </button>
+                          </div>
+                          <div class="grid grid-cols-5 gap-1">
+                            <button
+                              v-for="s in SKIP_PRESETS"
+                              :key="`out-${s}`"
+                              type="button"
+                              class="h-6 rounded-md text-[10.5px] font-mono cursor-pointer transition-colors"
+                              :class="
+                                skipOutroSec === s
+                                  ? 'bg-white text-zinc-950 font-semibold'
+                                  : 'bg-white/[0.08] text-white/75 hover:bg-white/[0.15]'
+                              "
+                              @click="setSkipOutro(s)"
+                            >
+                              {{ s === 0 ? '关' : `${s}s` }}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div v-if="skipIntroSec > 0 || skipOutroSec > 0" class="text-[10px] text-white/50 flex justify-between pt-1">
+                          <span>片头: {{ skipIntroSec > 0 ? formatSec(skipIntroSec) : '关' }}</span>
+                          <span>片尾: {{ skipOutroSec > 0 ? formatSec(skipOutroSec) : '关' }}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- In-Player Playback Speed Control -->
+                    <div class="relative">
+                      <button
+                        type="button"
+                        class="h-7 px-2 rounded-full text-[11px] font-mono tabular-nums cursor-pointer transition-colors"
+                        :class="
+                          playbackRate !== 1
+                            ? 'bg-white/20 text-white font-semibold'
+                            : 'hover:bg-white/15 text-white/80 hover:text-white'
+                        "
+                        title="倍速播放"
+                        @click="activePlayerMenu = activePlayerMenu === 'speed' ? 'none' : 'speed'"
+                      >
+                        {{ playbackRate === 1 ? '倍速' : `${playbackRate}x` }}
+                      </button>
+
+                      <div
+                        v-if="activePlayerMenu === 'speed'"
+                        class="absolute bottom-9 right-0 w-24 rounded-xl bg-[#18191e]/95 border border-white/12 p-1 shadow-2xl backdrop-blur-xl space-y-0.5 z-30"
+                      >
+                        <button
+                          v-for="r in PLAYBACK_RATES"
+                          :key="r"
+                          type="button"
+                          class="w-full h-7 px-2.5 rounded-lg text-xs font-mono tabular-nums flex items-center justify-between cursor-pointer transition-colors"
+                          :class="
+                            playbackRate === r
+                              ? 'bg-white text-zinc-950 font-semibold'
+                              : 'text-white/80 hover:bg-white/10 hover:text-white'
+                          "
+                          @click="setPlaybackRate(r)"
+                        >
+                          <span>{{ r }}x</span>
+                          <Check v-if="playbackRate === r" class="size-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Fullscreen Toggle -->
+                    <button
+                      type="button"
+                      class="size-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                      :title="isFullscreen ? '退出全屏 (F)' : '全屏 (F)'"
+                      @click="toggleVideoFullscreen"
+                    >
+                      <Minimize v-if="isFullscreen" class="size-3.5" />
+                      <Maximize v-else class="size-3.5" />
+                    </button>
                   </div>
                 </div>
               </div>
-
-              <!-- Playback Speed Footer -->
-              <div class="flex items-center justify-between gap-2 flex-nowrap px-0.5 shrink-0 text-[11px] text-white/50">
-                <div class="flex-1 min-w-0 flex items-center gap-1 flex-nowrap overflow-x-auto scrollbar-none py-0.5">
-                  <Gauge class="size-3.5 mr-0.5 opacity-70 shrink-0" />
-                  <button
-                    v-for="r in PLAYBACK_RATES"
-                    :key="r"
-                    type="button"
-                    class="shrink-0 whitespace-nowrap h-6 px-2.5 rounded-full text-[11px] font-mono tabular-nums transition-colors cursor-pointer"
-                    :class="
-                      playbackRate === r
-                        ? 'bg-white text-zinc-950 font-semibold'
-                        : 'bg-white/[0.06] text-white/70 hover:bg-white/[0.12] hover:text-white'
-                    "
-                    @click="setPlaybackRate(r)"
-                  >
-                    {{ r }}x
-                  </button>
-                </div>
-                <span class="hidden xl:inline text-[10.5px] text-white/40">
-                  Space 暂停 · ←/→ 10s · F / 双击全屏
-                </span>
-              </div>
             </div>
 
-            <!-- Right: Clean Episode Panel -->
+            <!-- Right: Clean Episode Panel (No movie synopsis) -->
             <div class="w-full lg:w-72 xl:w-80 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-xl bg-white/[0.04] ring-1 ring-white/[0.08] p-3 flex flex-col gap-2.5 overflow-hidden">
               <div class="flex items-center justify-between gap-2 shrink-0">
                 <span class="text-xs font-medium text-white/90">选集与线路</span>
@@ -1057,13 +1700,6 @@ onUnmounted(() => {
                 >
                   {{ row.ep.name }}
                 </button>
-              </div>
-
-              <div
-                v-if="activeVod.content"
-                class="pt-2 border-t border-white/[0.07] text-[11px] text-white/50 leading-relaxed line-clamp-3 shrink-0"
-              >
-                {{ activeVod.content }}
               </div>
             </div>
           </div>

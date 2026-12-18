@@ -142,9 +142,9 @@ onMounted(() => {
       <Clapperboard v-else class="size-4 text-orange-400" />
     </div>
     <div class="relative z-10 min-w-0 flex-1">
-      <div class="flex items-center gap-1.5 text-[10px] text-orange-300/95 font-medium">
-        <span>今日推荐</span>
-        <span v-if="featured.rate" class="inline-flex items-center gap-0.5 text-amber-400 tabular-nums">
+      <div class="flex items-center gap-1.5 text-[10px] text-orange-300/95 font-medium whitespace-nowrap">
+        <span class="shrink-0 whitespace-nowrap">今日推荐</span>
+        <span v-if="featured.rate" class="inline-flex items-center gap-0.5 text-amber-400 tabular-nums shrink-0">
           <Star class="size-2.5 fill-current" />{{ featured.rate }}
         </span>
       </div>
@@ -181,21 +181,21 @@ onMounted(() => {
     />
 
     <!-- 顶部标签 + 换一部 -->
-    <div class="relative z-10 flex items-center justify-between gap-1.5">
-      <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white/95 border border-white/15">
+    <div class="relative z-10 flex items-center justify-between gap-1 min-w-0">
+      <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white/95 border border-white/15 whitespace-nowrap shrink-0">
         <Clapperboard class="size-2.5 text-orange-400 shrink-0" />
-        <span>{{ config?.title && config.title !== '豆瓣观影' && config.title !== '在线观影' ? config.title : '今日推荐' }}</span>
+        <span class="whitespace-nowrap">{{ config?.title && config.title !== '豆瓣观影' && config.title !== '在线观影' ? config.title : '今日推荐' }}</span>
       </span>
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1 shrink-0">
         <span
           v-if="featured.rate"
-          class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-amber-300 tabular-nums border border-white/10"
+          class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-amber-300 tabular-nums border border-white/10 whitespace-nowrap shrink-0"
         >
-          <Star class="size-2.5 fill-current" />{{ featured.rate }}
+          <Star class="size-2.5 fill-current shrink-0" />{{ featured.rate }}
         </span>
         <button
           type="button"
-          class="size-5 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white/90 flex items-center justify-center border border-white/15 active:scale-90 transition-all cursor-pointer"
+          class="size-5 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-white/90 flex items-center justify-center border border-white/15 active:scale-90 transition-all cursor-pointer shrink-0"
           title="换一部推荐"
           @click.stop="nextFeatured"
         >
@@ -244,15 +244,15 @@ onMounted(() => {
         style="background: linear-gradient(180deg, rgba(0, 0, 0, 0.45) 0%, rgba(0, 0, 0, 0.2) 40%, rgba(0, 0, 0, 0.9) 100%)"
       />
       <div class="relative z-10 flex items-center justify-between gap-1.5">
-        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white/95 border border-white/15">
-          <Clapperboard class="size-2.5 text-orange-400" />
-          <span>今日推荐</span>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-white/95 border border-white/15 whitespace-nowrap shrink-0">
+          <Clapperboard class="size-2.5 text-orange-400 shrink-0" />
+          <span class="whitespace-nowrap">今日推荐</span>
         </span>
         <span
           v-if="featured.rate"
-          class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-amber-300 tabular-nums"
+          class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-black/45 backdrop-blur-md text-[10px] font-semibold text-amber-300 tabular-nums whitespace-nowrap shrink-0"
         >
-          <Star class="size-2.5 fill-current" />{{ featured.rate }}
+          <Star class="size-2.5 fill-current shrink-0" />{{ featured.rate }}
         </span>
       </div>
       <div class="relative z-10 flex items-center justify-between gap-2">
