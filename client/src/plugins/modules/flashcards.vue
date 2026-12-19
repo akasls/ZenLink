@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue';
-import { Plus, Check, RotateCcw, Shuffle, Trash2 } from 'lucide-vue-next';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Plus, Check, RotateCcw, Shuffle, Trash2, ArrowLeft, CheckCircle2 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
@@ -15,8 +15,8 @@ interface FlashCard {
 }
 
 const authStore = useAuthStore();
-const mobileSidebarOpen = ref(false);
 const activeDeck = ref('全部');
+const onlyUnmastered = ref(false);
 const currentIndex = ref(0);
 const flipped = ref(false);
 const showCreate = ref(false);
@@ -24,31 +24,6 @@ const showCreate = ref(false);
 const formDeck = ref('英语词汇');
 const formFront = ref('');
 const formBack = ref('');
-
-const mobileSidebarHost = inject<{ register: (fn: (() => void) | null) => void } | null>(
-  'zenWindowMobileSidebar',
-  null
-);
-
-const toggleMobileSidebar = () => {
-  mobileSidebarOpen.value = !mobileSidebarOpen.value;
-};
-
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive !== false) {
-      mobileSidebarHost?.register(toggleMobileSidebar);
-    } else {
-      mobileSidebarOpen.value = false;
-    }
-  },
-  { immediate: true }
-);
-
-onUnmounted(() => {
-  mobileSidebarHost?.register(null);
-});
 
 function getKey() {
   return authStore.isLoggedIn ? 'zl_flashcards_v1' : 'zl_flashcards_guest_v1';
@@ -70,7 +45,7 @@ function loadCards(): FlashCard[] {
     const raw = localStorage.getItem(getKey());
     if (!raw) return defaultCards();
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : defaultCards();
+    return Array.isArray(parsed) ? parsed : defaultCards();
   } catch {
     return defaultCards();
   }
@@ -81,6 +56,7 @@ const cards = ref<FlashCard[]>(loadCards());
 function persist() {
   try {
     localStorage.setItem(getKey(), JSON.stringify(cards.value));
+    window.dispatchEvent(new CustomEvent('zenlink:flashcards-updated'));
   } catch {}
 }
 
@@ -99,29 +75,69 @@ const decks = computed(() => {
   return Array.from(set);
 });
 
-const deckCards = computed(() =>
+const deckAllCards = computed(() =>
   activeDeck.value === '全部' ? cards.value : cards.value.filter((c) => c.deck === activeDeck.value)
 );
 
+const visibleCards = computed(() =>
+  onlyUnmastered.value ? deckAllCards.value.filter((c) => !c.mastered) : deckAllCards.value
+);
+
 const currentCard = computed<FlashCard | null>(() => {
-  if (deckCards.value.length === 0) return null;
-  const safeIdx = currentIndex.value % deckCards.value.length;
-  return deckCards.value[safeIdx] || null;
+  if (visibleCards.value.length === 0) return null;
+  const safeIdx = currentIndex.value % visibleCards.value.length;
+  return visibleCards.value[safeIdx] || null;
 });
 
-const masteredCount = computed(() => deckCards.value.filter((c) => c.mastered).length);
+const masteredCount = computed(() => deckAllCards.value.filter((c) => c.mastered).length);
+const masteryPct = computed(() =>
+  deckAllCards.value.length > 0 ? Math.round((masteredCount.value / deckAllCards.value.length) * 100) : 0
+);
+
+function selectDeck(deck: string) {
+  activeDeck.value = deck;
+  showCreate.value = false;
+  currentIndex.value = 0;
+  flipped.value = false;
+}
 
 function nextCard() {
-  if (deckCards.value.length === 0) return;
+  if (visibleCards.value.length === 0) return;
   flipped.value = false;
-  currentIndex.value = (currentIndex.value + 1) % deckCards.value.length;
+  currentIndex.value = (currentIndex.value + 1) % visibleCards.value.length;
 }
 
 function markMastered(val: boolean) {
-  if (!currentCard.value) return;
-  currentCard.value.mastered = val;
+  const cur = currentCard.value;
+  if (!cur) return;
+  cur.mastered = val;
   persist();
-  nextCard();
+  flipped.value = false;
+  if (onlyUnmastered.value && val) {
+    if (currentIndex.value >= visibleCards.value.length) currentIndex.value = 0;
+  } else {
+    nextCard();
+  }
+}
+
+function resetDeckMastery() {
+  deckAllCards.value.forEach((c) => {
+    c.mastered = false;
+  });
+  currentIndex.value = 0;
+  flipped.value = false;
+  persist();
+  toast.success('已重置本牌组掌握状态');
+}
+
+function restoreSamples() {
+  cards.value = defaultCards();
+  activeDeck.value = '全部';
+  onlyUnmastered.value = false;
+  currentIndex.value = 0;
+  flipped.value = false;
+  persist();
+  toast.success('已恢复示例闪卡');
 }
 
 function shuffleDeck() {
@@ -140,9 +156,10 @@ function addCard() {
     toast.error('请填写正面问题与背面答案');
     return;
   }
+  const targetDeck = formDeck.value.trim() || '自定义';
   cards.value.unshift({
     id: `fc-${Date.now()}`,
-    deck: formDeck.value.trim() || '自定义',
+    deck: targetDeck,
     front: formFront.value.trim(),
     back: formBack.value.trim(),
     mastered: false,
@@ -150,6 +167,7 @@ function addCard() {
   formFront.value = '';
   formBack.value = '';
   showCreate.value = false;
+  activeDeck.value = targetDeck;
   currentIndex.value = 0;
   flipped.value = false;
   persist();
@@ -164,128 +182,259 @@ function deleteCurrent() {
   persist();
   toast.success('已删除该闪卡');
 }
+
+function onKeydown(e: KeyboardEvent) {
+  if (props.active === false || showCreate.value || !currentCard.value) return;
+  const target = e.target as HTMLElement | null;
+  const tag = (target?.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'button') return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    flipped.value = !flipped.value;
+  } else if (e.key === '1' || e.key === 'ArrowLeft') {
+    e.preventDefault();
+    markMastered(false);
+  } else if (e.key === '2' || e.key === 'ArrowRight') {
+    e.preventDefault();
+    markMastered(true);
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onKeydown));
+onUnmounted(() => window.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
-  <div class="h-full w-full flex relative overflow-hidden">
-    <!-- Left Sidebar -->
-    <aside
-      class="w-[228px] shrink-0 border-r border-border/60 flex flex-col bg-muted/20 z-20"
-      :class="
-        mobileSidebarOpen
-          ? 'absolute inset-y-0 left-0 bg-background/95 backdrop-blur-xl shadow-xl'
-          : 'hidden md:flex'
-      "
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
+    <!-- Clean Top Deck Pill Strip (No Clunky Nested Sidebar) -->
+    <div
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
+      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
     >
-      <div class="p-3">
-        <button
-          type="button"
-          class="w-full h-9 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-          @click="showCreate = true; mobileSidebarOpen = false"
-        >
-          <Plus class="size-3.5" />新建闪卡
-        </button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto px-2.5 space-y-1">
+      <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
         <button
           v-for="d in decks"
           :key="d"
           type="button"
-          class="w-full px-3 py-2.5 rounded-xl flex items-center justify-between text-xs font-medium transition-colors cursor-pointer"
+          class="shrink-0 h-7 px-3 rounded-full text-xs whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer"
           :class="
             activeDeck === d && !showCreate
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'bg-transparent hover:bg-muted/60 text-foreground'
+              ? 'bg-primary text-primary-foreground font-medium shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
           "
-          @click="activeDeck = d; showCreate = false; currentIndex = 0; flipped = false; mobileSidebarOpen = false"
+          @click="selectDeck(d)"
         >
-          <span class="truncate">{{ d }}</span>
-          <span class="text-[10.5px] opacity-75 tabular-nums">
+          <span>{{ d }}</span>
+          <span class="text-[10.5px] opacity-70 tabular-nums">
             {{ d === '全部' ? cards.length : cards.filter((c) => c.deck === d).length }}
           </span>
         </button>
       </div>
 
-      <div class="p-3 border-t border-border/60 text-xs text-muted-foreground flex items-center justify-between tabular-nums">
-        <span>已掌握</span>
-        <span class="font-semibold text-foreground">{{ masteredCount }} / {{ deckCards.length }}</span>
-      </div>
-    </aside>
-
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/30"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Right Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-8 flex flex-col items-center justify-center">
-      <!-- Inline Create -->
-      <div v-if="showCreate" class="w-full max-w-lg space-y-4">
-        <div class="flex items-center justify-between">
-          <h2 class="text-lg font-semibold">新建记忆闪卡</h2>
-          <button type="button" class="text-xs text-muted-foreground hover:text-foreground cursor-pointer" @click="showCreate = false">返回练习</button>
-        </div>
-        <div class="space-y-3">
-          <input v-model="formDeck" type="text" placeholder="牌组名称（如：英语词汇 / 面试题）" class="w-full h-10 px-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs outline-none" />
-          <textarea v-model="formFront" rows="3" placeholder="正面（问题 / 单词 / 命令）..." class="w-full p-3.5 rounded-2xl bg-muted/40 border border-border/60 text-sm outline-none resize-none" />
-          <textarea v-model="formBack" rows="4" placeholder="背面（答案 / 释义 / 解析）..." class="w-full p-3.5 rounded-2xl bg-muted/40 border border-border/60 text-sm outline-none resize-none" />
-          <button type="button" class="h-9 px-5 rounded-full bg-primary text-primary-foreground text-xs font-semibold cursor-pointer" @click="addCard">保存闪卡</button>
-        </div>
-      </div>
-
-      <!-- Flashcard Study Stage -->
-      <div v-else-if="currentCard" class="w-full max-w-xl space-y-6">
-        <div class="flex items-center justify-between text-xs text-muted-foreground">
-          <span>{{ currentCard.deck }} · 第 {{ (currentIndex % deckCards.length) + 1 }} / {{ deckCards.length }} 张</span>
-          <div class="flex items-center gap-1.5">
-            <button type="button" class="h-7 px-2.5 rounded-full bg-muted hover:bg-muted/80 inline-flex items-center gap-1 cursor-pointer" @click="shuffleDeck">
-              <Shuffle class="size-3" />打乱
-            </button>
-            <button type="button" class="size-7 rounded-full bg-muted hover:bg-rose-500/15 hover:text-rose-500 flex items-center justify-center cursor-pointer" title="删除卡片" @click="deleteCurrent">
-              <Trash2 class="size-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <!-- Flippable Card -->
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button
+          v-if="!showCreate"
+          type="button"
+          class="h-7 px-2.5 rounded-full text-[11px] font-medium whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            onlyUnmastered
+              ? 'bg-amber-500/18 text-amber-600 dark:text-amber-400'
+              : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'
+          "
+          @click="onlyUnmastered = !onlyUnmastered; currentIndex = 0; flipped = false"
+        >
+          仅看未掌握
+        </button>
         <button
           type="button"
-          class="w-full min-h-[240px] rounded-[28px] p-7 sm:p-9 border transition-all duration-300 flex flex-col items-center justify-center text-center gap-3 cursor-pointer shadow-lg select-none"
-          :class="
-            flipped
-              ? 'bg-gradient-to-br from-violet-600 to-indigo-700 text-white border-white/20'
-              : 'bg-muted/40 hover:bg-muted/55 text-foreground border-border/60'
-          "
+          class="h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap cursor-pointer transition-all"
+          :class="showCreate ? 'bg-foreground/[0.1] text-foreground' : 'bg-primary text-primary-foreground shadow-xs hover:opacity-92'"
+          @click="showCreate = !showCreate; if (showCreate && activeDeck !== '全部') formDeck = activeDeck"
+        >
+          <ArrowLeft v-if="showCreate" class="size-3.5" />
+          <Plus v-else class="size-3.5" />
+          <span>{{ showCreate ? '返回练习' : '新建闪卡' }}</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Centered Main Stage -->
+    <main class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5 flex flex-col items-center justify-center">
+      <!-- Create Form -->
+      <form
+        v-if="showCreate"
+        class="w-full max-w-lg rounded-2xl border p-5 space-y-3.5 my-auto"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        @submit.prevent="addCard"
+      >
+        <h2 class="text-sm font-semibold text-foreground m-0">新建记忆闪卡</h2>
+        <input
+          v-model="formDeck"
+          type="text"
+          maxlength="24"
+          placeholder="牌组名称（如：英语词汇 / 面试题）"
+          class="w-full h-9 px-3.5 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+        />
+        <textarea
+          v-model="formFront"
+          rows="3"
+          placeholder="正面：问题 / 单词 / 命令..."
+          class="w-full p-3.5 rounded-xl bg-foreground/[0.06] text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/35 resize-none select-text"
+        />
+        <textarea
+          v-model="formBack"
+          rows="4"
+          placeholder="背面：答案 / 释义 / 解析..."
+          class="w-full p-3.5 rounded-xl bg-foreground/[0.06] text-sm text-foreground outline-none focus:ring-2 focus:ring-primary/35 resize-none select-text"
+        />
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            class="h-8 px-4 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs text-foreground cursor-pointer transition-colors"
+            @click="showCreate = false"
+          >
+            取消
+          </button>
+          <button
+            type="submit"
+            class="h-8 px-5 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold cursor-pointer shadow-xs transition-all"
+          >
+            保存闪卡
+          </button>
+        </div>
+      </form>
+
+      <!-- Study Stage -->
+      <div v-else-if="currentCard" class="w-full max-w-xl space-y-5 my-auto">
+        <!-- Progress Header -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs text-muted-foreground">
+            <span class="tabular-nums">
+              {{ currentCard.deck }} · 第 {{ (currentIndex % visibleCards.length) + 1 }} / {{ visibleCards.length }} 张
+              · 已掌握 {{ masteredCount }}/{{ deckAllCards.length }}
+            </span>
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground/85 inline-flex items-center gap-1 cursor-pointer transition-colors"
+                @click="shuffleDeck"
+              >
+                <Shuffle class="size-3" />
+                <span>打乱</span>
+              </button>
+              <button
+                type="button"
+                class="size-7 rounded-full bg-foreground/[0.06] hover:bg-destructive/15 hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
+                title="删除此卡"
+                aria-label="删除此卡"
+                @click="deleteCurrent"
+              >
+                <Trash2 class="size-3.5" />
+              </button>
+            </div>
+          </div>
+          <div class="h-1 w-full rounded-full bg-foreground/[0.07] overflow-hidden">
+            <div class="h-full rounded-full bg-emerald-500 transition-all duration-300" :style="{ width: `${masteryPct}%` }" />
+          </div>
+        </div>
+
+        <!-- Tactile 3D-Flip Flashcard -->
+        <button
+          type="button"
+          class="w-full min-h-[240px] sm:min-h-[264px] cursor-pointer focus-visible:outline-none [perspective:1200px]"
+          aria-label="翻转闪卡"
           @click="flipped = !flipped"
         >
-          <span class="text-[11px] font-semibold uppercase tracking-widest opacity-70">
-            {{ flipped ? '答案与解析' : '点击翻面查看答案' }}
-          </span>
-          <div class="text-xl sm:text-2xl font-bold leading-relaxed break-words max-w-full">
-            {{ flipped ? currentCard.back : currentCard.front }}
+          <div
+            class="relative w-full min-h-[240px] sm:min-h-[264px] [transform-style:preserve-3d] transition-transform duration-500"
+            :style="{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }"
+          >
+            <!-- Front Face -->
+            <div
+              class="absolute inset-0 rounded-[26px] border p-7 sm:p-9 shadow-md flex flex-col items-center justify-center text-center gap-3 [backface-visibility:hidden]"
+              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+            >
+              <span class="text-[11px] font-medium text-muted-foreground tracking-wider">点击或按空格查看答案</span>
+              <div class="text-2xl sm:text-3xl font-bold text-foreground leading-snug break-words max-w-full">
+                {{ currentCard.front }}
+              </div>
+              <span
+                v-if="currentCard.mastered"
+                class="mt-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-[11px] font-medium"
+              >
+                已掌握
+              </span>
+            </div>
+
+            <!-- Back Face -->
+            <div
+              class="absolute inset-0 rounded-[26px] border p-7 sm:p-9 shadow-md flex flex-col items-center justify-center text-center gap-3 [backface-visibility:hidden] [transform:rotateY(180deg)] bg-primary/[0.07]"
+              :style="{ borderColor: 'hsl(var(--primary) / 0.28)' }"
+            >
+              <span class="text-[11px] font-medium text-primary tracking-wider">答案与解析</span>
+              <div class="text-lg sm:text-xl font-semibold text-foreground leading-relaxed break-words max-w-full">
+                {{ currentCard.back }}
+              </div>
+            </div>
           </div>
-          <span v-if="currentCard.mastered" class="mt-2 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[11px] font-semibold">
-            已掌握
-          </span>
         </button>
 
-        <!-- Study Controls -->
+        <!-- Study Action Buttons -->
         <div class="flex items-center justify-center gap-3">
           <button
             type="button"
-            class="h-10 px-5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            class="h-10 px-5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+            title="快捷键 1 或 ←"
             @click="markMastered(false)"
           >
-            <RotateCcw class="size-3.5" />再复习
+            <RotateCcw class="size-3.5" />
+            <span>再复习</span>
           </button>
           <button
             type="button"
-            class="h-10 px-6 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer"
+            class="h-10 px-6 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 transition-all"
+            title="快捷键 2 或 →"
             @click="markMastered(true)"
           >
-            <Check class="size-4" />已掌握，下一张
+            <Check class="size-4" />
+            <span>已掌握，下一张</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Empty / All-Mastered State (Zero Blank Screen) -->
+      <div
+        v-else
+        class="w-full max-w-md rounded-3xl border p-8 text-center space-y-3 my-auto"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <CheckCircle2 class="size-9 mx-auto text-emerald-500/85" />
+        <div class="text-sm font-semibold text-foreground">
+          {{ deckAllCards.length > 0 ? '本牌组已全部掌握！' : '还没有记忆闪卡' }}
+        </div>
+        <div class="flex items-center justify-center gap-2 pt-1 flex-wrap">
+          <button
+            v-if="deckAllCards.length > 0"
+            type="button"
+            class="h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium cursor-pointer hover:opacity-92 transition-all"
+            @click="resetDeckMastery"
+          >
+            重新复习全部
+          </button>
+          <button
+            v-else
+            type="button"
+            class="h-8 px-4 rounded-full bg-primary text-primary-foreground text-xs font-medium cursor-pointer hover:opacity-92 transition-all"
+            @click="restoreSamples"
+          >
+            恢复示例卡片
+          </button>
+          <button
+            type="button"
+            class="h-8 px-4 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-xs text-foreground cursor-pointer transition-colors"
+            @click="showCreate = true"
+          >
+            新建闪卡
           </button>
         </div>
       </div>
