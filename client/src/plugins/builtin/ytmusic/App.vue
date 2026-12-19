@@ -1358,7 +1358,7 @@ onUnmounted(() => {
           <div class="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial sm:w-64">
             <button
               type="button"
-              class="group/np flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-1 -m-1 hover:bg-white/[0.06] transition-colors cursor-pointer"
+              class="group/np flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none"
               :title="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
               :aria-label="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
               @click="toggleNowPlaying"
@@ -1370,6 +1370,7 @@ onUnmounted(() => {
                   :alt="music.currentTrack!.title"
                   referrerpolicy="no-referrer"
                   class="w-full h-full object-cover"
+                  :class="/hqdefault\.jpg/i.test(music.currentTrack?.thumbnail || '') ? 'scale-[1.36]' : ''"
                   @error="markThumbFailed(music.currentTrack!.thumbnail)"
                 />
                 <Music v-else class="size-4 text-white/35" />
@@ -1382,10 +1383,10 @@ onUnmounted(() => {
                 </div>
               </div>
               <div class="min-w-0 flex-1">
-                <div class="text-xs font-medium text-white truncate group-hover/np:text-white">
+                <div class="text-xs font-medium text-white/95 truncate group-hover/np:text-white transition-colors">
                   {{ music.currentTrack?.title || '未在播放' }}
                 </div>
-                <div class="text-[11px] text-white/45 truncate">
+                <div class="text-[11px] text-white/45 truncate group-hover/np:text-white/65 transition-colors">
                   {{ music.errorMsg || music.currentTrack?.artist || '点击任意歌曲播放' }}
                 </div>
               </div>
@@ -1393,7 +1394,7 @@ onUnmounted(() => {
             <button
               v-if="music.currentTrack"
               type="button"
-              class="hidden sm:flex size-7 rounded-lg hover:bg-white/10 items-center justify-center shrink-0 transition-colors cursor-pointer"
+              class="hidden sm:flex size-7 items-center justify-center shrink-0 transition-all active:scale-90 cursor-pointer"
               :class="music.isFavorite(music.currentTrack.videoId) ? 'text-[#fa2d48]' : 'text-white/40 hover:text-white'"
               :title="music.isFavorite(music.currentTrack.videoId) ? '取消收藏' : '收藏'"
               @click="handleToggleFav(music.currentTrack)"
@@ -1406,7 +1407,7 @@ onUnmounted(() => {
           <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              class="hidden sm:flex size-7 rounded-lg hover:bg-white/10 items-center justify-center text-white/55 hover:text-white cursor-pointer transition-colors"
+              class="hidden sm:flex size-7 items-center justify-center text-white/50 hover:text-white active:scale-90 cursor-pointer transition-all"
               :title="music.repeatMode === 'one' ? '单曲循环' : music.repeatMode === 'shuffle' ? '随机播放' : '列表循环'"
               @click="music.cycleRepeatMode()"
             >
@@ -1416,7 +1417,7 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              class="size-7 sm:size-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white cursor-pointer transition-colors"
+              class="size-7 sm:size-8 flex items-center justify-center text-white/85 hover:text-white active:scale-90 cursor-pointer transition-all"
               title="上一曲 (Shift+←)"
               @click="music.prevTrack()"
             >
@@ -1434,7 +1435,7 @@ onUnmounted(() => {
             </button>
             <button
               type="button"
-              class="size-7 sm:size-8 rounded-full hover:bg-white/10 flex items-center justify-center text-white cursor-pointer transition-colors"
+              class="size-7 sm:size-8 flex items-center justify-center text-white/85 hover:text-white active:scale-90 cursor-pointer transition-all"
               title="下一曲 (Shift+→)"
               @click="music.nextTrack()"
             >
@@ -1447,14 +1448,14 @@ onUnmounted(() => {
 
           <!-- Right: Queue, Sleep Timer & Volume -->
           <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <div ref="dockMenuTriggersRef" class="flex items-center gap-1">
+            <div ref="dockMenuTriggersRef" class="flex items-center gap-1.5">
               <button
                 type="button"
-                class="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                class="h-7 px-1 inline-flex items-center gap-1 text-[11px] active:scale-95 transition-all cursor-pointer"
                 :class="
                   activeDockMenu === 'queue'
-                    ? 'bg-[#fa2d48]/20 text-[#ff6478] font-medium'
-                    : 'text-white/65 hover:text-white hover:bg-white/10'
+                    ? 'text-[#ff6478] font-medium'
+                    : 'text-white/60 hover:text-white'
                 "
                 title="播放队列"
                 aria-label="播放队列"
@@ -1466,11 +1467,11 @@ onUnmounted(() => {
 
               <button
                 type="button"
-                class="h-7 px-1.5 sm:px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                class="h-7 px-1 inline-flex items-center gap-1 text-[11px] active:scale-95 transition-all cursor-pointer"
                 :class="
                   music.sleepMode !== 'off' || activeDockMenu === 'sleep'
-                    ? 'bg-[#fa2d48]/20 text-[#ff6478] font-medium'
-                    : 'text-white/65 hover:text-white hover:bg-white/10'
+                    ? 'text-[#ff6478] font-medium'
+                    : 'text-white/60 hover:text-white'
                 "
                 :title="music.sleepLabel ? `睡眠定时：${music.sleepLabel}` : '睡眠定时'"
                 aria-label="睡眠定时"
@@ -1481,10 +1482,10 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <div class="hidden sm:flex items-center gap-1.5 w-24 ml-0.5">
+            <div class="hidden sm:flex items-center gap-1.5 w-24 ml-1">
               <button
                 type="button"
-                class="size-7 rounded-lg hover:bg-white/10 flex items-center justify-center text-white/65 hover:text-white cursor-pointer shrink-0 transition-colors"
+                class="size-7 flex items-center justify-center text-white/60 hover:text-white active:scale-90 cursor-pointer shrink-0 transition-all"
                 :title="music.muted || music.volume === 0 ? '取消静音 (M)' : '静音 (M)'"
                 :aria-label="music.muted || music.volume === 0 ? '取消静音' : '静音'"
                 @click="music.toggleMute()"

@@ -25,11 +25,15 @@ const lyrics = ref<YtLyricsData>({ synced: false, lines: [], plain: '', source: 
 const showTranslation = ref(true);
 const showManualSearch = ref(false);
 const manualQuery = ref('');
-const mobileMode = ref<'lyrics' | 'cover'>('lyrics');
 
 const lyricsContainerRef = ref<HTMLDivElement | null>(null);
 const lineRefs = ref<Array<HTMLElement | null>>([]);
 let userScrollingUntil = 0;
+
+const isLetterboxedCover = computed(() => {
+  const thumb = music.currentTrack?.thumbnail || '';
+  return /hqdefault\.jpg/i.test(thumb);
+});
 
 const hasTranslation = computed(() => lyrics.value.lines.some((l) => Boolean(l.trans)));
 
@@ -159,26 +163,6 @@ onUnmounted(() => {
         <span>收起</span>
       </button>
 
-      <!-- Mobile Cover/Lyrics Toggle -->
-      <div class="flex lg:hidden items-center gap-1 p-0.5 rounded-lg bg-white/[0.07]">
-        <button
-          type="button"
-          class="h-6 px-2.5 rounded-md text-[11px] transition-colors cursor-pointer"
-          :class="mobileMode === 'cover' ? 'bg-white/15 text-white font-medium' : 'text-white/55'"
-          @click="mobileMode = 'cover'"
-        >
-          封面
-        </button>
-        <button
-          type="button"
-          class="h-6 px-2.5 rounded-md text-[11px] transition-colors cursor-pointer"
-          :class="mobileMode === 'lyrics' ? 'bg-white/15 text-white font-medium' : 'text-white/55'"
-          @click="mobileMode = 'lyrics'"
-        >
-          歌词
-        </button>
-      </div>
-
       <div class="flex items-center gap-1.5">
         <button
           v-if="hasTranslation"
@@ -240,34 +224,32 @@ onUnmounted(() => {
       </button>
     </form>
 
-    <!-- Main 2-Column Playing Stage -->
-    <div class="relative z-10 flex-1 min-h-0 px-5 sm:px-10 py-3 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center overflow-hidden">
-      <!-- Left: Album Art & Track Meta -->
-      <div
-        class="lg:col-span-5 flex-col items-center lg:items-start justify-center gap-5 min-w-0"
-        :class="mobileMode === 'cover' ? 'flex' : 'hidden lg:flex'"
-      >
-        <div class="size-56 sm:size-64 xl:size-72 rounded-2xl overflow-hidden bg-white/[0.06] ring-1 ring-white/15 shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex items-center justify-center shrink-0">
+    <!-- Unified Single-Page Playing Stage (Cover + Synced Lyrics Always Together) -->
+    <div class="relative z-10 flex-1 min-h-0 px-4 sm:px-8 md:px-10 py-2 sm:py-3 flex flex-col md:grid md:grid-cols-12 gap-4 md:gap-8 lg:gap-10 md:items-center overflow-hidden">
+      <!-- Cover & Track Meta (Top compact row on phones, Left showcase column on tablet/desktop) -->
+      <div class="md:col-span-5 flex flex-row md:flex-col items-center md:items-start justify-start md:justify-center gap-3.5 md:gap-5 min-w-0 shrink-0 pb-3 md:pb-0 border-b border-white/[0.06] md:border-b-0">
+        <div class="size-16 sm:size-20 md:size-52 lg:size-64 xl:size-72 rounded-xl md:rounded-2xl overflow-hidden bg-white/[0.06] ring-1 ring-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.45)] md:shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex items-center justify-center shrink-0">
           <img
             v-if="music.currentTrack?.thumbnail && !coverFailed"
             :src="music.currentTrack.thumbnail"
             :alt="music.currentTrack.title"
             referrerpolicy="no-referrer"
-            class="w-full h-full object-cover"
+            class="w-full h-full object-cover transition-transform duration-500"
+            :class="isLetterboxedCover ? 'scale-[1.36]' : ''"
             @error="coverFailed = true"
           />
-          <Music v-else class="size-16 text-white/25" />
+          <Music v-else class="size-7 md:size-16 text-white/25" />
         </div>
 
-        <div class="w-full max-w-xs sm:max-w-sm flex items-start justify-between gap-3">
-          <div class="min-w-0 flex-1 text-center lg:text-left">
-            <h2 class="text-lg sm:text-xl font-bold text-white truncate m-0 leading-snug">
+        <div class="w-full md:max-w-xs lg:max-w-sm flex items-center md:items-start justify-between gap-3 min-w-0 flex-1 md:flex-initial">
+          <div class="min-w-0 flex-1 text-left">
+            <h2 class="text-sm sm:text-base md:text-lg lg:text-xl font-bold text-white truncate m-0 leading-snug">
               {{ music.currentTrack?.title || '未在播放' }}
             </h2>
-            <p class="text-xs sm:text-sm text-white/55 truncate m-0 mt-1">
+            <p class="text-xs sm:text-sm text-white/55 truncate m-0 mt-0.5 md:mt-1">
               {{ music.currentTrack?.artist || '选择曲目开始播放' }}
             </p>
-            <div v-if="lyrics.source" class="text-[10.5px] text-white/30 mt-2">
+            <div v-if="lyrics.source" class="hidden md:block text-[10.5px] text-white/30 mt-2">
               歌词来源：{{ lyrics.source }}
             </div>
           </div>
@@ -275,8 +257,8 @@ onUnmounted(() => {
           <button
             v-if="music.currentTrack"
             type="button"
-            class="size-9 rounded-full bg-white/[0.07] hover:bg-white/[0.14] flex items-center justify-center shrink-0 transition-colors cursor-pointer"
-            :class="music.isFavorite(music.currentTrack.videoId) ? 'text-[#fa2d48]' : 'text-white/55 hover:text-white'"
+            class="size-8 md:size-9 rounded-full flex items-center justify-center shrink-0 transition-all active:scale-90 cursor-pointer"
+            :class="music.isFavorite(music.currentTrack.videoId) ? 'text-[#fa2d48]' : 'text-white/50 hover:text-white'"
             :title="music.isFavorite(music.currentTrack.videoId) ? '取消收藏' : '收藏'"
             @click="handleToggleFav"
           >
@@ -285,29 +267,8 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Right: Synced Scrolling Lyrics -->
-      <div
-        class="lg:col-span-7 h-full min-h-0 flex-col overflow-hidden"
-        :class="mobileMode === 'lyrics' ? 'flex' : 'hidden lg:flex'"
-      >
-        <!-- Mobile Mini Track Header above Lyrics -->
-        <div class="flex lg:hidden items-center gap-3 pb-3 mb-2 border-b border-white/[0.06] shrink-0">
-          <div class="size-10 rounded-xl overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
-            <img
-              v-if="music.currentTrack?.thumbnail && !coverFailed"
-              :src="music.currentTrack.thumbnail"
-              :alt="music.currentTrack.title"
-              referrerpolicy="no-referrer"
-              class="w-full h-full object-cover"
-              @error="coverFailed = true"
-            />
-            <Music v-else class="size-4 text-white/35" />
-          </div>
-          <div class="min-w-0 flex-1">
-            <div class="text-xs font-semibold text-white truncate">{{ music.currentTrack?.title }}</div>
-            <div class="text-[11px] text-white/50 truncate">{{ music.currentTrack?.artist }}</div>
-          </div>
-        </div>
+      <!-- Synced Scrolling Lyrics (Always visible on the same screen) -->
+      <div class="md:col-span-7 flex-1 md:h-full min-h-0 flex flex-col overflow-hidden">
 
         <div v-if="loadingLyrics" class="flex-1 flex flex-col items-center justify-center gap-2 text-xs text-white/50">
           <Loader2 class="size-6 animate-spin text-[#fa2d48]" />
@@ -318,7 +279,7 @@ onUnmounted(() => {
         <div
           v-else-if="lyrics.synced && lyrics.lines.length > 0"
           ref="lyricsContainerRef"
-          class="relative flex-1 min-h-0 overflow-y-auto scrollbar-none py-24 space-y-4 sm:space-y-5 pr-2 [mask-image:linear-gradient(180deg,transparent_0%,black_12%,black_88%,transparent_100%)]"
+          class="relative flex-1 min-h-0 overflow-y-auto scrollbar-none py-10 md:py-24 space-y-4 sm:space-y-5 pr-2 [mask-image:linear-gradient(180deg,transparent_0%,black_12%,black_88%,transparent_100%)]"
           @wheel.passive="onLyricsUserScroll"
           @touchstart.passive="onLyricsUserScroll"
         >

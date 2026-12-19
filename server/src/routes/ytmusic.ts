@@ -282,6 +282,7 @@ function setCoverCacheEntry(key: string, entry: { expiresAt: number; buf: Buffer
 }
 
 const streamUrlCache = new Map<string, { url: string; mime: string; referer?: string; direct?: boolean; expiresAt: number }>();
+const streamResolveInFlight = new Map<string, Promise<{ url: string; mime: string; referer?: string; direct?: boolean } | null>>();
 const STREAM_CACHE_TTL_MS = 18 * 60 * 1000;
 
 function cleanMusicSearchText(raw: string): string {
@@ -487,7 +488,9 @@ const nodeCooldownMap = new Map<string, number>();
 const ytmRateMap = new Map<string, { count: number; resetAt: number }>();
 const YTM_RATE_LIMIT_PER_MIN = 40;
 const ytmStreamRateMap = new Map<string, { count: number; resetAt: number }>();
-const YTM_STREAM_RATE_LIMIT_PER_MIN = 90;
+const YTM_STREAM_RATE_LIMIT_PER_MIN = 180;
+const ytmCoverRateMap = new Map<string, { count: number; resetAt: number }>();
+const YTM_COVER_RATE_LIMIT_PER_MIN = 260;
 const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
 const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
 let recommendationsCache: {
@@ -703,6 +706,24 @@ function checkYtmStreamRate(ip: string): boolean {
     return true;
   }
   if (rec.count >= YTM_STREAM_RATE_LIMIT_PER_MIN) return false;
+  rec.count++;
+  return true;
+}
+
+function checkYtmCoverRate(ip: string): boolean {
+  const now = Date.now();
+  if (ytmCoverRateMap.size > 2000) {
+    for (const [k, v] of ytmCoverRateMap.entries()) {
+      if (v.resetAt <= now) ytmCoverRateMap.delete(k);
+    }
+    if (ytmCoverRateMap.size > 2000) ytmCoverRateMap.clear();
+  }
+  const rec = ytmCoverRateMap.get(ip);
+  if (!rec || rec.resetAt <= now) {
+    ytmCoverRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= YTM_COVER_RATE_LIMIT_PER_MIN) return false;
   rec.count++;
   return true;
 }
@@ -1043,13 +1064,39 @@ async function fetchPlaylistViaYoutubeHtml(
 async function resolveAudioStreamUrl(
   videoId: string,
   customBase?: string,
-  meta?: { title?: string; artist?: string }
+  meta?: { title?: string; artist?: string },
+  forceRefresh = false
 ): Promise<{ url: string; mime: string; referer?: string; direct?: boolean } | null> {
   const now = Date.now();
-  const cached = streamUrlCache.get(videoId);
-  if (cached && cached.expiresAt > now) {
-    return { url: cached.url, mime: cached.mime, referer: cached.referer, direct: cached.direct };
+  if (forceRefresh) {
+    streamUrlCache.delete(videoId);
+  } else {
+    const cached = streamUrlCache.get(videoId);
+    if (cached && cached.expiresAt > now) {
+      return { url: cached.url, mime: cached.mime, referer: cached.referer, direct: cached.direct };
+    }
+    const existingInFlight = streamResolveInFlight.get(videoId);
+    if (existingInFlight) {
+      return existingInFlight;
+    }
   }
+
+  const job = resolveAudioStreamUrlUncached(videoId, customBase, meta);
+  streamResolveInFlight.set(videoId, job);
+  try {
+    return await job;
+  } finally {
+    if (streamResolveInFlight.get(videoId) === job) {
+      streamResolveInFlight.delete(videoId);
+    }
+  }
+}
+
+async function resolveAudioStreamUrlUncached(
+  videoId: string,
+  customBase?: string,
+  meta?: { title?: string; artist?: string }
+): Promise<{ url: string; mime: string; referer?: string; direct?: boolean } | null> {
 
   const allPiped = customBase && /^https:\/\//i.test(customBase)
     ? [customBase.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
@@ -1906,7 +1953,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
   // 0.4 安全白名单封面同源代理（海外部署/本地直连均不裂图，严防 SSRF 与开放代理）
   fastify.get('/api/ytmusic/cover', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
-    if (!checkYtmStreamRate(ip)) {
+    if (!checkYtmCoverRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '封面请求过于频繁，请稍后再试' });
     }
     const { url } = request.query as { url?: string };
@@ -2255,20 +2302,43 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       return reply.status(429).header('Retry-After', '60').send({ error: '音频流请求过于频繁，请稍后再试' });
     }
     const { videoId } = request.params as { videoId?: string };
-    const { pipedApi, title, artist } = request.query as { pipedApi?: string; title?: string; artist?: string };
+    const { pipedApi, title, artist, retry } = request.query as {
+      pipedApi?: string;
+      title?: string;
+      artist?: string;
+      retry?: string;
+    };
     if (!videoId || !isValidStreamId(videoId)) {
       return reply.status(400).send({ error: '非法视频 ID' });
     }
 
-    const resolved = await resolveAudioStreamUrl(videoId, pipedApi, {
-      title: typeof title === 'string' ? title.slice(0, 160) : undefined,
-      artist: typeof artist === 'string' ? artist.slice(0, 100) : undefined,
-    });
+    const forceRefresh = retry === '1' || retry === 'true';
+    const resolved = await resolveAudioStreamUrl(
+      videoId,
+      pipedApi,
+      {
+        title: typeof title === 'string' ? title.slice(0, 160) : undefined,
+        artist: typeof artist === 'string' ? artist.slice(0, 100) : undefined,
+      },
+      forceRefresh
+    );
     if (!resolved) {
       return reply.status(502).send({ error: '未能解析该曲目的无广告音频流，请在设置中配置 YouTube Cookie 或更换节点' });
     }
 
     const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
+    // 仅对上游建连与响应头设置 15s 超时；响应头抵达后立即清除定时器，避免长音频流在 15s 被误杀卡死
+    const upstreamAbort = new AbortController();
+    let clientDisconnected = false;
+    const connectTimer = setTimeout(() => upstreamAbort.abort(), 15_000);
+    const onClientClose = () => {
+      if (!reply.raw.writableEnded) {
+        clientDisconnected = true;
+        upstreamAbort.abort();
+      }
+    };
+    request.raw.once('close', onClientClose);
+
     try {
       const upstream = await safeFetch(resolved.url, {
         direct: resolved.direct,
@@ -2277,8 +2347,9 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
           ...(resolved.referer ? { Referer: resolved.referer } : {}),
           ...(rangeHeader ? { Range: rangeHeader } : {}),
         },
-        signal: AbortSignal.timeout(15000),
+        signal: upstreamAbort.signal,
       });
+      clearTimeout(connectTimer);
       if (!upstream.ok && upstream.status !== 206) {
         streamUrlCache.delete(videoId);
         return reply.status(502).send({ error: `音频流上游异常 (HTTP ${upstream.status})` });
@@ -2306,6 +2377,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
 
       if (upstream.body) {
         let streamedBytes = 0;
+        const sourceStream = Readable.fromWeb(upstream.body as any);
         const limiter = new Transform({
           transform(chunk: Buffer, _enc, cb) {
             streamedBytes += chunk.length;
@@ -2316,14 +2388,30 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
             cb(null, chunk);
           },
         });
-        return reply.send(Readable.fromWeb(upstream.body as any).pipe(limiter));
+        sourceStream.on('error', () => {
+          if (!clientDisconnected) {
+            streamUrlCache.delete(videoId);
+          }
+          limiter.destroy();
+        });
+        limiter.on('close', () => {
+          request.raw.off('close', onClientClose);
+          if (!sourceStream.destroyed) sourceStream.destroy();
+        });
+        return reply.send(sourceStream.pipe(limiter));
       }
+      request.raw.off('close', onClientClose);
       const arr = Buffer.from(await upstream.arrayBuffer());
       if (arr.length > MAX_AUDIO_STREAM_BYTES) {
         return reply.status(413).send({ error: '音频流体积超过限制' });
       }
       return reply.send(arr);
     } catch {
+      clearTimeout(connectTimer);
+      request.raw.off('close', onClientClose);
+      if (clientDisconnected) {
+        return;
+      }
       streamUrlCache.delete(videoId);
       return reply.status(502).send({ error: '音频流传输中断' });
     }
