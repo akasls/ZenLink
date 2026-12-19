@@ -195,7 +195,7 @@ const BILI_VIDEO_ID_RE = /^bv_(BV[a-zA-Z0-9]{10})$/;
 const PLAYLIST_ID_RE = /^(?:LM|LL|VL(?:LM|LL|[a-zA-Z0-9_-]{10,64})|[a-zA-Z0-9_-]{10,64})$/;
 const PRIVATE_ONLY_PLAYLIST_RE = /^(?:LM|LL|VLLM|VLLL)$/;
 const COVER_HOST_RE =
-  /^((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|lh\d+\.googleusercontent\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
+  /^((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|(?:lh|yt)\d+\.googleusercontent\.com|music\.youtube\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
 const BILI_COVER_HOST_RE = /^(i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
 const YOUTUBE_DIRECT_COOLDOWN_KEY = 'https://www.youtube.com';
 
@@ -473,7 +473,12 @@ const ytmStreamRateMap = new Map<string, { count: number; resetAt: number }>();
 const YTM_STREAM_RATE_LIMIT_PER_MIN = 90;
 const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
 const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
-let recommendationsCache: { items: YtTrackItem[]; source: string; expiresAt: number } | null = null;
+let recommendationsCache: {
+  items: YtTrackItem[];
+  playlists: YtChannelPlaylistSummary[];
+  source: string;
+  expiresAt: number;
+} | null = null;
 const ACCOUNT_PLAYLISTS_CACHE_TTL_MS = 5 * 60 * 1000;
 let accountPlaylistsCache: {
   accountTitle: string;
@@ -1128,16 +1133,45 @@ async function fetchPlaylistViaInnerTube(
   }
 }
 
-async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTrackItem[]; source: string }> {
+const FALLBACK_RECOMMENDED_PLAYLISTS: YtChannelPlaylistSummary[] = [
+  {
+    playlistId: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
+    title: '全球热门歌曲 Top 100',
+    trackCountText: '官方榜单',
+    thumbnail: toProxiedCoverUrl('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg'),
+    url: 'https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
+  },
+  {
+    playlistId: 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
+    title: '流行音乐精选',
+    trackCountText: '官方榜单',
+    thumbnail: toProxiedCoverUrl('https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg'),
+    url: 'https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
+  },
+];
+
+async function fetchYtMusicRecommendations(force = false): Promise<{
+  items: YtTrackItem[];
+  playlists: YtChannelPlaylistSummary[];
+  source: string;
+}> {
   const now = Date.now();
   if (!force && recommendationsCache && recommendationsCache.expiresAt > now && recommendationsCache.items.length > 0) {
-    return { items: recommendationsCache.items, source: recommendationsCache.source };
+    return {
+      items: recommendationsCache.items,
+      playlists: recommendationsCache.playlists,
+      source: recommendationsCache.source,
+    };
   }
 
-  // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 排行榜 / 探索推荐（海外不可达时快速熔断转国内直连）
+  // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 探索推荐（同步提取推荐歌曲与推荐歌单）
   const ytCoolingDown = (nodeCooldownMap.get(YOUTUBE_DIRECT_COOLDOWN_KEY) || 0) > now;
   if (!ytCoolingDown) {
-    const browseIds = ['FEmusic_home', 'FEmusic_charts', 'FEmusic_explore'];
+    const browseIds = ['FEmusic_home', 'FEmusic_explore', 'FEmusic_charts'];
+    let collectedItems: YtTrackItem[] = [];
+    const playlistMap = new Map<string, YtChannelPlaylistSummary>();
+    let bestSource = 'YouTube Music 推荐';
+
     for (const browseId of browseIds) {
       try {
         const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
@@ -1168,16 +1202,41 @@ async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTr
         markNodeHealthy(YOUTUBE_DIRECT_COOLDOWN_KEY);
         const text = await getBoundedResponseText(res, 2 * 1024 * 1024);
         const data = JSON.parse(text);
-        const items = extractTracksFromInnerTubeMusic(data, 24);
-        if (items.length >= 4) {
-          const source = browseId === 'FEmusic_home' ? 'YouTube Music 首页推荐' : 'YouTube Music 热门榜单';
-          recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-          return { items, source };
+        if (collectedItems.length < 4) {
+          const items = extractTracksFromInnerTubeMusic(data, 24);
+          if (items.length >= 4) {
+            collectedItems = items;
+            bestSource = browseId === 'FEmusic_home' ? 'YouTube Music 首页推荐' : 'YouTube Music 热门榜单';
+          }
+        }
+        const extractedPlaylists = extractPlaylistsFromData(data).playlists;
+        for (const pl of extractedPlaylists) {
+          if (PRIVATE_ONLY_PLAYLIST_RE.test(pl.playlistId)) continue;
+          if (!playlistMap.has(pl.playlistId)) {
+            playlistMap.set(pl.playlistId, pl);
+          }
+        }
+        if (collectedItems.length >= 4 && playlistMap.size >= 5) {
+          break;
         }
       } catch {
         markNodeFailed(YOUTUBE_DIRECT_COOLDOWN_KEY);
         break;
       }
+    }
+
+    if (collectedItems.length >= 4) {
+      const playlists =
+        playlistMap.size > 0
+          ? Array.from(playlistMap.values()).slice(0, 10)
+          : FALLBACK_RECOMMENDED_PLAYLISTS;
+      recommendationsCache = {
+        items: collectedItems,
+        playlists,
+        source: bestSource,
+        expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
+      };
+      return { items: collectedItems, playlists, source: bestSource };
     }
 
     // 2. 回退：YouTube Music 官方全球热门歌曲榜单公开歌单
@@ -1189,8 +1248,13 @@ async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTr
           if (res.tracks.length >= 4) {
             const items = res.tracks.slice(0, 24);
             const source = 'YouTube Music 热门榜单';
-            recommendationsCache = { items, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-            return { items, source };
+            recommendationsCache = {
+              items,
+              playlists: FALLBACK_RECOMMENDED_PLAYLISTS,
+              source,
+              expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
+            };
+            return { items, playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source };
           }
         } catch {}
       }
@@ -1202,12 +1266,17 @@ async function fetchYtMusicRecommendations(force = false): Promise<{ items: YtTr
     const biliItems = await searchViaBilibili('热门华语音乐 高品质 MV', 20);
     if (biliItems.length > 0) {
       const source = '直连热门音乐推荐';
-      recommendationsCache = { items: biliItems, source, expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS };
-      return { items: biliItems, source };
+      recommendationsCache = {
+        items: biliItems,
+        playlists: FALLBACK_RECOMMENDED_PLAYLISTS,
+        source,
+        expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
+      };
+      return { items: biliItems, playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source };
     }
   } catch {}
 
-  return { items: [], source: '本地精选' };
+  return { items: [], playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source: '本地精选' };
 }
 
 async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{

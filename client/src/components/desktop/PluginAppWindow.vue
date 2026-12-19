@@ -424,7 +424,7 @@ onUnmounted(() => {
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
         (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
-        activeView === 'cinema' || activeView === 'ytmusic' ? '!border-white/10 !bg-[#111215]' : '',
+        activeView === 'cinema' ? '!border-white/10 !bg-[#111215]' : activeView === 'ytmusic' ? '!border-white/10 !bg-[#100e13]' : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : activeView === 'weather'

@@ -9,7 +9,7 @@ function normalizeYtCover(raw?: string): string {
   const s = String(raw || '').trim();
   if (!s) return '';
   if (s.startsWith('/api/ytmusic/cover?')) return s;
-  if (/^https?:\/\/((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|lh\d+\.googleusercontent\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)\//i.test(s)) {
+  if (/^https?:\/\/((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|(?:lh|yt)\d+\.googleusercontent\.com|music\.youtube\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)\//i.test(s)) {
     return `/api/ytmusic/cover?url=${encodeURIComponent(s.replace(/^http:\/\//i, 'https://'))}`;
   }
   return s;
@@ -154,6 +154,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
 
   interface RecsCache {
     items: YtTrack[];
+    playlists?: YtChannelPlaylistSummary[];
     source: string;
     fetchedAt: number;
   }
@@ -162,6 +163,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     initialRecsCache && Array.isArray(initialRecsCache.items) && initialRecsCache.items.length > 0
       ? normalizeTrackList(initialRecsCache.items)
       : [...CURATED_DEMO_TRACKS]
+  );
+  const recommendedPlaylists = ref<YtChannelPlaylistSummary[]>(
+    initialRecsCache && Array.isArray(initialRecsCache.playlists)
+      ? initialRecsCache.playlists.map((p) => ({ ...p, thumbnail: normalizeYtCover(p.thumbnail) }))
+      : []
   );
   const recommendationsSource = ref<string>(initialRecsCache?.source || 'YouTube Music 推荐');
   const recsFetchedAt = ref<number>(Number(initialRecsCache?.fetchedAt) || 0);
@@ -564,22 +570,35 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       !force &&
       recsFetchedAt.value > 0 &&
       now - recsFetchedAt.value < RECS_TTL_MS &&
-      recommendedTracks.value.length >= 6
+      recommendedTracks.value.length >= 6 &&
+      recommendedPlaylists.value.length > 0
     ) {
       return recommendedTracks.value;
     }
     if (loadingRecs.value) return recommendedTracks.value;
     loadingRecs.value = true;
     try {
-      const { data } = await api.get<{ items: YtTrack[]; source?: string }>('/ytmusic/recommendations', {
+      const { data } = await api.get<{
+        items: YtTrack[];
+        playlists?: YtChannelPlaylistSummary[];
+        source?: string;
+      }>('/ytmusic/recommendations', {
         params: force ? { force: '1' } : undefined,
         timeout: 20000,
       });
       const items = Array.isArray(data?.items)
-        ? data.items.filter((t) => Boolean(t && t.videoId && t.title))
+        ? normalizeTrackList(data.items.filter((t) => Boolean(t && t.videoId && t.title)))
+        : [];
+      const recPlaylists = Array.isArray(data?.playlists)
+        ? data.playlists
+            .filter((p) => Boolean(p && p.playlistId && p.title))
+            .map((p) => ({ ...p, thumbnail: normalizeYtCover(p.thumbnail) }))
         : [];
       if (items.length > 0) {
         recommendedTracks.value = items;
+        if (recPlaylists.length > 0) {
+          recommendedPlaylists.value = recPlaylists;
+        }
         recommendationsSource.value = data?.source || 'YouTube Music 推荐';
         recsFetchedAt.value = Date.now();
         try {
@@ -587,11 +606,14 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
             RECS_CACHE_KEY,
             JSON.stringify({
               items: items.slice(0, 30),
+              playlists: recommendedPlaylists.value.slice(0, 10),
               source: recommendationsSource.value,
               fetchedAt: recsFetchedAt.value,
             })
           );
         } catch {}
+      } else if (recPlaylists.length > 0) {
+        recommendedPlaylists.value = recPlaylists;
       }
       return recommendedTracks.value;
     } catch {
@@ -1168,6 +1190,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     loadingChannel,
     loadingChannelPlaylistId,
     recommendedTracks,
+    recommendedPlaylists,
     recommendationsSource,
     loadingRecs,
     cookieConfigured,
