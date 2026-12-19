@@ -53,11 +53,13 @@ const GUEST_FAVS_KEY = 'zl_ytmusic_favs_guest_v1';
 const PIPED_API_KEY = 'zl_ytmusic_piped_api_v1';
 const CHANNEL_SOURCE_KEY = 'zl_ytmusic_channel_source_v1';
 const CHANNEL_CACHE_KEY = 'zl_ytmusic_channel_cache_v1';
+const ACCOUNT_CACHE_KEY = 'zl_ytmusic_account_cache_v1';
 const RECS_CACHE_KEY = 'zl_ytmusic_recs_cache_v1';
 const LAST_PLAYBACK_KEY = 'zl_ytmusic_last_playback_v1';
 const PLAYER_PREFS_KEY = 'zl_ytmusic_prefs_v1';
 const RECS_TTL_MS = 15 * 60 * 1000;
 const CHANNEL_SYNC_TTL_MS = 10 * 60 * 1000;
+const ACCOUNT_SYNC_TTL_MS = 5 * 60 * 1000;
 
 const CURATED_DEMO_TRACKS: YtTrack[] = [
   {
@@ -168,6 +170,36 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   const cookieConfigured = ref(false);
   const cookieCount = ref(0);
   const hasYtDlp = ref(false);
+
+  interface AccountCache {
+    accountTitle: string;
+    playlists: YtChannelPlaylistSummary[];
+    fetchedAt: number;
+  }
+  const initialAccountCache = authStore.isLoggedIn
+    ? loadJson<AccountCache | null>(ACCOUNT_CACHE_KEY, null)
+    : null;
+  const accountTitle = ref<string>(initialAccountCache?.accountTitle || '');
+  const accountPlaylists = ref<YtChannelPlaylistSummary[]>(
+    Array.isArray(initialAccountCache?.playlists)
+      ? initialAccountCache!.playlists.map((p) => ({ ...p, thumbnail: normalizeYtCover(p.thumbnail) }))
+      : []
+  );
+  const accountFetchedAt = ref<number>(Number(initialAccountCache?.fetchedAt) || 0);
+  const accountError = ref<string>('');
+  const loadingAccountPlaylists = ref(false);
+
+  /**
+   * 收藏源 3 级优先级：
+   * 1) 已登录并配置谷歌 Cookie -> cookie（显示谷歌账号个人歌单）
+   * 2) 未配置 Cookie 但绑定了用户名 -> channel（显示该用户公开歌单）
+   * 3) 均未配置 -> local（显示本地红心收藏）
+   */
+  const librarySource = computed<'cookie' | 'channel' | 'local'>(() => {
+    if (authStore.isLoggedIn && cookieConfigured.value) return 'cookie';
+    if (savedChannel.value.trim()) return 'channel';
+    return 'local';
+  });
 
   interface SavedPlayback {
     queue: YtTrack[];
@@ -569,6 +601,82 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
+  function persistAccountCache() {
+    try {
+      if (!authStore.isLoggedIn || !cookieConfigured.value || accountPlaylists.value.length === 0) {
+        localStorage.removeItem(ACCOUNT_CACHE_KEY);
+        return;
+      }
+      localStorage.setItem(
+        ACCOUNT_CACHE_KEY,
+        JSON.stringify({
+          accountTitle: accountTitle.value,
+          playlists: accountPlaylists.value.slice(0, 50),
+          fetchedAt: accountFetchedAt.value,
+        })
+      );
+    } catch {}
+  }
+
+  function clearAccountPlaylistsState() {
+    accountTitle.value = '';
+    accountPlaylists.value = [];
+    accountFetchedAt.value = 0;
+    accountError.value = '';
+    try {
+      localStorage.removeItem(ACCOUNT_CACHE_KEY);
+    } catch {}
+  }
+
+  async function fetchAccountPlaylists(force = false): Promise<YtChannelPlaylistSummary[]> {
+    if (!authStore.isLoggedIn || !cookieConfigured.value) {
+      clearAccountPlaylistsState();
+      return [];
+    }
+    const now = Date.now();
+    if (
+      !force &&
+      accountPlaylists.value.length > 0 &&
+      accountFetchedAt.value > 0 &&
+      now - accountFetchedAt.value < ACCOUNT_SYNC_TTL_MS
+    ) {
+      return accountPlaylists.value;
+    }
+    if (loadingAccountPlaylists.value) return accountPlaylists.value;
+    loadingAccountPlaylists.value = true;
+    accountError.value = '';
+    try {
+      const { data } = await api.get<{
+        configured: boolean;
+        accountTitle?: string;
+        playlists?: YtChannelPlaylistSummary[];
+        error?: string;
+      }>('/ytmusic/account-playlists', {
+        params: force ? { force: '1' } : undefined,
+        timeout: 22000,
+      });
+      if (!data?.configured) {
+        cookieConfigured.value = false;
+        clearAccountPlaylistsState();
+        return [];
+      }
+      const list = Array.isArray(data?.playlists)
+        ? data.playlists.map((p) => ({ ...p, thumbnail: normalizeYtCover(p.thumbnail) }))
+        : [];
+      accountTitle.value = data?.accountTitle || accountTitle.value || '谷歌账号';
+      accountPlaylists.value = list;
+      accountFetchedAt.value = Date.now();
+      accountError.value = list.length === 0 ? data?.error || '' : '';
+      persistAccountCache();
+      return list;
+    } catch (err: any) {
+      accountError.value = err?.response?.data?.error || '获取谷歌账号歌单失败，请检查 Cookie 或网络连通性';
+      return accountPlaylists.value;
+    } finally {
+      loadingAccountPlaylists.value = false;
+    }
+  }
+
   async function fetchCookieStatus() {
     try {
       const { data } = await api.get<{ configured: boolean; cookieCount: number; hasYtDlp: boolean }>(
@@ -577,6 +685,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       cookieConfigured.value = Boolean(data?.configured);
       cookieCount.value = Number(data?.cookieCount) || 0;
       hasYtDlp.value = Boolean(data?.hasYtDlp);
+      if (authStore.isLoggedIn && cookieConfigured.value) {
+        void fetchAccountPlaylists(false);
+      } else {
+        clearAccountPlaylistsState();
+      }
     } catch {}
   }
 
@@ -584,6 +697,9 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     const { data } = await api.post<{ configured: boolean; cookieCount: number }>('/ytmusic/cookie', { cookies });
     cookieConfigured.value = Boolean(data?.configured);
     cookieCount.value = Number(data?.cookieCount) || 0;
+    if (cookieConfigured.value) {
+      void fetchAccountPlaylists(true);
+    }
     return data;
   }
 
@@ -591,6 +707,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     await api.delete('/ytmusic/cookie');
     cookieConfigured.value = false;
     cookieCount.value = 0;
+    clearAccountPlaylistsState();
+    if (savedChannel.value.trim()) {
+      void syncBoundChannel(false);
+    }
   }
 
   async function testCookies(): Promise<{ ok: boolean; message: string }> {
@@ -608,6 +728,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       favorites.value = normalizeTrackList(
         loadJson<YtTrack[]>(logged ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, [])
       );
+      if (logged) {
+        void fetchCookieStatus();
+      } else {
+        clearAccountPlaylistsState();
+      }
     }
   );
 
@@ -1013,7 +1138,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         { url: item.url, ...(pipedApi.value ? { pipedApi: pipedApi.value } : {}) },
         { timeout: 25000 }
       );
-      const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
+      const tracks = Array.isArray(data?.tracks) ? normalizeTrackList(data.tracks) : [];
       channelTracksMap.value = {
         ...channelTracksMap.value,
         [item.playlistId]: tracks,
@@ -1048,6 +1173,11 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     cookieConfigured,
     cookieCount,
     hasYtDlp,
+    accountTitle,
+    accountPlaylists,
+    accountError,
+    loadingAccountPlaylists,
+    librarySource,
     queue,
     currentIndex,
     currentTrack,
@@ -1072,6 +1202,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     syncBoundChannel,
     loadChannelPlaylistTracks,
     fetchCookieStatus,
+    fetchAccountPlaylists,
     saveCookies,
     clearCookies,
     testCookies,

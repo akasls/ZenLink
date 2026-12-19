@@ -4588,6 +4588,38 @@ async function runSecurityAudit() {
     }
   });
 
+  await runSecTest('[YTM-ACCOUNT-PLAYLISTS-SEC] 登录账号歌单与私密喜欢列表(LM)严格管理员鉴权防越权泄露', async () => {
+    // 1. 匿名请求个人账号歌单接口必须强制 401
+    const unauthAcc = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/account-playlists',
+    });
+    assertEqual(unauthAcc.statusCode, 401, '未鉴权访问 /api/ytmusic/account-playlists 必须返回 401');
+
+    // 2. 匿名请求私密「喜欢的音乐 (LM)」歌单必须强制 401
+    const unauthLm = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/playlist',
+      payload: { url: 'https://music.youtube.com/playlist?list=LM' },
+    });
+    assertEqual(unauthLm.statusCode, 401, '未鉴权拉取私密 LM 歌单必须返回 401');
+
+    // 3. 管理员鉴权请求返回 200 且未配置 Cookie 时返回空数组与 private, no-store 缓存头
+    const authedAcc = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/account-playlists',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(authedAcc.statusCode, 200, '管理员访问 /api/ytmusic/account-playlists 应返回 200');
+    const accBody = JSON.parse(authedAcc.body);
+    assertEqual(accBody.configured, false, '未配置 Cookie 时 configured 应为 false');
+    assert(Array.isArray(accBody.playlists) && accBody.playlists.length === 0, '未配置 Cookie 时 playlists 应为空数组');
+    assert(
+      String(authedAcc.headers['cache-control'] || '').includes('no-store'),
+      '个人账号歌单响应必须包含 private, no-store 防缓存泄露'
+    );
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

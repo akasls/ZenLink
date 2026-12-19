@@ -89,6 +89,43 @@ function loadStoredYouTubeCookies(): { netscape: string; header: string; count: 
   }
 }
 
+function extractCookieValue(cookieHeader: string, name: string): string {
+  if (!cookieHeader) return '';
+  for (const seg of cookieHeader.split(';')) {
+    const eq = seg.indexOf('=');
+    if (eq <= 0) continue;
+    if (seg.slice(0, eq).trim() === name) {
+      return seg.slice(eq + 1).trim();
+    }
+  }
+  return '';
+}
+
+function buildYouTubeAuthHeaders(
+  cookieHeader: string,
+  origin = 'https://music.youtube.com'
+): Record<string, string> {
+  if (!cookieHeader) return {};
+  const headers: Record<string, string> = {
+    Cookie: cookieHeader,
+    'X-Origin': origin,
+    'X-Goog-AuthUser': '0',
+  };
+  const sapisid =
+    extractCookieValue(cookieHeader, 'SAPISID') ||
+    extractCookieValue(cookieHeader, '__Secure-3PAPISID') ||
+    extractCookieValue(cookieHeader, '__Secure-1PAPISID');
+  if (sapisid) {
+    const ts = Math.floor(Date.now() / 1000);
+    const hash = crypto
+      .createHash('sha1')
+      .update(`${ts} ${sapisid} ${origin}`)
+      .digest('hex');
+    headers.Authorization = `SAPISIDHASH ${ts}_${hash}`;
+  }
+  return headers;
+}
+
 async function resolveAudioViaYtDlp(videoId: string): Promise<{ url: string; mime: string } | null> {
   if (!(await checkYtDlpAvailable())) return null;
   const cookies = loadStoredYouTubeCookies();
@@ -155,7 +192,8 @@ const DEFAULT_INVIDIOUS_INSTANCES = [
 
 const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const BILI_VIDEO_ID_RE = /^bv_(BV[a-zA-Z0-9]{10})$/;
-const PLAYLIST_ID_RE = /^[a-zA-Z0-9_-]{10,64}$/;
+const PLAYLIST_ID_RE = /^(?:LM|LL|VL(?:LM|LL|[a-zA-Z0-9_-]{10,64})|[a-zA-Z0-9_-]{10,64})$/;
+const PRIVATE_ONLY_PLAYLIST_RE = /^(?:LM|LL|VLLM|VLLL)$/;
 const COVER_HOST_RE =
   /^((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|lh\d+\.googleusercontent\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
 const BILI_COVER_HOST_RE = /^(i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
@@ -436,6 +474,12 @@ const YTM_STREAM_RATE_LIMIT_PER_MIN = 90;
 const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
 const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
 let recommendationsCache: { items: YtTrackItem[]; source: string; expiresAt: number } | null = null;
+const ACCOUNT_PLAYLISTS_CACHE_TTL_MS = 5 * 60 * 1000;
+let accountPlaylistsCache: {
+  accountTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+  expiresAt: number;
+} | null = null;
 
 function checkYtmStreamRate(ip: string): boolean {
   const now = Date.now();
@@ -493,6 +537,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   if (recommendationsCache && recommendationsCache.expiresAt <= now) {
     recommendationsCache = null;
   }
+  if (accountPlaylistsCache && accountPlaylistsCache.expiresAt <= now) {
+    accountPlaylistsCache = null;
+  }
 }, 60_000);
 ytmCacheCleanupTimer.unref();
 
@@ -544,11 +591,16 @@ function extractVideoIdFromUrl(raw: string): string | null {
 }
 
 function extractPlaylistIdFromUrl(raw: string): string | null {
-  if (PLAYLIST_ID_RE.test(raw) && !raw.includes('http')) return raw;
+  const trimmed = raw.trim();
+  if (PLAYLIST_ID_RE.test(trimmed) && !trimmed.includes('http')) {
+    return trimmed.startsWith('VL') ? trimmed.slice(2) : trimmed;
+  }
   try {
-    const u = new URL(raw);
+    const u = new URL(trimmed);
     const list = u.searchParams.get('list');
-    if (list && PLAYLIST_ID_RE.test(list)) return list;
+    if (list && PLAYLIST_ID_RE.test(list)) {
+      return list.startsWith('VL') ? list.slice(2) : list;
+    }
   } catch {}
   return null;
 }
@@ -722,13 +774,18 @@ async function searchViaYoutubeHtml(q: string): Promise<YtTrackItem[]> {
   }
 }
 
-async function fetchPlaylistViaYoutubeHtml(listId: string): Promise<{ title: string; tracks: YtTrackItem[] }> {
+async function fetchPlaylistViaYoutubeHtml(
+  listId: string,
+  useCookies = false
+): Promise<{ title: string; tracks: YtTrackItem[] }> {
+  const stored = useCookies ? loadStoredYouTubeCookies() : { netscape: '', header: '', count: 0 };
   const res = await safeFetch(
     `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}&hl=zh-CN`,
     {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
         'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+        ...(stored.header ? { Cookie: stored.header } : {}),
       },
       signal: AbortSignal.timeout(12000),
     }
@@ -893,7 +950,7 @@ async function resolveAudioStreamUrl(
 }
 
 const playlistSchema = z.object({
-  url: z.string().trim().min(4).max(1024),
+  url: z.string().trim().min(2).max(1024),
   pipedApi: z.string().trim().max(256).optional(),
 });
 
@@ -1018,9 +1075,14 @@ function extractTracksFromInnerTubeMusic(data: any, limit = 24): YtTrackItem[] {
   return tracks;
 }
 
-async function fetchPlaylistViaInnerTube(listId: string): Promise<{ title: string; tracks: YtTrackItem[] } | null> {
+async function fetchPlaylistViaInnerTube(
+  listId: string,
+  useCookies = false
+): Promise<{ title: string; tracks: YtTrackItem[] } | null> {
   try {
     const browseId = listId.startsWith('VL') ? listId : `VL${listId}`;
+    const stored = useCookies ? loadStoredYouTubeCookies() : { netscape: '', header: '', count: 0 };
+    const authHeaders = stored.header ? buildYouTubeAuthHeaders(stored.header, 'https://music.youtube.com') : {};
     const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
       method: 'POST',
       headers: {
@@ -1031,6 +1093,7 @@ async function fetchPlaylistViaInnerTube(listId: string): Promise<{ title: strin
         Referer: 'https://music.youtube.com/',
         'X-YouTube-Client-Name': '67',
         'X-YouTube-Client-Version': '1.20250101.01.00',
+        ...authHeaders,
       },
       body: JSON.stringify({
         context: {
@@ -1229,6 +1292,234 @@ async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
   return { channelTitle, playlists };
 }
 
+function extractPlaylistsFromData(data: any): {
+  accountTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+} {
+  const seen = new Set<string>();
+  const playlists: YtChannelPlaylistSummary[] = [];
+
+  const pushPlaylist = (rawPid: string, title: string, countText: string, rawThumb: string) => {
+    const cleaned = String(rawPid || '').trim();
+    const pid = cleaned.startsWith('VL') ? cleaned.slice(2) : cleaned;
+    if (!pid || !PLAYLIST_ID_RE.test(pid) || seen.has(pid)) return;
+    const cleanTitle = title.trim();
+    if (!cleanTitle) return;
+    seen.add(pid);
+    playlists.push({
+      playlistId: pid,
+      title: cleanTitle,
+      trackCountText: countText.trim(),
+      thumbnail: toProxiedCoverUrl(rawThumb),
+      url: `https://music.youtube.com/playlist?list=${pid}`,
+    });
+  };
+
+  // 1. YouTube Music InnerTube musicTwoRowItemRenderer（歌单网格卡片）
+  const twoRows: any[] = [];
+  walkCollect(data, 'musicTwoRowItemRenderer', twoRows, 80);
+  for (const item of twoRows) {
+    const browseId = String(item?.navigationEndpoint?.browseEndpoint?.browseId || '').trim();
+    const overlayPid = String(
+      item?.thumbnailOverlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer
+        ?.playNavigationEndpoint?.watchPlaylistEndpoint?.playlistId || ''
+    ).trim();
+    const rawPid = browseId.startsWith('VL') ? browseId : overlayPid;
+    if (!rawPid) continue;
+    const title = readYtText(item?.title);
+    const subtitle = readYtText(item?.subtitle);
+    const thumbs = item?.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+    const thumb = String(thumbs[thumbs.length - 1]?.url || '').trim();
+    pushPlaylist(rawPid, title, subtitle, thumb);
+  }
+
+  // 2. YouTube Music musicResponsiveListItemRenderer（列表式歌单）
+  const listItems: any[] = [];
+  walkCollect(data, 'musicResponsiveListItemRenderer', listItems, 80);
+  for (const item of listItems) {
+    const browseId = String(item?.navigationEndpoint?.browseEndpoint?.browseId || '').trim();
+    if (!browseId.startsWith('VL')) continue;
+    const flexCols: any[] = Array.isArray(item?.flexColumns) ? item.flexColumns : [];
+    const title = readYtText(flexCols[0]?.musicResponsiveListItemFlexColumnRenderer?.text);
+    const subtitle = readYtText(flexCols[1]?.musicResponsiveListItemFlexColumnRenderer?.text);
+    const thumbs = item?.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+    const thumb = String(thumbs[thumbs.length - 1]?.url || '').trim();
+    pushPlaylist(browseId, title, subtitle, thumb);
+  }
+
+  // 3. YouTube Web 新版 lockupViewModel
+  const lockups: any[] = [];
+  walkCollect(data, 'lockupViewModel', lockups, 80);
+  for (const lk of lockups) {
+    const pid = String(lk?.contentId || '');
+    const title = String(lk?.metadata?.lockupMetadataViewModel?.title?.content || '');
+    const thumbSources =
+      lk?.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.image?.sources || [];
+    const thumb = String(thumbSources[thumbSources.length - 1]?.url || '').trim();
+    let countText = '';
+    const overlays =
+      lk?.contentImage?.collectionThumbnailViewModel?.primaryThumbnail?.thumbnailViewModel?.overlays || [];
+    for (const ov of overlays) {
+      const badges = ov?.thumbnailOverlayBadgeViewModel?.thumbnailBadges || [];
+      for (const b of badges) {
+        const t = String(b?.thumbnailBadgeViewModel?.text || '').trim();
+        if (t) countText = t;
+      }
+    }
+    pushPlaylist(pid, title, countText, thumb);
+  }
+
+  // 4. YouTube Web 经典 gridPlaylistRenderer / playlistRenderer
+  const grids: any[] = [];
+  walkCollect(data, 'gridPlaylistRenderer', grids, 60);
+  walkCollect(data, 'playlistRenderer', grids, 60);
+  for (const gp of grids) {
+    const pid = String(gp?.playlistId || '');
+    const title = readYtText(gp?.title);
+    const thumbs = gp?.thumbnail?.thumbnails || gp?.thumbnails?.[0]?.thumbnails || [];
+    const thumb = String(thumbs[thumbs.length - 1]?.url || '').trim();
+    const countText = readYtText(gp?.videoCountShortText || gp?.videoCountText);
+    pushPlaylist(pid, title, countText, thumb);
+  }
+
+  // 尝试提取登录账号昵称
+  let accountTitle = '';
+  const headers: any[] = [];
+  walkCollect(data, 'activeAccountHeaderRenderer', headers, 2);
+  if (headers[0]) {
+    accountTitle = readYtText(headers[0]?.accountName).trim();
+  }
+  if (!accountTitle) {
+    const topbarBtns: any[] = [];
+    walkCollect(data, 'topbarMenuButtonRenderer', topbarBtns, 5);
+    for (const btn of topbarBtns) {
+      const label = String(btn?.accessibility?.accessibilityData?.label || btn?.avatar?.accessibility?.accessibilityData?.label || '').trim();
+      if (label && !/^(设置|菜单|通知|创建|Settings|Account menu)$/i.test(label)) {
+        accountTitle = label;
+        break;
+      }
+    }
+  }
+
+  return { accountTitle, playlists };
+}
+
+async function fetchAccountPlaylistsViaCookies(force = false): Promise<{
+  configured: boolean;
+  accountTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+  error?: string;
+}> {
+  const stored = loadStoredYouTubeCookies();
+  if (stored.count === 0 || !stored.header) {
+    return { configured: false, accountTitle: '', playlists: [] };
+  }
+  const now = Date.now();
+  if (!force && accountPlaylistsCache && accountPlaylistsCache.expiresAt > now) {
+    return {
+      configured: true,
+      accountTitle: accountPlaylistsCache.accountTitle,
+      playlists: accountPlaylistsCache.playlists,
+    };
+  }
+
+  const authHeaders = buildYouTubeAuthHeaders(stored.header, 'https://music.youtube.com');
+  let bestAccountTitle = '';
+  const mergedMap = new Map<string, YtChannelPlaylistSummary>();
+
+  // 1. 优先请求 YouTube Music InnerTube 账号媒体库（含「喜欢的音乐」及个人歌单）
+  for (const browseId of ['FEmusic_liked_playlists', 'FEmusic_library_landing']) {
+    try {
+      const res = await safeFetch('https://music.youtube.com/youtubei/v1/browse?prettyPrint=false', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          Origin: 'https://music.youtube.com',
+          Referer: 'https://music.youtube.com/',
+          'X-YouTube-Client-Name': '67',
+          'X-YouTube-Client-Version': '1.20250101.01.00',
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20250101.01.00',
+              hl: 'zh-CN',
+              gl: 'TW',
+            },
+          },
+          browseId,
+        }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!res.ok) continue;
+      const text = await getBoundedResponseText(res, 3 * 1024 * 1024);
+      const data = JSON.parse(text);
+      const extracted = extractPlaylistsFromData(data);
+      if (extracted.accountTitle && !bestAccountTitle) {
+        bestAccountTitle = extracted.accountTitle;
+      }
+      for (const pl of extracted.playlists) {
+        if (!mergedMap.has(pl.playlistId)) mergedMap.set(pl.playlistId, pl);
+      }
+      if (mergedMap.size > 0) break;
+    } catch {
+      // 尝试下一入口或回退 YouTube Web
+    }
+  }
+
+  // 2. 回退：YouTube 网页版「播放列表」页（兼容仅带 youtube.com Cookie 的场景）
+  if (mergedMap.size === 0) {
+    try {
+      const res = await safeFetch('https://www.youtube.com/feed/playlists?hl=zh-CN', {
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+          'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+          Cookie: stored.header,
+        },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.ok) {
+        const html = await getBoundedResponseText(res, 2 * 1024 * 1024);
+        const initial = extractYtInitialData(html);
+        if (initial) {
+          const extracted = extractPlaylistsFromData(initial);
+          if (extracted.accountTitle && !bestAccountTitle) {
+            bestAccountTitle = extracted.accountTitle;
+          }
+          for (const pl of extracted.playlists) {
+            if (!mergedMap.has(pl.playlistId)) mergedMap.set(pl.playlistId, pl);
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const playlists = Array.from(mergedMap.values());
+  if (playlists.length > 0) {
+    accountPlaylistsCache = {
+      accountTitle: bestAccountTitle || '谷歌账号',
+      playlists,
+      expiresAt: Date.now() + ACCOUNT_PLAYLISTS_CACHE_TTL_MS,
+    };
+    return {
+      configured: true,
+      accountTitle: accountPlaylistsCache.accountTitle,
+      playlists,
+    };
+  }
+
+  return {
+    configured: true,
+    accountTitle: bestAccountTitle,
+    playlists: [],
+    error: '未能拉取到该谷歌账号的歌单，请确认网络可访问 YouTube Music 且 Cookie 有效未过期',
+  };
+}
+
 const cookieSaveSchema = z.object({
   cookies: z.string().trim().min(10).max(200_000),
 });
@@ -1269,6 +1560,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     ]);
     saveDatabase();
     streamUrlCache.clear();
+    accountPlaylistsCache = null;
     return reply.send({ configured: true, cookieCount: normalized.count });
   });
 
@@ -1276,7 +1568,20 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     dbHelper.run('DELETE FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]);
     saveDatabase();
     streamUrlCache.clear();
+    accountPlaylistsCache = null;
     return reply.send({ configured: false, cookieCount: 0 });
+  });
+
+  // 0.3 获取已登录谷歌 Cookie 账号的个人歌单（严格需管理员鉴权，防止向游客泄露私密歌单）
+  fastify.get('/api/ytmusic/account-playlists', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkYtmRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
+    }
+    const query = request.query as { force?: string };
+    const force = query?.force === '1' || query?.force === 'true';
+    const result = await fetchAccountPlaylistsViaCookies(force);
+    return reply.header('Cache-Control', 'private, no-store').send(result);
   });
 
   fastify.post('/api/ytmusic/cookie/test', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
@@ -1440,8 +1745,14 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
 
     try {
       if (listId) {
-        // 1. 优先通过 YouTube Music 官方 InnerTube API 直接解析公开歌单（秒级响应，兼容 13 位及 34 位歌单 ID）
-        const innerTubeRes = await fetchPlaylistViaInnerTube(listId);
+        const useCookies = Boolean(request.user);
+        const isPrivateOnly = PRIVATE_ONLY_PLAYLIST_RE.test(listId);
+        if (isPrivateOnly && !useCookies) {
+          return reply.status(401).send({ error: '该个人歌单仅支持管理员登录并通过 YouTube Cookie 访问' });
+        }
+
+        // 1. 优先通过 YouTube Music 官方 InnerTube API 直接解析（管理员登录时附带 Google Cookie，支持私密歌单与 LM）
+        const innerTubeRes = await fetchPlaylistViaInnerTube(listId, useCookies);
         if (innerTubeRes && innerTubeRes.tracks.length > 0) {
           return reply.send({
             playlistId: listId,
@@ -1450,58 +1761,64 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
           });
         }
 
-        // 2. 回退并发竞速健康 Piped 节点解析歌单
-        const allBases = pipedApi && /^https:\/\//i.test(pipedApi)
-          ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
-          : DEFAULT_PIPED_INSTANCES;
-        const bases = getHealthyBases(allBases);
-        try {
-          const pipedResult = await Promise.any(
-            bases.map(async (base) => {
-              try {
-                const res = await safeFetch(`${base}/playlists/${encodeURIComponent(listId)}`, {
-                  headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
-                  signal: AbortSignal.timeout(6500),
-                });
-                if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                const text = await getBoundedResponseText(res, 1024 * 1024);
-                const data = JSON.parse(text);
-                const related: any[] = Array.isArray(data?.relatedStreams) ? data.relatedStreams : [];
-                const tracks: YtTrackItem[] = [];
-                for (const it of related) {
-                  const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
-                  if (!vid) continue;
-                  const dur = Number(it?.duration) || 0;
-                  tracks.push({
-                    videoId: vid,
-                    title: String(it?.title || '未知曲目').trim(),
-                    artist: String(it?.uploaderName || 'YouTube Music').trim(),
-                    duration: dur > 0 ? dur : 0,
-                    durationText: dur > 0 ? formatDuration(dur) : '',
-                    thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+        // 2. 公开歌单回退并发竞速健康 Piped 节点解析
+        if (!isPrivateOnly) {
+          const allBases = pipedApi && /^https:\/\//i.test(pipedApi)
+            ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
+            : DEFAULT_PIPED_INSTANCES;
+          const bases = getHealthyBases(allBases);
+          try {
+            const pipedResult = await Promise.any(
+              bases.map(async (base) => {
+                try {
+                  const res = await safeFetch(`${base}/playlists/${encodeURIComponent(listId)}`, {
+                    headers: { 'User-Agent': 'Mozilla/5.0 ZenLink/1.0', Accept: 'application/json' },
+                    signal: AbortSignal.timeout(6500),
                   });
+                  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                  const text = await getBoundedResponseText(res, 1024 * 1024);
+                  const data = JSON.parse(text);
+                  const related: any[] = Array.isArray(data?.relatedStreams) ? data.relatedStreams : [];
+                  const tracks: YtTrackItem[] = [];
+                  for (const it of related) {
+                    const vid = extractVideoIdFromUrl(String(it?.url || '').replace(/^\/watch/, 'https://youtube.com/watch'));
+                    if (!vid) continue;
+                    const dur = Number(it?.duration) || 0;
+                    tracks.push({
+                      videoId: vid,
+                      title: String(it?.title || '未知曲目').trim(),
+                      artist: String(it?.uploaderName || 'YouTube Music').trim(),
+                      duration: dur > 0 ? dur : 0,
+                      durationText: dur > 0 ? formatDuration(dur) : '',
+                      thumbnail: toProxiedCoverUrl(`https://i.ytimg.com/vi/${vid}/hqdefault.jpg`),
+                    });
+                  }
+                  if (tracks.length === 0) throw new Error('empty');
+                  markNodeHealthy(base);
+                  return {
+                    playlistId: listId,
+                    title: String(data?.name || 'YouTube 歌单').trim(),
+                    tracks,
+                  };
+                } catch (err) {
+                  markNodeFailed(base);
+                  throw err;
                 }
-                if (tracks.length === 0) throw new Error('empty');
-                markNodeHealthy(base);
-                return {
-                  playlistId: listId,
-                  title: String(data?.name || 'YouTube 歌单').trim(),
-                  tracks,
-                };
-              } catch (err) {
-                markNodeFailed(base);
-                throw err;
-              }
-            })
-          );
-          return reply.send(pipedResult);
-        } catch {
-          // 所有 Piped 节点失败时回退直接解析 YouTube 公开歌单页
+              })
+            );
+            return reply.send(pipedResult);
+          } catch {
+            // 所有 Piped 节点失败时回退直接解析 YouTube 歌单页
+          }
         }
-        // 回退直接解析 YouTube 公开歌单页
-        const fallback = await fetchPlaylistViaYoutubeHtml(listId);
+        // 回退直接解析 YouTube 歌单页（管理员附带 Cookie）
+        const fallback = await fetchPlaylistViaYoutubeHtml(listId, useCookies);
         if (fallback.tracks.length === 0) {
-          return reply.status(404).send({ error: '未能从该歌单解析出公开曲目，请确认歌单为公开可见' });
+          return reply.status(404).send({
+            error: isPrivateOnly
+              ? '未能加载该账号歌单曲目，请检查 YouTube Cookie 是否有效及网络连通性'
+              : '未能从该歌单解析出公开曲目，请确认歌单为公开可见',
+          });
         }
         return reply.send({
           playlistId: listId,
