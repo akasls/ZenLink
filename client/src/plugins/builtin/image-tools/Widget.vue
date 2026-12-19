@@ -55,9 +55,11 @@ function openStudioTool(toolId: string) {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'image-tools')"
   >
-    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-sky-500 to-blue-500 text-white flex items-center justify-between gap-2 shrink-0">
+    <div class="zen-widget-header h-9 px-3 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <ImageDown class="size-3.5 shrink-0 opacity-95" />
+        <span class="size-5 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+          <ImageDown class="size-3" />
+        </span>
         <span class="text-xs font-semibold truncate">{{ config?.title || '设计与图片工坊' }}</span>
       </div>
     </div>
@@ -84,12 +86,14 @@ function openStudioTool(toolId: string) {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'image-tools')"
   >
-    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-sky-500 to-blue-500 text-white flex items-center justify-between gap-2 shrink-0">
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <ImageDown class="size-3.5 shrink-0 opacity-95" />
+        <span class="size-5 rounded-md bg-sky-500/15 text-sky-500 flex items-center justify-center shrink-0">
+          <ImageDown class="size-3" />
+        </span>
         <span class="text-xs font-semibold truncate">{{ config?.title || '设计与图片工坊' }}</span>
       </div>
-      <span class="text-[10px] text-white/85 shrink-0">离线创意套件</span>
+      <span class="text-[10px] text-muted-foreground shrink-0">离线创意套件</span>
     </div>
 
     <div class="flex-1 min-h-0 p-3 grid grid-cols-3 gap-2">
