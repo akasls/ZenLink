@@ -421,86 +421,84 @@ onUnmounted(() => {
     <!-- Top Bar: Mode Switcher + Scenario Pills (Hidden in Settings View) -->
     <header
       v-if="!settingsOpen"
-      class="px-4 sm:px-6 py-2.5 border-b shrink-0"
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div class="w-full max-w-4xl mx-auto flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
-        <div
-          class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0"
-          role="tablist"
-          aria-label="决策方式"
+      <div
+        class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0"
+        role="tablist"
+        aria-label="决策方式"
+      >
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'wheel'"
+          class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="
+            mode === 'wheel'
+              ? 'bg-background text-foreground font-semibold shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="mode = 'wheel'"
         >
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="mode === 'wheel'"
-            class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
-            :class="
-              mode === 'wheel'
-                ? 'bg-background text-foreground font-semibold shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="mode = 'wheel'"
-          >
-            <Disc3 class="size-3.5" />
-            <span>转盘</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="mode === 'coin'"
-            class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
-            :class="
-              mode === 'coin'
-                ? 'bg-background text-foreground font-semibold shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="mode = 'coin'"
-          >
-            <Coins class="size-3.5" />
-            <span>硬币</span>
-          </button>
-          <button
-            type="button"
-            role="tab"
-            :aria-selected="mode === 'dice'"
-            class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
-            :class="
-              mode === 'dice'
-                ? 'bg-background text-foreground font-semibold shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="mode = 'dice'"
-          >
-            <Dices class="size-3.5" />
-            <span>骰子</span>
-          </button>
-        </div>
+          <Disc3 class="size-3.5" />
+          <span>转盘</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'coin'"
+          class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="
+            mode === 'coin'
+              ? 'bg-background text-foreground font-semibold shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="mode = 'coin'"
+        >
+          <Coins class="size-3.5" />
+          <span>硬币</span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          :aria-selected="mode === 'dice'"
+          class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          :class="
+            mode === 'dice'
+              ? 'bg-background text-foreground font-semibold shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          "
+          @click="mode = 'dice'"
+        >
+          <Dices class="size-3.5" />
+          <span>骰子</span>
+        </button>
+      </div>
 
-        <div
-          v-if="mode === 'wheel'"
-          class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5"
-          aria-label="预设场景"
+      <div
+        v-if="mode === 'wheel'"
+        class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5"
+        aria-label="预设场景"
+      >
+        <button
+          v-for="p in PRESETS"
+          :key="p.id"
+          type="button"
+          :disabled="spinning"
+          class="shrink-0 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer disabled:opacity-50"
+          :class="
+            activePresetId === p.id
+              ? 'bg-primary text-primary-foreground font-medium shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
+          "
+          @click="applyPreset(p)"
         >
-          <button
-            v-for="p in PRESETS"
-            :key="p.id"
-            type="button"
-            :disabled="spinning"
-            class="shrink-0 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer disabled:opacity-50"
-            :class="
-              activePresetId === p.id
-                ? 'bg-primary text-primary-foreground font-medium shadow-xs'
-                : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
-            "
-            @click="applyPreset(p)"
-          >
-            {{ p.name }}
-          </button>
-        </div>
+          {{ p.name }}
+        </button>
       </div>
     </header>
 

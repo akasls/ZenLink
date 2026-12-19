@@ -433,7 +433,7 @@ onUnmounted(() => {
         activeView === 'cinema' ? '!border-white/10 !bg-[#111215]' : activeView === 'ytmusic' ? '!border-white/10 !bg-[#100e13]' : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
-          : activeView === 'decision-wheel' || activeView === 'speed-reader' || activeView === 'pomodoro' || activeView === 'countdown'
+          : activeView === 'decision-wheel' || activeView === 'pomodoro' || activeView === 'countdown'
             ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[56rem] sm:h-[80vh] sm:max-h-[46rem] rounded-2xl'
             : activeView === 'weather'
               ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84dvh] rounded-2xl'
