@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue';
+import { ref, watch, inject, onMounted, onUnmounted, onActivated, onDeactivated, type Ref } from 'vue';
 import { Play, Pause, RotateCcw, FlipHorizontal2, FileEdit } from 'lucide-vue-next';
 
 const props = defineProps<{ active?: boolean }>();
+
+const headerActionsEl = inject<Ref<HTMLElement | null>>('studyHeaderActions', ref(null));
+const isActivated = ref(true);
 
 const script = ref(`大家好，欢迎来到今天的分享！
 
@@ -70,7 +73,7 @@ function resetScroll() {
 }
 
 function onKeydown(e: KeyboardEvent) {
-  if (props.active === false || editing.value) return;
+  if (!isActivated.value || props.active === false || editing.value) return;
   const target = e.target as HTMLElement | null;
   const tag = (target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'button') return;
@@ -95,6 +98,14 @@ watch(
   }
 );
 
+onActivated(() => {
+  isActivated.value = true;
+});
+onDeactivated(() => {
+  isActivated.value = false;
+  if (playing.value) stopLoop();
+});
+
 onMounted(() => window.addEventListener('keydown', onKeydown));
 onUnmounted(() => {
   stopLoop();
@@ -104,62 +115,28 @@ onUnmounted(() => {
 
 <template>
   <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
-    <!-- Top Control Bar -->
-    <div
-      class="px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center justify-between gap-2.5 shrink-0"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="flex items-center gap-2 flex-wrap">
-        <button
-          type="button"
-          class="h-8 px-4 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shadow-xs"
-          @click="togglePlay"
-        >
-          <Pause v-if="playing" class="size-3.5" />
-          <Play v-else class="size-3.5 fill-current" />
-          <span>{{ playing ? '暂停' : '开始提词' }}</span>
-        </button>
-        <button
-          type="button"
-          class="size-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center cursor-pointer transition-colors"
-          title="回到开头"
-          aria-label="回到开头"
-          @click="resetScroll"
-        >
-          <RotateCcw class="size-3.5" />
-        </button>
-        <button
-          type="button"
-          class="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
-          :class="mirrored ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]'"
-          title="水平镜像翻转"
-          @click="mirrored = !mirrored"
-        >
-          <FlipHorizontal2 class="size-3.5" />
-          <span>镜像</span>
-        </button>
-        <button
-          type="button"
-          class="h-8 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
-          :class="editing ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]'"
-          @click="editing = !editing; if (editing && playing) stopLoop()"
-        >
-          <FileEdit class="size-3.5" />
-          <span>{{ editing ? '完成编辑' : '编辑稿件' }}</span>
-        </button>
-      </div>
-
-      <div class="flex items-center gap-4 text-xs text-muted-foreground">
-        <label class="inline-flex items-center gap-2">
-          <span class="tabular-nums whitespace-nowrap">速度 {{ speed }}</span>
-          <input v-model.number="speed" type="range" min="12" max="140" step="4" class="w-20 sm:w-24 accent-primary cursor-pointer" />
-        </label>
-        <label class="inline-flex items-center gap-2">
-          <span class="tabular-nums whitespace-nowrap">字号 {{ fontSize }}</span>
-          <input v-model.number="fontSize" type="range" min="20" max="60" step="2" class="w-20 sm:w-24 accent-primary cursor-pointer" />
-        </label>
-      </div>
-    </div>
+    <!-- Teleport 2 compact buttons into unified top bar -->
+    <Teleport v-if="isActivated && headerActionsEl" :to="headerActionsEl">
+      <button
+        type="button"
+        class="h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all"
+        :class="mirrored ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]'"
+        title="水平镜像翻转"
+        @click="mirrored = !mirrored"
+      >
+        <FlipHorizontal2 class="size-3.5" />
+        <span>镜像</span>
+      </button>
+      <button
+        type="button"
+        class="h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all"
+        :class="editing ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.12]'"
+        @click="editing = !editing; if (editing && playing) stopLoop()"
+      >
+        <FileEdit class="size-3.5" />
+        <span>{{ editing ? '完成编辑' : '编辑稿件' }}</span>
+      </button>
+    </Teleport>
 
     <!-- Script Editor Mode -->
     <div v-if="editing" class="flex-1 min-h-0 p-4 sm:p-6 flex flex-col">
@@ -173,12 +150,10 @@ onUnmounted(() => {
       </div>
     </div>
 
-    <!-- High-Contrast Studio Teleprompter Stage -->
+    <!-- High-Contrast Studio Teleprompter Stage with Floating Bottom Capsule -->
     <div
       v-else
-      class="relative flex-1 min-h-0 bg-[#101115] text-white overflow-hidden cursor-pointer"
-      title="点击播放 / 暂停"
-      @click="togglePlay"
+      class="relative flex-1 min-h-0 bg-[#101115] text-white overflow-hidden"
     >
       <!-- Subtle Focal Guide Line -->
       <div class="pointer-events-none absolute top-[32%] inset-x-0 flex items-center justify-between px-4 z-10">
@@ -189,14 +164,53 @@ onUnmounted(() => {
 
       <div
         ref="scrollerRef"
-        class="w-full h-full overflow-y-auto scrollbar-none px-8 sm:px-16 py-[30vh] [mask-image:linear-gradient(180deg,transparent_0%,black_18%,black_82%,transparent_100%)]"
+        class="w-full h-full overflow-y-auto scrollbar-none px-8 sm:px-16 pt-[28vh] pb-[36vh] cursor-pointer [mask-image:linear-gradient(180deg,transparent_0%,black_18%,black_78%,transparent_100%)]"
         :style="{ transform: mirrored ? 'scaleX(-1)' : 'none' }"
+        title="点击播放 / 暂停"
+        @click="togglePlay"
       >
         <div
           class="max-w-3xl mx-auto font-semibold leading-[1.65] tracking-wide whitespace-pre-wrap text-white/95"
           :style="{ fontSize: `${fontSize}px` }"
         >
           {{ script }}
+        </div>
+      </div>
+
+      <!-- Floating Bottom Control Capsule -->
+      <div class="absolute bottom-4 inset-x-4 z-20 flex justify-center pointer-events-none">
+        <div class="pointer-events-auto rounded-full bg-zinc-900/85 backdrop-blur-xl ring-1 ring-white/12 px-3 py-2 shadow-2xl flex flex-wrap sm:flex-nowrap items-center justify-center gap-3 text-xs text-white/80">
+          <div class="flex items-center gap-1.5">
+            <button
+              type="button"
+              class="h-8 px-4 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+              @click="togglePlay"
+            >
+              <Pause v-if="playing" class="size-3.5" />
+              <Play v-else class="size-3.5 fill-current" />
+              <span>{{ playing ? '暂停' : '开始提词' }}</span>
+            </button>
+            <button
+              type="button"
+              class="size-8 rounded-full bg-white/10 hover:bg-white/18 text-white flex items-center justify-center cursor-pointer transition-colors"
+              title="回到开头"
+              aria-label="回到开头"
+              @click="resetScroll"
+            >
+              <RotateCcw class="size-3.5" />
+            </button>
+          </div>
+
+          <div class="hidden sm:block h-4 w-px bg-white/15" />
+
+          <label class="inline-flex items-center gap-2">
+            <span class="tabular-nums text-[11px] text-white/65 whitespace-nowrap">速度 {{ speed }}</span>
+            <input v-model.number="speed" type="range" min="12" max="140" step="4" class="w-20 accent-primary cursor-pointer" />
+          </label>
+          <label class="inline-flex items-center gap-2 pr-1">
+            <span class="tabular-nums text-[11px] text-white/65 whitespace-nowrap">字号 {{ fontSize }}</span>
+            <input v-model.number="fontSize" type="range" min="20" max="60" step="2" class="w-20 accent-primary cursor-pointer" />
+          </label>
         </div>
       </div>
     </div>

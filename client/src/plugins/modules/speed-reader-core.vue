@@ -1,23 +1,26 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
-import { Play, Pause, RotateCcw, SkipBack, SkipForward, FileText, Trash2 } from 'lucide-vue-next';
+import { ref, computed, watch, inject, onMounted, onUnmounted, onActivated, onDeactivated, type Ref } from 'vue';
+import { Play, Pause, RotateCcw, SkipBack, SkipForward, FileText, Trash2, Sparkles } from 'lucide-vue-next';
 
 const props = defineProps<{ active?: boolean }>();
+
+const headerActionsEl = inject<Ref<HTMLElement | null>>('studyHeaderActions', ref(null));
+const isActivated = ref(true);
 
 const SAMPLES = [
   {
     id: 'zh-focus',
-    title: '深度工作与注意力',
+    title: '中文示例',
     text: '在信息过载的时代，真正稀缺的不是知识，而是持续不被打断的深度注意力。RSVP 快速序列视觉呈现技术将文本逐段固定在视线正中央，消除眼球频繁扫视带来的回读损耗，帮助你用更少的精力完成高质量阅读。试着放慢呼吸，跟随屏幕中央的红色锚点，让大脑直接吸收语义。',
   },
   {
     id: 'en-design',
-    title: 'Simplicity in Design',
+    title: '英文示例',
     text: 'Good software feels invisible. When every control has a clear purpose, typography guides the eye effortlessly, and transitions mirror physical motion, tools stop demanding attention and start amplifying human creativity. Simplicity is not the absence of capability; it is the discipline of removing friction.',
   },
 ];
 
-const activeSampleId = ref<string>(SAMPLES[0].id);
+const sampleIdx = ref(0);
 const sourceText = ref(SAMPLES[0].text);
 const wpm = ref(300);
 const playing = ref(false);
@@ -26,7 +29,6 @@ const editMode = ref(false);
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-// Tokenize mixed CJK + English cleanly into short readable RSVP chunks
 const tokens = computed<string[]>(() => {
   const raw = sourceText.value.trim();
   if (!raw) return [];
@@ -54,7 +56,6 @@ const tokens = computed<string[]>(() => {
 
 const currentToken = computed(() => tokens.value[currentIdx.value] || '准备就绪');
 
-// Optimal Recognition Point (ORP) split — pivot locks strictly to the vertical center guide
 const orpParts = computed(() => {
   const word = currentToken.value;
   const len = word.length;
@@ -124,20 +125,15 @@ function step(delta: number) {
   currentIdx.value = Math.max(0, Math.min(Math.max(0, tokens.value.length - 1), currentIdx.value + delta));
 }
 
-function loadSample(sample: (typeof SAMPLES)[number]) {
+function cycleSample() {
   resetReader();
-  activeSampleId.value = sample.id;
-  sourceText.value = sample.text;
+  sampleIdx.value = (sampleIdx.value + 1) % SAMPLES.length;
+  sourceText.value = SAMPLES[sampleIdx.value].text;
   editMode.value = false;
 }
 
-function onSourceInput() {
-  activeSampleId.value = 'custom';
-  currentIdx.value = 0;
-}
-
 function onKeydown(e: KeyboardEvent) {
-  if (props.active === false || editMode.value) return;
+  if (!isActivated.value || props.active === false || editMode.value) return;
   const target = e.target as HTMLElement | null;
   const tag = (target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'button') return;
@@ -169,6 +165,17 @@ watch(
   }
 );
 
+onActivated(() => {
+  isActivated.value = true;
+});
+onDeactivated(() => {
+  isActivated.value = false;
+  if (playing.value) {
+    playing.value = false;
+    clearTick();
+  }
+});
+
 onMounted(() => window.addEventListener('keydown', onKeydown));
 onUnmounted(() => {
   clearTick();
@@ -178,38 +185,26 @@ onUnmounted(() => {
 
 <template>
   <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
-    <!-- Compact Top Bar -->
-    <div
-      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
-        <button
-          v-for="s in SAMPLES"
-          :key="s.id"
-          type="button"
-          class="shrink-0 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeSampleId === s.id && !editMode
-              ? 'bg-primary text-primary-foreground font-medium shadow-xs'
-              : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
-          "
-          @click="loadSample(s)"
-        >
-          {{ s.title }}
-        </button>
-      </div>
-
+    <!-- Teleport 2 clean contextual buttons into unified top bar -->
+    <Teleport v-if="isActivated && headerActionsEl" :to="headerActionsEl">
       <button
         type="button"
-        class="shrink-0 h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all"
+        class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-colors"
+        @click="cycleSample"
+      >
+        <Sparkles class="size-3 text-amber-500 shrink-0" />
+        <span>换示例</span>
+      </button>
+      <button
+        type="button"
+        class="h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer transition-all"
         :class="editMode ? 'bg-primary text-primary-foreground shadow-xs' : 'bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground'"
         @click="editMode = !editMode; if (editMode && playing) togglePlay()"
       >
         <FileText class="size-3.5 shrink-0" />
         <span>{{ editMode ? '返回速读' : '编辑原文' }}</span>
       </button>
-    </div>
+    </Teleport>
 
     <!-- Main Centered Reading Stage -->
     <section class="flex-1 min-h-0 min-w-0 flex flex-col px-4 sm:px-6 py-5 overflow-y-auto">
@@ -222,7 +217,7 @@ onUnmounted(() => {
               v-if="sourceText.trim()"
               type="button"
               class="inline-flex items-center gap-1 hover:text-destructive transition-colors cursor-pointer"
-              @click="sourceText = ''; activeSampleId = 'custom'; currentIdx = 0"
+              @click="sourceText = ''; currentIdx = 0"
             >
               <Trash2 class="size-3" />
               <span>清空</span>
@@ -233,7 +228,7 @@ onUnmounted(() => {
             placeholder="粘贴任意中文或英文文章、学习笔记..."
             class="flex-1 min-h-[260px] w-full rounded-2xl border p-4 text-sm leading-7 text-foreground outline-none focus:ring-2 focus:ring-primary/35 resize-none select-text"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-            @input="onSourceInput"
+            @input="currentIdx = 0"
           />
         </div>
 
@@ -261,7 +256,6 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <!-- Progress Scrubber -->
           <input
             v-model.number="currentIdx"
             type="range"
@@ -271,7 +265,6 @@ onUnmounted(() => {
             class="w-full accent-primary cursor-pointer"
           />
 
-          <!-- Playback Controls -->
           <div class="flex items-center gap-2.5">
             <button
               type="button"
@@ -312,7 +305,6 @@ onUnmounted(() => {
             </button>
           </div>
 
-          <!-- Clean Speed Control Bar -->
           <div
             class="w-full rounded-2xl border px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
