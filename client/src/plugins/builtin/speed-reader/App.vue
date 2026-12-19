@@ -57,38 +57,40 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
   <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
     <!-- Single Unified Top Bar (Mode Switcher Left + Active Tool Actions Right) -->
     <header
-      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shrink-0"
+      class="px-4 sm:px-6 py-2.5 border-b shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <div
-        class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0"
-        role="tablist"
-        aria-label="学习工具"
-      >
-        <button
-          v-for="tool in TOOLS"
-          :key="tool.id"
-          type="button"
-          role="tab"
-          :aria-selected="activeToolId === tool.id"
-          class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeToolId === tool.id
-              ? 'bg-background text-foreground font-semibold shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          "
-          @click="activeToolId = tool.id"
+      <div class="w-full max-w-4xl mx-auto flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap">
+        <div
+          class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0"
+          role="tablist"
+          aria-label="学习工具"
         >
-          <component :is="tool.icon" class="size-3.5 shrink-0" />
-          <span>{{ tool.label }}</span>
-        </button>
-      </div>
+          <button
+            v-for="tool in TOOLS"
+            :key="tool.id"
+            type="button"
+            role="tab"
+            :aria-selected="activeToolId === tool.id"
+            class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer"
+            :class="
+              activeToolId === tool.id
+                ? 'bg-background text-foreground font-semibold shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+            "
+            @click="activeToolId = tool.id"
+          >
+            <component :is="tool.icon" class="size-3.5 shrink-0" />
+            <span>{{ tool.label }}</span>
+          </button>
+        </div>
 
-      <!-- Active module teleports its 1-2 essential actions directly here -->
-      <div ref="headerActionsEl" class="flex items-center gap-1.5 shrink-0 ml-auto" />
+        <!-- Active module teleports its 1-2 essential actions directly here -->
+        <div ref="headerActionsEl" class="flex items-center gap-1.5 shrink-0 ml-auto" />
+      </div>
     </header>
 
     <!-- Pure Content Stage (Zero Extra Stacked Toolbars) -->

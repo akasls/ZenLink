@@ -208,7 +208,7 @@ onUnmounted(() => {
 
     <!-- Main Centered Reading Stage -->
     <section class="flex-1 min-h-0 min-w-0 flex flex-col px-4 sm:px-6 py-5 overflow-y-auto">
-      <div class="max-w-2xl w-full mx-auto flex-1 flex flex-col">
+      <div class="max-w-3xl w-full mx-auto flex-1 flex flex-col">
         <!-- Source Text Editor -->
         <div v-if="editMode" class="flex-1 flex flex-col gap-3">
           <div class="flex items-center justify-between text-xs text-muted-foreground">
@@ -241,15 +241,15 @@ onUnmounted(() => {
 
           <!-- True Center-Locked ORP Display -->
           <div
-            class="relative w-full h-44 sm:h-48 rounded-3xl border flex items-center justify-center overflow-hidden shadow-sm cursor-pointer"
+            class="relative w-full h-44 sm:h-52 lg:h-60 rounded-3xl border flex items-center justify-center overflow-hidden shadow-sm cursor-pointer"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
             title="点击播放 / 暂停"
             @click="togglePlay"
           >
-            <div class="pointer-events-none absolute top-3.5 left-1/2 -translate-x-1/2 w-[2px] h-4 rounded-full bg-rose-500/60" />
-            <div class="pointer-events-none absolute bottom-3.5 left-1/2 -translate-x-1/2 w-[2px] h-4 rounded-full bg-rose-500/60" />
+            <div class="pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 w-[2px] h-4 rounded-full bg-rose-500/60" />
+            <div class="pointer-events-none absolute bottom-4 left-1/2 -translate-x-1/2 w-[2px] h-4 rounded-full bg-rose-500/60" />
 
-            <div class="w-full px-6 grid grid-cols-[1fr_auto_1fr] items-baseline text-4xl sm:text-5xl font-semibold tracking-wide">
+            <div class="w-full px-6 grid grid-cols-[1fr_auto_1fr] items-baseline text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-wide">
               <span class="text-right text-foreground/95 whitespace-pre">{{ orpParts.left }}</span>
               <span class="text-rose-500 font-bold">{{ orpParts.mid }}</span>
               <span class="text-left text-foreground/95 whitespace-pre">{{ orpParts.right }}</span>

@@ -290,7 +290,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
       </form>
 
       <!-- Study Stage -->
-      <div v-else class="w-full max-w-xl space-y-5 my-auto">
+      <div v-else class="w-full max-w-2xl space-y-5 my-auto">
         <!-- Lightweight Inline Deck Pills (Integrated cleanly above card) -->
         <div class="flex items-center justify-center gap-1.5 flex-wrap">
           <button
@@ -348,20 +348,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
           <!-- Tactile 3D-Flip Flashcard -->
           <button
             type="button"
-            class="w-full min-h-[240px] sm:min-h-[264px] cursor-pointer focus-visible:outline-none [perspective:1200px]"
+            class="w-full min-h-[240px] sm:min-h-[280px] lg:min-h-[320px] cursor-pointer focus-visible:outline-none [perspective:1200px]"
             aria-label="翻转闪卡"
             @click="flipped = !flipped"
           >
             <div
-              class="relative w-full min-h-[240px] sm:min-h-[264px] [transform-style:preserve-3d] transition-transform duration-500"
+              class="relative w-full min-h-[240px] sm:min-h-[280px] lg:min-h-[320px] [transform-style:preserve-3d] transition-transform duration-500"
               :style="{ transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)' }"
             >
               <div
-                class="absolute inset-0 rounded-[26px] border p-7 sm:p-9 shadow-md flex flex-col items-center justify-center text-center gap-3 [backface-visibility:hidden]"
+                class="absolute inset-0 rounded-[26px] border p-7 sm:p-10 shadow-md flex flex-col items-center justify-center text-center gap-3 [backface-visibility:hidden]"
                 :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
               >
                 <span class="text-[11px] font-medium text-muted-foreground tracking-wider">点击或按空格查看答案</span>
-                <div class="text-2xl sm:text-3xl font-bold text-foreground leading-snug break-words max-w-full">
+                <div class="text-2xl sm:text-3xl lg:text-4xl font-bold text-foreground leading-snug break-words max-w-full">
                   {{ currentCard.front }}
                 </div>
                 <span

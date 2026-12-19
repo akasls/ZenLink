@@ -140,7 +140,7 @@ onUnmounted(() => {
 
     <!-- Script Editor Mode -->
     <div v-if="editing" class="flex-1 min-h-0 p-4 sm:p-6 flex flex-col">
-      <div class="max-w-3xl w-full mx-auto flex-1 flex flex-col">
+      <div class="max-w-4xl w-full mx-auto flex-1 flex flex-col">
         <textarea
           v-model="script"
           placeholder="粘贴或输入你的演讲稿、视频口播文案..."
@@ -170,7 +170,7 @@ onUnmounted(() => {
         @click="togglePlay"
       >
         <div
-          class="max-w-3xl mx-auto font-semibold leading-[1.65] tracking-wide whitespace-pre-wrap text-white/95"
+          class="max-w-4xl mx-auto font-semibold leading-[1.65] tracking-wide whitespace-pre-wrap text-white/95"
           :style="{ fontSize: `${fontSize}px` }"
         >
           {{ script }}

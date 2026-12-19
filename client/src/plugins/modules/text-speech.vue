@@ -173,7 +173,7 @@ onUnmounted(() => {
     </Teleport>
 
     <!-- Main Centered Content -->
-    <div class="flex-1 min-h-0 flex flex-col p-4 sm:p-6 gap-4 overflow-hidden max-w-3xl w-full mx-auto">
+    <div class="flex-1 min-h-0 flex flex-col p-4 sm:p-6 gap-4 overflow-hidden max-w-4xl w-full mx-auto">
       <!-- Clean Text Card -->
       <div
         class="flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden"
