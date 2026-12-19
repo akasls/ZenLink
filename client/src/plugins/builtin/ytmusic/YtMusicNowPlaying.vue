@@ -241,7 +241,7 @@ onUnmounted(() => {
           <Music v-else class="size-7 md:size-16 text-white/25" />
         </div>
 
-        <div class="w-full md:max-w-xs lg:max-w-sm flex items-center md:items-start justify-between gap-3 min-w-0 flex-1 md:flex-initial">
+        <div class="w-full md:w-52 lg:w-64 xl:w-72 flex items-center md:items-start justify-between gap-3 min-w-0 flex-1 md:flex-initial">
           <div class="min-w-0 flex-1 text-left">
             <h2 class="text-sm sm:text-base md:text-lg lg:text-xl font-bold text-white truncate m-0 leading-snug">
               {{ music.currentTrack?.title || '未在播放' }}

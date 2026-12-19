@@ -26,6 +26,8 @@ import {
   ChevronUp,
   ChevronDown,
   Check,
+  Plus,
+  FolderPlus,
   X,
 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
@@ -68,10 +70,16 @@ const lastNonSettingsTab = ref<'discover' | 'library'>('discover');
 // Shared playlist detail overlay (accessible from both Discover recommended playlists & Library)
 type OpenedPlaylistRef =
   | { kind: 'remote'; summary: YtChannelPlaylistSummary; sourceLabel: string; fromTab: 'discover' | 'library' }
-  | { kind: 'imported'; playlist: YtPlaylist; fromTab: 'discover' | 'library' };
+  | { kind: 'local'; playlistId: string; fromTab: 'discover' | 'library' };
 
 const openedPlaylist = ref<OpenedPlaylistRef | null>(null);
 const peekLocalFavorites = ref(false);
+
+// Local custom playlist creation & add-to-playlist picker
+const creatingPlaylist = ref(false);
+const newPlaylistName = ref('');
+const playlistPickerTrack = ref<YtTrack | null>(null);
+const quickPlaylistName = ref('');
 
 const searchQuery = ref('');
 const lastSearchKeyword = ref('');
@@ -121,7 +129,21 @@ const HOT_QUERIES = ['周杰伦', '陈奕迅', 'Lofi Hip Hop', '久石让', 'Cit
 const libraryBadgeCount = computed(() => {
   if (music.librarySource === 'cookie') return music.accountPlaylists.length;
   if (music.librarySource === 'channel') return music.channelPlaylists.length;
-  return music.favorites.length;
+  return music.favorites.length > 0 ? music.favorites.length : music.playlists.length;
+});
+
+const canAddToLocalPlaylist = computed(
+  () => music.librarySource === 'local' || music.playlists.length > 0
+);
+
+const isSyncedRemotePlaylist = computed(
+  () => openedPlaylist.value?.kind === 'remote' && openedPlaylist.value.fromTab === 'library'
+);
+
+const openedLocalPlaylist = computed<YtPlaylist | null>(() => {
+  const cur = openedPlaylist.value;
+  if (!cur || cur.kind !== 'local') return null;
+  return music.playlists.find((p) => p.id === cur.playlistId) || null;
 });
 
 const activeRemotePlaylists = computed<YtChannelPlaylistSummary[]>(() => {
@@ -141,7 +163,7 @@ const discoverTracks = computed<YtTrack[]>(() =>
 const openedPlaylistTracks = computed<YtTrack[]>(() => {
   const cur = openedPlaylist.value;
   if (!cur) return [];
-  if (cur.kind === 'imported') return cur.playlist.tracks;
+  if (cur.kind === 'local') return openedLocalPlaylist.value?.tracks || [];
   return music.channelTracksMap[cur.summary.playlistId] || [];
 });
 
@@ -296,9 +318,48 @@ async function openRemotePlaylist(item: YtChannelPlaylistSummary, fromTab: 'disc
   }
 }
 
-function openImportedPlaylist(pl: YtPlaylist) {
+function openLocalPlaylist(pl: YtPlaylist) {
   listFilterQuery.value = '';
-  openedPlaylist.value = { kind: 'imported', playlist: pl, fromTab: 'library' };
+  openedPlaylist.value = { kind: 'local', playlistId: pl.id, fromTab: 'library' };
+}
+
+function submitCreatePlaylist() {
+  const name = newPlaylistName.value.trim();
+  if (!name) {
+    toast.warning('请输入歌单名称');
+    return;
+  }
+  music.createPlaylist(name);
+  newPlaylistName.value = '';
+  creatingPlaylist.value = false;
+}
+
+function openPlaylistPicker(track: YtTrack) {
+  quickPlaylistName.value = '';
+  playlistPickerTrack.value = track;
+}
+
+function handlePickPlaylistForTrack(pl: YtPlaylist) {
+  const track = playlistPickerTrack.value;
+  if (!track) return;
+  music.addTrackToPlaylist(pl.id, track);
+  playlistPickerTrack.value = null;
+}
+
+function handleCreateAndAddTrack() {
+  const track = playlistPickerTrack.value;
+  const name = quickPlaylistName.value.trim();
+  if (!track || !name) return;
+  music.createPlaylist(name, [track]);
+  quickPlaylistName.value = '';
+  playlistPickerTrack.value = null;
+}
+
+function handleRemoveLocalPlaylist(pl: YtPlaylist) {
+  if (openedPlaylist.value?.kind === 'local' && openedPlaylist.value.playlistId === pl.id) {
+    openedPlaylist.value = null;
+  }
+  music.removePlaylist(pl.id);
 }
 
 function handleImportedFromSettings(playlistId: string) {
@@ -306,7 +367,7 @@ function handleImportedFromSettings(playlistId: string) {
   activeTab.value = 'library';
   peekLocalFavorites.value = false;
   if (found) {
-    openedPlaylist.value = { kind: 'imported', playlist: found, fromTab: 'library' };
+    openedPlaylist.value = { kind: 'local', playlistId: found.id, fromTab: 'library' };
   }
 }
 
@@ -385,6 +446,12 @@ function onPlayerKeydown(e: KeyboardEvent) {
   } else if (e.key.toLowerCase() === 'm') {
     e.preventDefault();
     music.toggleMute();
+  } else if (e.key === 'Escape' && playlistPickerTrack.value) {
+    e.stopPropagation();
+    playlistPickerTrack.value = null;
+  } else if (e.key === 'Escape' && creatingPlaylist.value) {
+    e.stopPropagation();
+    creatingPlaylist.value = false;
   } else if (e.key === 'Escape' && activeDockMenu.value !== 'none') {
     e.stopPropagation();
     activeDockMenu.value = 'none';
@@ -513,7 +580,13 @@ onUnmounted(() => {
               <span>返回</span>
             </button>
             <span class="text-xs text-white/45 truncate">
-              {{ openedPlaylist.kind === 'remote' ? openedPlaylist.sourceLabel : '导入歌单' }}
+              {{
+                openedPlaylist.kind === 'remote'
+                  ? openedPlaylist.sourceLabel
+                  : openedLocalPlaylist?.sourceUrl === 'local'
+                    ? '本地歌单'
+                    : '导入歌单'
+              }}
             </span>
           </div>
 
@@ -556,21 +629,21 @@ onUnmounted(() => {
               v-if="
                 openedPlaylist.kind === 'remote'
                   ? isThumbOk(openedPlaylist.summary.thumbnail)
-                  : isThumbOk(openedPlaylist.playlist.tracks[0]?.thumbnail)
+                  : isThumbOk(openedLocalPlaylist?.tracks[0]?.thumbnail)
               "
               :src="
                 openedPlaylist.kind === 'remote'
                   ? openedPlaylist.summary.thumbnail
-                  : openedPlaylist.playlist.tracks[0]?.thumbnail
+                  : openedLocalPlaylist?.tracks[0]?.thumbnail
               "
-              :alt="openedPlaylist.kind === 'remote' ? openedPlaylist.summary.title : openedPlaylist.playlist.title"
+              :alt="openedPlaylist.kind === 'remote' ? openedPlaylist.summary.title : openedLocalPlaylist?.title || '本地歌单'"
               referrerpolicy="no-referrer"
               class="w-full h-full object-cover"
               @error="
                 markThumbFailed(
                   openedPlaylist.kind === 'remote'
                     ? openedPlaylist.summary.thumbnail
-                    : openedPlaylist.playlist.tracks[0]?.thumbnail
+                    : openedLocalPlaylist?.tracks[0]?.thumbnail
                 )
               "
             />
@@ -578,7 +651,7 @@ onUnmounted(() => {
           </div>
           <div class="min-w-0 flex-1 space-y-2">
             <h2 class="text-lg sm:text-xl font-bold text-white truncate m-0 tracking-tight">
-              {{ openedPlaylist.kind === 'remote' ? openedPlaylist.summary.title : openedPlaylist.playlist.title }}
+              {{ openedPlaylist.kind === 'remote' ? openedPlaylist.summary.title : openedLocalPlaylist?.title || '本地歌单' }}
             </h2>
             <div class="text-xs text-white/45">
               {{ openedPlaylistTracks.length }} 首歌曲
@@ -614,7 +687,15 @@ onUnmounted(() => {
 
         <div v-else-if="filteredOpenedPlaylistTracks.length === 0" class="py-16 text-center text-xs text-white/45 space-y-2">
           <Music class="size-8 mx-auto opacity-30" />
-          <div>{{ listFilterQuery ? `未找到「${listFilterQuery}」` : '该歌单暂无可播放曲目' }}</div>
+          <div>
+            {{
+              listFilterQuery
+                ? `未找到「${listFilterQuery}」`
+                : openedPlaylist.kind === 'local'
+                  ? '歌单暂无歌曲，可在发现或本地收藏中点击「加入歌单」添加'
+                  : '该歌单暂无可播放曲目'
+            }}
+          </div>
         </div>
 
         <div v-else class="divide-y divide-white/[0.05] pb-2">
@@ -669,6 +750,27 @@ onUnmounted(() => {
               <ListPlus class="size-3.5" />
             </button>
             <button
+              v-if="openedPlaylist.kind === 'local' && openedLocalPlaylist"
+              type="button"
+              class="size-7 rounded-lg flex items-center justify-center shrink-0 text-white/40 hover:text-rose-300 hover:bg-white/10 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              title="移出歌单"
+              aria-label="移出歌单"
+              @click.stop="music.removeTrackFromPlaylist(openedLocalPlaylist.id, track.videoId)"
+            >
+              <Trash2 class="size-3.5" />
+            </button>
+            <button
+              v-if="!isSyncedRemotePlaylist && openedPlaylist.kind === 'remote' && canAddToLocalPlaylist"
+              type="button"
+              class="size-7 rounded-lg flex items-center justify-center shrink-0 text-white/45 hover:text-white hover:bg-white/10 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+              title="加入歌单"
+              aria-label="加入歌单"
+              @click.stop="openPlaylistPicker(track)"
+            >
+              <FolderPlus class="size-3.5" />
+            </button>
+            <button
+              v-if="!isSyncedRemotePlaylist"
               type="button"
               class="size-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
               :class="music.isFavorite(track.videoId) ? 'text-[#fa2d48]' : 'text-white/35 hover:text-white'"
@@ -782,6 +884,16 @@ onUnmounted(() => {
                 @click.stop="music.addToQueueNext(track)"
               >
                 <ListPlus class="size-3.5" />
+              </button>
+              <button
+                v-if="canAddToLocalPlaylist"
+                type="button"
+                class="size-7 rounded-lg flex items-center justify-center shrink-0 text-white/45 hover:text-white hover:bg-white/10 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+                title="加入歌单"
+                aria-label="加入歌单"
+                @click.stop="openPlaylistPicker(track)"
+              >
+                <FolderPlus class="size-3.5" />
               </button>
               <button
                 type="button"
@@ -961,6 +1073,17 @@ onUnmounted(() => {
                 </button>
 
                 <button
+                  v-if="canAddToLocalPlaylist"
+                  type="button"
+                  class="size-7 rounded-lg flex items-center justify-center shrink-0 text-white/45 hover:text-white hover:bg-white/10 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+                  title="加入歌单"
+                  aria-label="加入歌单"
+                  @click.stop="openPlaylistPicker(track)"
+                >
+                  <FolderPlus class="size-3.5" />
+                </button>
+
+                <button
                   type="button"
                   class="size-7 rounded-lg flex items-center justify-center shrink-0 transition-colors cursor-pointer"
                   :class="music.isFavorite(track.videoId) ? 'text-[#fa2d48]' : 'text-white/35 hover:text-white'"
@@ -1113,13 +1236,13 @@ onUnmounted(() => {
           </div>
 
           <div v-if="music.playlists.length > 0" class="pt-4 border-t border-white/[0.06] space-y-3">
-            <div class="text-xs font-medium text-white/50">导入歌单 ({{ music.playlists.length }})</div>
+            <div class="text-xs font-medium text-white/50">本地 / 导入歌单 ({{ music.playlists.length }})</div>
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
               <div
                 v-for="pl in music.playlists"
                 :key="pl.id"
                 class="group rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-white/[0.06] p-2.5 flex items-center gap-3 cursor-pointer transition-colors"
-                @click="openImportedPlaylist(pl)"
+                @click="openLocalPlaylist(pl)"
               >
                 <div class="size-11 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
                   <img
@@ -1140,7 +1263,7 @@ onUnmounted(() => {
                   type="button"
                   class="size-7 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-300 flex items-center justify-center shrink-0 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
                   title="删除歌单"
-                  @click.stop="music.removePlaylist(pl.id)"
+                  @click.stop="handleRemoveLocalPlaylist(pl)"
                 >
                   <X class="size-3.5" />
                 </button>
@@ -1149,7 +1272,7 @@ onUnmounted(() => {
           </div>
         </template>
 
-        <!-- Tier 3 (Local Favorites Fallback) or Peeking Local Favorites -->
+        <!-- Tier 3 (Local Favorites & Custom Local Playlists) or Peeking Local Favorites -->
         <template v-else>
           <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
             <div class="flex items-center gap-2 min-w-0">
@@ -1188,6 +1311,15 @@ onUnmounted(() => {
               </div>
 
               <button
+                type="button"
+                class="h-7 px-3 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-xs text-white/90 hover:text-white inline-flex items-center gap-1 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+                @click="creatingPlaylist = !creatingPlaylist; newPlaylistName = ''"
+              >
+                <Plus class="size-3.5 text-[#ff6478]" />
+                <span>新建歌单</span>
+              </button>
+
+              <button
                 v-if="music.librarySource === 'local'"
                 type="button"
                 class="h-7 px-3 rounded-lg bg-white/[0.07] hover:bg-white/[0.13] text-xs text-white/80 hover:text-white inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap cursor-pointer transition-colors"
@@ -1196,6 +1328,72 @@ onUnmounted(() => {
                 <SlidersHorizontal class="size-3 text-[#ff6478]" />
                 <span>同步账号歌单</span>
               </button>
+            </div>
+          </div>
+
+          <!-- Inline Create Local Playlist Bar -->
+          <form
+            v-if="creatingPlaylist"
+            class="rounded-xl bg-white/[0.04] ring-1 ring-white/[0.09] p-2.5 flex items-center gap-2"
+            @submit.prevent="submitCreatePlaylist"
+          >
+            <input
+              v-model="newPlaylistName"
+              type="text"
+              maxlength="60"
+              autofocus
+              placeholder="输入新歌单名称（例如：深夜单曲循环）..."
+              class="flex-1 min-w-0 h-8 px-3 rounded-lg bg-black/30 ring-1 ring-white/10 focus:ring-[#fa2d48]/55 text-xs text-white placeholder:text-white/35 outline-none"
+            />
+            <button
+              type="submit"
+              class="h-8 px-3.5 rounded-lg bg-[#fa2d48] hover:bg-[#ff3b56] text-xs text-white font-medium shrink-0 cursor-pointer transition-colors"
+            >
+              创建
+            </button>
+            <button
+              type="button"
+              class="h-8 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.13] text-xs text-white/70 hover:text-white shrink-0 cursor-pointer transition-colors"
+              @click="creatingPlaylist = false; newPlaylistName = ''"
+            >
+              取消
+            </button>
+          </form>
+
+          <!-- Custom Local / Imported Playlists Grid -->
+          <div v-if="music.playlists.length > 0" class="space-y-2.5">
+            <div class="text-xs font-medium text-white/50">我的歌单 ({{ music.playlists.length }})</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+              <div
+                v-for="pl in music.playlists"
+                :key="pl.id"
+                class="group rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-white/[0.06] p-2.5 flex items-center gap-3 cursor-pointer transition-colors"
+                @click="openLocalPlaylist(pl)"
+              >
+                <div class="size-11 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
+                  <img
+                    v-if="isThumbOk(pl.tracks[0]?.thumbnail)"
+                    :src="pl.tracks[0].thumbnail"
+                    :alt="pl.title"
+                    referrerpolicy="no-referrer"
+                    class="w-full h-full object-cover"
+                    @error="markThumbFailed(pl.tracks[0].thumbnail)"
+                  />
+                  <ListMusic v-else class="size-4 text-white/35" />
+                </div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-xs font-medium text-white truncate">{{ pl.title }}</div>
+                  <div class="text-[11px] text-white/40 mt-0.5">{{ pl.tracks.length }} 首</div>
+                </div>
+                <button
+                  type="button"
+                  class="size-7 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-300 flex items-center justify-center shrink-0 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                  title="删除歌单"
+                  @click.stop="handleRemoveLocalPlaylist(pl)"
+                >
+                  <X class="size-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -1220,7 +1418,7 @@ onUnmounted(() => {
 
           <div
             v-if="filteredLocalFavorites.length === 0"
-            class="rounded-2xl bg-white/[0.025] ring-1 ring-white/[0.06] py-16 px-4 text-center space-y-2"
+            class="rounded-2xl bg-white/[0.025] ring-1 ring-white/[0.06] py-14 px-4 text-center space-y-2"
           >
             <Heart class="size-7 mx-auto text-white/25" />
             <div class="text-xs text-white/50">
@@ -1267,48 +1465,21 @@ onUnmounted(() => {
               </button>
               <button
                 type="button"
+                class="size-7 rounded-lg flex items-center justify-center shrink-0 text-white/45 hover:text-white hover:bg-white/10 opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-all cursor-pointer"
+                title="加入歌单"
+                aria-label="加入歌单"
+                @click.stop="openPlaylistPicker(track)"
+              >
+                <FolderPlus class="size-3.5" />
+              </button>
+              <button
+                type="button"
                 class="size-7 rounded-lg flex items-center justify-center shrink-0 text-[#fa2d48] cursor-pointer"
                 title="取消收藏"
                 @click.stop="handleToggleFav(track)"
               >
                 <Heart class="size-3.5 fill-current" />
               </button>
-            </div>
-          </div>
-
-          <div v-if="music.playlists.length > 0" class="pt-4 border-t border-white/[0.06] space-y-3">
-            <div class="text-xs font-medium text-white/50">导入歌单 ({{ music.playlists.length }})</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-              <div
-                v-for="pl in music.playlists"
-                :key="pl.id"
-                class="group rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-white/[0.06] p-2.5 flex items-center gap-3 cursor-pointer transition-colors"
-                @click="openImportedPlaylist(pl)"
-              >
-                <div class="size-11 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
-                  <img
-                    v-if="isThumbOk(pl.tracks[0]?.thumbnail)"
-                    :src="pl.tracks[0].thumbnail"
-                    :alt="pl.title"
-                    referrerpolicy="no-referrer"
-                    class="w-full h-full object-cover"
-                    @error="markThumbFailed(pl.tracks[0].thumbnail)"
-                  />
-                  <ListMusic v-else class="size-4 text-white/35" />
-                </div>
-                <div class="min-w-0 flex-1">
-                  <div class="text-xs font-medium text-white truncate">{{ pl.title }}</div>
-                  <div class="text-[11px] text-white/40 mt-0.5">{{ pl.tracks.length }} 首</div>
-                </div>
-                <button
-                  type="button"
-                  class="size-7 rounded-lg hover:bg-white/10 text-white/40 hover:text-rose-300 flex items-center justify-center shrink-0 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
-                  title="删除歌单"
-                  @click.stop="music.removePlaylist(pl.id)"
-                >
-                  <X class="size-3.5" />
-                </button>
-              </div>
             </div>
           </div>
         </template>
@@ -1353,12 +1524,12 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div class="px-3.5 sm:px-4 pt-1 pb-2.5 flex items-center justify-between gap-2 sm:gap-4">
-          <!-- Left: Clickable Album Art + Track Info (Opens Now Playing & Synced Lyrics) + Heart -->
-          <div class="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial sm:w-64">
+        <div class="px-3.5 sm:px-4 pt-1 pb-2.5 flex items-center justify-between gap-2 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:items-center sm:gap-4">
+          <!-- Left: Clickable Album Art + Track Info (Tightly Paired with Heart) -->
+          <div class="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial sm:justify-self-start sm:max-w-full">
             <button
               type="button"
-              class="group/np flex items-center gap-2.5 min-w-0 flex-1 text-left cursor-pointer focus-visible:outline-none"
+              class="group/np flex items-center gap-2.5 min-w-0 max-w-full text-left cursor-pointer focus-visible:outline-none"
               :title="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
               :aria-label="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
               @click="toggleNowPlaying"
@@ -1382,7 +1553,7 @@ onUnmounted(() => {
                   <ChevronUp v-else class="size-4" />
                 </div>
               </div>
-              <div class="min-w-0 flex-1">
+              <div class="min-w-0">
                 <div class="text-xs font-medium text-white/95 truncate group-hover/np:text-white transition-colors">
                   {{ music.currentTrack?.title || '未在播放' }}
                 </div>
@@ -1404,7 +1575,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Center: Transport Controls + Timestamps -->
-          <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0 sm:justify-self-center">
             <button
               type="button"
               class="hidden sm:flex size-7 items-center justify-center text-white/50 hover:text-white active:scale-90 cursor-pointer transition-all"
@@ -1447,7 +1618,7 @@ onUnmounted(() => {
           </div>
 
           <!-- Right: Queue, Sleep Timer & Volume -->
-          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 sm:gap-1.5 shrink-0 sm:justify-self-end">
             <div ref="dockMenuTriggersRef" class="flex items-center gap-1.5">
               <button
                 type="button"
@@ -1615,6 +1786,72 @@ onUnmounted(() => {
           </button>
         </div>
       </footer>
+    </div>
+
+    <!-- Compact Add-to-Local-Playlist Picker Overlay -->
+    <div
+      v-if="playlistPickerTrack"
+      class="absolute inset-0 z-50 bg-black/55 backdrop-blur-sm flex items-center justify-center p-4"
+      @click="playlistPickerTrack = null"
+    >
+      <div
+        class="w-full max-w-xs rounded-2xl bg-[#18151f]/95 ring-1 ring-white/[0.12] shadow-2xl p-4 space-y-3 text-white"
+        @click.stop
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">加入本地歌单</div>
+            <div class="text-[11px] text-white/45 truncate mt-0.5">{{ playlistPickerTrack.title }}</div>
+          </div>
+          <button
+            type="button"
+            class="size-6 rounded-lg text-white/50 hover:text-white flex items-center justify-center cursor-pointer"
+            @click="playlistPickerTrack = null"
+          >
+            <X class="size-3.5" />
+          </button>
+        </div>
+
+        <div v-if="music.playlists.length > 0" class="max-h-48 overflow-y-auto space-y-1 pr-0.5">
+          <button
+            v-for="pl in music.playlists"
+            :key="pl.id"
+            type="button"
+            class="w-full px-2.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] text-left flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            @click="handlePickPlaylistForTrack(pl)"
+          >
+            <div class="min-w-0">
+              <div class="text-xs font-medium text-white/90 truncate">{{ pl.title }}</div>
+              <div class="text-[10.5px] text-white/40">{{ pl.tracks.length }} 首</div>
+            </div>
+            <Check
+              v-if="pl.tracks.some((t) => t.videoId === playlistPickerTrack?.videoId)"
+              class="size-3.5 text-[#ff6478] shrink-0"
+            />
+            <Plus v-else class="size-3.5 text-white/45 shrink-0" />
+          </button>
+        </div>
+        <div v-else class="py-3 text-center text-[11px] text-white/45">
+          暂无本地歌单，在下方输入名称直接新建
+        </div>
+
+        <form class="flex items-center gap-1.5 pt-1 border-t border-white/[0.07]" @submit.prevent="handleCreateAndAddTrack">
+          <input
+            v-model="quickPlaylistName"
+            type="text"
+            maxlength="60"
+            placeholder="新建歌单并加入..."
+            class="flex-1 min-w-0 h-8 px-2.5 rounded-lg bg-black/35 ring-1 ring-white/10 focus:ring-[#fa2d48]/55 text-xs text-white placeholder:text-white/35 outline-none"
+          />
+          <button
+            type="submit"
+            :disabled="!quickPlaylistName.trim()"
+            class="h-8 px-3 rounded-lg bg-[#fa2d48] hover:bg-[#ff3b56] disabled:opacity-45 text-xs text-white font-medium shrink-0 cursor-pointer transition-colors"
+          >
+            新建
+          </button>
+        </form>
+      </div>
     </div>
   </div>
 </template>

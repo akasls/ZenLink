@@ -1330,6 +1330,54 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
+  function createPlaylist(title: string, initialTracks: YtTrack[] = []): YtPlaylist {
+    const cleanTitle = title.trim().slice(0, 60) || '新建歌单';
+    const pl: YtPlaylist = {
+      id: `pl-local-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle,
+      sourceUrl: 'local',
+      tracks: normalizeTrackList(initialTracks),
+      createdAt: new Date().toISOString().slice(0, 10),
+    };
+    playlists.value = [pl, ...playlists.value].slice(0, 30);
+    persistPlaylists();
+    toast.success(`已创建歌单「${pl.title}」`);
+    return pl;
+  }
+
+  function renamePlaylist(id: string, title: string) {
+    const cleanTitle = title.trim().slice(0, 60);
+    if (!cleanTitle) return;
+    playlists.value = playlists.value.map((p) => (p.id === id ? { ...p, title: cleanTitle } : p));
+    persistPlaylists();
+  }
+
+  function addTrackToPlaylist(playlistId: string, track: YtTrack): boolean {
+    const target = playlists.value.find((p) => p.id === playlistId);
+    if (!target) return false;
+    const normalized = normalizeTrackList([track])[0];
+    if (target.tracks.some((t) => t.videoId === normalized.videoId)) {
+      toast.info(`「${normalized.title}」已在歌单「${target.title}」中`);
+      return false;
+    }
+    playlists.value = playlists.value.map((p) =>
+      p.id === playlistId ? { ...p, tracks: [normalized, ...p.tracks].slice(0, 200) } : p
+    );
+    persistPlaylists();
+    toast.success(`已加入歌单「${target.title}」`);
+    return true;
+  }
+
+  function removeTrackFromPlaylist(playlistId: string, videoId: string) {
+    const target = playlists.value.find((p) => p.id === playlistId);
+    if (!target) return;
+    playlists.value = playlists.value.map((p) =>
+      p.id === playlistId ? { ...p, tracks: p.tracks.filter((t) => t.videoId !== videoId) } : p
+    );
+    persistPlaylists();
+    toast.success(`已从「${target.title}」移出`);
+  }
+
   function removePlaylist(id: string) {
     playlists.value = playlists.value.filter((p) => p.id !== id);
     persistPlaylists();
@@ -1409,6 +1457,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     fetchLyrics,
     importPlaylistByUrl,
     fetchChannelPlaylists,
+    createPlaylist,
+    renamePlaylist,
+    addTrackToPlaylist,
+    removeTrackFromPlaylist,
     removePlaylist,
   };
 });
