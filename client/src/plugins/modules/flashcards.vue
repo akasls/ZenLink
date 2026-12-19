@@ -239,7 +239,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown));
     </Teleport>
 
     <!-- Balanced 2-Column Desktop Layout (Left: Deck & Card Catalog | Right: 3D Study Stage) -->
-    <div class="h-full min-h-0 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 sm:gap-5">
+    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[300px_1fr] gap-4 sm:gap-5">
       <!-- Left Column: Deck Filter + Clickable Card Catalog + Mastery Progress -->
       <section
         class="order-2 lg:order-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden"

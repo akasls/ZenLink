@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Plus } from 'lucide-vue-next';
+import { Plus, Wallet } from 'lucide-vue-next';
 import { useLedgerStore } from '@/stores/ledger';
 import type { WidgetSize } from '../../types';
 
@@ -64,11 +64,16 @@ function openCreateLedger() {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'ledger')"
   >
-    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-pink-500 to-rose-500 text-white flex items-center justify-between shrink-0">
-      <span class="text-xs font-semibold truncate">{{ config?.title || '极简记账' }}</span>
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="size-5 rounded-md bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+          <Wallet class="size-3" />
+        </span>
+        <span class="text-xs font-semibold truncate">{{ config?.title || '极简记账' }}</span>
+      </div>
       <button
         type="button"
-        class="size-5 rounded-full bg-white/25 hover:bg-white/35 text-white flex items-center justify-center shrink-0 active:scale-90 transition-all cursor-pointer"
+        class="size-5 rounded-full bg-primary/15 hover:bg-primary text-primary hover:text-primary-foreground flex items-center justify-center shrink-0 active:scale-90 transition-all cursor-pointer"
         title="快速记一笔"
         aria-label="快速记一笔"
         @click.stop="openCreateLedger"
@@ -110,10 +115,15 @@ function openCreateLedger() {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'ledger')"
   >
-    <div class="zen-widget-header h-9 px-4 bg-gradient-to-r from-pink-500 to-rose-500 text-white flex items-center justify-between shrink-0">
-      <span class="text-xs font-semibold">{{ config?.title || '极简记账' }}</span>
-      <span class="text-[10.5px] text-white/85 tabular-nums">
-        本月支出 ¥{{ fmtMoney(store.monthExpense) }} / 预算 ¥{{ fmtMoney(store.budget) }}
+    <div class="zen-widget-header h-9 px-4 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="size-5 rounded-md bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+          <Wallet class="size-3" />
+        </span>
+        <span class="text-xs font-semibold truncate">{{ config?.title || '极简记账' }}</span>
+      </div>
+      <span class="text-[10.5px] font-mono text-muted-foreground tabular-nums shrink-0">
+        ¥{{ fmtMoney(store.monthExpense) }} / ¥{{ fmtMoney(store.budget) }}
       </span>
     </div>
 

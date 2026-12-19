@@ -408,7 +408,7 @@ onUnmounted(() => {
 <template>
   <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden p-4 sm:p-5 select-none">
     <div
-      class="h-full min-h-0 grid gap-4 sm:gap-5"
+      class="lg:h-full min-h-0 grid gap-4 sm:gap-5"
       :class="
         prompterExpanded && currentSubMode === 'teleprompter'
           ? 'grid-cols-1'

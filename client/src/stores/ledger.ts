@@ -22,6 +22,7 @@ export const EXPENSE_CATEGORIES = [
   { id: '订阅', color: '#8b5cf6' },
   { id: '居住', color: '#14b8a6' },
   { id: '娱乐', color: '#eab308' },
+  { id: '医疗', color: '#ef4444' },
   { id: '其他', color: '#64748b' },
 ];
 
@@ -29,6 +30,7 @@ export const INCOME_CATEGORIES = [
   { id: '薪资', color: '#10b981' },
   { id: '副业', color: '#06b6d4' },
   { id: '理财', color: '#3b82f6' },
+  { id: '报销', color: '#8b5cf6' },
   { id: '其他', color: '#64748b' },
 ];
 
@@ -127,6 +129,12 @@ export const useLedgerStore = defineStore('ledger', () => {
     return Math.min(100, Math.round((monthExpense.value / budget.value) * 100));
   });
 
+  function getEntriesForMonth(monthKey: string): LedgerEntry[] {
+    return entries.value
+      .filter((e) => e.date.startsWith(monthKey))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  }
+
   function addEntry(payload: {
     type: LedgerType;
     amount: number;
@@ -168,6 +176,7 @@ export const useLedgerStore = defineStore('ledger', () => {
     monthIncome,
     todayExpense,
     budgetUsagePercent,
+    getEntriesForMonth,
     addEntry,
     deleteEntry,
     setBudget,
