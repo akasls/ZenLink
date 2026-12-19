@@ -18,9 +18,9 @@ function getStorageKey(): string {
 const DEFAULT_FOOD_OPTIONS = ['火锅', '烤肉', '拉面', '轻食沙拉', '麻辣烫', '炒菜', '寿司', '汉堡'];
 const PRESET_TITLES: Record<string, string> = {
   food: '今天吃什么',
-  drink: '下午茶喝什么',
-  weekend: '周末去哪玩',
-  yesno: '做还是不做',
+  drink: '下午茶',
+  weekend: '周末去哪',
+  yesno: '做不做',
   custom: '今天吃什么',
 };
 
@@ -41,7 +41,7 @@ function loadState() {
         options.value = parsed.options.slice(0, 12);
         if (!picked.value && Array.isArray(parsed.history) && parsed.history.length > 0) {
           const latest = String(parsed.history[0] || '');
-          if (latest && !latest.startsWith('硬币：') && !latest.startsWith('骰子：')) {
+          if (latest && !latest.startsWith('硬币') && !latest.startsWith('骰子') && !latest.startsWith('双骰')) {
             picked.value = latest;
           }
         }
@@ -143,13 +143,15 @@ onUnmounted(() => {
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'decision-wheel')"
   >
-    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-pink-500 to-rose-500 text-white flex items-center justify-between gap-2 shrink-0">
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <Utensils v-if="activePresetId === 'food'" class="size-3.5 shrink-0 opacity-90" />
-        <Dices v-else class="size-3.5 shrink-0 opacity-90" />
+        <span class="size-5 rounded-md bg-rose-500/15 text-rose-500 flex items-center justify-center shrink-0">
+          <Utensils v-if="activePresetId === 'food'" class="size-3" />
+          <Dices v-else class="size-3" />
+        </span>
         <span class="text-xs font-semibold truncate">{{ config?.title && config.title !== '幸运决策' ? config.title : topicTitle }}</span>
       </div>
-      <span class="text-[10px] opacity-85 shrink-0">{{ options.length }}项</span>
+      <span class="text-[10.5px] font-mono tabular-nums text-muted-foreground shrink-0">{{ options.length }} 项</span>
     </div>
 
     <div class="flex-1 p-3 flex flex-col items-center justify-between gap-2 text-center min-h-0">
