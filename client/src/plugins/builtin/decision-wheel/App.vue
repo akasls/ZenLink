@@ -10,6 +10,7 @@ import {
   Sparkles,
   Disc3,
   Trash2,
+  ArrowLeft,
 } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
@@ -26,7 +27,6 @@ function getStorageKey(): string {
   return authStore.isLoggedIn ? ADMIN_STORAGE_KEY : GUEST_STORAGE_KEY;
 }
 
-// 柔和现代的 iOS 配色阶梯（饱和度克制、明暗模式均清晰通透）
 const SLICE_COLORS = [
   '#f43f5e', // Rose
   '#f97316', // Coral Orange
@@ -55,7 +55,6 @@ const PRESETS: DecisionPreset[] = [
   { id: 'yesno', name: '做不做', options: ['立刻行动', '再想想', '果断放弃', '大胆一试', '明天再说', '冲就完事'] },
 ];
 
-// 骰子 1~6 标准点位坐标（基于 3x3 网格 0..2）
 const DICE_PIPS: Record<number, Array<[number, number]>> = {
   1: [[1, 1]],
   2: [[0, 2], [2, 0]],
@@ -65,7 +64,13 @@ const DICE_PIPS: Record<number, Array<[number, number]>> = {
   6: [[0, 0], [0, 1], [0, 2], [2, 0], [2, 1], [2, 2]],
 };
 
-function loadSavedState(): { activePresetId: string; options: string[]; history: string[] } {
+function loadSavedState(): {
+  activePresetId: string;
+  options: string[];
+  history: string[];
+  coinHeadsLabel: string;
+  coinTailsLabel: string;
+} {
   try {
     const raw = localStorage.getItem(getStorageKey());
     if (raw) {
@@ -75,15 +80,24 @@ function loadSavedState(): { activePresetId: string; options: string[]; history:
           activePresetId: typeof parsed.activePresetId === 'string' ? parsed.activePresetId : 'food',
           options: parsed.options.slice(0, 12),
           history: Array.isArray(parsed.history) ? parsed.history.slice(0, 10) : [],
+          coinHeadsLabel: typeof parsed.coinHeadsLabel === 'string' && parsed.coinHeadsLabel.trim() ? parsed.coinHeadsLabel : '去做',
+          coinTailsLabel: typeof parsed.coinTailsLabel === 'string' && parsed.coinTailsLabel.trim() ? parsed.coinTailsLabel : '不做',
         };
       }
     }
   } catch {}
-  return { activePresetId: PRESETS[0].id, options: [...PRESETS[0].options], history: [] };
+  return {
+    activePresetId: PRESETS[0].id,
+    options: [...PRESETS[0].options],
+    history: [],
+    coinHeadsLabel: '去做',
+    coinTailsLabel: '不做',
+  };
 }
 
 const rootEl = ref<HTMLElement | null>(null);
 const mode = ref<ToolMode>('wheel');
+const settingsOpen = ref(false);
 
 const saved = loadSavedState();
 const activePresetId = ref(saved.activePresetId);
@@ -101,8 +115,8 @@ const winnerIndex = ref<number | null>(null);
 const coinSide = ref<'heads' | 'tails'>('heads');
 const coinFlipping = ref(false);
 const coinRotY = ref(0);
-const coinHeadsLabel = ref('去做');
-const coinTailsLabel = ref('不做');
+const coinHeadsLabel = ref(saved.coinHeadsLabel);
+const coinTailsLabel = ref(saved.coinTailsLabel);
 const coinStats = ref({ heads: 0, tails: 0 });
 const coinHasFlipped = ref(false);
 
@@ -111,6 +125,14 @@ const diceCount = ref<1 | 2>(1);
 const diceValues = ref<number[]>([6]);
 const diceRolling = ref(false);
 const diceHasRolled = ref(false);
+
+watch(settingsOpen, (open) => {
+  window.dispatchEvent(
+    new CustomEvent('zenlink:plugin-settings-state', {
+      detail: { viewId: 'decision-wheel', open },
+    })
+  );
+});
 
 let hydratingAuthSwitch = false;
 watch(
@@ -121,6 +143,8 @@ watch(
     activePresetId.value = next.activePresetId;
     options.value = next.options;
     history.value = next.history;
+    coinHeadsLabel.value = next.coinHeadsLabel;
+    coinTailsLabel.value = next.coinTailsLabel;
     winner.value = '';
     winnerIndex.value = null;
     hydratingAuthSwitch = false;
@@ -128,7 +152,7 @@ watch(
 );
 
 watch(
-  [activePresetId, options, history],
+  [activePresetId, options, history, coinHeadsLabel, coinTailsLabel],
   () => {
     if (hydratingAuthSwitch) return;
     try {
@@ -138,6 +162,8 @@ watch(
           activePresetId: activePresetId.value,
           options: options.value,
           history: history.value,
+          coinHeadsLabel: coinHeadsLabel.value,
+          coinTailsLabel: coinTailsLabel.value,
         })
       );
       window.dispatchEvent(new CustomEvent('zenlink:decision-updated'));
@@ -153,7 +179,6 @@ const isCustomOptions = computed(() => {
   return matched.options.some((o, i) => o !== options.value[i]);
 });
 
-// 外圈 12 颗精致刻度圆点
 const bezelDots = Array.from({ length: 12 }, (_, i) => {
   const angle = (i * 30 - 90) * (Math.PI / 180);
   return {
@@ -349,9 +374,21 @@ function rollDice() {
 
 const diceTotal = computed(() => diceValues.value.reduce((a, b) => a + b, 0));
 
+function onPluginSettingsToggle(e: Event) {
+  const detail = (e as CustomEvent<{ viewId?: string; open?: boolean }>)?.detail;
+  if (detail?.viewId !== 'decision-wheel') return;
+  settingsOpen.value = typeof detail.open === 'boolean' ? detail.open : !settingsOpen.value;
+}
+
 function onKeydown(e: KeyboardEvent) {
   if (!rootEl.value || rootEl.value.offsetParent === null) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (e.key === 'Escape' && settingsOpen.value) {
+    e.stopPropagation();
+    settingsOpen.value = false;
+    return;
+  }
+  if (settingsOpen.value) return;
   const target = e.target as HTMLElement | null;
   const tag = (target?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button') return;
@@ -365,10 +402,12 @@ function onKeydown(e: KeyboardEvent) {
 }
 
 onMounted(() => {
+  window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.addEventListener('keydown', onKeydown);
 });
 
 onUnmounted(() => {
+  window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.removeEventListener('keydown', onKeydown);
   if (spinTimer) clearTimeout(spinTimer);
   if (coinTimer) clearTimeout(coinTimer);
@@ -379,15 +418,15 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
-    <!-- Clean Top Navigation Bar: Mode Switcher + Scenario Pills -->
+    <!-- Top Bar: Mode Switcher + Scenario Pills (Hidden in Settings View) -->
     <header
+      v-if="!settingsOpen"
       class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <!-- Mode Segmented Control -->
       <div
         class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] shrink-0"
         role="tablist"
@@ -440,7 +479,6 @@ onUnmounted(() => {
         </button>
       </div>
 
-      <!-- Scenario Presets (Wheel mode only) -->
       <div
         v-if="mode === 'wheel'"
         class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5"
@@ -464,147 +502,35 @@ onUnmounted(() => {
       </div>
     </header>
 
-    <!-- Main Stage -->
-    <main class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 sm:py-5 flex flex-col">
-      <!-- 1. Wheel Mode -->
-      <div
-        v-if="mode === 'wheel'"
-        class="w-full max-w-4xl mx-auto my-auto grid grid-cols-1 lg:grid-cols-[1fr_296px] gap-6 lg:gap-8 items-center"
-      >
-        <!-- Left: Focused Wheel Stage -->
-        <div class="flex flex-col items-center justify-center gap-4 min-w-0">
-          <!-- Result Banner -->
-          <div class="h-10 flex items-center justify-center">
-            <div
-              v-if="winner"
-              class="inline-flex items-center gap-2 pl-3.5 pr-2.5 py-1.5 rounded-full border shadow-xs animate-in fade-in zoom-in-95 duration-200"
-              :style="{
-                backgroundColor: 'var(--zen-window-card)',
-                borderColor: 'var(--zen-glass-border)',
-              }"
+    <!-- Settings View (Opened via Top-Right Gear Button) -->
+    <main v-if="settingsOpen" class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-5">
+      <div class="max-w-xl mx-auto space-y-5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5">
+            <button
+              type="button"
+              class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              @click="settingsOpen = false"
             >
-              <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: winnerColor }" />
-              <span class="text-sm font-bold text-foreground">{{ winner }}</span>
-              <button
-                v-if="options.length > 2"
-                type="button"
-                class="ml-1 size-6 rounded-full hover:bg-destructive/12 text-muted-foreground hover:text-destructive inline-flex items-center justify-center transition-colors cursor-pointer"
-                title="从转盘移出该选项"
-                aria-label="从转盘移出该选项"
-                @click="removeWinnerOption"
-              >
-                <Trash2 class="size-3" />
-              </button>
-            </div>
-            <div v-else class="text-xs text-muted-foreground">
-              {{ spinning ? '转动中，马上揭晓…' : '点击中心圆钮或按空格开始' }}
-            </div>
+              <ArrowLeft class="size-3.5" />
+              <span>返回</span>
+            </button>
+            <h2 class="text-sm font-semibold text-foreground m-0">选项设置</h2>
           </div>
-
-          <!-- Tactile Wheel -->
-          <div class="relative flex items-center justify-center">
-            <!-- Top Pointer Pin -->
-            <div class="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 drop-shadow-md pointer-events-none">
-              <svg width="26" height="30" viewBox="0 0 26 30" fill="none">
-                <path
-                  d="M13 28L3.5 9.5C2 6.5 4.2 3 7.5 3H18.5C21.8 3 24 6.5 22.5 9.5L13 28Z"
-                  fill="hsl(var(--primary))"
-                  stroke="white"
-                  stroke-width="2.2"
-                  stroke-linejoin="round"
-                />
-                <circle cx="13" cy="9.5" r="2.5" fill="white" />
-              </svg>
-            </div>
-
-            <div
-              class="relative size-[17.5rem] sm:size-[20.5rem] rounded-full p-2.5 shadow-xl border"
-              :style="{
-                backgroundColor: 'var(--zen-window-card)',
-                borderColor: 'var(--zen-glass-border)',
-              }"
-            >
-              <!-- Static Subtle Outer Bezel Dots -->
-              <svg viewBox="0 0 320 320" class="absolute inset-0 size-full pointer-events-none">
-                <circle
-                  v-for="(dot, i) in bezelDots"
-                  :key="i"
-                  :cx="dot.cx"
-                  :cy="dot.cy"
-                  r="2.2"
-                  fill="currentColor"
-                  class="text-foreground/20"
-                />
-              </svg>
-
-              <!-- Rotating Wheel SVG -->
-              <svg
-                viewBox="0 0 320 320"
-                class="relative size-full rounded-full drop-shadow-sm"
-                :style="{
-                  transform: `rotate(${rotation}deg)`,
-                  transition: spinning ? 'transform 3.4s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
-                }"
-              >
-                <g
-                  v-for="(s, i) in slices"
-                  :key="`${s.label}-${i}`"
-                  :style="{
-                    opacity: winnerIndex !== null && winnerIndex !== i ? 0.68 : 1,
-                    transition: 'opacity 0.28s ease',
-                  }"
-                >
-                  <path
-                    :d="s.path"
-                    :fill="s.color"
-                    stroke="rgba(255,255,255,0.35)"
-                    stroke-width="1.5"
-                  />
-                  <text
-                    :x="s.tx"
-                    :y="s.ty"
-                    fill="white"
-                    :font-size="s.fontSize"
-                    font-weight="600"
-                    text-anchor="middle"
-                    dominant-baseline="middle"
-                    style="text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28)"
-                    :transform="`rotate(${s.midAngle}, ${s.tx}, ${s.ty})`"
-                  >
-                    {{ s.displayLabel }}
-                  </text>
-                </g>
-                <circle cx="160" cy="160" r="138" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
-              </svg>
-
-              <!-- Center Hub Button -->
-              <button
-                type="button"
-                :disabled="spinning"
-                class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 rounded-full bg-background text-foreground shadow-lg ring-4 ring-white/85 dark:ring-zinc-800/90 flex items-center justify-center font-bold text-xs tracking-wide hover:scale-105 active:scale-95 disabled:opacity-80 transition-transform cursor-pointer"
-                aria-label="开始转动转盘"
-                @click="spinWheel"
-              >
-                <Sparkles v-if="spinning" class="size-4 text-primary animate-pulse" />
-                <span v-else>GO</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Single Clean Action Button -->
           <button
+            v-if="isCustomOptions"
             type="button"
             :disabled="spinning"
-            class="h-9 px-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
-            @click="spinWheel"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45"
+            @click="resetCurrentOptions"
           >
-            <RotateCw class="size-3.5" :class="{ 'animate-spin': spinning }" />
-            <span>{{ spinning ? '抽取中...' : winner ? '再抽一次' : '开始抽签' }}</span>
+            <RotateCcw class="size-3" />
+            <span>恢复默认</span>
           </button>
         </div>
 
-        <!-- Right: Clean Options & Recent Picks Card -->
-        <aside
+        <!-- Wheel Options Card -->
+        <section
           class="rounded-2xl border p-4 space-y-3.5"
           :style="{
             backgroundColor: 'var(--zen-window-card)',
@@ -612,54 +538,35 @@ onUnmounted(() => {
           }"
         >
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-semibold text-foreground">转盘选项</span>
-              <span class="text-[11px] font-mono tabular-nums text-muted-foreground">{{ options.length }}/12</span>
-            </div>
-            <button
-              v-if="isCustomOptions"
-              type="button"
-              :disabled="spinning"
-              class="text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-45"
-              @click="resetCurrentOptions"
-            >
-              <RotateCcw class="size-3" />
-              <span>恢复默认</span>
-            </button>
+            <span class="text-xs font-semibold text-foreground">转盘选项</span>
+            <span class="text-[11px] font-mono tabular-nums text-muted-foreground">{{ options.length }} / 12</span>
           </div>
 
-          <!-- Add Option Input -->
-          <form class="flex items-center gap-1.5" @submit.prevent="addOption">
+          <form class="flex items-center gap-2" @submit.prevent="addOption">
             <input
               v-model="newOption"
               type="text"
               maxlength="14"
               :disabled="spinning"
-              placeholder="输入选项，回车添加..."
-              class="flex-1 min-w-0 h-8 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:ring-2 focus:ring-primary/35 transition-all"
+              placeholder="输入新选项，回车添加..."
+              class="flex-1 min-w-0 h-9 px-3.5 rounded-xl bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/70 outline-none focus:ring-2 focus:ring-primary/35 transition-all"
             />
             <button
               type="submit"
               :disabled="spinning || !newOption.trim()"
-              class="size-8 rounded-xl bg-primary text-primary-foreground hover:opacity-90 active:scale-95 disabled:opacity-45 flex items-center justify-center shrink-0 cursor-pointer transition-all"
-              title="添加选项"
+              class="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-medium hover:opacity-90 active:scale-95 disabled:opacity-45 inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all"
               aria-label="添加选项"
             >
-              <Plus class="size-4" />
+              <Plus class="size-3.5" />
+              <span>添加</span>
             </button>
           </form>
 
-          <!-- Compact Option List -->
-          <div class="grid grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-[256px] overflow-y-auto pr-0.5">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
             <div
               v-for="(opt, idx) in options"
               :key="`${opt}-${idx}`"
-              class="group flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl text-xs transition-colors"
-              :class="
-                winnerIndex === idx
-                  ? 'bg-primary/12 ring-1 ring-primary/30 text-foreground font-medium'
-                  : 'bg-foreground/[0.04] hover:bg-foreground/[0.08] text-foreground/90'
-              "
+              class="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] text-xs text-foreground/90 transition-colors"
             >
               <span class="flex items-center gap-2 min-w-0">
                 <span
@@ -671,7 +578,7 @@ onUnmounted(() => {
               <button
                 type="button"
                 :disabled="spinning"
-                class="opacity-70 lg:opacity-0 lg:group-hover:opacity-100 size-5 rounded-md flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-all shrink-0 disabled:opacity-30"
+                class="opacity-70 sm:opacity-0 sm:group-hover:opacity-100 size-5 rounded-md flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer transition-all shrink-0 disabled:opacity-30"
                 title="删除选项"
                 aria-label="删除选项"
                 @click="removeOption(idx)"
@@ -680,37 +587,220 @@ onUnmounted(() => {
               </button>
             </div>
           </div>
+        </section>
 
-          <!-- Subtle Recent Picks Footer -->
-          <div
-            v-if="history.length > 0"
-            class="pt-3 border-t space-y-2"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
-          >
-            <div class="flex items-center justify-between text-[11px] text-muted-foreground">
-              <span>最近记录</span>
-              <button
-                type="button"
-                class="hover:text-foreground transition-colors cursor-pointer"
-                @click="history = []"
-              >
-                清空
-              </button>
-            </div>
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span
-                v-for="(item, idx) in history.slice(0, 6)"
-                :key="`${item}-${idx}`"
-                class="px-2 py-0.5 rounded-lg text-[11px] bg-foreground/[0.05] text-foreground/80 truncate max-w-[115px]"
-              >
-                {{ item }}
-              </span>
-            </div>
+        <!-- Coin Labels Card -->
+        <section
+          class="rounded-2xl border p-4 space-y-3"
+          :style="{
+            backgroundColor: 'var(--zen-window-card)',
+            borderColor: 'var(--zen-glass-border)',
+          }"
+        >
+          <span class="text-xs font-semibold text-foreground block">硬币文案</span>
+          <div class="grid grid-cols-2 gap-3">
+            <label class="space-y-1">
+              <span class="text-[11px] text-muted-foreground">正面代表</span>
+              <input
+                v-model="coinHeadsLabel"
+                type="text"
+                maxlength="10"
+                class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35"
+              />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[11px] text-muted-foreground">反面代表</span>
+              <input
+                v-model="coinTailsLabel"
+                type="text"
+                maxlength="10"
+                class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35"
+              />
+            </label>
           </div>
-        </aside>
+        </section>
+
+        <!-- History Management -->
+        <section
+          v-if="history.length > 0"
+          class="rounded-2xl border p-4 space-y-2.5"
+          :style="{
+            backgroundColor: 'var(--zen-window-card)',
+            borderColor: 'var(--zen-glass-border)',
+          }"
+        >
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-foreground">最近记录</span>
+            <button
+              type="button"
+              class="text-[11px] text-muted-foreground hover:text-destructive transition-colors cursor-pointer"
+              @click="history = []"
+            >
+              清空记录
+            </button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span
+              v-for="(item, idx) in history"
+              :key="`${item}-${idx}`"
+              class="px-2.5 py-1 rounded-lg text-[11px] bg-foreground/[0.05] text-foreground/85"
+            >
+              {{ item }}
+            </span>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- Pure Centered Main Stage -->
+    <main v-else class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 flex flex-col">
+      <!-- 1. Pure Centered Wheel Stage -->
+      <div
+        v-if="mode === 'wheel'"
+        class="w-full max-w-xl mx-auto my-auto flex flex-col items-center justify-center gap-5"
+      >
+        <!-- Result Slot -->
+        <div class="h-10 flex items-center justify-center">
+          <div
+            v-if="winner"
+            class="inline-flex items-center gap-2 pl-4 pr-2.5 py-1.5 rounded-full border shadow-xs animate-in fade-in zoom-in-95 duration-200"
+            :style="{
+              backgroundColor: 'var(--zen-window-card)',
+              borderColor: 'var(--zen-glass-border)',
+            }"
+          >
+            <span class="size-2.5 rounded-full shrink-0" :style="{ backgroundColor: winnerColor }" />
+            <span class="text-sm font-bold text-foreground">{{ winner }}</span>
+            <button
+              v-if="options.length > 2"
+              type="button"
+              class="ml-0.5 size-6 rounded-full hover:bg-destructive/12 text-muted-foreground hover:text-destructive inline-flex items-center justify-center transition-colors cursor-pointer"
+              title="从转盘移出该选项"
+              aria-label="从转盘移出该选项"
+              @click="removeWinnerOption"
+            >
+              <Trash2 class="size-3" />
+            </button>
+          </div>
+          <div v-else class="text-xs text-muted-foreground">
+            {{ spinning ? '转动中，马上揭晓…' : '点击中心圆钮或按空格开始' }}
+          </div>
+        </div>
+
+        <!-- Tactile Centered Wheel -->
+        <div class="relative flex items-center justify-center">
+          <div class="absolute -top-2.5 left-1/2 -translate-x-1/2 z-20 drop-shadow-md pointer-events-none">
+            <svg width="26" height="30" viewBox="0 0 26 30" fill="none">
+              <path
+                d="M13 28L3.5 9.5C2 6.5 4.2 3 7.5 3H18.5C21.8 3 24 6.5 22.5 9.5L13 28Z"
+                fill="hsl(var(--primary))"
+                stroke="white"
+                stroke-width="2.2"
+                stroke-linejoin="round"
+              />
+              <circle cx="13" cy="9.5" r="2.5" fill="white" />
+            </svg>
+          </div>
+
+          <div
+            class="relative size-[18.5rem] sm:size-[22rem] rounded-full p-2.5 shadow-xl border"
+            :style="{
+              backgroundColor: 'var(--zen-window-card)',
+              borderColor: 'var(--zen-glass-border)',
+            }"
+          >
+            <svg viewBox="0 0 320 320" class="absolute inset-0 size-full pointer-events-none">
+              <circle
+                v-for="(dot, i) in bezelDots"
+                :key="i"
+                :cx="dot.cx"
+                :cy="dot.cy"
+                r="2.2"
+                fill="currentColor"
+                class="text-foreground/20"
+              />
+            </svg>
+
+            <svg
+              viewBox="0 0 320 320"
+              class="relative size-full rounded-full drop-shadow-sm"
+              :style="{
+                transform: `rotate(${rotation}deg)`,
+                transition: spinning ? 'transform 3.4s cubic-bezier(0.14, 0.85, 0.22, 1)' : 'none',
+              }"
+            >
+              <g
+                v-for="(s, i) in slices"
+                :key="`${s.label}-${i}`"
+                :style="{
+                  opacity: winnerIndex !== null && winnerIndex !== i ? 0.68 : 1,
+                  transition: 'opacity 0.28s ease',
+                }"
+              >
+                <path
+                  :d="s.path"
+                  :fill="s.color"
+                  stroke="rgba(255,255,255,0.35)"
+                  stroke-width="1.5"
+                />
+                <text
+                  :x="s.tx"
+                  :y="s.ty"
+                  fill="white"
+                  :font-size="s.fontSize"
+                  font-weight="600"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                  style="text-shadow: 0 1px 2px rgba(0, 0, 0, 0.28)"
+                  :transform="`rotate(${s.midAngle}, ${s.tx}, ${s.ty})`"
+                >
+                  {{ s.displayLabel }}
+                </text>
+              </g>
+              <circle cx="160" cy="160" r="138" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2" />
+            </svg>
+
+            <button
+              type="button"
+              :disabled="spinning"
+              class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 size-16 rounded-full bg-background text-foreground shadow-lg ring-4 ring-white/85 dark:ring-zinc-800/90 flex items-center justify-center font-bold text-xs tracking-wide hover:scale-105 active:scale-95 disabled:opacity-80 transition-transform cursor-pointer"
+              aria-label="开始转动转盘"
+              @click="spinWheel"
+            >
+              <Sparkles v-if="spinning" class="size-4 text-primary animate-pulse" />
+              <span v-else>GO</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Primary Action -->
+        <button
+          type="button"
+          :disabled="spinning"
+          class="h-9 px-8 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
+          @click="spinWheel"
+        >
+          <RotateCw class="size-3.5" :class="{ 'animate-spin': spinning }" />
+          <span>{{ spinning ? '抽取中...' : winner ? '再抽一次' : '开始抽签' }}</span>
+        </button>
+
+        <!-- Quiet Single-Line Recent Picks -->
+        <div
+          v-if="history.length > 0"
+          class="flex items-center justify-center gap-1.5 flex-wrap max-w-md text-[11px] text-muted-foreground"
+        >
+          <span>最近：</span>
+          <span
+            v-for="(item, idx) in history.slice(0, 5)"
+            :key="`${item}-${idx}`"
+            class="px-2 py-0.5 rounded-full bg-foreground/[0.05] text-foreground/75 truncate max-w-[110px]"
+          >
+            {{ item }}
+          </span>
+        </div>
       </div>
 
-      <!-- 2. Coin Flip Mode -->
+      <!-- 2. Pure Centered 3D Coin Stage -->
       <div
         v-else-if="mode === 'coin'"
         class="w-full max-w-md mx-auto my-auto flex flex-col items-center justify-center gap-6 py-4"
@@ -724,10 +814,9 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <!-- Tactile 3D Coin -->
         <button
           type="button"
-          class="relative size-40 sm:size-44 cursor-pointer focus-visible:outline-none [perspective:900px]"
+          class="relative size-44 sm:size-48 cursor-pointer focus-visible:outline-none [perspective:900px]"
           aria-label="抛硬币"
           @click="flipCoin"
         >
@@ -738,25 +827,23 @@ onUnmounted(() => {
               transition: 'transform 0.82s cubic-bezier(0.22, 1, 0.36, 1)',
             }"
           >
-            <!-- Heads Face -->
             <div
               class="absolute inset-0 rounded-full flex flex-col items-center justify-center gap-1 shadow-xl [backface-visibility:hidden] border-4 border-amber-200/80 dark:border-amber-300/40"
               style="background: radial-gradient(circle at 32% 28%, #fde68a 0%, #f59e0b 65%, #d97706 100%)"
             >
               <div class="absolute inset-2.5 rounded-full border border-white/40 pointer-events-none" />
               <span class="text-3xl font-black text-amber-950/90 tracking-tight">正</span>
-              <span class="text-xs font-semibold text-amber-950/75 max-w-[110px] truncate px-2">
+              <span class="text-xs font-semibold text-amber-950/75 max-w-[115px] truncate px-2">
                 {{ coinHeadsLabel || '正面' }}
               </span>
             </div>
-            <!-- Tails Face -->
             <div
               class="absolute inset-0 rounded-full flex flex-col items-center justify-center gap-1 shadow-xl [backface-visibility:hidden] [transform:rotateY(180deg)] border-4 border-slate-200/80 dark:border-slate-400/35"
               style="background: radial-gradient(circle at 32% 28%, #f8fafc 0%, #cbd5e1 65%, #94a3b8 100%)"
             >
               <div class="absolute inset-2.5 rounded-full border border-white/50 pointer-events-none" />
               <span class="text-3xl font-black text-slate-800 tracking-tight">反</span>
-              <span class="text-xs font-semibold text-slate-700 max-w-[110px] truncate px-2">
+              <span class="text-xs font-semibold text-slate-700 max-w-[115px] truncate px-2">
                 {{ coinTailsLabel || '反面' }}
               </span>
             </div>
@@ -766,58 +853,29 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="coinFlipping"
-          class="h-9 px-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
+          class="h-9 px-8 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
           @click="flipCoin"
         >
           <Coins class="size-3.5" />
           <span>{{ coinFlipping ? '翻转中...' : '抛硬币' }}</span>
         </button>
 
-        <!-- Compact Side Labels & Count -->
         <div
-          class="w-full rounded-2xl border p-3.5 space-y-3"
-          :style="{
-            backgroundColor: 'var(--zen-window-card)',
-            borderColor: 'var(--zen-glass-border)',
-          }"
+          v-if="coinStats.heads + coinStats.tails > 0"
+          class="flex items-center gap-3 text-[11px] text-muted-foreground"
         >
-          <div class="grid grid-cols-2 gap-2.5">
-            <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground">正面代表</span>
-              <input
-                v-model="coinHeadsLabel"
-                type="text"
-                maxlength="10"
-                class="w-full h-8 px-2.5 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35"
-              />
-            </label>
-            <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground">反面代表</span>
-              <input
-                v-model="coinTailsLabel"
-                type="text"
-                maxlength="10"
-                class="w-full h-8 px-2.5 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35"
-              />
-            </label>
-          </div>
-          <div
-            v-if="coinStats.heads + coinStats.tails > 0"
-            class="flex items-center justify-between text-[11px] text-muted-foreground pt-1"
+          <span>正面 {{ coinStats.heads }} · 反面 {{ coinStats.tails }}</span>
+          <button
+            type="button"
+            class="hover:text-foreground transition-colors cursor-pointer"
+            @click="coinStats = { heads: 0, tails: 0 }; coinHasFlipped = false"
           >
-            <span>本轮统计：正面 {{ coinStats.heads }} 次 · 反面 {{ coinStats.tails }} 次</span>
-            <button
-              type="button"
-              class="hover:text-foreground cursor-pointer"
-              @click="coinStats = { heads: 0, tails: 0 }; coinHasFlipped = false"
-            >
-              清零
-            </button>
-          </div>
+            清零
+          </button>
         </div>
       </div>
 
-      <!-- 3. Dice Mode -->
+      <!-- 3. Pure Centered Dice Stage -->
       <div
         v-else
         class="w-full max-w-md mx-auto my-auto flex flex-col items-center justify-center gap-6 py-4"
@@ -850,7 +908,6 @@ onUnmounted(() => {
           </span>
         </div>
 
-        <!-- Tactile iOS Dice Faces -->
         <button
           type="button"
           class="flex items-center justify-center gap-5 cursor-pointer focus-visible:outline-none py-2"
@@ -888,7 +945,7 @@ onUnmounted(() => {
         <button
           type="button"
           :disabled="diceRolling"
-          class="h-9 px-7 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
+          class="h-9 px-8 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 disabled:opacity-60 transition-all cursor-pointer shadow-sm"
           @click="rollDice"
         >
           <Dices class="size-3.5" :class="{ 'animate-bounce': diceRolling }" />
