@@ -368,9 +368,16 @@ async function resolveAudioViaBilibiliByBvid(
   }
 }
 
-async function searchViaBilibili(q: string, limit = 20): Promise<YtTrackItem[]> {
+const COMPILATION_TITLE_RE = /(?:合集|100首|50首|30首|歌单|串烧|连播|盘点|全集|大合集|一小时|小时循环|循环版|精选集)/i;
+
+async function searchViaBilibili(
+  q: string,
+  limit = 20,
+  options?: { preferSingle?: boolean }
+): Promise<YtTrackItem[]> {
   const keyword = String(q || '').trim().slice(0, 80);
   if (!keyword) return [];
+  const preferSingle = Boolean(options?.preferSingle);
   try {
     const buvidCookie = await getBiliBuvidCookie();
     const commonHeaders = {
@@ -388,7 +395,8 @@ async function searchViaBilibili(q: string, limit = 20): Promise<YtTrackItem[]> 
     const sData = JSON.parse(await getBoundedResponseText(sRes, 512 * 1024));
     const list: any[] = Array.isArray(sData?.data?.result) ? sData.data.result : [];
     const seen = new Set<string>();
-    const tracks: YtTrackItem[] = [];
+    const singles: YtTrackItem[] = [];
+    const fallbackLong: YtTrackItem[] = [];
     for (const it of list) {
       const bvid = String(it?.bvid || '').trim();
       if (!/^BV[a-zA-Z0-9]{10}$/.test(bvid) || seen.has(bvid)) continue;
@@ -398,17 +406,26 @@ async function searchViaBilibili(q: string, limit = 20): Promise<YtTrackItem[]> 
       const artist = decodeBasicHtmlEntities(String(it?.author || '')) || '直连音乐';
       const durTextRaw = String(it?.duration || '').trim();
       const durSec = parseDurationText(durTextRaw);
-      tracks.push({
+      const item: YtTrackItem = {
         videoId: `bv_${bvid}`,
         title,
         artist,
         duration: durSec,
         durationText: durSec > 0 ? formatDuration(durSec) : durTextRaw,
         thumbnail: toProxiedCoverUrl(String(it?.pic || '')),
-      });
-      if (tracks.length >= limit) break;
+      };
+      const isCompilation = (durSec > 660 && preferSingle) || (preferSingle && COMPILATION_TITLE_RE.test(title));
+      if (isCompilation) {
+        fallbackLong.push(item);
+      } else {
+        singles.push(item);
+      }
+      if (singles.length >= limit) break;
     }
-    return tracks;
+    if (singles.length >= Math.min(6, limit)) {
+      return singles.slice(0, limit);
+    }
+    return [...singles, ...fallbackLong].slice(0, limit);
   } catch {
     return [];
   }
@@ -486,6 +503,192 @@ let accountPlaylistsCache: {
   expiresAt: number;
 } | null = null;
 
+interface LyricLine {
+  time: number;
+  text: string;
+  trans?: string;
+}
+
+interface LyricsResult {
+  synced: boolean;
+  lines: LyricLine[];
+  plain: string;
+  source: string;
+}
+
+const LYRICS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const LYRICS_CACHE_MAX_ITEMS = 200;
+const lyricsCache = new Map<string, { data: LyricsResult; expiresAt: number }>();
+
+const DIRECT_PLAYLIST_CACHE_TTL_MS = 15 * 60 * 1000;
+const directPlaylistCache = new Map<string, { title: string; tracks: YtTrackItem[]; expiresAt: number }>();
+
+interface CuratedDirectTheme {
+  id: string;
+  title: string;
+  subtitle: string;
+  query: string;
+  preferSingle: boolean;
+  fallbackVideoId: string;
+}
+
+const CURATED_DIRECT_THEMES: CuratedDirectTheme[] = [
+  { id: 'direct_mandopop', title: '华语流行金曲', subtitle: '经典华语 · 高清原声', query: '周杰伦 林俊杰 陈奕迅 MV 官方', preferSingle: true, fallbackVideoId: 'DYptgVvkVLQ' },
+  { id: 'direct_cantopop', title: '粤语怀旧精选', subtitle: '港乐情怀 · 经典现场', query: '陈奕迅 张学友 粤语经典 MV', preferSingle: true, fallbackVideoId: 'bu7nU9Mhpyo' },
+  { id: 'direct_lofi', title: '深夜 Lofi 轻音', subtitle: '专注学习 · 放松助眠', query: 'lofi hip hop chill study beats', preferSingle: false, fallbackVideoId: 'lTRiuFIWV54' },
+  { id: 'direct_citypop', title: '日系 City Pop', subtitle: '霓虹律动 · 复古都市', query: 'Japanese City Pop 松原美纪 竹内玛莉亚', preferSingle: true, fallbackVideoId: '_tV5LEBDs7w' },
+  { id: 'direct_western', title: '欧美流行热单', subtitle: '全球金曲 · 官方 MV', query: '欧美流行音乐 官方MV 高音质', preferSingle: true, fallbackVideoId: 'DWcJFNfaw9c' },
+  { id: 'direct_anime', title: '动漫经典燃曲', subtitle: '二次元 · 热血与治愈', query: '日本动漫经典 OP ED 高音质', preferSingle: true, fallbackVideoId: 'DYptgVvkVLQ' },
+  { id: 'direct_piano', title: '治愈钢琴纯音', subtitle: '电影配乐 · 静心独处', query: '久石让 钢琴曲 纯音乐 现场', preferSingle: true, fallbackVideoId: 'lTRiuFIWV54' },
+  { id: 'direct_indie', title: '民谣与独立之声', subtitle: '温柔人声 · 吉他民谣', query: '华语民谣 独立音乐 官方MV', preferSingle: true, fallbackVideoId: 'bu7nU9Mhpyo' },
+];
+
+const CURATED_DIRECT_THEME_MAP = new Map<string, CuratedDirectTheme>(
+  CURATED_DIRECT_THEMES.map((t) => [t.id, t])
+);
+
+function parseLrcTimestamped(raw: string): Array<{ time: number; text: string }> {
+  const out: Array<{ time: number; text: string }> = [];
+  if (!raw) return out;
+  const lineRe = /^((?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+)(.*)$/;
+  const tagRe = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
+  for (const rawLine of raw.split(/\r?\n/)) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) continue;
+    const m = lineRe.exec(trimmed);
+    if (!m) continue;
+    const text = m[2].trim();
+    if (!text) continue;
+    let tm: RegExpExecArray | null;
+    tagRe.lastIndex = 0;
+    while ((tm = tagRe.exec(m[1])) !== null) {
+      const mins = Number(tm[1]) || 0;
+      const secs = Number(tm[2]) || 0;
+      const fracRaw = tm[3] || '';
+      const frac = fracRaw
+        ? Number(fracRaw) / (fracRaw.length === 1 ? 10 : fracRaw.length === 2 ? 100 : 1000)
+        : 0;
+      out.push({ time: Math.round((mins * 60 + secs + frac) * 100) / 100, text });
+    }
+  }
+  out.sort((a, b) => a.time - b.time);
+  return out;
+}
+
+function mergeLyricsWithTranslation(rawLrc: string, rawTrans?: string): LyricLine[] {
+  const mainLines = parseLrcTimestamped(rawLrc);
+  if (mainLines.length === 0) return [];
+  const transLines = rawTrans ? parseLrcTimestamped(rawTrans) : [];
+  if (transLines.length === 0) return mainLines;
+  let ti = 0;
+  return mainLines.map((line) => {
+    while (ti + 1 < transLines.length && transLines[ti + 1].time <= line.time + 0.5) {
+      ti++;
+    }
+    const candidate = transLines[ti];
+    if (candidate && Math.abs(candidate.time - line.time) <= 0.6 && candidate.text !== line.text) {
+      return { ...line, trans: candidate.text };
+    }
+    return line;
+  });
+}
+
+async function fetchLyricsViaNetEase(title: string, artist?: string): Promise<LyricsResult | null> {
+  const cleanT = cleanMusicSearchText(title);
+  const cleanA = cleanMusicSearchText(artist || '');
+  const query = [cleanT, cleanA && !cleanT.toLowerCase().includes(cleanA.toLowerCase()) ? cleanA : '']
+    .filter(Boolean)
+    .join(' ')
+    .trim()
+    .slice(0, 80);
+  if (!query) return null;
+
+  try {
+    const commonHeaders = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+      Referer: 'https://music.163.com/',
+      Accept: 'application/json',
+    };
+    const searchRes = await safeFetch(
+      `https://music.163.com/api/search/get/web?s=${encodeURIComponent(query)}&type=1&limit=5`,
+      { direct: true, headers: commonHeaders, signal: AbortSignal.timeout(6000) }
+    );
+    if (!searchRes.ok) return null;
+    const searchData = JSON.parse(await getBoundedResponseText(searchRes, 256 * 1024));
+    const songs: any[] = Array.isArray(searchData?.result?.songs) ? searchData.result.songs : [];
+    if (songs.length === 0) return null;
+
+    const lowerT = cleanT.toLowerCase();
+    const lowerA = cleanA.toLowerCase();
+    const best =
+      songs.find((s) => {
+        const sName = String(s?.name || '').toLowerCase();
+        const aNames = Array.isArray(s?.artists)
+          ? s.artists.map((a: any) => String(a?.name || '').toLowerCase()).join(' ')
+          : '';
+        return sName.includes(lowerT) && (!lowerA || aNames.includes(lowerA));
+      }) || songs[0];
+
+    const songId = Number(best?.id);
+    if (!Number.isFinite(songId) || songId <= 0) return null;
+
+    const lrcRes = await safeFetch(
+      `https://music.163.com/api/song/lyric?id=${songId}&lv=1&tv=1`,
+      { direct: true, headers: commonHeaders, signal: AbortSignal.timeout(6000) }
+    );
+    if (!lrcRes.ok) return null;
+    const lrcData = JSON.parse(await getBoundedResponseText(lrcRes, 512 * 1024));
+    const rawLrc = String(lrcData?.lrc?.lyric || '').trim();
+    const rawTrans = String(lrcData?.tlyric?.lyric || '').trim();
+    if (!rawLrc) return null;
+
+    const lines = mergeLyricsWithTranslation(rawLrc, rawTrans);
+    if (lines.length > 0) {
+      return { synced: true, lines: lines.slice(0, 400), plain: '', source: '网易云音乐歌词' };
+    }
+    const plain = rawLrc.replace(/\[[^\]]*\]/g, '').trim();
+    if (plain) {
+      return { synced: false, lines: [], plain: plain.slice(0, 12000), source: '网易云音乐歌词' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchLyricsViaLrclib(title: string, artist?: string): Promise<LyricsResult | null> {
+  const cleanT = cleanMusicSearchText(title);
+  const cleanA = cleanMusicSearchText(artist || '');
+  const query = [cleanT, cleanA].filter(Boolean).join(' ').trim().slice(0, 80);
+  if (!query) return null;
+
+  try {
+    const res = await safeFetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, {
+      headers: { 'User-Agent': 'ZenLink/1.0 (https://github.com/akasls/ZenLink)', Accept: 'application/json' },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!res.ok) return null;
+    const items: any[] = JSON.parse(await getBoundedResponseText(res, 512 * 1024));
+    if (!Array.isArray(items) || items.length === 0) return null;
+
+    const best = items.find((it) => typeof it?.syncedLyrics === 'string' && it.syncedLyrics.trim()) || items[0];
+    const syncedRaw = String(best?.syncedLyrics || '').trim();
+    if (syncedRaw) {
+      const lines = parseLrcTimestamped(syncedRaw);
+      if (lines.length > 0) {
+        return { synced: true, lines: lines.slice(0, 400), plain: '', source: 'LRCLIB' };
+      }
+    }
+    const plain = String(best?.plainLyrics || '').trim();
+    if (plain) {
+      return { synced: false, lines: [], plain: plain.slice(0, 12000), source: 'LRCLIB' };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 function checkYtmStreamRate(ip: string): boolean {
   const now = Date.now();
   if (ytmStreamRateMap.size > 2000) {
@@ -544,6 +747,12 @@ const ytmCacheCleanupTimer = setInterval(() => {
   }
   if (accountPlaylistsCache && accountPlaylistsCache.expiresAt <= now) {
     accountPlaylistsCache = null;
+  }
+  for (const [k, v] of lyricsCache.entries()) {
+    if (v.expiresAt <= now) lyricsCache.delete(k);
+  }
+  for (const [k, v] of directPlaylistCache.entries()) {
+    if (v.expiresAt <= now) directPlaylistCache.delete(k);
   }
 }, 60_000);
 ytmCacheCleanupTimer.unref();
@@ -1133,22 +1342,36 @@ async function fetchPlaylistViaInnerTube(
   }
 }
 
-const FALLBACK_RECOMMENDED_PLAYLISTS: YtChannelPlaylistSummary[] = [
-  {
-    playlistId: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
-    title: '全球热门歌曲 Top 100',
-    trackCountText: '官方榜单',
-    thumbnail: toProxiedCoverUrl('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg'),
-    url: 'https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i',
-  },
-  {
-    playlistId: 'PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
-    title: '流行音乐精选',
-    trackCountText: '官方榜单',
-    thumbnail: toProxiedCoverUrl('https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg'),
-    url: 'https://music.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI',
-  },
-];
+function buildDirectCuratedPlaylists(sampleTracks: YtTrackItem[]): YtChannelPlaylistSummary[] {
+  const usableCovers = sampleTracks.map((t) => t.thumbnail).filter(Boolean);
+  return CURATED_DIRECT_THEMES.map((theme, idx) => ({
+    playlistId: theme.id,
+    title: theme.title,
+    trackCountText: theme.subtitle,
+    thumbnail:
+      usableCovers[idx % Math.max(1, usableCovers.length)] ||
+      toProxiedCoverUrl(`https://i.ytimg.com/vi/${theme.fallbackVideoId}/hqdefault.jpg`),
+    url: theme.id,
+  }));
+}
+
+async function resolveDirectThemePlaylist(themeId: string): Promise<{ title: string; tracks: YtTrackItem[] } | null> {
+  const theme = CURATED_DIRECT_THEME_MAP.get(themeId);
+  if (!theme) return null;
+  const now = Date.now();
+  const cached = directPlaylistCache.get(themeId);
+  if (cached && cached.expiresAt > now) {
+    return { title: cached.title, tracks: cached.tracks };
+  }
+  const tracks = await searchViaBilibili(theme.query, 24, { preferSingle: theme.preferSingle });
+  if (tracks.length === 0) return null;
+  directPlaylistCache.set(themeId, {
+    title: theme.title,
+    tracks,
+    expiresAt: now + DIRECT_PLAYLIST_CACHE_TTL_MS,
+  });
+  return { title: theme.title, tracks };
+}
 
 async function fetchYtMusicRecommendations(force = false): Promise<{
   items: YtTrackItem[];
@@ -1227,9 +1450,9 @@ async function fetchYtMusicRecommendations(force = false): Promise<{
 
     if (collectedItems.length >= 4) {
       const playlists =
-        playlistMap.size > 0
-          ? Array.from(playlistMap.values()).slice(0, 10)
-          : FALLBACK_RECOMMENDED_PLAYLISTS;
+        playlistMap.size >= 4
+          ? Array.from(playlistMap.values()).slice(0, 12)
+          : [...Array.from(playlistMap.values()), ...buildDirectCuratedPlaylists(collectedItems)].slice(0, 10);
       recommendationsCache = {
         items: collectedItems,
         playlists,
@@ -1247,36 +1470,51 @@ async function fetchYtMusicRecommendations(force = false): Promise<{
           const res = await fetchPlaylistViaYoutubeHtml(pid);
           if (res.tracks.length >= 4) {
             const items = res.tracks.slice(0, 24);
+            const playlists = buildDirectCuratedPlaylists(items);
             const source = 'YouTube Music 热门榜单';
             recommendationsCache = {
               items,
-              playlists: FALLBACK_RECOMMENDED_PLAYLISTS,
+              playlists,
               source,
               expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
             };
-            return { items, playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source };
+            return { items, playlists, source };
           }
         } catch {}
       }
     }
   }
 
-  // 3. 国内直连无翻墙热门音乐推荐兜底（秒级返回高清带封面可播放曲目）
+  // 3. 国内直连无翻墙热门单曲 + 8 大可直连精选主题歌单（过滤长合集视频，秒级返回真实单曲）
   try {
-    const biliItems = await searchViaBilibili('热门华语音乐 高品质 MV', 20);
+    const [popA, popB] = await Promise.all([
+      searchViaBilibili('华语经典流行歌曲 官方MV', 14, { preferSingle: true }),
+      searchViaBilibili('周杰伦 陈奕迅 林俊杰 热门单曲 MV', 14, { preferSingle: true }),
+    ]);
+    const seen = new Set<string>();
+    const biliItems: YtTrackItem[] = [];
+    for (const t of [...popA, ...popB]) {
+      if (!seen.has(t.videoId)) {
+        seen.add(t.videoId);
+        biliItems.push(t);
+      }
+      if (biliItems.length >= 21) break;
+    }
     if (biliItems.length > 0) {
-      const source = '直连热门音乐推荐';
+      const playlists = buildDirectCuratedPlaylists(biliItems);
+      const source = '精选音乐推荐';
       recommendationsCache = {
         items: biliItems,
-        playlists: FALLBACK_RECOMMENDED_PLAYLISTS,
+        playlists,
         source,
         expiresAt: Date.now() + RECOMMENDATIONS_CACHE_TTL_MS,
       };
-      return { items: biliItems, playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source };
+      return { items: biliItems, playlists, source };
     }
   } catch {}
 
-  return { items: [], playlists: FALLBACK_RECOMMENDED_PLAYLISTS, source: '本地精选' };
+  const fallbackPlaylists = buildDirectCuratedPlaylists([]);
+  return { items: [], playlists: fallbackPlaylists, source: '本地精选' };
 }
 
 async function fetchChannelPlaylistsViaHtml(channelUrl: string): Promise<{
@@ -1805,6 +2043,17 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '请输入有效的 YouTube / YouTube Music 链接' });
     }
     const { url, pipedApi } = parsed.data;
+    if (CURATED_DIRECT_THEME_MAP.has(url)) {
+      const themeRes = await resolveDirectThemePlaylist(url);
+      if (!themeRes || themeRes.tracks.length === 0) {
+        return reply.status(404).send({ error: '未能加载该精选歌单，请稍后重试' });
+      }
+      return reply.send({
+        playlistId: url,
+        title: themeRes.title,
+        tracks: themeRes.tracks,
+      });
+    }
     const listId = extractPlaylistIdFromUrl(url);
     const singleVid = extractVideoIdFromUrl(url);
 
@@ -1954,6 +2203,49 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     } catch {
       return reply.status(502).send({ error: '采集 YouTube 用户歌单失败，请检查网络连接' });
     }
+  });
+
+  // 2.8 双引擎同步歌词接口（网易云国内直连 + LRCLIB 全球同步 LRC，支持双语译文与 12h 内存缓存）
+  fastify.get('/api/ytmusic/lyrics', { preHandler: [requireYtMusicAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkYtmRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '歌词请求过于频繁，请稍后再试' });
+    }
+    const q = request.query as { title?: string; artist?: string };
+    const title = String(q?.title || '').trim().slice(0, 160);
+    const artist = String(q?.artist || '').trim().slice(0, 100);
+    if (!title) {
+      return reply.status(400).send({ error: '缺少歌曲名称' });
+    }
+
+    const cacheKey = `${cleanMusicSearchText(title).toLowerCase()}::${cleanMusicSearchText(artist).toLowerCase()}`;
+    const now = Date.now();
+    const cached = lyricsCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return reply.header('Cache-Control', 'public, max-age=3600').send(cached.data);
+    }
+
+    let result = await fetchLyricsViaNetEase(title, artist);
+    if (!result) {
+      result = await fetchLyricsViaLrclib(title, artist);
+    }
+    const finalData: LyricsResult = result || {
+      synced: false,
+      lines: [],
+      plain: '',
+      source: '',
+    };
+
+    if (lyricsCache.size >= LYRICS_CACHE_MAX_ITEMS) {
+      const oldest = lyricsCache.keys().next().value;
+      if (oldest) lyricsCache.delete(oldest);
+    }
+    lyricsCache.set(cacheKey, {
+      data: finalData,
+      expiresAt: now + (result ? LYRICS_CACHE_TTL_MS : 10 * 60 * 1000),
+    });
+
+    return reply.header('Cache-Control', 'public, max-age=3600').send(finalData);
   });
 
   // 3. 无广告同源音频流代理（支持 Range 拖拽进度条，单 IP 限流 + 最大字节上限防护）

@@ -4549,6 +4549,7 @@ async function runSecurityAudit() {
       const blockedChecks = [
         { method: 'GET' as const, url: '/api/ytmusic/search?q=test' },
         { method: 'GET' as const, url: '/api/ytmusic/recommendations' },
+        { method: 'GET' as const, url: '/api/ytmusic/lyrics?title=test' },
         { method: 'GET' as const, url: '/api/ytmusic/stream/DYptgVvkVLQ' },
         { method: 'GET' as const, url: `/api/ytmusic/cover?url=${encodeURIComponent('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg')}` },
         { method: 'GET' as const, url: '/api/cinema/douban' },

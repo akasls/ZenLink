@@ -46,6 +46,19 @@ export interface YtChannelPlaylistSummary {
   url: string;
 }
 
+export interface YtLyricLine {
+  time: number;
+  text: string;
+  trans?: string;
+}
+
+export interface YtLyricsData {
+  synced: boolean;
+  lines: YtLyricLine[];
+  plain: string;
+  source: string;
+}
+
 const AUTH_PLAYLISTS_KEY = 'zl_ytmusic_playlists_v1';
 const GUEST_PLAYLISTS_KEY = 'zl_ytmusic_playlists_guest_v1';
 const AUTH_FAVS_KEY = 'zl_ytmusic_favs_v1';
@@ -571,7 +584,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       recsFetchedAt.value > 0 &&
       now - recsFetchedAt.value < RECS_TTL_MS &&
       recommendedTracks.value.length >= 6 &&
-      recommendedPlaylists.value.length > 0
+      recommendedPlaylists.value.length >= 6
     ) {
       return recommendedTracks.value;
     }
@@ -1173,6 +1186,40 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
+  const lyricsCacheMap = new Map<string, YtLyricsData>();
+
+  async function fetchLyrics(title: string, artist?: string, force = false): Promise<YtLyricsData> {
+    const cleanT = String(title || '').trim();
+    const cleanA = String(artist || '').trim();
+    if (!cleanT) {
+      return { synced: false, lines: [], plain: '', source: '' };
+    }
+    const key = `${cleanT.toLowerCase()}::${cleanA.toLowerCase()}`;
+    if (!force && lyricsCacheMap.has(key)) {
+      return lyricsCacheMap.get(key)!;
+    }
+    try {
+      const { data } = await api.get<YtLyricsData>('/ytmusic/lyrics', {
+        params: { title: cleanT, ...(cleanA ? { artist: cleanA } : {}) },
+        timeout: 12000,
+      });
+      const res: YtLyricsData = {
+        synced: Boolean(data?.synced),
+        lines: Array.isArray(data?.lines) ? data.lines : [],
+        plain: typeof data?.plain === 'string' ? data.plain : '',
+        source: typeof data?.source === 'string' ? data.source : '',
+      };
+      if (lyricsCacheMap.size > 100) {
+        const first = lyricsCacheMap.keys().next().value;
+        if (first) lyricsCacheMap.delete(first);
+      }
+      lyricsCacheMap.set(key, res);
+      return res;
+    } catch {
+      return { synced: false, lines: [], plain: '', source: '' };
+    }
+  }
+
   function removePlaylist(id: string) {
     playlists.value = playlists.value.filter((p) => p.id !== id);
     persistPlaylists();
@@ -1249,6 +1296,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     isFavorite,
     toggleFavorite,
     searchTracks,
+    fetchLyrics,
     importPlaylistByUrl,
     fetchChannelPlaylists,
     removePlaylist,

@@ -23,6 +23,9 @@ import {
   ArrowLeft,
   User,
   SlidersHorizontal,
+  ChevronUp,
+  ChevronDown,
+  Check,
   X,
 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
@@ -33,12 +36,16 @@ import {
   type YtChannelPlaylistSummary,
 } from '@/stores/ytmusic';
 import YtMusicSettings from './YtMusicSettings.vue';
+import YtMusicNowPlaying from './YtMusicNowPlaying.vue';
 
 const music = useYtMusicStore();
 const rootEl = ref<HTMLElement | null>(null);
 
-// Self-contained floating dock panels
+// Self-contained floating dock panels + bulletproof outside-click close
 const activeDockMenu = ref<'none' | 'queue' | 'sleep'>('none');
+const dockMenuRef = ref<HTMLElement | null>(null);
+const dockMenuTriggersRef = ref<HTMLElement | null>(null);
+const nowPlayingOpen = ref(false);
 
 const SLEEP_OPTIONS: Array<{ label: string; value: 0 | 'end-of-track' | number }> = [
   { label: '关闭定时', value: 0 },
@@ -309,15 +316,35 @@ function handleToggleFav(track: YtTrack) {
 }
 
 function openSettingsPanel() {
+  nowPlayingOpen.value = false;
   if (activeTab.value !== 'settings') {
     lastNonSettingsTab.value = activeTab.value;
     activeTab.value = 'settings';
   }
 }
 
+function toggleNowPlaying() {
+  if (!music.currentTrack) return;
+  activeDockMenu.value = 'none';
+  if (activeTab.value === 'settings') {
+    activeTab.value = lastNonSettingsTab.value;
+  }
+  nowPlayingOpen.value = !nowPlayingOpen.value;
+}
+
+function onDocumentPointerDown(e: PointerEvent) {
+  if (activeDockMenu.value === 'none') return;
+  const target = e.target as Node | null;
+  if (!target) return;
+  if (dockMenuRef.value?.contains(target)) return;
+  if (dockMenuTriggersRef.value?.contains(target)) return;
+  activeDockMenu.value = 'none';
+}
+
 function onPluginSettingsToggle(e: Event) {
   const detail = (e as CustomEvent<{ viewId?: string }>)?.detail;
   if (detail?.viewId !== 'ytmusic') return;
+  nowPlayingOpen.value = false;
   if (activeTab.value === 'settings') {
     activeTab.value = lastNonSettingsTab.value;
   } else {
@@ -370,11 +397,13 @@ onMounted(() => {
   void music.syncBoundChannel();
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.addEventListener('keydown', onPlayerKeydown);
+  document.addEventListener('pointerdown', onDocumentPointerDown, true);
 });
 
 onUnmounted(() => {
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.removeEventListener('keydown', onPlayerKeydown);
+  document.removeEventListener('pointerdown', onDocumentPointerDown, true);
 });
 </script>
 
@@ -384,8 +413,11 @@ onUnmounted(() => {
     class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden text-white select-none"
     style="background: radial-gradient(ellipse 65% 42% at 14% 0%, rgba(250, 45, 72, 0.11) 0%, transparent 70%), linear-gradient(180deg, #141218 0%, #0d0b10 100%)"
   >
-    <!-- Distinct Editorial Top Header (Text Tabs with Crimson Underline — Visually Distinct from Cinema) -->
-    <header class="relative z-10 px-4 sm:px-6 pt-3 pb-2.5 border-b border-white/[0.06] flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
+    <!-- Distinct Editorial Top Header (Hidden during full-window Now Playing Lyrics view) -->
+    <header
+      v-if="!nowPlayingOpen || activeTab === 'settings'"
+      class="relative z-10 px-4 sm:px-6 pt-3 pb-2.5 border-b border-white/[0.06] flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0"
+    >
       <div class="flex items-center gap-6 min-w-0 pr-24 md:pr-0">
         <button
           type="button"
@@ -454,9 +486,15 @@ onUnmounted(() => {
 
     <!-- Main Scrollable Content Area -->
     <section class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <!-- 0. Immersive Full-Window Now Playing & Live Synced Lyrics View -->
+      <YtMusicNowPlaying
+        v-if="nowPlayingOpen && activeTab !== 'settings'"
+        @close="nowPlayingOpen = false"
+      />
+
       <!-- 1. Ultra-Clean Minimal Settings View -->
       <YtMusicSettings
-        v-if="activeTab === 'settings'"
+        v-else-if="activeTab === 'settings'"
         @imported-playlist="handleImportedFromSettings"
         @close-settings="activeTab = lastNonSettingsTab"
         @unbound-channel="openedPlaylist = null"
@@ -776,11 +814,11 @@ onUnmounted(() => {
               </button>
             </div>
 
-            <div class="flex gap-3.5 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
+            <div class="flex gap-3 overflow-x-auto scrollbar-none pb-1 -mx-1 px-1">
               <div
                 v-for="pl in music.recommendedPlaylists"
                 :key="pl.playlistId"
-                class="group w-36 sm:w-40 shrink-0 cursor-pointer flex flex-col gap-2"
+                class="group w-32 sm:w-36 shrink-0 cursor-pointer flex flex-col gap-2"
                 @click="openRemotePlaylist(pl, 'discover', '推荐歌单')"
               >
                 <div class="relative aspect-square rounded-2xl overflow-hidden bg-white/[0.05] ring-1 ring-white/[0.08] shadow-lg shadow-black/35 group-hover:ring-[#fa2d48]/45 transition-all flex items-center justify-center">
@@ -1277,13 +1315,6 @@ onUnmounted(() => {
       </div>
     </section>
 
-    <!-- Click-Outside Backdrop for Floating Dock Menus -->
-    <div
-      v-if="activeDockMenu !== 'none'"
-      class="fixed inset-0 z-20"
-      @click="activeDockMenu = 'none'"
-    />
-
     <!-- Floating Rounded Capsule Player Dock (Signature Music Player Look) -->
     <div class="relative z-30 px-3 sm:px-4 pb-3 pt-1 shrink-0">
       <footer class="relative rounded-2xl bg-[#1a1720]/92 ring-1 ring-white/[0.1] shadow-2xl shadow-black/50 backdrop-blur-2xl overflow-visible">
@@ -1323,27 +1354,42 @@ onUnmounted(() => {
         </div>
 
         <div class="px-3.5 sm:px-4 pt-1 pb-2.5 flex items-center justify-between gap-2 sm:gap-4">
-          <!-- Left: Album Art + Track Info + Heart -->
-          <div class="flex items-center gap-2.5 min-w-0 flex-1 sm:flex-initial sm:w-64">
-            <div class="size-10 rounded-xl overflow-hidden bg-white/[0.07] shrink-0 flex items-center justify-center ring-1 ring-white/10 shadow">
-              <img
-                v-if="isThumbOk(music.currentTrack?.thumbnail)"
-                :src="music.currentTrack!.thumbnail"
-                :alt="music.currentTrack!.title"
-                referrerpolicy="no-referrer"
-                class="w-full h-full object-cover"
-                @error="markThumbFailed(music.currentTrack!.thumbnail)"
-              />
-              <Music v-else class="size-4 text-white/35" />
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-xs font-medium text-white truncate">
-                {{ music.currentTrack?.title || '未在播放' }}
+          <!-- Left: Clickable Album Art + Track Info (Opens Now Playing & Synced Lyrics) + Heart -->
+          <div class="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial sm:w-64">
+            <button
+              type="button"
+              class="group/np flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-xl p-1 -m-1 hover:bg-white/[0.06] transition-colors cursor-pointer"
+              :title="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
+              :aria-label="nowPlayingOpen ? '收起歌词播放页' : '打开歌词播放页'"
+              @click="toggleNowPlaying"
+            >
+              <div class="relative size-10 rounded-xl overflow-hidden bg-white/[0.07] shrink-0 flex items-center justify-center ring-1 ring-white/10 shadow">
+                <img
+                  v-if="isThumbOk(music.currentTrack?.thumbnail)"
+                  :src="music.currentTrack!.thumbnail"
+                  :alt="music.currentTrack!.title"
+                  referrerpolicy="no-referrer"
+                  class="w-full h-full object-cover"
+                  @error="markThumbFailed(music.currentTrack!.thumbnail)"
+                />
+                <Music v-else class="size-4 text-white/35" />
+                <div
+                  v-if="music.currentTrack"
+                  class="absolute inset-0 bg-black/50 opacity-0 group-hover/np:opacity-100 transition-opacity flex items-center justify-center text-white"
+                >
+                  <ChevronDown v-if="nowPlayingOpen" class="size-4" />
+                  <ChevronUp v-else class="size-4" />
+                </div>
               </div>
-              <div class="text-[11px] text-white/45 truncate">
-                {{ music.errorMsg || music.currentTrack?.artist || '点击任意歌曲播放' }}
+              <div class="min-w-0 flex-1">
+                <div class="text-xs font-medium text-white truncate group-hover/np:text-white">
+                  {{ music.currentTrack?.title || '未在播放' }}
+                </div>
+                <div class="text-[11px] text-white/45 truncate">
+                  {{ music.errorMsg || music.currentTrack?.artist || '点击任意歌曲播放' }}
+                </div>
               </div>
-            </div>
+            </button>
             <button
               v-if="music.currentTrack"
               type="button"
@@ -1401,37 +1447,39 @@ onUnmounted(() => {
 
           <!-- Right: Queue, Sleep Timer & Volume -->
           <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <button
-              type="button"
-              class="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
-              :class="
-                activeDockMenu === 'queue'
-                  ? 'bg-[#fa2d48] text-white font-medium'
-                  : 'text-white/65 hover:text-white hover:bg-white/10'
-              "
-              title="播放队列"
-              aria-label="播放队列"
-              @click.stop="activeDockMenu = activeDockMenu === 'queue' ? 'none' : 'queue'"
-            >
-              <ListMusic class="size-3.5 shrink-0" />
-              <span class="font-mono tabular-nums">{{ music.queue.length }}</span>
-            </button>
+            <div ref="dockMenuTriggersRef" class="flex items-center gap-1">
+              <button
+                type="button"
+                class="h-7 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                :class="
+                  activeDockMenu === 'queue'
+                    ? 'bg-[#fa2d48]/20 text-[#ff6478] font-medium'
+                    : 'text-white/65 hover:text-white hover:bg-white/10'
+                "
+                title="播放队列"
+                aria-label="播放队列"
+                @click.stop="activeDockMenu = activeDockMenu === 'queue' ? 'none' : 'queue'"
+              >
+                <ListMusic class="size-3.5 shrink-0" />
+                <span class="font-mono tabular-nums">{{ music.queue.length }}</span>
+              </button>
 
-            <button
-              type="button"
-              class="h-7 px-1.5 sm:px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
-              :class="
-                music.sleepMode !== 'off' || activeDockMenu === 'sleep'
-                  ? 'bg-[#fa2d48] text-white font-medium'
-                  : 'text-white/65 hover:text-white hover:bg-white/10'
-              "
-              :title="music.sleepLabel ? `睡眠定时：${music.sleepLabel}` : '睡眠定时'"
-              aria-label="睡眠定时"
-              @click.stop="activeDockMenu = activeDockMenu === 'sleep' ? 'none' : 'sleep'"
-            >
-              <Moon class="size-3.5 shrink-0" />
-              <span v-if="music.sleepLabel" class="hidden sm:inline font-mono tabular-nums whitespace-nowrap">{{ music.sleepLabel }}</span>
-            </button>
+              <button
+                type="button"
+                class="h-7 px-1.5 sm:px-2 rounded-lg inline-flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                :class="
+                  music.sleepMode !== 'off' || activeDockMenu === 'sleep'
+                    ? 'bg-[#fa2d48]/20 text-[#ff6478] font-medium'
+                    : 'text-white/65 hover:text-white hover:bg-white/10'
+                "
+                :title="music.sleepLabel ? `睡眠定时：${music.sleepLabel}` : '睡眠定时'"
+                aria-label="睡眠定时"
+                @click.stop="activeDockMenu = activeDockMenu === 'sleep' ? 'none' : 'sleep'"
+              >
+                <Moon class="size-3.5 shrink-0" />
+                <span v-if="music.sleepLabel" class="hidden sm:inline font-mono tabular-nums whitespace-nowrap">{{ music.sleepLabel }}</span>
+              </button>
+            </div>
 
             <div class="hidden sm:flex items-center gap-1.5 w-24 ml-0.5">
               <button
@@ -1458,14 +1506,15 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Self-Contained Floating Play Queue Panel -->
+        <!-- Refined Frosted Glass Play Queue Panel (Soft Highlight, Mini Covers, Click-Outside Auto-Close) -->
         <div
           v-if="activeDockMenu === 'queue'"
-          class="absolute right-0 bottom-[calc(100%+10px)] z-40 w-72 sm:w-80 rounded-2xl bg-[#1b1822] border border-white/12 p-2.5 text-white shadow-2xl shadow-black/70 space-y-2"
+          ref="dockMenuRef"
+          class="absolute right-0 bottom-[calc(100%+10px)] z-40 w-72 sm:w-80 rounded-2xl bg-[#16131c]/90 backdrop-blur-2xl ring-1 ring-white/[0.11] p-2.5 text-white shadow-[0_20px_50px_rgba(0,0,0,0.65)] space-y-2"
           @click.stop
         >
-          <div class="flex items-center justify-between px-1.5">
-            <span class="text-xs font-medium text-white/85">播放队列 ({{ music.queue.length }})</span>
+          <div class="flex items-center justify-between px-1.5 pt-0.5">
+            <span class="text-xs font-medium text-white/80">播放队列 · {{ music.queue.length }}</span>
             <button
               v-if="music.queue.length > 1"
               type="button"
@@ -1479,33 +1528,51 @@ onUnmounted(() => {
           <div v-if="music.queue.length === 0" class="py-6 text-center text-xs text-white/45">
             播放队列为空
           </div>
-          <div v-else class="max-h-72 overflow-y-auto space-y-0.5 pr-0.5">
+          <div v-else class="max-h-72 overflow-y-auto space-y-1 pr-0.5">
             <div
               v-for="(qt, qi) in music.queue"
               :key="`${qt.videoId}-${qi}`"
-              class="group/q flex items-center gap-2 px-2 py-1.5 rounded-xl cursor-pointer transition-colors"
-              :class="qi === music.currentIndex ? 'bg-[#fa2d48] text-white font-medium' : 'hover:bg-white/[0.07] text-white/85'"
+              class="group/q flex items-center gap-2.5 px-2 py-1.5 rounded-xl cursor-pointer transition-colors"
+              :class="
+                qi === music.currentIndex
+                  ? 'bg-white/[0.09] ring-1 ring-white/[0.08]'
+                  : 'hover:bg-white/[0.05]'
+              "
               @click="music.playOrToggleTrack(qt)"
             >
-              <span
-                class="w-4 text-[10px] font-mono tabular-nums shrink-0 text-center"
-                :class="qi === music.currentIndex ? 'text-white/80' : 'text-white/35'"
-              >
-                {{ qi + 1 }}
-              </span>
-              <div class="min-w-0 flex-1">
-                <div class="text-xs truncate">{{ qt.title }}</div>
+              <div class="relative size-8 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
+                <img
+                  v-if="isThumbOk(qt.thumbnail)"
+                  :src="qt.thumbnail"
+                  :alt="qt.title"
+                  referrerpolicy="no-referrer"
+                  class="w-full h-full object-cover"
+                  @error="markThumbFailed(qt.thumbnail)"
+                />
+                <Music v-else class="size-3.5 text-white/35" />
                 <div
-                  class="text-[10px] truncate"
-                  :class="qi === music.currentIndex ? 'text-white/75' : 'text-white/45'"
+                  v-if="qi === music.currentIndex && music.playing"
+                  class="absolute inset-0 bg-black/45 flex items-center justify-center"
                 >
-                  {{ qt.artist }}
+                  <span class="inline-flex items-end gap-[1.5px] h-2.5">
+                    <span class="w-[2px] h-1.5 bg-[#fa2d48] rounded-full animate-pulse" />
+                    <span class="w-[2px] h-2.5 bg-[#fa2d48] rounded-full animate-pulse [animation-delay:120ms]" />
+                    <span class="w-[2px] h-2 bg-[#fa2d48] rounded-full animate-pulse [animation-delay:240ms]" />
+                  </span>
                 </div>
+              </div>
+              <div class="min-w-0 flex-1">
+                <div
+                  class="text-xs truncate"
+                  :class="qi === music.currentIndex ? 'text-[#ff6478] font-medium' : 'text-white/85'"
+                >
+                  {{ qt.title }}
+                </div>
+                <div class="text-[10px] text-white/40 truncate">{{ qt.artist }}</div>
               </div>
               <button
                 type="button"
-                class="size-5 rounded-full flex items-center justify-center shrink-0 opacity-75 group-hover/q:opacity-100 cursor-pointer transition-colors"
-                :class="qi === music.currentIndex ? 'hover:bg-black/15 text-white' : 'hover:bg-white/10 text-white/40 hover:text-rose-300'"
+                class="size-6 rounded-lg flex items-center justify-center shrink-0 opacity-70 group-hover/q:opacity-100 text-white/40 hover:text-white hover:bg-white/10 cursor-pointer transition-colors"
                 title="移出队列"
                 @click.stop="music.removeFromQueue(qi)"
               >
@@ -1515,27 +1582,35 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <!-- Self-Contained Floating Sleep Timer Panel -->
+        <!-- Refined Frosted Glass Sleep Timer Panel -->
         <div
           v-if="activeDockMenu === 'sleep'"
-          class="absolute right-0 sm:right-24 bottom-[calc(100%+10px)] z-40 w-44 rounded-2xl bg-[#1b1822] border border-white/12 p-1.5 text-white shadow-2xl shadow-black/70 space-y-0.5"
+          ref="dockMenuRef"
+          class="absolute right-0 sm:right-24 bottom-[calc(100%+10px)] z-40 w-44 rounded-2xl bg-[#16131c]/90 backdrop-blur-2xl ring-1 ring-white/[0.11] p-1.5 text-white shadow-[0_20px_50px_rgba(0,0,0,0.65)] space-y-0.5"
           @click.stop
         >
-          <div class="px-2 py-1 text-[11px] font-medium text-white/50">睡眠定时</div>
+          <div class="px-2.5 py-1 text-[11px] font-medium text-white/45">睡眠定时</div>
           <button
             v-for="opt in SLEEP_OPTIONS"
             :key="String(opt.value)"
             type="button"
-            class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs transition-colors cursor-pointer"
+            class="w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between transition-colors cursor-pointer"
             :class="
               (opt.value === 0 && music.sleepMode === 'off') ||
               (opt.value === 'end-of-track' && music.sleepMode === 'end-of-track')
-                ? 'bg-[#fa2d48] text-white font-semibold'
-                : 'text-white/80 hover:bg-white/[0.08] hover:text-white'
+                ? 'bg-white/[0.1] text-white font-medium'
+                : 'text-white/75 hover:bg-white/[0.06] hover:text-white'
             "
             @click="selectSleepOption(opt.value)"
           >
-            {{ opt.label }}
+            <span>{{ opt.label }}</span>
+            <Check
+              v-if="
+                (opt.value === 0 && music.sleepMode === 'off') ||
+                (opt.value === 'end-of-track' && music.sleepMode === 'end-of-track')
+              "
+              class="size-3.5 text-[#ff6478]"
+            />
           </button>
         </div>
       </footer>
