@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted, onActivated, onDeactivated } from 'vue';
 import {
-  BookOpen,
   Volume2,
-  MonitorPlay,
   Play,
   Pause,
   Square,
@@ -32,10 +30,6 @@ const props = withDefaults(
   }
 );
 
-const emit = defineEmits<{
-  'update:subMode': [mode: ReadSubMode];
-}>();
-
 const SAMPLES = [
   {
     id: 'zh-focus',
@@ -55,9 +49,12 @@ const sourceText = ref(SAMPLES[0].text);
 const mobileEditorOpen = ref(false);
 const prompterExpanded = ref(false);
 
-const currentSubMode = computed<ReadSubMode>({
-  get: () => props.subMode,
-  set: (val) => emit('update:subMode', val),
+const currentSubMode = computed<ReadSubMode>(() => props.subMode);
+
+const modeHeading = computed(() => {
+  if (currentSubMode.value === 'rsvp') return 'RSVP 专注速读';
+  if (currentSubMode.value === 'tts') return '本地离线语音朗读';
+  return '演说提词舞台';
 });
 
 // ==================== 1. RSVP Speed Reader State ====================
@@ -333,13 +330,6 @@ function stopAllPlayback() {
   if (prompterPlaying.value) stopPrompter();
 }
 
-function selectSubMode(next: ReadSubMode) {
-  if (next === currentSubMode.value) return;
-  stopAllPlayback();
-  if (next !== 'teleprompter') prompterExpanded.value = false;
-  currentSubMode.value = next;
-}
-
 function cycleSample() {
   stopAllPlayback();
   sampleIdx.value = (sampleIdx.value + 1) % SAMPLES.length;
@@ -380,7 +370,13 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-watch(() => props.subMode, () => stopAllPlayback());
+watch(
+  () => props.subMode,
+  (next) => {
+    stopAllPlayback();
+    if (next !== 'teleprompter') prompterExpanded.value = false;
+  }
+);
 watch(() => props.active, (val) => {
   if (val === false) stopAllPlayback();
 });
@@ -467,46 +463,12 @@ onUnmounted(() => {
         class="min-h-0 flex flex-col rounded-2xl border overflow-hidden"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <!-- Stage Sub-Mode Bar -->
+        <!-- Clean Stage Header (Zero Nested Sub-Tabs!) -->
         <div
-          class="px-4 py-2.5 border-b flex items-center justify-between gap-2 flex-wrap shrink-0"
+          class="px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]" role="tablist" aria-label="阅读模式">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="currentSubMode === 'rsvp'"
-              class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              :class="currentSubMode === 'rsvp' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="selectSubMode('rsvp')"
-            >
-              <BookOpen class="size-3.5" />
-              <span>速读</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="currentSubMode === 'tts'"
-              class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              :class="currentSubMode === 'tts' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="selectSubMode('tts')"
-            >
-              <Volume2 class="size-3.5" />
-              <span>朗读</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="currentSubMode === 'teleprompter'"
-              class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap"
-              :class="currentSubMode === 'teleprompter' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="selectSubMode('teleprompter')"
-            >
-              <MonitorPlay class="size-3.5" />
-              <span>提词</span>
-            </button>
-          </div>
+          <span class="text-xs font-semibold text-foreground">{{ modeHeading }}</span>
 
           <div class="flex items-center gap-1.5">
             <!-- Mobile Editor Toggle -->

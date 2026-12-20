@@ -1,29 +1,20 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { AppWindow, Waves, Download, Copy, Check, RefreshCw } from 'lucide-vue-next';
+import { Download, Copy, Check, RefreshCw } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-export type VectorSubMode = 'icon' | 'wave';
+export type VectorToolId = 'icon' | 'wave';
 
 const props = withDefaults(
   defineProps<{
     active?: boolean;
-    subMode?: VectorSubMode;
+    tool?: VectorToolId;
   }>(),
   {
     active: true,
-    subMode: 'icon',
+    tool: 'icon',
   }
 );
-
-const emit = defineEmits<{
-  'update:subMode': [mode: VectorSubMode];
-}>();
-
-const activeMode = computed<VectorSubMode>({
-  get: () => props.subMode,
-  set: (v) => emit('update:subMode', v),
-});
 
 // ==================== 1. App Icon Studio ====================
 const ICON_GRADIENTS = [
@@ -161,7 +152,7 @@ ${paths}
 });
 
 function downloadCurrentSvg() {
-  const isIcon = activeMode.value === 'icon';
+  const isIcon = props.tool === 'icon';
   const markup = isIcon ? iconSvgMarkup.value : waveSvgCode.value;
   const filename = isIcon
     ? `app-icon-${(glyph.value || 'icon').replace(/[^a-zA-Z0-9_-]/g, '') || 'icon'}.svg`
@@ -177,7 +168,7 @@ function downloadCurrentSvg() {
 }
 
 async function copyCurrentSvg() {
-  const markup = activeMode.value === 'icon' ? iconSvgMarkup.value : waveSvgCode.value;
+  const markup = props.tool === 'icon' ? iconSvgMarkup.value : waveSvgCode.value;
   try {
     await navigator.clipboard.writeText(markup);
     copiedKey.value = 'svg';
@@ -191,43 +182,22 @@ async function copyCurrentSvg() {
 
 <template>
   <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden p-4 sm:p-5 select-none">
-    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_340px] xl:grid-cols-[1fr_360px] gap-4 sm:gap-5">
+    <!-- Pure 2-Column Vector Studio (Zero Sub-Tabs) -->
+    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[1fr_320px] xl:grid-cols-[1fr_350px] gap-4 sm:gap-5">
       <!-- Left: Live Vector Canvas -->
       <section
         class="min-h-[300px] lg:min-h-0 flex flex-col rounded-2xl border overflow-hidden"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <div
-          class="px-4 py-2.5 border-b flex items-center justify-between gap-2 flex-wrap shrink-0"
+          class="px-4 py-2.5 border-b flex items-center justify-between gap-2 shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]" role="tablist" aria-label="矢量图形模式">
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeMode === 'icon'"
-              class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer"
-              :class="activeMode === 'icon' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="activeMode = 'icon'"
-            >
-              <AppWindow class="size-3.5" />
-              <span>应用图标</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              :aria-selected="activeMode === 'wave'"
-              class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap transition-all cursor-pointer"
-              :class="activeMode === 'wave' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="activeMode = 'wave'"
-            >
-              <Waves class="size-3.5" />
-              <span>SVG 波浪</span>
-            </button>
-          </div>
-
+          <span class="text-xs font-semibold text-foreground">
+            {{ props.tool === 'icon' ? '应用图标多尺寸预览' : 'SVG 波浪实时画布' }}
+          </span>
           <button
-            v-if="activeMode === 'wave'"
+            v-if="props.tool === 'wave'"
             type="button"
             class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
             @click="seed++"
@@ -239,7 +209,7 @@ async function copyCurrentSvg() {
 
         <!-- Icon Multi-Size Showcase -->
         <div
-          v-if="activeMode === 'icon'"
+          v-if="props.tool === 'icon'"
           class="flex-1 p-6 flex flex-col items-center justify-center gap-6"
           style="background-image: radial-gradient(rgba(128,128,128,0.16) 1px, transparent 1px); background-size: 18px 18px;"
         >
@@ -321,10 +291,10 @@ async function copyCurrentSvg() {
       >
         <div class="space-y-4">
           <div class="text-xs font-semibold text-foreground">
-            {{ activeMode === 'icon' ? '图标外观' : '波浪参数' }}
+            {{ props.tool === 'icon' ? '图标外观' : '波浪参数' }}
           </div>
 
-          <template v-if="activeMode === 'icon'">
+          <template v-if="props.tool === 'icon'">
             <label class="block space-y-1.5">
               <span class="text-xs text-muted-foreground">文字 / Emoji（1–4 字符）</span>
               <input
@@ -419,7 +389,7 @@ async function copyCurrentSvg() {
         <!-- Export Actions -->
         <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <button
-            v-if="activeMode === 'icon'"
+            v-if="props.tool === 'icon'"
             type="button"
             class="w-full h-9 rounded-xl bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs active:scale-[0.99] transition-all"
             @click="downloadIconPng"
@@ -432,7 +402,7 @@ async function copyCurrentSvg() {
             <button
               type="button"
               class="h-9 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-              :class="activeMode === 'wave' ? 'bg-primary hover:opacity-92 text-primary-foreground shadow-xs' : 'bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground'"
+              :class="props.tool === 'wave' ? 'bg-primary hover:opacity-92 text-primary-foreground shadow-xs' : 'bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground'"
               @click="downloadCurrentSvg"
             >
               <Download class="size-3.5" />
