@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { Plus, ChevronLeft, ChevronRight, Trash2 } from 'lucide-vue-next';
+import { Plus, ChevronLeft, ChevronRight, Trash2, Pencil, Check } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
@@ -27,6 +27,27 @@ const authStore = useAuthStore();
 const draftTitle = ref('');
 const draftCol = ref<ColId>('todo');
 const draftPriority = ref<Priority>('mid');
+const editingCardId = ref<string | null>(null);
+const editingCardTitle = ref('');
+
+function startEditCard(card: KanbanCard) {
+  editingCardId.value = card.id;
+  editingCardTitle.value = card.title;
+}
+
+function saveEditCard() {
+  if (!editingCardId.value) return;
+  const next = editingCardTitle.value.trim();
+  if (next) {
+    const c = cards.value.find((item) => item.id === editingCardId.value);
+    if (c) {
+      c.title = next;
+      persist();
+    }
+  }
+  editingCardId.value = null;
+  editingCardTitle.value = '';
+}
 
 function getKey() {
   return authStore.isLoggedIn ? 'zl_kanban_v1' : 'zl_kanban_guest_v1';
@@ -118,6 +139,13 @@ const grouped = computed(() => ({
         class="flex-1 min-w-[200px] h-9 px-3.5 rounded-full bg-background/80 border border-border/60 text-xs outline-none"
         @keydown.enter="addCard"
       />
+      <select
+        v-model="draftCol"
+        aria-label="选择目标看板列"
+        class="h-9 px-3 rounded-full bg-background/80 border border-border/60 text-xs font-medium text-foreground outline-none cursor-pointer"
+      >
+        <option v-for="col in COLUMNS" :key="col.id" :value="col.id">{{ col.label }}</option>
+      </select>
       <div class="flex items-center gap-1 bg-muted/60 p-0.5 rounded-full text-[11px]">
         <button
           v-for="p in [
@@ -176,9 +204,32 @@ const grouped = computed(() => ({
               class="rounded-2xl p-3 bg-background/85 border border-border/50 shadow-xs space-y-2.5 group"
             >
               <div class="flex items-start justify-between gap-2">
+                <form
+                  v-if="editingCardId === card.id"
+                  class="flex-1 flex items-center gap-1"
+                  @submit.prevent="saveEditCard"
+                >
+                  <input
+                    v-model="editingCardTitle"
+                    type="text"
+                    class="flex-1 min-w-0 h-7 px-2 rounded-lg bg-muted/60 text-xs text-foreground outline-none"
+                    @blur="saveEditCard"
+                    @keydown.escape.stop="editingCardId = null"
+                  />
+                  <button
+                    type="submit"
+                    class="size-6 rounded-lg bg-primary text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer"
+                    title="保存"
+                  >
+                    <Check class="size-3" />
+                  </button>
+                </form>
                 <span
-                  class="text-xs font-medium leading-relaxed"
+                  v-else
+                  class="text-xs font-medium leading-relaxed cursor-text flex-1 min-w-0 break-words"
                   :class="col.id === 'done' ? 'line-through opacity-55' : ''"
+                  title="双击编辑"
+                  @dblclick="startEditCard(card)"
                 >
                   {{ card.title }}
                 </span>
@@ -210,14 +261,24 @@ const grouped = computed(() => ({
                   </button>
                 </div>
 
-                <button
-                  type="button"
-                  class="size-6 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center cursor-pointer"
-                  title="删除"
-                  @click="deleteCard(card.id)"
-                >
-                  <Trash2 class="size-3" />
-                </button>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="size-6 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 flex items-center justify-center cursor-pointer"
+                    title="编辑"
+                    @click="startEditCard(card)"
+                  >
+                    <Pencil class="size-3" />
+                  </button>
+                  <button
+                    type="button"
+                    class="size-6 rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 flex items-center justify-center cursor-pointer"
+                    title="删除"
+                    @click="deleteCard(card.id)"
+                  >
+                    <Trash2 class="size-3" />
+                  </button>
+                </div>
               </div>
             </div>
 

@@ -274,6 +274,33 @@ const TEXT_EXTS = new Set([
   'txt', 'md', 'markdown', 'json', 'yaml', 'yml', 'xml', 'csv', 'log', 'ini', 'conf', 'sh', 'bash', 'ps1', 'js', 'ts', 'py', 'go', 'rs', 'java', 'html', 'css', 'pdf',
 ]);
 
+async function safeFetchStream(
+  url: string,
+  options: Record<string, any> = {},
+  maxRedirects = 3,
+  connectTimeoutMs = 20_000
+): Promise<Response> {
+  // 仅对建连与响应头设置超时，响应头到达后立即清除定时器，防止大文件流式下载/视频播放满 60s 被强行中断
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), connectTimeoutMs);
+  try {
+    const res = await safeFetch(url, { ...options, signal: ctrl.signal }, maxRedirects);
+    clearTimeout(timer);
+    return res;
+  } catch (err) {
+    clearTimeout(timer);
+    throw err;
+  }
+}
+
+function safeParseDriveJson(res: Response, text: string, label: string): any {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`${label} 上游返回非 JSON 响应 (HTTP ${res.status})`);
+  }
+}
+
 export function guessEntryType(name: string, isDir: boolean): number {
   if (isDir) return 1;
   const idx = name.lastIndexOf('.');
@@ -1796,9 +1823,9 @@ export async function driverFetchStream(
     if (!hit || hit.is_dir) throw new Error('Google Drive 文件不存在');
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(
+    const res = await safeFetchStream(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(hit.id)}?alt=media&supportsAllDrives=true`,
-      { headers, signal: AbortSignal.timeout(60_000) },
+      { headers },
       0
     );
     if (!res.ok && res.status !== 206) throw new Error(`拉取 Google Drive 文件流失败 (HTTP ${res.status})`);
@@ -1819,7 +1846,7 @@ export async function driverFetchStream(
     const itemPath = buildOneDriveItemPath(cfg, cleanSub);
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(`${graphBase}${itemPath}/content`, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+    const res = await safeFetchStream(`${graphBase}${itemPath}/content`, { headers }, 3);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 OneDrive 文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -1858,9 +1885,9 @@ export async function driverFetchStream(
       'Dropbox-API-Arg': dropboxHeaderSafeJson({ path: dbxPath }),
     };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(
+    const res = await safeFetchStream(
       'https://content.dropboxapi.com/2/files/download',
-      { method: 'POST', headers, signal: AbortSignal.timeout(60_000) },
+      { method: 'POST', headers },
       0
     );
     if (!res.ok && res.status !== 206) throw new Error(`拉取 Dropbox 文件流失败 (HTTP ${res.status})`);
@@ -1890,12 +1917,12 @@ export async function driverFetchStream(
       },
       0
     );
-    const dlJson = JSON.parse(await getBoundedResponseText(dlRes, 64 * 1024));
+    const dlJson = safeParseDriveJson(dlRes, await getBoundedResponseText(dlRes, 64 * 1024), '阿里云盘');
     const dlUrl = String(dlJson?.url || '');
     if (!dlRes.ok || !dlUrl || !isSafeUrl(dlUrl)) throw new Error(dlJson?.message || '获取阿里云盘下载链接失败');
     const headers: Record<string, string> = {};
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(dlUrl, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3);
     if (!res.ok && res.status !== 206) throw new Error(`拉取阿里云盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -1914,12 +1941,12 @@ export async function driverFetchStream(
     if (Number(hit.isdir) === 1) throw new Error('目标不是文件');
     const metaUrl = `https://pan.baidu.com/rest/2.0/xpan/multimedia?method=filemetas&access_token=${encodeURIComponent(token)}&fsids=${encodeURIComponent(`[${hit.fs_id}]`)}&dlink=1`;
     const metaRes = await safeFetch(metaUrl, { headers: { 'User-Agent': 'pan.baidu.com' }, signal: AbortSignal.timeout(15_000) }, 0);
-    const metaJson = JSON.parse(await getBoundedResponseText(metaRes, 64 * 1024));
+    const metaJson = safeParseDriveJson(metaRes, await getBoundedResponseText(metaRes, 64 * 1024), '百度网盘');
     const dlink = String(metaJson?.list?.[0]?.dlink || '');
     if (Number(metaJson?.errno) !== 0 || !dlink || !isSafeUrl(dlink)) throw new Error('获取百度网盘下载链接失败');
     const headers: Record<string, string> = { 'User-Agent': 'pan.baidu.com' };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(`${dlink}&access_token=${encodeURIComponent(token)}`, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+    const res = await safeFetchStream(`${dlink}&access_token=${encodeURIComponent(token)}`, { headers }, 3);
     if (!res.ok && res.status !== 206) throw new Error(`拉取百度网盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -1941,14 +1968,14 @@ export async function driverFetchStream(
       { headers: { Authorization: `Bearer ${token}`, Platform: 'open_platform' }, signal: AbortSignal.timeout(15_000) },
       0
     );
-    const dlJson = JSON.parse(await getBoundedResponseText(dlRes, 64 * 1024));
+    const dlJson = safeParseDriveJson(dlRes, await getBoundedResponseText(dlRes, 64 * 1024), '123云盘');
     const dlUrl = String(dlJson?.data?.downloadUrl || '');
     if (!dlRes.ok || Number(dlJson?.code) !== 0 || !dlUrl || !isSafeUrl(dlUrl)) {
       throw new Error(dlJson?.message || '获取 123云盘下载链接失败');
     }
     const headers: Record<string, string> = {};
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(dlUrl, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 123云盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -1975,14 +2002,14 @@ export async function driverFetchStream(
       },
       0
     );
-    const dlJson = JSON.parse(await getBoundedResponseText(dlRes, 64 * 1024));
+    const dlJson = safeParseDriveJson(dlRes, await getBoundedResponseText(dlRes, 64 * 1024), '夸克网盘');
     const dlUrl = String(dlJson?.data?.[0]?.download_url || '');
     if (!dlRes.ok || Number(dlJson?.status) !== 200 || !dlUrl || !isSafeUrl(dlUrl)) {
       throw new Error(dlJson?.message || '获取夸克网盘下载链接失败');
     }
     const headers: Record<string, string> = { ...qHeaders };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(dlUrl, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3);
     if (!res.ok && res.status !== 206) throw new Error(`拉取夸克网盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -1998,7 +2025,7 @@ export async function driverFetchStream(
   if (mount.driver === 'webdav') {
     const { url, headers } = buildWebDavTargetUrl(cfg, cleanSub);
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetch(url, { headers, signal: AbortSignal.timeout(60_000) }, 2);
+    const res = await safeFetchStream(url, { headers }, 2);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 WebDAV 文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -2321,13 +2348,21 @@ export async function driverRename(mount: DriveMountRow, cfg: Record<string, any
     const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const srcKey = buildS3Key(prefix, cleanSub, false);
     const dstKey = buildS3Key(prefix, targetSub, false);
-    await client.send(
-      new CopyObjectCommand({
-        Bucket: bucket,
-        CopySource: `${bucket}/${srcKey.split('/').map(encodeURIComponent).join('/')}`,
-        Key: dstKey,
-      })
-    );
+    try {
+      await client.send(
+        new CopyObjectCommand({
+          Bucket: bucket,
+          CopySource: `${bucket}/${srcKey.split('/').map(encodeURIComponent).join('/')}`,
+          Key: dstKey,
+        })
+      );
+    } catch (err: any) {
+      const code = String(err?.name || err?.Code || '');
+      if (code === 'NoSuchKey' || err?.$metadata?.httpStatusCode === 404) {
+        throw new Error('对象存储 (S3/R2) 暂不支持直接重命名目录，仅支持重命名单个文件');
+      }
+      throw err;
+    }
     await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: srcKey }));
     return;
   }

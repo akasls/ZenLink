@@ -403,6 +403,13 @@ CREATE TABLE IF NOT EXISTS custom_plugin_storage (
   FOREIGN KEY (plugin_id) REFERENCES custom_plugins(id) ON DELETE CASCADE
 );
 
+-- 补齐高频查询复合索引（与 db/index.ts 运行时迁移保持一致）
+CREATE INDEX IF NOT EXISTS idx_bookmarks_active_sort ON bookmarks(deleted_at, sort_order ASC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted_status ON bookmarks(deleted_at, status);
+CREATE INDEX IF NOT EXISTS idx_reminders_status_remind ON reminders(status, remind_at);
+CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+CREATE INDEX IF NOT EXISTS idx_imgbed_items_del_cat ON image_host_items(deleted_at, category_id, created_at DESC);
+
 
 
 

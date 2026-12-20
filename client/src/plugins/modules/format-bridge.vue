@@ -41,11 +41,28 @@ function parseScalar(raw: string): unknown {
 
 function parseSimpleYaml(text: string): Record<string, unknown> {
   const root: Record<string, unknown> = {};
-  const stack: Array<{ indent: number; obj: Record<string, unknown> }> = [{ indent: -1, obj: root }];
+  const stack: Array<{ indent: number; obj: Record<string, unknown>; lastKey?: string }> = [{ indent: -1, obj: root }];
   for (const rawLine of text.split(/\r?\n/)) {
     const trimmed = rawLine.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
     const indent = rawLine.length - rawLine.trimStart().length;
+
+    // 支持 YAML 数组项（- item）
+    if (trimmed.startsWith('- ')) {
+      while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
+        stack.pop();
+      }
+      const top = stack[stack.length - 1];
+      if (top.lastKey) {
+        const cur = top.obj[top.lastKey];
+        if (!Array.isArray(cur)) {
+          top.obj[top.lastKey] = [];
+        }
+        (top.obj[top.lastKey] as unknown[]).push(parseScalar(trimmed.slice(2)));
+      }
+      continue;
+    }
+
     const colonIdx = trimmed.indexOf(':');
     if (colonIdx <= 0) continue;
     const key = trimmed.slice(0, colonIdx).trim();
@@ -53,13 +70,14 @@ function parseSimpleYaml(text: string): Record<string, unknown> {
     while (stack.length > 1 && stack[stack.length - 1].indent >= indent) {
       stack.pop();
     }
-    const parent = stack[stack.length - 1].obj;
+    const parentFrame = stack[stack.length - 1];
+    parentFrame.lastKey = key;
     if (!rest) {
       const child: Record<string, unknown> = {};
-      parent[key] = child;
+      parentFrame.obj[key] = child;
       stack.push({ indent, obj: child });
     } else {
-      parent[key] = parseScalar(rest);
+      parentFrame.obj[key] = parseScalar(rest);
     }
   }
   return root;

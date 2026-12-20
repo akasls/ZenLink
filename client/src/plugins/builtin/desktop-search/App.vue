@@ -155,7 +155,7 @@ const WIDTH_OPTIONS: Array<{ value: SearchWidth; label: string }> = [
     <div class="max-w-3xl mx-auto space-y-5 pb-8">
       <!-- 搜索引擎管理 -->
       <Card class="p-4 sm:p-5 border-border/80 shadow-none space-y-4">
-        <div class="flex items-start justify-between gap-2 flex-nowrap">
+        <div class="flex items-start justify-between gap-2 flex-wrap sm:flex-nowrap">
           <div class="min-w-0">
             <h3 class="text-sm font-semibold text-foreground m-0 flex items-center gap-1.5">
               <Search class="size-4 text-primary shrink-0" />

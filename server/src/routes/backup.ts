@@ -1936,13 +1936,19 @@ async function scanStorageUsage(orphanMinAgeMs = 60_000) {
       } catch {}
     }
   };
-  for (const r of dbHelper.all('SELECT content FROM notes') as Array<{ content?: string }>) {
+  for (const r of dbHelper.all(
+    "SELECT content FROM notes WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
+  ) as Array<{ content?: string }>) {
     collectUploadRefs(String(r.content || ''));
   }
-  for (const r of dbHelper.all('SELECT content FROM note_revisions') as Array<{ content?: string }>) {
+  for (const r of dbHelper.all(
+    "SELECT content FROM note_revisions WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
+  ) as Array<{ content?: string }>) {
     collectUploadRefs(String(r.content || ''));
   }
-  for (const r of dbHelper.all('SELECT content FROM ai_messages') as Array<{ content?: string }>) {
+  for (const r of dbHelper.all(
+    "SELECT content FROM ai_messages WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
+  ) as Array<{ content?: string }>) {
     collectUploadRefs(String(r.content || ''));
   }
   for (const r of dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{

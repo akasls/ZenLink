@@ -132,6 +132,10 @@ async function pickSymbol(sym: string) {
         </div>
       </div>
 
+      <div v-if="visibleGroups.length === 0" class="py-16 text-center text-xs text-muted-foreground">
+        未找到与「{{ query }}」匹配的符号或分类
+      </div>
+
       <div v-for="g in visibleGroups" :key="g.id" class="space-y-3">
         <h2 class="text-base font-semibold">{{ g.name }}</h2>
         <div class="grid grid-cols-5 sm:grid-cols-7 md:grid-cols-8 gap-2">

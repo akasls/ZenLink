@@ -215,24 +215,13 @@ onUnmounted(() => {
     class="h-full w-full flex flex-col items-center justify-between p-4 sm:p-7 select-none text-white overflow-y-auto"
     style="background: radial-gradient(circle at 50% 45%, #115e59 0%, #0b1320 100%)"
   >
-    <!-- Top Floating Pattern Pills & Sound Toggle -->
-    <div class="w-full max-w-xl flex items-center justify-between gap-2 shrink-0 min-w-0">
-      <div class="flex-1 min-w-0 flex items-center gap-1 p-1 rounded-full bg-white/10 backdrop-blur-md overflow-x-auto no-scrollbar sm:flex-initial">
-        <button
-          v-for="p in PATTERNS"
-          :key="p.id"
-          type="button"
-          class="h-7 px-2.5 sm:px-3 rounded-full text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-100 cursor-pointer shrink-0"
-          :class="
-            selectedPatternId === p.id
-              ? 'bg-white text-slate-900 font-semibold shadow-sm'
-              : 'text-white/80 hover:text-white hover:bg-white/10'
-          "
-          @click="selectedPatternId = p.id"
-        >
-          {{ p.name }}
-        </button>
-      </div>
+    <!-- Minimal Header Info + Sound Toggle (Zero Stacked Top Pill Bar) -->
+    <div class="w-full max-w-2xl flex items-center justify-between gap-2 shrink-0">
+      <p class="text-xs text-teal-100/80 m-0 truncate">
+        <strong class="text-white font-semibold">{{ activePattern.name }}</strong>
+        <span class="mx-1.5 opacity-55">·</span>
+        <span>{{ activePattern.rhythm }} · {{ activePattern.desc }}</span>
+      </p>
       <button
         type="button"
         class="size-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
@@ -243,11 +232,6 @@ onUnmounted(() => {
         <VolumeX v-else class="size-4 opacity-65" />
       </button>
     </div>
-
-    <!-- Pattern Subtitle -->
-    <p class="text-xs text-teal-100/75 mt-2 text-center">
-      {{ activePattern.rhythm }} · {{ activePattern.desc }}
-    </p>
 
       <!-- Flower Animation -->
       <div class="flex flex-col items-center justify-center gap-6 my-auto">
@@ -289,8 +273,8 @@ onUnmounted(() => {
         </div>
       </div>
 
-      <!-- Controls & Stats -->
-      <div class="flex flex-col items-center gap-3 shrink-0">
+      <!-- Controls, Pattern Selector & Stats -->
+      <div class="w-full max-w-xl flex flex-col items-center gap-3.5 shrink-0">
         <div class="flex items-center gap-3">
           <button
             type="button"
@@ -308,6 +292,23 @@ onUnmounted(() => {
             @click="resetSession"
           >
             <RotateCcw class="size-4" />
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            v-for="p in PATTERNS"
+            :key="p.id"
+            type="button"
+            class="h-7 px-3 rounded-full text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-100 cursor-pointer"
+            :class="
+              selectedPatternId === p.id
+                ? 'bg-white text-slate-900 font-semibold shadow-sm'
+                : 'bg-white/10 text-white/80 hover:text-white hover:bg-white/18'
+            "
+            @click="selectedPatternId = p.id"
+          >
+            {{ p.name }}
           </button>
         </div>
 

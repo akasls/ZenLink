@@ -19,7 +19,6 @@ const GOAL_COLORS = ['#8b5cf6', '#0ea5e9', '#10b981', '#f59e0b', '#ec4899'];
 
 const authStore = useAuthStore();
 const { now } = useClockTick(false);
-const activeTab = ref<'overview' | 'matrix' | 'goals'>('overview');
 const newGoalTitle = ref('');
 
 function getGoalsKey() {
@@ -123,92 +122,69 @@ const stats = computed(() => {
     ],
   };
 });
-
-const TABS = [
-  { id: 'overview', label: '时光总览', icon: Clock },
-  { id: 'matrix', label: '365 天年度点阵', icon: Grid3x3 },
-  { id: 'goals', label: '自定义目标进度', icon: Target },
-] as const;
 </script>
 
 <template>
-  <div class="h-full w-full flex flex-col overflow-hidden">
-    <!-- In-Page iOS Segmented Top Switcher -->
-    <div
-      class="px-4 sm:px-6 py-2.5 border-b flex items-center sm:justify-center shrink-0 overflow-x-auto no-scrollbar"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06] shrink-0">
-        <button
-          v-for="tab in TABS"
-          :key="tab.id"
-          type="button"
-          class="inline-flex items-center gap-1.5 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="
-            activeTab === tab.id
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'text-foreground/80 hover:text-foreground'
-          "
-          @click="activeTab = tab.id"
+  <main class="flex-1 min-h-0 h-full overflow-y-auto p-4 sm:p-6">
+    <!-- Unified 2-Column Time & Goals Dashboard (Zero Nested Horizontal Tabs!) -->
+    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-5 items-start">
+      <!-- Left Column: Time Progress + 365-Day Year Dot Matrix -->
+      <section class="space-y-4">
+        <div
+          class="rounded-3xl p-5 border space-y-3.5"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
-          <component :is="tab.icon" class="size-3.5 shrink-0" />
-          <span>{{ tab.label }}</span>
-        </button>
-      </div>
-    </div>
+          <div class="flex items-baseline justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Clock class="size-4 text-primary" />
+              <h2 class="text-sm font-semibold m-0">{{ stats.year }} 时光进度</h2>
+            </div>
+            <span class="text-[11px] text-muted-foreground tabular-nums">
+              第 {{ stats.dayOfYear }} 天 · 余 {{ stats.remainDays }} 天
+            </span>
+          </div>
 
-    <!-- Main Stage -->
-    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
-      <!-- Overview -->
-      <div v-if="activeTab === 'overview'" class="max-w-2xl mx-auto space-y-4">
-        <div>
-          <h2 class="text-lg font-semibold">{{ stats.year }} 时光进度</h2>
-          <p class="text-xs text-muted-foreground mt-0.5">
-            今年已走过第 {{ stats.dayOfYear }} 天，还剩 {{ stats.remainDays }} 天
-          </p>
-        </div>
-
-        <div class="space-y-3">
-          <div
-            v-for="card in stats.cards"
-            :key="card.id"
-            class="rounded-2xl p-4 bg-muted/35 border border-border/50 space-y-2.5"
-          >
-            <div class="flex items-baseline justify-between gap-2">
-              <div>
-                <div class="text-sm font-semibold">{{ card.title }}</div>
-                <div class="text-[11px] text-muted-foreground mt-0.5">{{ card.sub }}</div>
+          <div class="space-y-3">
+            <div
+              v-for="card in stats.cards"
+              :key="card.id"
+              class="rounded-2xl p-3.5 bg-foreground/[0.035] border space-y-2"
+              :style="{ borderColor: 'var(--zen-glass-border)' }"
+            >
+              <div class="flex items-baseline justify-between gap-2">
+                <div>
+                  <div class="text-xs font-semibold">{{ card.title }}</div>
+                  <div class="text-[10.5px] text-muted-foreground mt-0.5">{{ card.sub }}</div>
+                </div>
+                <span class="text-lg font-bold tabular-nums" :style="{ color: card.color }">
+                  {{ card.pct.toFixed(2) }}%
+                </span>
               </div>
-              <span class="text-xl font-bold tabular-nums" :style="{ color: card.color }">
-                {{ card.pct.toFixed(2) }}%
-              </span>
-            </div>
-            <div class="h-2.5 rounded-full bg-muted overflow-hidden">
-              <div
-                class="h-full rounded-full transition-all duration-500"
-                :style="{ width: `${Math.min(100, Math.max(0, card.pct))}%`, backgroundColor: card.color }"
-              />
+              <div class="h-2 rounded-full bg-foreground/[0.08] overflow-hidden">
+                <div
+                  class="h-full rounded-full transition-all duration-500"
+                  :style="{ width: `${Math.min(100, Math.max(0, card.pct))}%`, backgroundColor: card.color }"
+                />
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <!-- 365-Day Year Dot Matrix -->
-      <div v-else-if="activeTab === 'matrix'" class="max-w-3xl mx-auto space-y-4">
-        <div class="flex items-baseline justify-between gap-2">
-          <div>
-            <h2 class="text-lg font-semibold">{{ stats.year }} 年度点阵</h2>
-            <p class="text-xs text-muted-foreground mt-0.5">
-              每个圆点代表一年中的一天（已过 {{ stats.dayOfYear }} / {{ stats.totalDays }} 天）
-            </p>
+        <div
+          class="rounded-3xl p-5 border space-y-3"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div class="flex items-baseline justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <Grid3x3 class="size-4 text-violet-500" />
+              <h3 class="text-xs font-semibold m-0">{{ stats.year }} 年度点阵</h3>
+            </div>
+            <span class="text-xs font-semibold tabular-nums text-violet-500">
+              {{ ((stats.dayOfYear / stats.totalDays) * 100).toFixed(1) }}%
+            </span>
           </div>
-          <span class="text-xs font-semibold tabular-nums text-violet-500">
-            {{ ((stats.dayOfYear / stats.totalDays) * 100).toFixed(1) }}%
-          </span>
-        </div>
 
-        <div class="rounded-3xl p-5 bg-muted/30 border border-border/50">
-          <div class="grid grid-cols-[repeat(auto-fill,minmax(14px,1fr))] gap-1.5">
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(10px,1fr))] gap-1">
             <span
               v-for="day in stats.totalDays"
               :key="day"
@@ -224,47 +200,57 @@ const TABS = [
             />
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Custom Goals -->
-      <div v-else class="max-w-2xl mx-auto space-y-5">
-        <div>
-          <h2 class="text-lg font-semibold">自定义目标进度</h2>
-          <p class="text-xs text-muted-foreground mt-0.5">拖动滑块随时更新你的里程碑进度</p>
+      <!-- Right Column: Custom Goals & Milestones -->
+      <section
+        class="rounded-3xl p-5 border space-y-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2">
+            <Target class="size-4 text-primary" />
+            <h2 class="text-sm font-semibold m-0">自定义目标进度</h2>
+          </div>
+          <span class="text-[11px] text-muted-foreground tabular-nums">{{ goals.length }} 项</span>
         </div>
 
         <div class="flex items-center gap-2">
           <input
             v-model="newGoalTitle"
             type="text"
-            placeholder="输入目标名称，例如：完成年度项目重构..."
-            class="flex-1 h-10 px-3.5 rounded-xl bg-muted/40 border border-border/60 text-xs outline-none"
+            placeholder="输入年度或阶段里程碑目标..."
+            class="flex-1 min-w-0 h-9 px-3.5 rounded-xl bg-foreground/[0.05] border border-border/50 text-xs outline-none"
             @keydown.enter="addGoal"
           />
           <button
             type="button"
-            class="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            class="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-92 transition-all"
             @click="addGoal"
           >
             <Plus class="size-3.5" />添加
           </button>
         </div>
 
-        <div class="space-y-3">
+        <div v-if="goals.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+          暂无自定义目标，上方输入即可创建
+        </div>
+        <div v-else class="space-y-3">
           <div
             v-for="g in goals"
             :key="g.id"
-            class="rounded-2xl p-4 bg-muted/35 border border-border/50 space-y-3"
+            class="rounded-2xl p-4 bg-foreground/[0.035] border space-y-3"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="text-sm font-semibold truncate">{{ g.title }}</span>
+              <span class="text-xs font-semibold truncate">{{ g.title }}</span>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="text-sm font-bold tabular-nums" :style="{ color: g.color }">
+                <span class="text-xs font-bold tabular-nums" :style="{ color: g.color }">
                   {{ g.progress }}%
                 </span>
                 <button
                   type="button"
-                  class="size-7 rounded-lg flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
+                  class="size-6 rounded-lg flex items-center justify-center text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                   @click="deleteGoal(g.id)"
                 >
                   <Trash2 class="size-3.5" />
@@ -280,7 +266,7 @@ const TABS = [
             />
           </div>
         </div>
-      </div>
-    </main>
-  </div>
+      </section>
+    </div>
+  </main>
 </template>

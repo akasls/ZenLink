@@ -835,12 +835,22 @@ onUnmounted(() => {
           </Button>
         </div>
 
-        <!-- 风格筛选条（Unsplash / Pexels / Picsum） -->
+        <!-- 风格筛选条（Unsplash / Pexels / Picsum）：移动端折叠为紧凑下拉，杜绝三层横排胶囊 -->
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <p class="text-xs text-muted-foreground m-0">{{ activeSourceMeta.desc }}</p>
+          <select
+            v-if="activeSource !== 'bing'"
+            v-model="styleFilter"
+            aria-label="筛选壁纸风格"
+            class="sm:hidden h-7 px-2.5 rounded-lg bg-foreground/[0.06] text-xs font-medium text-foreground outline-none cursor-pointer"
+          >
+            <option v-for="sf in STYLE_FILTERS" :key="sf.id" :value="sf.id">
+              风格：{{ sf.label }}
+            </option>
+          </select>
           <div
             v-if="activeSource !== 'bing'"
-            class="inline-flex items-center gap-1 flex-wrap"
+            class="hidden sm:inline-flex items-center gap-1 flex-wrap"
           >
             <button
               v-for="sf in STYLE_FILTERS"

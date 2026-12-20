@@ -712,11 +712,16 @@ async function request(path, options = {}) {
     headers['Authorization'] = `Bearer ${state.token}`;
   }
 
+  const timeoutMs = typeof options.timeoutMs === 'number' ? options.timeoutMs : 15000;
+  const ctrl = !options.signal ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
   try {
     const res = await fetch(url, {
       ...options,
       headers,
+      signal: options.signal || ctrl?.signal,
     });
+    if (timer) clearTimeout(timer);
 
     const data = await res.json().catch(() => null);
 
@@ -737,6 +742,10 @@ async function request(path, options = {}) {
 
     return data;
   } catch (err) {
+    if (timer) clearTimeout(timer);
+    if (err && err.name === 'AbortError') {
+      throw new Error('请求超时，请检查服务端网络连接');
+    }
     if (err.message && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
       throw new Error('无法连接到服务端，请检查服务端地址是否正确且运行正常');
     }

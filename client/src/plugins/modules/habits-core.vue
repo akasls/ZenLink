@@ -15,14 +15,16 @@ import {
   HABIT_COLORS,
   computeHabitStreak,
   getRecentDateKeys,
-  getTodayKey,
   type HabitItem,
 } from '@/stores/habits';
 import { toast } from '@/components/ui/sonner';
+import { confirm as confirmDialog } from '@/utils/confirm';
+import { useClockTick } from '@/composables/useClockTick';
 
 const props = defineProps<{ active?: boolean }>();
 
 const store = useHabitsStore();
+const { now: habitClockNow } = useClockTick(false);
 const searchQuery = ref('');
 const selectedId = ref<string | null>(store.habits[0]?.id ?? null);
 const mobileSidebarOpen = ref(false);
@@ -70,8 +72,14 @@ const selectedHabit = computed<HabitItem | null>(() => {
   return store.habits.find((h) => h.id === selectedId.value) || store.habits[0] || null;
 });
 
-const last28Days = computed(() => getRecentDateKeys(28));
-const today = computed(() => getTodayKey());
+const today = computed(() => {
+  const d = habitClockNow.value;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+});
+const last28Days = computed(() => {
+  void today.value;
+  return getRecentDateKeys(28);
+});
 
 const selectedStats = computed(() => {
   const h = selectedHabit.value;
@@ -135,9 +143,16 @@ function saveForm() {
   editingMode.value = 'none';
 }
 
-function handleDelete() {
+async function handleDelete() {
   const h = selectedHabit.value;
   if (!h) return;
+  const ok = await confirmDialog({
+    title: '删除习惯',
+    message: `确定要删除习惯「${h.name}」及其所有打卡记录吗？`,
+    confirmText: '确认删除',
+    destructive: true,
+  });
+  if (!ok) return;
   store.deleteHabit(h.id);
   selectedId.value = store.habits[0]?.id ?? null;
   editingMode.value = 'none';

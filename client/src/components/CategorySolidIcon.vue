@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { mapIcon } from '@/utils/icon-map';
+import { computed, shallowRef, watch } from 'vue';
+import type { Component } from 'vue';
 
 const props = defineProps<{
   icon?: string;
@@ -169,6 +169,21 @@ const solidPath = computed(() => {
   const mapped = ICON_TO_SOLID_KEY[key];
   return mapped ? SOLID_PATHS[mapped] : null;
 });
+
+// 仅在命中非常见图标时按需动态加载 icon-map（避免 100+ 备用 Lucide 图标打进首屏 MainLayout 包）
+const fallbackComp = shallowRef<Component | null>(null);
+watch(
+  [solidPath, () => props.icon],
+  async ([path, iconName]) => {
+    if (path) {
+      fallbackComp.value = null;
+      return;
+    }
+    const mod = await import('@/utils/icon-map');
+    fallbackComp.value = mod.mapIcon(iconName || '');
+  },
+  { immediate: true }
+);
 </script>
 
 <template>
@@ -187,6 +202,9 @@ const solidPath = computed(() => {
     class="inline-flex items-center justify-center rounded-[4px] bg-current shrink-0 p-[2px]"
     aria-hidden="true"
   >
-    <component :is="mapIcon(icon || '')" class="w-full h-full text-background stroke-[2.2]" />
+    <component :is="fallbackComp" v-if="fallbackComp" class="w-full h-full text-background stroke-[2.2]" />
+    <svg v-else viewBox="0 0 24 24" fill="currentColor" class="w-full h-full text-background">
+      <path :d="SOLID_PATHS.folder" />
+    </svg>
   </span>
 </template>
