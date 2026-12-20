@@ -388,12 +388,16 @@ function createBookmarkFolder() {
 }
 
 function onDesktopKeydown(e: KeyboardEvent) {
+  if (e.defaultPrevented) return;
+  const hasVisibleDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).some(
+    (el) => el.offsetParent !== null
+  );
+  if (props.windowOpen || hasVisibleDialog) return;
   if (e.key === 'Escape' && pluginStore.editMode) {
     pluginStore.setEditMode(false);
     return;
   }
-  if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
-  if (document.querySelector('[role="dialog"]')) return;
+  if (wallpaperStore.cleanMode || searchQuery.value.trim()) return;
   const active = document.activeElement as HTMLElement | null;
   if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
   if (e.key === 'PageDown') {

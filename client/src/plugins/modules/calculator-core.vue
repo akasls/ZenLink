@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, inject, onMounted, onUnmounted } from 'vue';
+import { ref, watch, inject, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Trash2, Copy, Check, History, Delete } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
@@ -211,8 +211,10 @@ function useHistoryResult(rec: CalcRecord) {
   mobileSidebarOpen.value = false;
 }
 
+const isKeptActive = ref(true);
+
 function handleKeydown(e: KeyboardEvent) {
-  if (props.active === false) return;
+  if (props.active === false || !isKeptActive.value) return;
   const target = e.target as HTMLElement | null;
   if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -236,6 +238,13 @@ function syncMobileSidebar() {
 }
 watch(() => props.active, (val) => {
   if (val !== false) syncMobileSidebar();
+});
+onActivated(() => {
+  isKeptActive.value = true;
+  syncMobileSidebar();
+});
+onDeactivated(() => {
+  isKeptActive.value = false;
 });
 onMounted(() => {
   syncMobileSidebar();
@@ -297,8 +306,8 @@ onUnmounted(() => {
     </aside>
 
     <!-- Main Calculator Body -->
-    <section class="flex-1 min-w-0 flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
-      <div class="w-full max-w-md flex flex-col gap-3">
+    <section class="flex-1 min-w-0 flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
+      <div class="w-full max-w-md my-auto flex flex-col gap-3">
         <!-- Mode Toggle -->
         <div class="flex items-center justify-between gap-2">
           <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">

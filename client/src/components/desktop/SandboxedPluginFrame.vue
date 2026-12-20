@@ -38,6 +38,14 @@ let lastCopyAt = 0;
 let cloudBucketCache: Record<string, unknown> | null = null;
 let cloudLoadPromise: Promise<Record<string, unknown>> | null = null;
 
+watch(
+  [() => props.pluginId, () => authStore.isLoggedIn],
+  () => {
+    cloudBucketCache = null;
+    cloudLoadPromise = null;
+  }
+);
+
 const frameUrl = computed(() => {
   const q = new URLSearchParams({
     mode: props.mode,
@@ -80,8 +88,9 @@ async function ensureCloudBucket(): Promise<Record<string, unknown>> {
         return cloudBucketCache;
       })
       .catch(() => {
-        cloudBucketCache = readLocalBucket();
-        return cloudBucketCache;
+        // 临时网络失败仅回退本地读，不永久钉死 cloudBucketCache
+        cloudLoadPromise = null;
+        return readLocalBucket();
       });
   }
   return cloudLoadPromise;

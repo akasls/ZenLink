@@ -103,6 +103,9 @@ const visitedViews = reactive<Record<string, boolean>>({
 
 const dynamicAppPlugins = computed(() => getDynamicAppPlugins());
 const recentViews = ref<string[]>([]);
+const hasOpenedWindow = computed(
+  () => currentView.value !== 'home' || Object.values(visitedViews).some(Boolean)
+);
 
 function markViewVisited(v: string) {
   if (v && v !== 'home' && v !== 'admin') {
@@ -649,10 +652,11 @@ onUnmounted(() => {
     @reorder-bookmarks="onReorder"
   />
 
-  <!-- 2. 原生独立应用浮窗（右上角全屏+关闭，零多余切换下拉与最小化按钮） -->
+  <!-- 2. 原生独立应用浮窗（首次打开后以 v-show 保持壳层常驻，避免关闭再打开时已访问重型面板集体重建与 API 风暴） -->
   <Transition name="zen-window">
     <PluginAppWindow
-      v-if="currentView !== 'home'"
+      v-if="hasOpenedWindow"
+      v-show="currentView !== 'home'"
       :active-view="currentView"
       :is-logged-in="authStore.isLoggedIn"
       :selected-admin-tab="selectedAdminTab"
@@ -772,24 +776,29 @@ onUnmounted(() => {
       v-if="visitedViews.memo"
       ref="memoAppRef"
       v-show="currentView === 'memo'"
+      :active="currentView === 'memo'"
     />
     <CountdownApp
       v-if="visitedViews.countdown"
       ref="countdownAppRef"
       v-show="currentView === 'countdown'"
+      :active="currentView === 'countdown'"
     />
     <WeatherApp
       v-if="visitedViews.weather"
       v-show="currentView === 'weather'"
+      :active="currentView === 'weather'"
     />
     <PluginCenterApp
       v-if="visitedViews.plugins"
       v-show="currentView === 'plugins'"
+      :active="currentView === 'plugins'"
       @open-app="onChangeAppView"
     />
     <WallpaperCenterApp
       v-if="visitedViews.wallpapers"
       v-show="currentView === 'wallpapers'"
+      :active="currentView === 'wallpapers'"
     />
     <!-- 自动挂载第三方 / 自定义插件应用视图（声明 capabilities.app.component 即可零侵入接入） -->
     <template v-for="dp in dynamicAppPlugins" :key="dp.id">
@@ -808,10 +817,11 @@ onUnmounted(() => {
   <EditBookmarkDialog v-if="showEditDialog" v-model:visible="showEditDialog" :bookmark="editingBookmark" :categories="categories" @saved="onSaved" />
   <LoginDialog v-if="showLoginDialog" v-model:visible="showLoginDialog" :target-view="pendingTargetView" @success="onLoginSuccess" />
   <CommandPalette
+    v-if="showCommandPalette"
     v-model:open="showCommandPalette"
     :bookmarks="bookmarks"
     @navigate="(v) => onChangeAppView(v)"
-    @open-note="(n) => notesPanelRef?.selectNote(n)"
+    @open-note="(n) => onChangeAppView('notes', { note: n })"
     @open-add-bookmark="showAddDialog = true"
     @open-wallpaper-studio="onChangeAppView('wallpapers')"
     @open-plugin-store="onChangeAppView('plugins')"
@@ -823,6 +833,7 @@ onUnmounted(() => {
     }"
   />
   <IosShortcutsOverlay
+    v-if="showShortcutsOverlay"
     :open="showShortcutsOverlay"
     @close="showShortcutsOverlay = false"
   />

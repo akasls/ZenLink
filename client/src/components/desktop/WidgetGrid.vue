@@ -738,10 +738,20 @@ function findMergeCandidateAt(clientX: number, clientY: number): string | null {
   return null;
 }
 
+let dragMoveRafId = 0;
+
+function scheduleMergeHitTest() {
+  if (dragMoveRafId) return;
+  dragMoveRafId = requestAnimationFrame(() => {
+    dragMoveRafId = 0;
+    mergeTargetWidgetId.value = findMergeCandidateAt(lastPointerX, lastPointerY);
+  });
+}
+
 function onEditDragPointerMove(ev: PointerEvent | MouseEvent) {
   lastPointerX = ev.clientX;
   lastPointerY = ev.clientY;
-  mergeTargetWidgetId.value = findMergeCandidateAt(ev.clientX, ev.clientY);
+  scheduleMergeHitTest();
 }
 
 function onEditDragTouchMove(ev: TouchEvent) {
@@ -749,7 +759,7 @@ function onEditDragTouchMove(ev: TouchEvent) {
   if (t) {
     lastPointerX = t.clientX;
     lastPointerY = t.clientY;
-    mergeTargetWidgetId.value = findMergeCandidateAt(t.clientX, t.clientY);
+    scheduleMergeHitTest();
   }
 }
 
@@ -815,9 +825,12 @@ async function initSortable() {
       isDragging = true;
       draggingWidgetId = (evt.item as HTMLElement)?.dataset?.widgetId || null;
       mergeTargetWidgetId.value = null;
-      window.addEventListener('pointermove', onEditDragPointerMove, { passive: true });
-      window.addEventListener('mousemove', onEditDragPointerMove, { passive: true });
-      window.addEventListener('touchmove', onEditDragTouchMove, { passive: true });
+      if (typeof PointerEvent !== 'undefined') {
+        window.addEventListener('pointermove', onEditDragPointerMove, { passive: true });
+      } else {
+        window.addEventListener('mousemove', onEditDragPointerMove, { passive: true });
+        window.addEventListener('touchmove', onEditDragTouchMove, { passive: true });
+      }
       clearLongPress();
       closeCtxMenu();
     },
@@ -845,6 +858,10 @@ async function initSortable() {
       return true;
     },
     onEnd: (evt) => {
+      if (dragMoveRafId) {
+        cancelAnimationFrame(dragMoveRafId);
+        dragMoveRafId = 0;
+      }
       window.removeEventListener('pointermove', onEditDragPointerMove);
       window.removeEventListener('mousemove', onEditDragPointerMove);
       window.removeEventListener('touchmove', onEditDragTouchMove);
@@ -909,15 +926,16 @@ watch(
 
 function onFolderOverlayKeydown(e: KeyboardEvent) {
   if (e.key === 'Escape' && activeFolderWidgetId.value) {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     activeFolderWidgetId.value = null;
   }
 }
 
 watch(activeFolderWidgetId, (id) => {
   if (typeof window === 'undefined') return;
-  if (id) window.addEventListener('keydown', onFolderOverlayKeydown);
-  else window.removeEventListener('keydown', onFolderOverlayKeydown);
+  if (id) window.addEventListener('keydown', onFolderOverlayKeydown, true);
+  else window.removeEventListener('keydown', onFolderOverlayKeydown, true);
 });
 
 onUnmounted(() => {

@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
-import { authApi } from '@/api';
+import { authApi, bootstrapApi } from '@/api';
 import { lockVault } from '@/utils/e2ee';
 
 export interface User {
@@ -72,6 +72,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = data.user;
     safeStorageSet('zenlink_token', data.token);
     persistUserIfChanged(data.user);
+    bootstrapApi.invalidateInitialShared();
     return { success: true };
   }
 
@@ -80,6 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = newUser;
     safeStorageSet('zenlink_token', newToken);
     persistUserIfChanged(newUser);
+    bootstrapApi.invalidateInitialShared();
   }
 
   function clearLocalAuth() {
@@ -89,6 +91,7 @@ export const useAuthStore = defineStore('auth', () => {
     lockVault();
     safeStorageRemove('zenlink_token');
     safeStorageRemove('zenlink_user');
+    bootstrapApi.invalidateInitialShared();
   }
 
   async function loginWithPasskey(credential: any) {
@@ -97,6 +100,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = data.user;
     safeStorageSet('zenlink_token', data.token);
     persistUserIfChanged(data.user);
+    bootstrapApi.invalidateInitialShared();
     return { success: true };
   }
 

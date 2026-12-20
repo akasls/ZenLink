@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { toSafeExternalUrl } from '@/utils/safe-url';
 import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import {
   openlistApi,
@@ -623,10 +624,11 @@ function handleSearchHitClick(hit: OpenListSearchHit) {
 }
 
 function resolveAbsoluteFileUrl(rawUrl: string, forceDownload = false): string {
-  if (!rawUrl) return '';
-  let full = rawUrl;
-  if (rawUrl.startsWith('/') && typeof window !== 'undefined') {
-    full = `${window.location.origin}${rawUrl}`;
+  const safe = toSafeExternalUrl(rawUrl, true);
+  if (!safe) return '';
+  let full = safe;
+  if (safe.startsWith('/') && typeof window !== 'undefined') {
+    full = `${window.location.origin}${safe}`;
   }
   if (forceDownload && full.includes('/api/openlist/stream')) {
     return full.includes('?') ? `${full}&dl=1` : `${full}?dl=1`;

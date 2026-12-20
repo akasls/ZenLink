@@ -754,7 +754,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
     dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
-    dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);
+    const delRes = dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);
+    if (delRes.changes === 0) {
+      return reply.status(404).send({ error: '笔记不存在或已删除' });
+    }
     saveDatabase();
     return { success: true };
   });
@@ -923,10 +926,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (headText.startsWith('<!doctype html') || headText.startsWith('<html') || headText.includes('<script')) {
       return 'application/octet-stream';
     }
-    if (ext === 'svg' || claimedMime === 'image/svg+xml') {
-      return 'image/svg+xml';
-    }
-    if (['html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext)) {
+    if (['svg', 'html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext) || claimedMime === 'image/svg+xml') {
       return 'application/octet-stream';
     }
     return claimedMime || 'application/octet-stream';

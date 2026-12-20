@@ -170,6 +170,11 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_created ON drive_shares(created_at DESC);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_drive_shares_expires ON drive_shares(expires_at) WHERE expires_at IS NOT NULL;"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_ai_conv_proj_status ON ai_conversations(project_id, is_archived, is_pinned DESC, updated_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_active_sort ON bookmarks(deleted_at, sort_order ASC, created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted_status ON bookmarks(deleted_at, status);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_status_remind ON reminders(status, remind_at);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_del_cat ON image_host_items(deleted_at, category_id, created_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);
@@ -299,6 +304,7 @@ function autoInvalidateCacheForSql(sql: string): void {
   if (/\bclipboard_items\b/i.test(sql)) bumpCacheVersion('clipboard');
   if (/\b(image_host_items|image_host_categories|image_host_profiles)\b/i.test(sql)) bumpCacheVersion('imgbed');
   if (/\b(ai_conversations|ai_projects|ai_messages)\b/i.test(sql)) bumpCacheVersion('ai');
+  if (/\b(custom_plugins|custom_plugin_storage)\b/i.test(sql)) bumpCacheVersion('plugins');
   if (/\busers\b/i.test(sql)) bumpCacheVersion('users');
 }
 

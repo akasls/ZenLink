@@ -246,11 +246,14 @@ export async function uploadFileBuffer(
   if (config.storage_type === 'r2' && config.r2_bucket_name) {
     const client = getR2Client(config);
     if (client) {
+      const SAFE_R2_INLINE_MIMES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif', 'application/pdf']);
+      const safeR2Mime = SAFE_R2_INLINE_MIMES.has(mimeType) ? mimeType : 'application/octet-stream';
       const uploadCmd = new PutObjectCommand({
         Bucket: config.r2_bucket_name.trim(),
         Key: uniqueKey,
         Body: buffer,
-        ContentType: mimeType || 'application/octet-stream',
+        ContentType: safeR2Mime,
+        ...(!SAFE_R2_INLINE_MIMES.has(mimeType) ? { ContentDisposition: 'attachment' } : {}),
       });
       await client.send(uploadCmd);
 

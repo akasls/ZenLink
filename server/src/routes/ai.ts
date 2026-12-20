@@ -389,18 +389,32 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     const body = aiSettingsUpdateSchema.parse(request.body || {});
     const { api_key, base_url, model, writing_model, bookmark_model, extension_model, system_prompt, available_models, all_models, temperature, top_p, max_tokens, reasoning_mode } = body;
 
-    if (api_key !== undefined) {
-      const cleanKey = String(api_key).trim();
-      if (!cleanKey.includes('••••')) {
-        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', encryptAtRest(cleanKey)]);
-      }
-    }
+    const hasNewPlainKey = api_key !== undefined && !String(api_key).trim().includes('••••');
     if (base_url !== undefined) {
       const cleanUrl = String(base_url).trim();
       if (cleanUrl && !isSafeUrl(cleanUrl)) {
         return reply.status(400).send({ error: 'AI 接口地址 (base_url) 不合法或属于受保护的私有网段/环回地址' });
       }
+      if (cleanUrl && !hasNewPlainKey) {
+        const prevUrlRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['base_url']);
+        const prevKeyRow = dbHelper.get('SELECT value FROM ai_settings WHERE key = ?', ['api_key']);
+        const prevUrl = String(prevUrlRow?.value || '').trim();
+        const hasStoredKey = Boolean(prevKeyRow?.value && String(prevKeyRow.value).trim());
+        if (prevUrl && hasStoredKey) {
+          let sameOrigin = false;
+          try {
+            sameOrigin = new URL(prevUrl).origin === new URL(cleanUrl).origin;
+          } catch {}
+          if (!sameOrigin) {
+            return reply.status(400).send({ error: '更改 AI 接口域名时请重新输入 API Key，禁止将旧密钥跨源发送到新域名' });
+          }
+        }
+      }
       dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['base_url', cleanUrl]);
+    }
+    if (hasNewPlainKey) {
+      const cleanKey = String(api_key).trim();
+      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', encryptAtRest(cleanKey)]);
     }
     if (model !== undefined) {
       dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['model', String(model)]);
@@ -562,6 +576,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (icon !== undefined) { fields.push('icon = ?'); values.push(icon); }
     if (description !== undefined) { fields.push('description = ?'); values.push(description); }
 
+    const existingProj = dbHelper.get('SELECT id FROM ai_projects WHERE id = ?', [id]);
+    if (!existingProj) {
+      return reply.status(404).send({ error: '项目不存在' });
+    }
     if (fields.length > 0) {
       fields.push('updated_at = ?');
       values.push(now, id);
@@ -648,6 +666,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (is_pinned !== undefined) { fields.push('is_pinned = ?'); values.push(is_pinned ? 1 : 0); }
     if (is_archived !== undefined) { fields.push('is_archived = ?'); values.push(is_archived ? 1 : 0); }
 
+    const existingConv = dbHelper.get('SELECT id FROM ai_conversations WHERE id = ?', [id]);
+    if (!existingConv) {
+      return reply.status(404).send({ error: '会话不存在' });
+    }
     if (fields.length > 0) {
       fields.push('updated_at = ?');
       values.push(now, id);
@@ -796,6 +818,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的消息 ID' });
     }
     const { content } = aiMessageUpdateSchema.parse(request.body || {});
+    const existingMsg = dbHelper.get('SELECT id FROM ai_messages WHERE id = ?', [numId]);
+    if (!existingMsg) {
+      return reply.status(404).send({ error: '消息不存在' });
+    }
     if (content !== undefined) {
       dbHelper.run('UPDATE ai_messages SET content = ? WHERE id = ?', [content, numId]);
       saveDatabase();

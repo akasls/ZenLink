@@ -113,13 +113,14 @@ function handleOpenRecent(viewId: string) {
 
 function onKeyDown(e: KeyboardEvent) {
   if (props.open && e.key === 'Escape') {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     emit('close');
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeyDown));
-onUnmounted(() => window.removeEventListener('keydown', onKeyDown));
+onMounted(() => window.addEventListener('keydown', onKeyDown, true));
+onUnmounted(() => window.removeEventListener('keydown', onKeyDown, true));
 </script>
 
 <template>

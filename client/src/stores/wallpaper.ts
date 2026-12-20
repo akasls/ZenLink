@@ -498,8 +498,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     img.src = url;
   }
 
-  function preloadMyWallpapers() {
-    for (const item of myWallpapers.value.slice(0, 12)) {
+  function preloadMyWallpapers(maxCount = 2) {
+    for (const item of myWallpapers.value.slice(0, maxCount)) {
       if (item.mode === 'uploaded' && item.customUrl) {
         preloadImageUrl(item.customUrl);
       } else if (item.mode === 'custom_url' && item.customUrl) {
@@ -623,12 +623,9 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   function prefetchNextBingWallpaper(currentIndex: number) {
-    if (typeof Image === 'undefined') return;
     const count = bingItems.value.length > 0 ? bingItems.value.length : 8;
     const nextIdx = (currentIndex + 1) % count;
-    const img = new Image();
-    img.decoding = 'async';
-    img.src = `/api/settings/wallpapers/bing-image/${nextIdx}`;
+    preloadImageUrl(`/api/settings/wallpapers/bing-image/${nextIdx}`);
   }
 
   function rotateWallpaper(syncRemote = false): boolean {
@@ -669,7 +666,13 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   function initRotation() {
     if (rotationBootstrapped) return;
     rotationBootstrapped = true;
-    preloadMyWallpapers();
+    if (config.value.rotationMode !== 'fixed') {
+      const scheduleIdle =
+        typeof window !== 'undefined' && 'requestIdleCallback' in window
+          ? (window as any).requestIdleCallback
+          : (cb: () => void) => setTimeout(cb, 1500);
+      scheduleIdle(() => preloadMyWallpapers(2));
+    }
     if (
       config.value.mode === 'bing' ||
       (config.value.rotationMode !== 'fixed' && config.value.rotationSource !== 'presets')

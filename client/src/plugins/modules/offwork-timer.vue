@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { ref, computed, onActivated, onDeactivated } from 'vue';
 import { Briefcase, Eye, EyeOff, Calendar, Coins, Sparkles, SlidersHorizontal } from 'lucide-vue-next';
 import { useClockTick } from '@/composables/useClockTick';
 import { useOffworkStore, computeOffworkStats } from '@/stores/offwork';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
-defineProps<{ active?: boolean }>();
+const props = defineProps<{ active?: boolean }>();
 const store = useOffworkStore();
-const { now } = useClockTick(true);
+const isKeptActive = ref(true);
+onActivated(() => { isKeptActive.value = true; });
+onDeactivated(() => { isKeptActive.value = false; });
+const { now } = useClockTick(computed(() => props.active !== false && isKeptActive.value));
 
 const stats = computed(() => computeOffworkStats(now.value, store.config));
 
@@ -23,8 +26,8 @@ const ringOffset = computed(() => ringCircumference * (1 - stats.value.progress 
 </script>
 
 <template>
-  <section class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-4 sm:p-6 overflow-y-auto">
-    <div class="w-full max-w-xl flex flex-col items-center gap-5 sm:gap-6">
+  <section class="flex-1 min-h-0 h-full flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
+    <div class="w-full max-w-xl my-auto flex flex-col items-center gap-5 sm:gap-6">
       <!-- Top Action Bar: Status Pill + Privacy Toggle + Schedule/Salary Popover -->
       <div class="w-full flex items-center justify-between gap-2">
         <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-500/12 text-amber-600 dark:text-amber-400 text-xs font-semibold min-w-0">

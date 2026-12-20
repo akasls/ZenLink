@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch } from 'vue';
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue';
 import {
   remindersApi,
   type ReminderItem,
@@ -701,6 +701,12 @@ watch(
 );
 
 onMounted(loadReminders);
+onUnmounted(() => {
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+});
 </script>
 
 <template>

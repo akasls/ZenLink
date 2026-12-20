@@ -1,10 +1,11 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
-import { mkdir, readFile, stat, writeFile } from 'fs/promises';
+import { createReadStream } from 'fs';
+import { mkdir, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import crypto from 'crypto';
 import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
 import { fetchCityWeather, fetchWeatherByCoords, fetchWeatherByIp, WeatherServiceError } from '../services/weather-service.js';
@@ -474,8 +475,10 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       gif: 'image/gif',
     };
     let etag: string;
+    let fileSize = 0;
     try {
       const st = await stat(filePath);
+      fileSize = st.size;
       etag = `W/"wp-${st.size.toString(16)}-${Math.trunc(st.mtimeMs).toString(16)}"`;
     } catch (err: any) {
       if (err?.code === 'ENOENT') {
@@ -490,18 +493,10 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     if (request.headers['if-none-match'] === etag) {
       return reply.status(304).send();
     }
-    let data: Buffer;
-    try {
-      data = await readFile(filePath);
-    } catch (err: any) {
-      if (err?.code === 'ENOENT') {
-        return reply.status(404).send({ error: '壁纸不存在' });
-      }
-      return reply.status(500).send({ error: '读取壁纸失败' });
-    }
     return reply
       .header('Content-Type', mimeMap[ext || ''] || 'application/octet-stream')
-      .send(data);
+      .header('Content-Length', String(fileSize))
+      .send(createReadStream(filePath));
   });
 
   // 2.3 Bing 每日壁纸列表与同源代理（已抽离至 services/bing-wallpaper-service.ts）
@@ -535,14 +530,47 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
   });
 
+  const weatherRateMap = new Map<string, { count: number; resetAt: number }>();
+  const weatherForceCooldownMap = new Map<string, number>();
+  const weatherRateCleanup = setInterval(() => {
+    const now = Date.now();
+    for (const [k, v] of weatherRateMap.entries()) {
+      if (v.resetAt <= now) weatherRateMap.delete(k);
+    }
+    for (const [k, exp] of weatherForceCooldownMap.entries()) {
+      if (exp <= now) weatherForceCooldownMap.delete(k);
+    }
+  }, 60_000);
+  weatherRateCleanup.unref();
+
   // 2.6 天气数据安全代理（Open-Meteo 免费公开源，已抽离至 services/weather-service.ts）
-  fastify.get('/api/settings/weather', async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/settings/weather', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    const now = Date.now();
+    if (weatherRateMap.size > 2000) weatherRateMap.clear();
+    const rateRec = weatherRateMap.get(ip);
+    if (!rateRec || rateRec.resetAt <= now) {
+      weatherRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    } else if (rateRec.count >= 30) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '天气查询过于频繁，请稍后再试' });
+    } else {
+      rateRec.count++;
+    }
+
     const q = (request.query || {}) as { city?: string; lat?: string; lon?: string; auto?: string; force?: string };
-    const force = q.force === '1' || q.force === 'true';
+    let force = q.force === '1' || q.force === 'true';
+    if (force && !request.user) {
+      const nextAllowed = weatherForceCooldownMap.get(ip) || 0;
+      if (nextAllowed > now) {
+        force = false;
+      } else {
+        if (weatherForceCooldownMap.size > 2000) weatherForceCooldownMap.clear();
+        weatherForceCooldownMap.set(ip, now + 60_000);
+      }
+    }
     try {
       if (q.auto === '1' || q.auto === 'true') {
-        const fwd = request.headers['x-forwarded-for'];
-        const clientIp = Array.isArray(fwd) ? fwd[0] : (fwd || request.ip || '');
+        const clientIp = String(request.ip || '').trim();
         const payload = await fetchWeatherByIp(clientIp, force);
         return reply.header('Cache-Control', force ? 'no-cache' : 'private, max-age=600').send(payload);
       }

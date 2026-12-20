@@ -14,8 +14,14 @@ function fmtYmd(d: Date): string {
 function parseYmd(s: string): Date | null {
   const m = s.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return Number.isNaN(d.getTime()) ? null : d;
+  const y = Number(m[1]);
+  const mon = Number(m[2]);
+  const day = Number(m[3]);
+  const d = new Date(y, mon - 1, day);
+  if (Number.isNaN(d.getTime()) || d.getFullYear() !== y || d.getMonth() !== mon - 1 || d.getDate() !== day) {
+    return null;
+  }
+  return d;
 }
 
 const today = new Date();
@@ -32,16 +38,16 @@ const diffStats = computed(() => {
   const minD = a <= b ? a : b;
   const maxD = a <= b ? b : a;
   const totalDays = Math.round((maxD.getTime() - minD.getTime()) / 86400000);
-  let workdays = 0;
-  let weekends = 0;
-  const cur = new Date(minD);
-  const limit = Math.min(totalDays, 36500);
-  for (let i = 0; i < limit; i++) {
-    const dow = cur.getDay();
+  // O(1) 精确计算任意跨度的工作日与周末数，无 36,500 天上限截断
+  const fullWeeks = Math.floor(totalDays / 7);
+  const remDays = totalDays % 7;
+  let weekends = fullWeeks * 2;
+  const startDow = minD.getDay();
+  for (let i = 0; i < remDays; i++) {
+    const dow = (startDow + i) % 7;
     if (dow === 0 || dow === 6) weekends++;
-    else workdays++;
-    cur.setDate(cur.getDate() + 1);
   }
+  const workdays = totalDays - weekends;
   return {
     totalDays,
     weeks: (totalDays / 7).toFixed(1),

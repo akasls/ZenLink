@@ -138,12 +138,37 @@ const generatedCode = computed(() => {
   }
 
   // Python requests
+  const toPythonLiteral = (val: unknown, indent = 0): string => {
+    const pad = ' '.repeat(indent);
+    const nextPad = ' '.repeat(indent + 4);
+    if (val === null) return 'None';
+    if (typeof val === 'boolean') return val ? 'True' : 'False';
+    if (typeof val === 'number' || typeof val === 'string') return JSON.stringify(val);
+    if (Array.isArray(val)) {
+      if (val.length === 0) return '[]';
+      return `[\n${val.map((v) => `${nextPad}${toPythonLiteral(v, indent + 4)}`).join(',\n')}\n${pad}]`;
+    }
+    if (typeof val === 'object') {
+      const entries = Object.entries(val as Record<string, unknown>);
+      if (entries.length === 0) return '{}';
+      return `{\n${entries.map(([k, v]) => `${nextPad}${JSON.stringify(k)}: ${toPythonLiteral(v, indent + 4)}`).join(',\n')}\n${pad}}`;
+    }
+    return 'None';
+  };
   const pyLines: string[] = ['import requests', ''];
   if (p.headers.length > 0) {
-    pyLines.push(`headers = ${JSON.stringify(headerObj, null, 4)}`);
+    pyLines.push(`headers = ${toPythonLiteral(headerObj)}`);
   }
   if (p.body) {
-    pyLines.push(p.isJsonBody ? `payload = ${p.prettyBody.replace(/\btrue\b/g, 'True').replace(/\bfalse\b/g, 'False').replace(/\bnull\b/g, 'None')}` : `payload = ${JSON.stringify(p.body)}`);
+    if (p.isJsonBody) {
+      try {
+        pyLines.push(`payload = ${toPythonLiteral(JSON.parse(p.body))}`);
+      } catch {
+        pyLines.push(`payload = ${JSON.stringify(p.body)}`);
+      }
+    } else {
+      pyLines.push(`payload = ${JSON.stringify(p.body)}`);
+    }
   }
   const args = [JSON.stringify(p.url)];
   if (p.headers.length > 0) args.push('headers=headers');

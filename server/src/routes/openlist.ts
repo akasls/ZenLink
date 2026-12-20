@@ -1100,14 +1100,14 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     let filename = '';
 
     try {
-      const parts = request.parts();
+      const parts = request.parts({ limits: { files: 1, fileSize: MAX_UPLOAD_BYTES } });
       for await (const part of parts) {
         if (part.type === 'file') {
           if (!fileBuffer) {
             filename = String(part.filename || 'upload.bin').replace(/[\\/\0]/g, '_').trim() || 'upload.bin';
             fileBuffer = await part.toBuffer();
           } else {
-            await part.toBuffer();
+            part.file.resume();
           }
         } else if (part.fieldname === 'dir' && typeof part.value === 'string') {
           dir = part.value;

@@ -28,8 +28,10 @@ interface CycleSlot {
 const results = computed<CycleSlot[]>(() => {
   const cycleList = [6, 5, 4, 3];
   if (mode.value === 'wake-at') {
-    const [h, m] = wakeTime.value.split(':').map(Number);
-    const wakeMin = (h || 7) * 60 + (m || 30);
+    const [rawH, rawM] = wakeTime.value.split(':').map(Number);
+    const h = Number.isFinite(rawH) ? rawH : 7;
+    const m = Number.isFinite(rawM) ? rawM : 30;
+    const wakeMin = h * 60 + m;
     return cycleList.map((c) => {
       const sleepMin = wakeMin - c * 90 - latencyMin.value;
       return {
@@ -54,64 +56,64 @@ const results = computed<CycleSlot[]>(() => {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-6 overflow-y-auto">
-    <div class="w-full max-w-2xl space-y-6">
-      <!-- Mode Toggle -->
-      <div class="flex flex-col items-center gap-3 text-center">
-        <div class="inline-flex items-center p-1 rounded-full bg-foreground/[0.06] gap-1">
-          <button
-            type="button"
-            class="px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
-            :class="mode === 'wake-at' ? 'bg-indigo-500 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-            @click="mode = 'wake-at'"
-          >
-            <Sunrise class="size-3.5" />
-            <span>我计划某时起床</span>
-          </button>
-          <button
-            type="button"
-            class="px-4 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
-            :class="mode === 'sleep-now' ? 'bg-indigo-500 text-white shadow-sm' : 'text-muted-foreground hover:text-foreground'"
-            @click="mode = 'sleep-now'"
-          >
-            <BedDouble class="size-3.5" />
-            <span>我现在准备入睡</span>
-          </button>
-        </div>
-
-        <p class="text-xs text-muted-foreground m-0">
-          每个完整睡眠周期约 90 分钟；在周期切换的浅睡阶段醒来，精神最清爽。
-        </p>
-      </div>
-
-      <!-- Time & Latency Controls -->
-      <div class="rounded-2xl border bg-card/85 p-5 flex flex-wrap items-center justify-center gap-6" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div v-if="mode === 'wake-at'" class="flex items-center gap-3">
-          <span class="text-xs font-medium text-muted-foreground">目标起床时间</span>
-          <input
-            v-model="wakeTime"
-            type="time"
-            class="h-10 px-4 rounded-xl bg-foreground/[0.07] text-lg font-mono font-bold text-foreground outline-none focus:bg-foreground/[0.12]"
-          />
-        </div>
-        <div v-else class="flex items-center gap-2 text-xs text-muted-foreground">
-          <MoonStar class="size-4 text-indigo-400" />
-          <span>当前时间 <strong class="font-mono text-foreground">{{ fmtHHMM(now.getHours() * 60 + now.getMinutes()) }}</strong>，计算最佳闹钟时刻</span>
-        </div>
-
-        <div class="flex items-center gap-2.5">
-          <span class="text-xs text-muted-foreground">入睡缓冲</span>
-          <div class="inline-flex items-center gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
+  <div class="flex-1 min-h-0 h-full flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
+    <div class="w-full max-w-4xl my-auto space-y-5">
+      <!-- Unified Control Card (Mode + Time + Latency — Zero Floating Top Pill Bar) -->
+      <div class="rounded-2xl border bg-card/85 p-4 sm:p-5 space-y-4" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="inline-flex items-center p-1 rounded-full bg-foreground/[0.06] gap-1">
             <button
-              v-for="m in [10, 15, 20, 30]"
-              :key="m"
               type="button"
-              class="px-2.5 py-1 rounded-full text-[11px] font-mono cursor-pointer transition-all"
-              :class="latencyMin === m ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'"
-              @click="latencyMin = m"
+              class="px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
+              :class="mode === 'wake-at' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="mode = 'wake-at'"
             >
-              {{ m }}分
+              <Sunrise class="size-3.5" />
+              <span>计划某时起床</span>
             </button>
+            <button
+              type="button"
+              class="px-3.5 py-1.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-all"
+              :class="mode === 'sleep-now' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="mode = 'sleep-now'"
+            >
+              <BedDouble class="size-3.5" />
+              <span>现在准备入睡</span>
+            </button>
+          </div>
+          <p class="text-[11px] text-muted-foreground m-0">
+            每个完整睡眠周期约 90 分钟，在浅睡切换点醒来更清爽
+          </p>
+        </div>
+
+        <div class="pt-3 border-t flex flex-wrap items-center justify-between gap-4" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div v-if="mode === 'wake-at'" class="flex items-center gap-3">
+            <span class="text-xs font-medium text-muted-foreground">目标起床时间</span>
+            <input
+              v-model="wakeTime"
+              type="time"
+              class="h-10 px-4 rounded-xl bg-foreground/[0.07] text-lg font-mono font-bold text-foreground outline-none focus:bg-foreground/[0.12]"
+            />
+          </div>
+          <div v-else class="flex items-center gap-2 text-xs text-muted-foreground">
+            <MoonStar class="size-4 text-primary" />
+            <span>当前时间 <strong class="font-mono text-foreground">{{ fmtHHMM(now.getHours() * 60 + now.getMinutes()) }}</strong>，计算最佳闹钟时刻</span>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <span class="text-xs text-muted-foreground">入睡缓冲</span>
+            <div class="inline-flex items-center gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
+              <button
+                v-for="m in [10, 15, 20, 30]"
+                :key="m"
+                type="button"
+                class="px-2.5 py-1 rounded-full text-[11px] font-mono cursor-pointer transition-all"
+                :class="latencyMin === m ? 'bg-primary text-primary-foreground font-semibold' : 'text-muted-foreground hover:text-foreground'"
+                @click="latencyMin = m"
+              >
+                {{ m }}分
+              </button>
+            </div>
           </div>
         </div>
       </div>

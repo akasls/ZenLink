@@ -64,13 +64,23 @@ export const useWorldClockStore = defineStore('world-clock', () => {
   const authStore = useAuthStore();
   const pinnedZones = ref<string[]>(loadZones(authStore.isLoggedIn));
 
-  watch(() => authStore.isLoggedIn, (isAuth) => {
-    pinnedZones.value = loadZones(isAuth);
-  });
+  let hydratingAuth = false;
+  watch(
+    () => authStore.isLoggedIn,
+    (isAuth) => {
+      hydratingAuth = true;
+      pinnedZones.value = loadZones(isAuth);
+      queueMicrotask(() => {
+        hydratingAuth = false;
+      });
+    },
+    { flush: 'sync' }
+  );
 
   watch(
     pinnedZones,
     (list) => {
+      if (hydratingAuth) return;
       try {
         localStorage.setItem(authStore.isLoggedIn ? AUTH_KEY : GUEST_KEY, JSON.stringify(list));
       } catch {}

@@ -73,35 +73,46 @@ const cronAnalysis = computed(() => {
   const cursor = new Date();
   cursor.setSeconds(0, 0);
   cursor.setMinutes(cursor.getMinutes() + 1);
+  const maxYear = cursor.getFullYear() + 5;
 
   let guard = 0;
-  while (runs.length < 8 && guard < 250000) {
+  while (runs.length < 8 && guard < 10000 && cursor.getFullYear() <= maxYear) {
     guard++;
-    if (
-      months.has(cursor.getMonth() + 1) &&
-      doms.has(cursor.getDate()) &&
-      dows.has(cursor.getDay()) &&
-      hours.has(cursor.getHours()) &&
-      mins.has(cursor.getMinutes())
-    ) {
-      runs.push(
-        cursor.toLocaleString('zh-CN', {
-          year: 'numeric',
-          month: '2-digit',
-          day: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-          weekday: 'short',
-          hour12: false,
-        })
-      );
+    if (!months.has(cursor.getMonth() + 1)) {
+      cursor.setMonth(cursor.getMonth() + 1, 1);
+      cursor.setHours(0, 0, 0, 0);
+      continue;
     }
-    cursor.setMinutes(cursor.getMinutes() + 1);
+    if (!doms.has(cursor.getDate()) || !dows.has(cursor.getDay())) {
+      cursor.setDate(cursor.getDate() + 1);
+      cursor.setHours(0, 0, 0, 0);
+      continue;
+    }
+    if (!hours.has(cursor.getHours())) {
+      cursor.setHours(cursor.getHours() + 1, 0, 0, 0);
+      continue;
+    }
+    if (!mins.has(cursor.getMinutes())) {
+      cursor.setMinutes(cursor.getMinutes() + 1, 0, 0);
+      continue;
+    }
+    runs.push(
+      cursor.toLocaleString('zh-CN', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        weekday: 'short',
+        hour12: false,
+      })
+    );
+    cursor.setMinutes(cursor.getMinutes() + 1, 0, 0);
   }
 
   return {
-    valid: true,
-    error: '',
+    valid: runs.length > 0,
+    error: runs.length === 0 ? '未来 5 年内未找到匹配时间（请检查日期/月份组合，例如 2 月不存在 30/31 日）' : '',
     runs,
     summary: `分[${fields[0]}] · 时[${fields[1]}] · 日[${fields[2]}] · 月[${fields[3]}] · 周[${fields[4]}]`,
   };

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { ref, computed, onUnmounted } from 'vue';
+import { ref, computed, watch, onDeactivated, onUnmounted } from 'vue';
 import { Volume2, Square, Copy, Check } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
-defineProps<{ active?: boolean }>();
+const props = defineProps<{ active?: boolean }>();
 
 const CHAR_TO_MORSE: Record<string, string> = {
   A: '.-', B: '-...', C: '-.-.', D: '-..', E: '.', F: '..-.', G: '--.', H: '....',
@@ -25,7 +25,7 @@ const playing = ref(false);
 const lampLit = ref(false);
 const copied = ref(false);
 
-let playAborted = false;
+let playSessionId = 0;
 let audioCtx: AudioContext | null = null;
 
 const output = computed(() => {
@@ -52,7 +52,7 @@ function sleep(ms: number) {
 }
 
 function stopPlayback() {
-  playAborted = true;
+  playSessionId++;
   playing.value = false;
   lampLit.value = false;
 }
@@ -70,12 +70,12 @@ async function playMorse() {
     await audioCtx.resume().catch(() => {});
   }
 
-  playAborted = false;
+  const mySession = ++playSessionId;
   playing.value = true;
   const unit = 85; // ms
 
   for (const ch of seq) {
-    if (playAborted) break;
+    if (playSessionId !== mySession) break;
     if (ch === '.' || ch === '-') {
       const dur = ch === '.' ? unit : unit * 3;
       lampLit.value = true;
@@ -91,6 +91,7 @@ async function playMorse() {
         osc.stop(audioCtx.currentTime + dur / 1000);
       }
       await sleep(dur);
+      if (playSessionId !== mySession) break;
       lampLit.value = false;
       await sleep(unit);
     } else if (ch === ' ') {
@@ -99,9 +100,33 @@ async function playMorse() {
       await sleep(unit * 4);
     }
   }
-  playing.value = false;
-  lampLit.value = false;
+  if (playSessionId === mySession) {
+    playing.value = false;
+    lampLit.value = false;
+  }
 }
+
+function switchMode(next: 'encode' | 'decode') {
+  if (mode.value === next) return;
+  const prevOut = output.value.trim();
+  mode.value = next;
+  if (prevOut) {
+    input.value = prevOut;
+  } else {
+    input.value = next === 'encode' ? 'SOS ZENLINK OS' : '... --- ... / --.. . -. .-.. .. -. -.-';
+  }
+}
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive === false) stopPlayback();
+  }
+);
+
+onDeactivated(() => {
+  stopPlayback();
+});
 
 async function copyOutput() {
   if (!output.value) return;
@@ -131,7 +156,7 @@ onUnmounted(() => {
             type="button"
             class="px-3.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all"
             :class="mode === 'encode' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="mode = 'encode'; input = 'SOS ZENLINK OS'"
+            @click="switchMode('encode')"
           >
             文本 → 摩斯电码
           </button>
@@ -139,7 +164,7 @@ onUnmounted(() => {
             type="button"
             class="px-3.5 py-1 rounded-full text-xs font-medium cursor-pointer transition-all"
             :class="mode === 'decode' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="mode = 'decode'; input = '... --- ... / --.. . -. .-.. .. -. -.-'"
+            @click="switchMode('decode')"
           >
             摩斯电码 → 文本
           </button>

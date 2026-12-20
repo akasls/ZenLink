@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted } from 'vue';
+import { ref, computed, watch, onDeactivated, onUnmounted } from 'vue';
 import { Play, Pause, RotateCcw, Volume2, VolumeX } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 
@@ -190,6 +190,17 @@ function toggleRun() {
 
 watch(selectedPatternId, () => {
   resetSession();
+});
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive === false) stopSession();
+  }
+);
+
+onDeactivated(() => {
+  stopSession();
 });
 
 onUnmounted(() => {

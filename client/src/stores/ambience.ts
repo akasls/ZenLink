@@ -265,6 +265,9 @@ export const useAmbienceStore = defineStore('ambience', () => {
     if (!playing.value) {
       for (const node of activeNodes.values()) node.stop();
       activeNodes.clear();
+      if (audioCtx && audioCtx.state === 'running') {
+        audioCtx.suspend().catch(() => {});
+      }
       return;
     }
 

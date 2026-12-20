@@ -423,7 +423,7 @@ async function buildFullBackupPayload() {
         `SELECT id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, attachments, created_at
            FROM clipboard_items
           WHERE deleted_at IS NULL
-            AND (expires_at IS NULL OR expires_at > datetime('now'))
+            AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
           ORDER BY is_pinned DESC, created_at DESC`
       ),
       snippets: dbHelper.all(
@@ -594,17 +594,22 @@ async function uploadBackupSnapshotToWebDav(
       const sorted = Array.from(foundNames).sort((a, b) => b.localeCompare(a));
       for (const victim of sorted.slice(keepCount)) {
         const delUrl = joinWebDavUrl(baseUrl, dir, victim);
+        const delCtrl = new AbortController();
+        const delTimer = setTimeout(() => delCtrl.abort(), 15_000);
         try {
           const delRes = await safeFetch(
             delUrl,
             {
               method: 'DELETE',
               headers: buildWebDavHeaders(settings.webdavUsername, password),
+              signal: delCtrl.signal,
             },
             0
           );
           if (delRes.ok || delRes.status === 204) pruned++;
-        } catch {}
+        } catch {} finally {
+          clearTimeout(delTimer);
+        }
       }
     }
   } catch {}
@@ -864,7 +869,21 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     if (d.webdavEnabled !== undefined) {
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_enabled', ?)", [String(d.webdavEnabled)]);
     }
+    const prevAutoSettings = getAutoBackupSettings();
+    const hasNewWebdavPass =
+      d.webdavPassword !== undefined && d.webdavPassword !== '' && !d.webdavPassword.includes('••••');
     if (d.webdavUrl !== undefined) {
+      let originChanged = false;
+      if (prevAutoSettings.webdavUrl && d.webdavUrl) {
+        try {
+          originChanged = new URL(prevAutoSettings.webdavUrl).origin !== new URL(d.webdavUrl).origin;
+        } catch {
+          originChanged = prevAutoSettings.webdavUrl !== d.webdavUrl;
+        }
+      }
+      if (originChanged && !hasNewWebdavPass && getRawWebDavPassword()) {
+        return reply.status(400).send({ error: '更改 WebDAV 服务地址时请重新输入密码，禁止将旧密码跨源复用' });
+      }
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_url', ?)", [d.webdavUrl]);
     }
     if (d.webdavUsername !== undefined) {
@@ -873,9 +892,9 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     if (d.webdavDir !== undefined) {
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_dir', ?)", [sanitizeWebDavDir(d.webdavDir)]);
     }
-    if (d.webdavPassword !== undefined && d.webdavPassword !== '' && !d.webdavPassword.includes('••••')) {
+    if (hasNewWebdavPass) {
       dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('auto_backup_webdav_password', ?)", [
-        encryptAtRest(d.webdavPassword),
+        encryptAtRest(d.webdavPassword!),
       ]);
     }
     if (d.encryptEnabled !== undefined) {
@@ -914,9 +933,25 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     if (!isSafeUrl(webdavUrl)) {
       return reply.status(400).send({ error: 'WebDAV 地址不合法或属于受保护内网/环回地址' });
     }
-    const effectiveUser = webdavUsername ?? getAutoBackupSettings().webdavUsername;
-    const effectivePass =
-      webdavPassword && !webdavPassword.includes('••••') ? webdavPassword : getRawWebDavPassword();
+    const storedAuto = getAutoBackupSettings();
+    const effectiveUser = webdavUsername ?? storedAuto.webdavUsername;
+    const isReusingStoredPass = !webdavPassword || webdavPassword.includes('••••');
+    let effectivePass = '';
+    if (isReusingStoredPass) {
+      const storedPass = getRawWebDavPassword();
+      if (storedPass && storedAuto.webdavUrl) {
+        let sameOrigin = false;
+        try {
+          sameOrigin = new URL(storedAuto.webdavUrl).origin === new URL(webdavUrl).origin;
+        } catch {}
+        if (!sameOrigin) {
+          return reply.status(400).send({ error: '测试其他域名的 WebDAV 服务时请显式提供对应密码，禁止跨源复用已保存密码' });
+        }
+        effectivePass = storedPass;
+      }
+    } else {
+      effectivePass = webdavPassword;
+    }
 
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 12_000);

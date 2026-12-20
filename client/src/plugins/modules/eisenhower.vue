@@ -145,7 +145,7 @@ function clearCompleted() {
           />
           <button
             type="submit"
-            class="size-8 rounded-xl bg-foreground/[0.08] hover:bg-primary hover:text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            class="size-8 rounded-xl bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer transition-all shadow-xs"
             title="添加"
           >
             <Plus class="size-3.5" />
@@ -178,7 +178,7 @@ function clearCompleted() {
             </button>
             <button
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center shrink-0 cursor-pointer transition-all"
+              class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center shrink-0 cursor-pointer transition-all"
               @click="removeTask(task.id)"
             >
               <Trash2 class="size-3" />

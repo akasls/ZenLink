@@ -118,13 +118,19 @@ function toHex(buf: ArrayBuffer): string {
     .join('');
 }
 
-async function digestBytes(bytes: ArrayBuffer) {
+async function digestBytes(bytes: ArrayBuffer): Promise<boolean> {
+  if (!globalThis.crypto?.subtle) {
+    sha256Hex.value = '需要 HTTPS 或 localhost 安全上下文才能调用 WebCrypto';
+    sha512Hex.value = '需要 HTTPS 或 localhost 安全上下文才能调用 WebCrypto';
+    return false;
+  }
   const [h256, h512] = await Promise.all([
     crypto.subtle.digest('SHA-256', bytes),
     crypto.subtle.digest('SHA-512', bytes),
   ]);
   sha256Hex.value = toHex(h256);
   sha512Hex.value = toHex(h512);
+  return true;
 }
 
 async function computeTextHash() {
@@ -141,9 +147,17 @@ async function onFileSelect(e: Event) {
   input.value = '';
   if (!f) return;
   fileHashName.value = `${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
-  const buf = await f.arrayBuffer();
-  await digestBytes(buf);
-  toast.success('文件哈希计算完成');
+  try {
+    const buf = await f.arrayBuffer();
+    const ok = await digestBytes(buf);
+    if (ok) {
+      toast.success('文件哈希计算完成');
+    } else {
+      toast.error('当前非 HTTPS 安全上下文，浏览器限制了 WebCrypto 哈希计算');
+    }
+  } catch {
+    toast.error('文件哈希计算失败');
+  }
 }
 
 watch(hashText, computeTextHash, { immediate: true });

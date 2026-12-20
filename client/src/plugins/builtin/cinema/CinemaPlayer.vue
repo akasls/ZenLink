@@ -21,6 +21,7 @@ import {
   RotateCw,
   Layers,
 } from 'lucide-vue-next';
+import { toSafeExternalUrl } from '@/utils/safe-url';
 import {
   formatSec,
   type CinemaVodItem,
@@ -29,15 +30,19 @@ import {
   type SkipRule,
 } from './types';
 
-const props = defineProps<{
-  vod: CinemaVodItem;
-  initialGroupIdx: number;
-  initialEpisodeIdx: number;
-  initialResumeSec: number;
-  switchableSources: CinemaVodItem[];
-  loadingAltSources: boolean;
-  isLoggedIn: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    active?: boolean;
+    vod: CinemaVodItem;
+    initialGroupIdx: number;
+    initialEpisodeIdx: number;
+    initialResumeSec: number;
+    switchableSources: CinemaVodItem[];
+    loadingAltSources: boolean;
+    isLoggedIn: boolean;
+  }>(),
+  { active: true }
+);
 
 const emit = defineEmits<{
   back: [];
@@ -695,7 +700,8 @@ function onFullscreenChange() {
 }
 
 function onPlayerKeydown(e: KeyboardEvent) {
-  if (!videoRef.value) return;
+  if (!props.active || !videoRef.value || playerWrapRef.value?.offsetParent === null) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const target = e.target as HTMLElement | null;
   const tag = target?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return;
@@ -721,11 +727,26 @@ function onPlayerKeydown(e: KeyboardEvent) {
     e.preventDefault();
     toggleMute();
   } else if (e.key === 'Escape' && (sourcePopoverOpen.value || activePlayerMenu.value !== 'none')) {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     sourcePopoverOpen.value = false;
     activePlayerMenu.value = 'none';
   }
 }
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (!isActive) {
+      if (videoRef.value && !videoRef.value.paused) {
+        videoRef.value.pause();
+      }
+      emitWatchProgress(true);
+      sourcePopoverOpen.value = false;
+      activePlayerMenu.value = 'none';
+    }
+  }
+);
 
 watch(
   () => `${props.vod.sourceName}::${props.vod.vodId}::${props.initialGroupIdx}::${props.initialEpisodeIdx}::${props.initialResumeSec}`,
@@ -750,7 +771,7 @@ watch(
 );
 
 onMounted(() => {
-  window.addEventListener('keydown', onPlayerKeydown);
+  window.addEventListener('keydown', onPlayerKeydown, true);
   document.addEventListener('fullscreenchange', onFullscreenChange);
   nextTick(playCurrentEpisode);
 });
@@ -759,7 +780,7 @@ onUnmounted(() => {
   emitWatchProgress(true);
   if (controlsHideTimer) clearTimeout(controlsHideTimer);
   if (osdTimer) clearTimeout(osdTimer);
-  window.removeEventListener('keydown', onPlayerKeydown);
+  window.removeEventListener('keydown', onPlayerKeydown, true);
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   destroyHls();
 });
@@ -984,8 +1005,8 @@ defineExpose({
               <span>重试播放</span>
             </button>
             <a
-              v-if="activeEpisode"
-              :href="activeEpisode.url"
+              v-if="activeEpisode && toSafeExternalUrl(activeEpisode.url)"
+              :href="toSafeExternalUrl(activeEpisode.url)"
               target="_blank"
               rel="noopener noreferrer"
               class="px-3.5 py-1.5 rounded-full bg-white/15 hover:bg-white/25 inline-flex items-center gap-1 text-white"

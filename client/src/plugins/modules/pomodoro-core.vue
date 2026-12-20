@@ -173,7 +173,7 @@ onUnmounted(() => {
           </div>
           <button
             type="button"
-            class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer shrink-0"
+            class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer shrink-0"
             title="删除记录"
             @click="pomoStore.removeSession(s.id)"
           >
@@ -184,8 +184,8 @@ onUnmounted(() => {
     </aside>
 
     <!-- Main Stage: Apple Focus Ring -->
-    <section class="flex-1 min-w-0 flex flex-col items-center justify-center p-6 overflow-y-auto">
-      <div class="w-full max-w-md flex flex-col items-center gap-5">
+    <section class="flex-1 min-w-0 flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
+      <div class="w-full max-w-md my-auto flex flex-col items-center gap-5">
         <div class="inline-flex items-center p-1 rounded-full bg-foreground/[0.06] gap-1">
           <button
             type="button"

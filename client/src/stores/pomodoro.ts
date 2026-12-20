@@ -72,11 +72,17 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   let endsAt = 0;
 
   let hydratingAuth = false;
-  watch(() => authStore.isLoggedIn, (isAuth) => {
-    hydratingAuth = true;
-    sessions.value = loadSessions(isAuth);
-    hydratingAuth = false;
-  });
+  watch(
+    () => authStore.isLoggedIn,
+    (isAuth) => {
+      hydratingAuth = true;
+      sessions.value = loadSessions(isAuth);
+      queueMicrotask(() => {
+        hydratingAuth = false;
+      });
+    },
+    { flush: 'sync' }
+  );
 
   watch(
     sessions,

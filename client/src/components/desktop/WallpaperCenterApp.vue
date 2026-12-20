@@ -548,7 +548,7 @@ async function handleImportDesktopBundle(e: Event) {
       wallpaperStore.updateConfig(parsed.wallpaper);
     }
     if (Array.isArray(parsed.widgets) && parsed.widgets.length > 0) {
-      pluginStore.reorderWidgets(parsed.widgets);
+      pluginStore.importWidgets(parsed.widgets);
     }
     toast.success('已成功导入桌面布局与主题配置');
   } catch {

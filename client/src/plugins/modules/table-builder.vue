@@ -135,7 +135,7 @@ async function copyOutput() {
         </div>
         <button
           type="button"
-          class="h-8 px-3.5 rounded-full bg-green-500 hover:bg-green-400 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+          class="h-8 px-3.5 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
           @click="copyOutput"
         >
           <Check v-if="copied" class="size-3.5" />

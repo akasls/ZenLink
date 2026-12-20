@@ -245,7 +245,10 @@ export default async function shareRoutes(fastify: FastifyInstance) {
 
     const isBurned = !!noteShare.burn_after_reading;
     if (isBurned) {
-      dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
+      const delRes = dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
+      if (delRes.changes === 0) {
+        return reply.status(404).send({ error: '该阅后即焚分享链接已被查看并销毁' });
+      }
     } else {
       dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
     }

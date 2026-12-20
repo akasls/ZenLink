@@ -120,24 +120,28 @@ watch(activeLineIndex, (idx) => {
   });
 });
 
+const rootEl = ref<HTMLElement | null>(null);
+
 function onKeydown(e: KeyboardEvent) {
+  if (!rootEl.value || rootEl.value.offsetParent === null) return;
   if (e.key === 'Escape') {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     emit('close');
   }
 }
 
 onMounted(() => {
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
 });
 
 onUnmounted(() => {
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
 });
 </script>
 
 <template>
-  <div class="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+  <div ref="rootEl" class="relative flex-1 min-h-0 flex flex-col overflow-hidden">
     <!-- Subtle Static Album-Art Ambient Wash -->
     <img
       v-if="music.currentTrack?.thumbnail && !coverFailed"

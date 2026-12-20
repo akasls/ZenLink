@@ -59,8 +59,11 @@ function restoreImage(dataUrl: string) {
   if (!canvas || !ctx || !dataUrl) return;
   const img = new Image();
   img.onload = () => {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.restore();
   };
   img.src = dataUrl;
 }
@@ -119,6 +122,23 @@ function onPointerDown(e: PointerEvent) {
   const pos = getPos(e);
   lastX = pos.x;
   lastY = pos.y;
+  // 单击落点即可绘制圆点，避免轻点无痕
+  ctx.save();
+  if (tool.value === 'eraser') {
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillStyle = 'rgba(0,0,0,1)';
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, strokeSize.value * 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = tool.value === 'highlighter' ? 0.28 : 1;
+    ctx.fillStyle = color.value;
+    ctx.beginPath();
+    ctx.arc(pos.x, pos.y, (tool.value === 'highlighter' ? strokeSize.value * 1.6 : strokeSize.value / 2), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function onPointerMove(e: PointerEvent) {

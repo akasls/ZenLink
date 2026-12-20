@@ -264,7 +264,7 @@ onUnmounted(() => {
             <button
               v-if="members.length > 2"
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-all"
+              class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-all"
               @click="removeMember(b.name)"
             >
               <Trash2 class="size-3" />
@@ -308,7 +308,7 @@ onUnmounted(() => {
           placeholder="金额 ¥"
           class="w-24 h-9 px-3 rounded-xl bg-foreground/[0.06] text-xs font-mono text-foreground placeholder:text-muted-foreground/65 outline-none focus:bg-foreground/[0.1]"
         />
-        <div class="inline-flex items-center gap-1 p-0.5 rounded-xl bg-foreground/[0.06]">
+        <div class="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-xl bg-foreground/[0.06] max-w-full">
           <button
             v-for="m in members"
             :key="m"
@@ -322,7 +322,7 @@ onUnmounted(() => {
         </div>
         <button
           type="submit"
-          class="h-9 px-4 rounded-xl bg-pink-500 hover:bg-pink-400 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
+          class="h-9 px-4 rounded-xl bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-all"
         >
           <Plus class="size-3.5" />
           <span>记一笔</span>
@@ -382,7 +382,7 @@ onUnmounted(() => {
             <span class="text-xs font-mono font-bold tabular-nums text-foreground">¥{{ e.amount.toFixed(2) }}</span>
             <button
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-all"
+              class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-all"
               @click="removeExpense(e.id)"
             >
               <Trash2 class="size-3" />

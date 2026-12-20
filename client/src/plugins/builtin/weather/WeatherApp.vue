@@ -17,6 +17,8 @@ import { useWeatherStore } from '@/stores/weather';
 import { toast } from '@/components/ui/sonner';
 import { getWeatherIcon, getSkyGradient } from './weather-ui';
 
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
+
 const weatherStore = useWeatherStore();
 const cityInput = ref('');
 const hourlyTab = ref<'temp' | 'precip' | 'wind'>('temp');
@@ -60,6 +62,7 @@ async function copyWeatherSummary() {
 }
 
 function handleWeatherKeydown(e: KeyboardEvent) {
+  if (!props.active) return;
   const tag = (document.activeElement?.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'textarea' || e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key.toLowerCase() === 'r' && !weatherStore.loading) {
@@ -152,7 +155,7 @@ async function handleCitySearch() {
 
 <template>
   <div
-    class="relative flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden text-white select-none px-5 sm:px-6 pt-3 pb-3.5 flex flex-col justify-between gap-3"
+    class="relative flex-1 min-h-0 h-full overflow-y-auto text-white select-none px-5 sm:px-6 pt-3 pb-3.5 flex flex-col justify-between gap-3"
     :style="{ background: skyGradient }"
   >
     <!-- Soft Atmospheric Cloud Glow -->
@@ -162,8 +165,8 @@ async function handleCitySearch() {
     />
 
     <!-- Top Location + City Search Row (Vertically aligned with floating top-right maximize/close controls) -->
-    <div class="relative z-10 shrink-0 min-h-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 pr-14 sm:pr-[4.5rem]">
-      <div class="flex items-center gap-2 text-xs sm:text-sm text-white/90 min-w-0 flex-nowrap overflow-x-auto scrollbar-none">
+    <div class="relative z-10 shrink-0 min-h-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3 sm:pr-[4.5rem]">
+      <div class="flex items-center gap-2 text-xs sm:text-sm text-white/90 min-w-0 flex-nowrap overflow-x-auto scrollbar-none pr-14 sm:pr-0">
         <span class="inline-flex items-center gap-1 font-semibold min-w-0">
           <MapPin class="size-3.5 shrink-0" />
           <span class="truncate">{{ locationLabel }}</span>
@@ -294,7 +297,7 @@ async function handleCitySearch() {
             <button
               type="button"
               class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              :class="hourlyTab === 'temp' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
+              :class="hourlyTab === 'temp' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'temp'"
             >
               <CloudSun class="size-3" />
@@ -303,7 +306,7 @@ async function handleCitySearch() {
             <button
               type="button"
               class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              :class="hourlyTab === 'precip' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
+              :class="hourlyTab === 'precip' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'precip'"
             >
               <Droplets class="size-3" />
@@ -312,7 +315,7 @@ async function handleCitySearch() {
             <button
               type="button"
               class="px-2 sm:px-2.5 py-0.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
-              :class="hourlyTab === 'wind' ? 'bg-white text-[#2560a8] font-semibold' : 'text-white/85 hover:text-white'"
+              :class="hourlyTab === 'wind' ? 'bg-white text-slate-900 font-semibold shadow-xs' : 'text-white/85 hover:text-white'"
               @click="hourlyTab = 'wind'"
             >
               <Wind class="size-3" />

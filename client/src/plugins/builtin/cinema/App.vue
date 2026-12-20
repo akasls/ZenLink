@@ -27,6 +27,8 @@ import {
   type SourcePingResult,
 } from './types';
 
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
+
 const SOURCES_KEY = 'zl_cinema_cms_sources_v2';
 const HISTORY_ADMIN_KEY = 'zl_cinema_history_v1';
 const HISTORY_GUEST_KEY = 'zl_cinema_history_guest_v1';
@@ -668,6 +670,7 @@ onUnmounted(() => {
         <CinemaPlayer
           v-if="activeVod"
           ref="playerCompRef"
+          :active="props.active"
           :vod="activeVod"
           :initial-group-idx="playerInitGroupIdx"
           :initial-episode-idx="playerInitEpisodeIdx"

@@ -236,15 +236,31 @@ export function maskMountConfig(cfg: Record<string, any>): Record<string, any> {
   return out;
 }
 
+function extractConfigEndpointOrigin(cfg: Record<string, any>): string {
+  for (const key of ['url', 'base_url', 'endpoint', 'api_url']) {
+    const raw = typeof cfg?.[key] === 'string' ? cfg[key].trim() : '';
+    if (!raw) continue;
+    try {
+      return new URL(raw).origin.toLowerCase();
+    } catch {
+      return raw.toLowerCase();
+    }
+  }
+  return '';
+}
+
 export function mergeMountConfigWithExisting(
   incoming: Record<string, any>,
   existing: Record<string, any>
 ): Record<string, any> {
   const out: Record<string, any> = { ...incoming };
+  const prevOrigin = extractConfigEndpointOrigin(existing);
+  const nextOrigin = extractConfigEndpointOrigin(incoming);
+  const originChanged = Boolean(prevOrigin && nextOrigin && prevOrigin !== nextOrigin);
   for (const k of SECRET_CONFIG_KEYS) {
     const v = out[k];
     if (v === undefined || v === '' || (typeof v === 'string' && v.includes('••••'))) {
-      if (existing[k]) out[k] = existing[k];
+      if (!originChanged && existing[k]) out[k] = existing[k];
       else delete out[k];
     }
   }

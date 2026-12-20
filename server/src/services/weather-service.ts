@@ -523,23 +523,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
       };
     };
 
-    // 2. Fallback for overseas / non-CN IPs: ip-api.com -> ipwho.is
-    const ipApiLocate = async () => {
-      const url = `http://ip-api.com/json/${ipPath}?lang=zh-CN&fields=status,country,regionName,city,lat,lon`;
-      const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
-      if (!res.ok) throw new Error('ip-api non-ok');
-      const json = JSON.parse((await getBoundedResponseBuffer(res, 64 * 1024)).toString('utf8'));
-      if (json?.status !== 'success' || !Number.isFinite(json.lat) || !Number.isFinite(json.lon)) {
-        throw new Error('ip-api invalid');
-      }
-      return {
-        lat: Number(json.lat),
-        lon: Number(json.lon),
-        cityName: String(json.city || json.regionName || '当前位置').slice(0, 32),
-        regionName: [json.regionName, json.country].filter(Boolean).join(' · '),
-      };
-    };
-
+    // 2. Fallback for overseas / non-CN IPs: HTTPS ipwho.is (no plaintext HTTP IP lookups)
     const ipWhoLocate = async () => {
       const url = `https://ipwho.is/${ipPath}`;
       const res = await safeFetch(url, { headers: { 'User-Agent': 'ZenLink/1.0' }, signal: AbortSignal.timeout(6000) });
@@ -577,11 +561,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
       try {
         geo = await pconlineLocate();
       } catch {
-        try {
-          geo = await ipApiLocate();
-        } catch {
-          geo = await ipWhoLocate();
-        }
+        geo = await ipWhoLocate();
       }
       return fetchForecastPayload(geo.lat, geo.lon, geo.cityName, geo.regionName, cacheKey);
     } catch {

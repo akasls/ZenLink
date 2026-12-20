@@ -704,7 +704,10 @@ function getWebAuthnContext(request: any) {
       });
 
       if (verification.verified) {
-        const user = dbHelper.get('SELECT id, username, token_version, must_change_password FROM users WHERE id = ?', [credential.user_id]);
+        const user = dbHelper.get(
+          'SELECT id, username, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
+          [credential.user_id]
+        );
         if (!user) {
           return reply.status(401).send({ error: '关联用户不存在' });
         }
@@ -928,7 +931,7 @@ function getWebAuthnContext(request: any) {
 
     if (state.status === 'approved' && state.userId) {
       const user = dbHelper.get(
-        'SELECT id, username, token_version, must_change_password FROM users WHERE id = ?',
+        'SELECT id, username, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
         [state.userId]
       );
       if (!user) {

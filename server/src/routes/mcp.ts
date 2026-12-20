@@ -305,7 +305,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             if (hasScope(user, 'clipboard:read')) {
               results.clipboard = dbHelper.all(
                 `SELECT id, type, title, substr(content, 1, 220) AS preview, created_at FROM clipboard_items
-                  WHERE deleted_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))
+                  WHERE deleted_at IS NULL AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
                     AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
                   ORDER BY is_pinned DESC, created_at DESC LIMIT ?`,
                 [pat, pat, limit]
@@ -483,7 +483,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
               ? dbHelper.all(
                   `SELECT id, type, title, substr(content, 1, 500) AS content, is_pinned, expires_at, created_at
                      FROM clipboard_items
-                    WHERE deleted_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))
+                    WHERE deleted_at IS NULL AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
                       AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
                     ORDER BY is_pinned DESC, created_at DESC LIMIT ?`,
                   [`%${escapeLike(q)}%`, `%${escapeLike(q)}%`, limit]
@@ -491,7 +491,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
               : dbHelper.all(
                   `SELECT id, type, title, substr(content, 1, 500) AS content, is_pinned, expires_at, created_at
                      FROM clipboard_items
-                    WHERE deleted_at IS NULL AND (expires_at IS NULL OR expires_at > datetime('now'))
+                    WHERE deleted_at IS NULL AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
                     ORDER BY is_pinned DESC, created_at DESC LIMIT ?`,
                   [limit]
                 );

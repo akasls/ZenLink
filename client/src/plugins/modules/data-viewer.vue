@@ -113,7 +113,8 @@ function toggleSort(col: string) {
 }
 
 async function copyAs(format: 'json' | 'csv' | 'md') {
-  const { headers, rows } = parsedTable.value;
+  const headers = parsedTable.value.headers;
+  const rows = visibleRows.value;
   if (headers.length === 0) return;
   let out = '';
   if (format === 'json') {
@@ -189,7 +190,7 @@ async function copyAs(format: 'json' | 'csv' | 'md') {
         <div v-else-if="parsedTable.headers.length === 0" class="py-16 text-center text-xs text-muted-foreground">
           在左侧粘贴 CSV 或 JSON 数组即可自动生成表格
         </div>
-        <div v-else class="rounded-2xl border border-border/60 overflow-hidden">
+        <div v-else class="rounded-2xl border border-border/60 overflow-x-auto">
           <table class="w-full text-xs border-collapse">
             <thead>
               <tr class="bg-muted/50 border-b border-border/60">

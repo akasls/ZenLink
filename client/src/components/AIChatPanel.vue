@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
+import { toSafeExternalUrl } from '@/utils/safe-url';
 import {
   Dialog,
   DialogContent,
@@ -1461,8 +1462,8 @@ defineExpose({
                     </span>
                     <template v-for="src in msg.knowledgeSources" :key="`${src.type}-${src.id}`">
                       <a
-                        v-if="src.type === 'bookmark' && src.url"
-                        :href="src.url"
+                        v-if="src.type === 'bookmark' && toSafeExternalUrl(src.url)"
+                        :href="toSafeExternalUrl(src.url)"
                         target="_blank"
                         rel="noopener noreferrer"
                         class="inline-flex items-center gap-1 h-5 px-2 rounded-full bg-muted/80 hover:bg-accent text-[0.6875rem] text-foreground/85 border border-border/60 max-w-[11.25rem] transition-colors"

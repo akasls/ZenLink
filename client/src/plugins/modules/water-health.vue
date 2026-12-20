@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue';
-import { Droplets, Activity, Plus, RotateCcw } from 'lucide-vue-next';
+import { Droplets, Activity, Plus, RotateCcw, Check } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
 defineProps<{ active?: boolean }>();
 
 const authStore = useAuthStore();
-const activeTab = ref<'water' | 'bmi'>('water');
 
 function getTodayKey() {
   const d = new Date();
@@ -27,7 +26,7 @@ function loadWater() {
     const raw = localStorage.getItem(getKey());
     if (!raw) return;
     const parsed = JSON.parse(raw);
-    goal.value = Number(parsed?.goal) || 2000;
+    goal.value = Math.max(500, Math.min(8000, Number(parsed?.goal) || 2000));
     if (parsed?.date === getTodayKey()) {
       intake.value = Number(parsed?.intake) || 0;
       logs.value = Array.isArray(parsed?.logs) ? parsed.logs : [];
@@ -65,6 +64,17 @@ function drink(ml: number) {
   toast.success(`已补充水分 +${ml}ml`);
 }
 
+function updateGoal(next: number) {
+  const clamped = Math.max(500, Math.min(8000, Math.round(Number(next) || 2000)));
+  goal.value = clamped;
+  persistWater();
+}
+
+function applyRecommendedWater(ml: number) {
+  updateGoal(ml);
+  toast.success(`每日饮水目标已更新为 ${ml} ml`);
+}
+
 function resetToday() {
   intake.value = 0;
   logs.value = [];
@@ -73,7 +83,7 @@ function resetToday() {
 
 const waterPct = computed(() => Math.min(100, Math.round((intake.value / Math.max(500, goal.value)) * 100)));
 
-// 2. BMI & BMR Calculator
+// BMI & BMR Calculator
 const gender = ref<'male' | 'female'>('male');
 const heightCm = ref('175');
 const weightKg = ref('68');
@@ -89,48 +99,20 @@ const healthMetrics = computed(() => {
   if (bmi < 18.5) { status = '偏瘦'; color = '#38bdf8'; }
   else if (bmi >= 28) { status = '肥胖'; color = '#ef4444'; }
   else if (bmi >= 24) { status = '超重'; color = '#f59e0b'; }
-  // Mifflin-St Jeor BMR
   const bmr = Math.round(10 * w + 6.25 * h - 5 * a + (gender.value === 'male' ? 5 : -161));
-  const recWater = Math.round(w * 33);
+  const recWater = Math.round((w * 33) / 50) * 50;
   return { bmi: bmi.toFixed(1), status, color, bmr, recWater };
 });
 </script>
 
 <template>
-  <div class="h-full w-full flex flex-col overflow-hidden">
-    <!-- In-Page iOS Segmented Top Switcher -->
-    <div
-      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-center shrink-0"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="inline-flex items-center gap-1 p-1 rounded-full bg-foreground/[0.06]">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="activeTab === 'water' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
-          @click="activeTab = 'water'"
-        >
-          <Droplets class="size-3.5 shrink-0" />
-          <span>每日饮水</span>
-        </button>
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
-          :class="activeTab === 'bmi' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-foreground/80 hover:text-foreground'"
-          @click="activeTab = 'bmi'"
-        >
-          <Activity class="size-3.5 shrink-0" />
-          <span>BMI 与代谢</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- Main Stage -->
-    <main class="flex-1 min-h-0 min-w-0 overflow-y-auto p-4 sm:p-6">
-      <!-- Water Tracker -->
-      <div v-if="activeTab === 'water'" class="max-w-2xl mx-auto space-y-6">
+  <main class="flex-1 min-h-0 h-full overflow-y-auto p-4 sm:p-6">
+    <!-- Unified 2-Column Water & Body Metrics Workspace (Zero Nested Horizontal Tabs!) -->
+    <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-[1.05fr_1fr] gap-5 items-start">
+      <!-- Left Column: Daily Water Tracker -->
+      <section class="space-y-4">
         <div
-          class="rounded-3xl p-6 sm:p-8 text-white relative overflow-hidden shadow-lg"
+          class="rounded-3xl p-6 sm:p-7 text-white relative overflow-hidden shadow-lg"
           style="background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%)"
         >
           <div
@@ -138,18 +120,32 @@ const healthMetrics = computed(() => {
             :style="{ height: `${waterPct}%` }"
           />
           <div class="relative z-10 flex flex-col items-center text-center space-y-3">
-            <div class="text-xs text-white/80">今日已补充水分（目标 {{ goal }} ml）</div>
+            <div class="inline-flex items-center gap-1.5 text-xs text-white/85">
+              <Droplets class="size-3.5" />
+              <span>今日饮水目标</span>
+              <input
+                :value="goal"
+                type="number"
+                min="500"
+                max="8000"
+                step="100"
+                aria-label="每日饮水目标毫升"
+                class="w-16 h-6 px-1.5 rounded-lg !bg-black/25 border !border-white/30 text-center font-mono text-xs font-semibold !text-white outline-none focus:!bg-black/35"
+                @change="updateGoal(Number(($event.target as HTMLInputElement).value))"
+              />
+              <span>ml</span>
+            </div>
             <div class="text-5xl font-bold tabular-nums tracking-tight">
               {{ intake }} <span class="text-lg font-normal opacity-80">ml</span>
             </div>
             <div class="text-sm font-semibold text-cyan-200 tabular-nums">{{ waterPct }}% 已达成</div>
 
-            <div class="flex flex-wrap items-center justify-center gap-2 pt-3">
+            <div class="flex flex-wrap items-center justify-center gap-2 pt-2">
               <button
                 v-for="ml in [150, 250, 350, 500]"
                 :key="ml"
                 type="button"
-                class="h-9 px-4 rounded-full bg-white text-sky-700 text-xs font-semibold inline-flex items-center gap-1 hover:bg-white/95 active:scale-95 transition-all cursor-pointer shadow-sm"
+                class="h-9 px-3.5 rounded-full bg-white text-sky-700 text-xs font-semibold inline-flex items-center gap-1 hover:bg-white/95 active:scale-95 transition-all cursor-pointer shadow-sm"
                 @click="drink(ml)"
               >
                 <Plus class="size-3.5" />{{ ml }}ml
@@ -166,54 +162,78 @@ const healthMetrics = computed(() => {
           </div>
         </div>
 
-        <div class="rounded-2xl p-4 bg-muted/35 border border-border/50 space-y-2.5">
+        <div
+          class="rounded-2xl p-4 border space-y-2.5"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
           <div class="flex items-center justify-between text-xs">
             <span class="font-semibold">今日喝水记录</span>
             <span class="text-muted-foreground tabular-nums">{{ logs.length }} 次</span>
           </div>
-          <div v-if="logs.length === 0" class="py-6 text-center text-xs text-muted-foreground">
+          <div v-if="logs.length === 0" class="py-5 text-center text-xs text-muted-foreground">
             还没有记录，喝口水保持精力充沛吧 💧
           </div>
           <div v-else class="flex flex-wrap gap-2">
             <span
               v-for="(l, idx) in logs"
               :key="idx"
-              class="px-3 py-1.5 rounded-full bg-background border border-border/50 text-xs tabular-nums"
+              class="px-3 py-1.5 rounded-full bg-foreground/[0.04] border text-xs tabular-nums"
+              :style="{ borderColor: 'var(--zen-glass-border)' }"
             >
               {{ l.time }} · <strong class="text-sky-500">+{{ l.ml }}ml</strong>
             </span>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- BMI & BMR -->
-      <div v-else class="max-w-2xl mx-auto space-y-5">
-        <h2 class="text-lg font-semibold">BMI 与基础代谢率计算器</h2>
+      <!-- Right Column: BMI & BMR Metabolic Calculator -->
+      <section
+        class="rounded-3xl p-5 sm:p-6 border space-y-5"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-center gap-2">
+          <Activity class="size-4 text-primary" />
+          <h2 class="text-sm font-semibold m-0">BMI 与基础代谢估算</h2>
+        </div>
 
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="grid grid-cols-2 gap-3">
           <div class="space-y-1">
             <label class="text-[11px] text-muted-foreground">性别</label>
-            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-muted/50 h-10">
-              <button type="button" class="rounded-lg text-xs font-medium cursor-pointer" :class="gender === 'male' ? 'bg-primary text-primary-foreground' : ''" @click="gender = 'male'">男</button>
-              <button type="button" class="rounded-lg text-xs font-medium cursor-pointer" :class="gender === 'female' ? 'bg-primary text-primary-foreground' : ''" @click="gender = 'female'">女</button>
+            <div class="grid grid-cols-2 gap-1 p-1 rounded-xl bg-foreground/[0.05] h-10">
+              <button
+                type="button"
+                class="rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                :class="gender === 'male' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/75'"
+                @click="gender = 'male'"
+              >
+                男
+              </button>
+              <button
+                type="button"
+                class="rounded-lg text-xs font-medium cursor-pointer transition-colors"
+                :class="gender === 'female' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-foreground/75'"
+                @click="gender = 'female'"
+              >
+                女
+              </button>
             </div>
           </div>
           <div class="space-y-1">
+            <label class="text-[11px] text-muted-foreground">年龄</label>
+            <input v-model="age" type="number" class="w-full h-10 px-3 rounded-xl bg-foreground/[0.05] border border-border/50 font-mono text-sm outline-none" />
+          </div>
+          <div class="space-y-1">
             <label class="text-[11px] text-muted-foreground">身高 (cm)</label>
-            <input v-model="heightCm" type="number" class="w-full h-10 px-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm outline-none" />
+            <input v-model="heightCm" type="number" class="w-full h-10 px-3 rounded-xl bg-foreground/[0.05] border border-border/50 font-mono text-sm outline-none" />
           </div>
           <div class="space-y-1">
             <label class="text-[11px] text-muted-foreground">体重 (kg)</label>
-            <input v-model="weightKg" type="number" class="w-full h-10 px-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm outline-none" />
-          </div>
-          <div class="space-y-1">
-            <label class="text-[11px] text-muted-foreground">年龄</label>
-            <input v-model="age" type="number" class="w-full h-10 px-3 rounded-xl bg-muted/40 border border-border/60 font-mono text-sm outline-none" />
+            <input v-model="weightKg" type="number" class="w-full h-10 px-3 rounded-xl bg-foreground/[0.05] border border-border/50 font-mono text-sm outline-none" />
           </div>
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
+          <div class="rounded-2xl p-3.5 bg-foreground/[0.035] border" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div class="text-[11px] text-muted-foreground">BMI 指数</div>
             <div class="text-2xl font-bold tabular-nums mt-1" :style="{ color: healthMetrics.color }">
               {{ healthMetrics.bmi }}
@@ -223,19 +243,28 @@ const healthMetrics = computed(() => {
             </div>
           </div>
 
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
+          <div class="rounded-2xl p-3.5 bg-foreground/[0.035] border" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div class="text-[11px] text-muted-foreground">基础代谢 (BMR)</div>
             <div class="text-2xl font-bold tabular-nums mt-1">{{ healthMetrics.bmr }}</div>
             <div class="text-[11px] text-muted-foreground mt-0.5">千卡 / 天</div>
           </div>
 
-          <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
-            <div class="text-[11px] text-muted-foreground">建议每日饮水</div>
-            <div class="text-2xl font-bold tabular-nums mt-1 text-sky-500">{{ healthMetrics.recWater }}</div>
-            <div class="text-[11px] text-muted-foreground mt-0.5">ml / 天</div>
+          <div class="rounded-2xl p-3.5 bg-foreground/[0.035] border flex flex-col justify-between" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div>
+              <div class="text-[11px] text-muted-foreground">建议每日饮水</div>
+              <div class="text-2xl font-bold tabular-nums mt-1 text-sky-500">{{ healthMetrics.recWater }}</div>
+            </div>
+            <button
+              type="button"
+              class="mt-2 h-6 px-2 rounded-full bg-primary/12 hover:bg-primary hover:text-primary-foreground text-primary text-[10.5px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              @click="applyRecommendedWater(healthMetrics.recWater)"
+            >
+              <Check v-if="goal === healthMetrics.recWater" class="size-3" />
+              <span>{{ goal === healthMetrics.recWater ? '已设为目标' : '设为饮水目标' }}</span>
+            </button>
           </div>
         </div>
-      </div>
-    </main>
-  </div>
+      </section>
+    </div>
+  </main>
 </template>

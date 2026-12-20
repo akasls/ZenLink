@@ -353,6 +353,7 @@ function clipboardCount(id: 'all' | 'text' | 'image' | 'file'): number {
 }
 
 function onKeydown(e: KeyboardEvent) {
+  if (props.activeView === 'home' || e.defaultPrevented) return;
   if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
     e.preventDefault();
     maximized.value = !maximized.value;
@@ -385,7 +386,10 @@ function onKeydown(e: KeyboardEvent) {
       activeEl.blur();
       return;
     }
-    if (!document.querySelector('[role="dialog"]:not([data-zen-window-shell])')) {
+    const hasVisibleSubDialog = Array.from(
+      document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-zen-window-shell])')
+    ).some((el) => el.offsetParent !== null);
+    if (!hasVisibleSubDialog) {
       emit('close');
     }
   }
@@ -423,8 +427,8 @@ onUnmounted(() => {
     @mousedown.self="emit('close')"
   >
     <div
-      role="dialog"
-      aria-modal="true"
+      :role="activeView !== 'home' ? 'dialog' : undefined"
+      :aria-modal="activeView !== 'home' ? 'true' : undefined"
       :aria-label="windowTitle"
       data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"

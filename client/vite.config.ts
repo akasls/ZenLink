@@ -71,7 +71,13 @@ export default defineConfig({
           '**/vendor-hls-*.js',
           '**/vendor-webauthn-*.js',
           '**/vendor-sortable-*.js',
+          '**/vendor-markdown-*.js',
           '**/Admin*.js',
+          '**/NotesPanel-*.js',
+          '**/AIChatPanel-*.js',
+          '**/ClipboardPanel-*.js',
+          '**/RemindersPanel-*.js',
+          '**/SnippetsPanel-*.js',
           '**/OpenListPanel-*.js',
           '**/ImageHostPanel-*.js',
           '**/WallpaperCenterApp-*.js',
@@ -81,7 +87,7 @@ export default defineConfig({
         ],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/(?:mod-|vendor-(?:hls|webauthn|sortable)-|Admin|OpenListPanel-|ImageHostPanel-|WallpaperCenterApp-|PluginCenterApp-|NotesGraphDialog-|DriveShareView-).*\.js$/i,
+            urlPattern: /\/assets\/(?:mod-|vendor-(?:hls|webauthn|sortable|markdown)-|Admin|NotesPanel-|AIChatPanel-|ClipboardPanel-|RemindersPanel-|SnippetsPanel-|OpenListPanel-|ImageHostPanel-|WallpaperCenterApp-|PluginCenterApp-|NotesGraphDialog-|DriveShareView-).*\.js$/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'zenlink-lazy-chunks',

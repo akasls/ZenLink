@@ -5031,8 +5031,9 @@ async function copyAuthenticatedImageToClipboard(relPath) {
   }
   try {
     const fullUrl = /^https?:\/\//i.test(relPath) ? relPath : `${state.serverUrl}${relPath}`;
+    const isSameOrigin = new URL(fullUrl).origin === new URL(state.serverUrl).origin;
     const res = await fetch(fullUrl, {
-      headers: { Authorization: `Bearer ${state.token}` },
+      headers: isSameOrigin ? { Authorization: `Bearer ${state.token}` } : {},
     });
     if (!res.ok) return false;
     const rawBlob = await res.blob();
@@ -5063,9 +5064,10 @@ async function downloadAuthenticatedClipboardFile(relPath, filename) {
   if (!state.serverUrl || !state.token || !relPath) return false;
   try {
     const baseUrl = /^https?:\/\//i.test(relPath) ? relPath : `${state.serverUrl}${relPath}`;
+    const isSameOrigin = new URL(baseUrl).origin === new URL(state.serverUrl).origin;
     const sep = baseUrl.includes('?') ? '&' : '?';
     const res = await fetch(`${baseUrl}${sep}download=1`, {
-      headers: { Authorization: `Bearer ${state.token}` },
+      headers: isSameOrigin ? { Authorization: `Bearer ${state.token}` } : {},
     });
     if (!res.ok) return false;
     const blob = await res.blob();

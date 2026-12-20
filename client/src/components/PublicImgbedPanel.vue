@@ -7,6 +7,7 @@ import {
   type ImgbedProvider,
 } from '@/api';
 import { compressImageToWebp, type ImageCompressOptions } from '@/utils/image-compress';
+import { toSafeExternalUrl } from '@/utils/safe-url';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
@@ -444,7 +445,7 @@ onUnmounted(() => {
                 class="rounded-xl border border-border/80 hover:border-primary/40 transition-colors bg-card p-3 flex flex-col sm:flex-row gap-3 items-start sm:items-center"
               >
                 <a
-                  :href="item.url"
+                  :href="toSafeExternalUrl(item.url, true)"
                   target="_blank"
                   rel="noopener noreferrer"
                   class="size-16 rounded-lg overflow-hidden border border-border/60 bg-muted/40 shrink-0 block"
@@ -472,7 +473,7 @@ onUnmounted(() => {
                       @focus="($event.target as HTMLInputElement).select()"
                     />
                     <a
-                      :href="item.url"
+                      :href="toSafeExternalUrl(item.url, true)"
                       target="_blank"
                       rel="noopener noreferrer"
                       class="h-7 w-7 rounded-md border border-border/70 bg-background hover:bg-accent flex items-center justify-center text-muted-foreground hover:text-foreground shrink-0"

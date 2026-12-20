@@ -115,7 +115,8 @@ async function copyReport() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-4 p-5 overflow-y-auto">
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-4 sm:p-5">
+    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-4">
     <!-- Left Column: Structured Inputs -->
     <div class="space-y-3.5">
       <div
@@ -141,7 +142,7 @@ async function copyReport() {
           />
           <button
             type="submit"
-            class="size-8 rounded-xl bg-foreground/[0.08] hover:bg-primary hover:text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+            class="size-8 rounded-xl bg-primary hover:opacity-90 text-primary-foreground flex items-center justify-center shrink-0 cursor-pointer transition-all shadow-xs"
           >
             <Plus class="size-3.5" />
           </button>
@@ -156,7 +157,7 @@ async function copyReport() {
             <span class="truncate">{{ idx + 1 }}. {{ item }}</span>
             <button
               type="button"
-              class="opacity-0 group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center shrink-0 cursor-pointer transition-all"
+              class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-5 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center shrink-0 cursor-pointer transition-all"
               @click="removeItem(sec.key, idx)"
             >
               <Trash2 class="size-3" />
@@ -191,6 +192,7 @@ async function copyReport() {
         </button>
       </div>
       <pre class="flex-1 p-4 font-mono text-xs leading-relaxed text-foreground/90 overflow-auto m-0 whitespace-pre-wrap">{{ markdownReport }}</pre>
+    </div>
     </div>
   </div>
 </template>

@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { onMounted } from 'vue';
+import { onMounted, defineAsyncComponent } from 'vue';
 import { bootstrapApi } from '@/api';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { useEyeCareStore } from '@/stores/eyecare';
+import { hydrateRemoteCustomPlugins } from '@/plugins/sandbox-runtime';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue';
+
+const ConfirmDialog = defineAsyncComponent(() => import('@/components/ui/confirm/ConfirmDialog.vue'));
 
 const authStore = useAuthStore();
 const siteStore = useSiteStore();
@@ -14,6 +16,9 @@ const eyeCareStore = useEyeCareStore();
 onMounted(async () => {
   const boot = await bootstrapApi.getInitialShared();
   if (boot) {
+    if (Array.isArray((boot as any).plugins)) {
+      hydrateRemoteCustomPlugins((boot as any).plugins);
+    }
     authStore.applyBootstrappedUser(boot.user as any);
     siteStore.applySettingsPayload(boot.settings);
     return;

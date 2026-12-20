@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Upload, Download, Copy, Trash2, Image as ImageIcon, ShieldCheck, Check } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
@@ -114,8 +114,10 @@ function onDrop(e: DragEvent) {
   if (f) loadFile(f);
 }
 
+const isKeptActive = ref(true);
+
 function onPaste(e: ClipboardEvent) {
-  if (props.active === false) return;
+  if (props.active === false || !isKeptActive.value) return;
   const items = e.clipboardData?.items;
   if (!items) return;
   for (const item of Array.from(items)) {
@@ -165,6 +167,8 @@ async function copyBase64() {
   }
 }
 
+onActivated(() => { isKeptActive.value = true; });
+onDeactivated(() => { isKeptActive.value = false; });
 onMounted(() => window.addEventListener('paste', onPaste));
 onUnmounted(() => window.removeEventListener('paste', onPaste));
 </script>

@@ -470,6 +470,27 @@ export const usePluginStore = defineStore('plugins', () => {
     scheduleRemoteSync();
   }
 
+  const SAFE_CSS_BG_RE = /^(?:#[0-9a-fA-F]{3,8}|(?:rgb|rgba|hsl|hsla|linear-gradient|radial-gradient)\([^;{}<>]{1,220}\))$/;
+
+  function importWidgets(raw: unknown): boolean {
+    const normalized = normalizeLayout(raw);
+    if (!normalized || normalized.length === 0) return false;
+    const sanitized = normalized.map((w) => {
+      const cfg = { ...(w.config || {}) };
+      if (typeof cfg.headerBg === 'string' && cfg.headerBg && !SAFE_CSS_BG_RE.test(cfg.headerBg.trim())) {
+        delete cfg.headerBg;
+      }
+      if (typeof cfg.cardBg === 'string' && cfg.cardBg && !SAFE_CSS_BG_RE.test(cfg.cardBg.trim())) {
+        delete cfg.cardBg;
+      }
+      return { ...w, config: cfg };
+    });
+    widgets.value = sanitized;
+    persistLocal();
+    scheduleRemoteSync();
+    return true;
+  }
+
   function reorderWidgets(nextList: DesktopWidgetInstance[]) {
     widgets.value = nextList;
     persistLocal();
@@ -563,6 +584,7 @@ export const usePluginStore = defineStore('plugins', () => {
     removeWidget,
     resizeWidget,
     updateWidgetConfig,
+    importWidgets,
     reorderWidgets,
     autoArrangeWidgets,
     resetDefaultLayout,

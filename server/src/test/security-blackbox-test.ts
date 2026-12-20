@@ -4158,6 +4158,7 @@ async function runSecurityAudit() {
       const proxyNoPerm = await fastify.inject({
         method: 'POST',
         url: '/api/plugins/sec-sandbox-demo/proxy',
+        headers: { authorization: `Bearer ${tok}` },
         payload: { url: 'https://api.github.com' },
       });
       assertEqual(proxyNoPerm.statusCode, 403, '未声明 network 权限的插件调用代理必须返回 403');
@@ -4241,6 +4242,7 @@ async function runSecurityAudit() {
       const proxyNotAllowed = await fastify.inject({
         method: 'POST',
         url: '/api/plugins/sec-net-demo/proxy',
+        headers: { authorization: `Bearer ${tok}` },
         payload: { url: 'https://evil.example.com/steal' },
       });
       assertEqual(proxyNotAllowed.statusCode, 403, '请求非白名单域名必须返回 403');
@@ -4248,6 +4250,7 @@ async function runSecurityAudit() {
       const proxySsrf = await fastify.inject({
         method: 'POST',
         url: '/api/plugins/sec-net-demo/proxy',
+        headers: { authorization: `Bearer ${tok}` },
         payload: { url: 'http://169.254.169.254/latest/meta-data/' },
       });
       assertEqual(proxySsrf.statusCode, 400, '代理请求内网云元数据 SSRF 地址必须返回 400');
@@ -4363,6 +4366,7 @@ async function runSecurityAudit() {
     const badPing = await fastify.inject({
       method: 'POST',
       url: '/api/cinema/ping',
+      headers: { authorization: `Bearer ${adminToken}` },
       payload: { sources: [{ id: 'ssrf', name: 'SSRF', apiUrl: 'http://127.0.0.1:3000/api/health' }] },
     });
     assertEqual(badPing.statusCode, 200, 'ping 路由返回 200 但内网源必须被 safeFetch 拦截为不可用');
@@ -4427,6 +4431,7 @@ async function runSecurityAudit() {
     const ssrfSearch = await fastify.inject({
       method: 'POST',
       url: '/api/cinema/search',
+      headers: { authorization: `Bearer ${adminToken}` },
       payload: { keyword: '测试', sources: [{ name: 'local', apiUrl: 'http://127.0.0.1:3000/api/health' }] },
     });
     assertEqual(ssrfSearch.statusCode, 200, 'SSRF 源应被拦截记入 failedSources 而非穿透请求');
@@ -4619,6 +4624,169 @@ async function runSecurityAudit() {
       String(authedAcc.headers['cache-control'] || '').includes('no-store'),
       '个人账号歌单响应必须包含 private, no-store 防缓存泄露'
     );
+  });
+
+  await runSecTest('[MEDIA-PROXY-SEC] 游客禁止在观影与音乐代理中注入自定义源或自定义解析节点', async () => {
+    const testIp = '198.51.100.77';
+    const guestCms = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/search',
+      remoteAddress: testIp,
+      payload: {
+        keyword: '测试',
+        sources: [{ name: 'evil', apiUrl: 'https://attacker.example/api.php/provide/vod/' }],
+      },
+    });
+    assertEqual(guestCms.statusCode, 403, '游客提交非内置自定义苹果 CMS 源必须返回 403');
+
+    const guestPing = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/ping',
+      remoteAddress: testIp,
+      payload: {
+        sources: [{ id: 'x', name: 'evil', apiUrl: 'https://attacker.example/api.php/provide/vod/' }],
+      },
+    });
+    assertEqual(guestPing.statusCode, 403, '游客测速非内置自定义苹果 CMS 源必须返回 403');
+
+    const guestPiped = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/stream/dQw4w9WgXcQ?pipedApi=https%3A%2F%2Fattacker.example',
+      remoteAddress: testIp,
+    });
+    assertEqual(guestPiped.statusCode, 403, '游客指定自定义 pipedApi 节点必须返回 403');
+  });
+
+  await runSecTest('[CROSS-ORIGIN-SECRET-SEC] 更改 AI 或 WebDAV 域名时禁止跨源复用已保存密钥', async () => {
+    const testIp = '198.51.100.78';
+    // 先保存合法 AI base_url 与 api_key
+    const seedAi = await fastify.inject({
+      method: 'POST',
+      url: '/api/ai/settings',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { base_url: 'https://api.openai.com/v1', api_key: 'sk-cross-origin-guard-test-123456' },
+    });
+    assertEqual(seedAi.statusCode, 200, '初始写入 AI 配置应成功');
+
+    // 不带新明文密钥切换 base_url 到其他域名必须被拦截
+    const crossAi = await fastify.inject({
+      method: 'POST',
+      url: '/api/ai/settings',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { base_url: 'https://evil-collector.example/v1' },
+    });
+    assertEqual(crossAi.statusCode, 400, '未提供新密钥时跨源修改 AI base_url 必须返回 400');
+
+    // 先保存合法 WebDAV 配置
+    const seedDav = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/auto-settings',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        webdavUrl: 'https://dav.jianguoyun.com/dav/',
+        webdavUsername: 'alice',
+        webdavPassword: 'secret-webdav-password',
+      },
+    });
+    assertEqual(seedDav.statusCode, 200, '初始写入 WebDAV 配置应成功');
+
+    // 测试不同域名且复用掩码密码必须被拦截
+    const crossDav = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/webdav-test',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        webdavUrl: 'https://evil-dav.example/dav/',
+        webdavPassword: '••••••••',
+      },
+    });
+    assertEqual(crossDav.statusCode, 400, '跨源测试 WebDAV 时复用掩码密码必须返回 400');
+  });
+
+  await runSecTest('[PLUGIN-PROXY-AUTH-SEC] 第三方插件网络代理接口必须强制管理员鉴权', async () => {
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/sample-plugin/proxy',
+      remoteAddress: '198.51.100.79',
+      payload: { url: 'https://example.com', method: 'GET' },
+    });
+    assertEqual(res.statusCode, 401, '未鉴权调用 /api/plugins/:id/proxy 必须返回 401');
+  });
+
+  await runSecTest('[APIKEY-AI-SCOPE-SEC] 受限 API Key 禁止访问高消耗 AI 与外网批处理路由', async () => {
+    const testIp = '198.51.100.80';
+    const createKeyRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'sec-scope-check', scopes: ['clipboard:write', 'bookmarks:write'] },
+    });
+    assertEqual(createKeyRes.statusCode, 201, '创建受限 API Key 应返回 201');
+    const created = JSON.parse(createKeyRes.body);
+    const rawKey = created?.plainKey || created?.rawKey || created?.key || created?.apiKey?.plainKey;
+    const keyId = created?.item?.id || created?.id || created?.apiKey?.id;
+    assert(typeof rawKey === 'string' && rawKey.length > 10, '应返回有效 API Key 明文');
+    try {
+      const r1 = await fastify.inject({
+        method: 'POST',
+        url: '/api/clipboard/ai-organize',
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${rawKey}` },
+        payload: { content: 'hello' },
+      });
+      assertEqual(r1.statusCode, 403, 'API Key 调用 /api/clipboard/ai-organize 必须返回 403');
+
+      const r2 = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookmarks/fetch-meta',
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${rawKey}` },
+        payload: { url: 'https://example.com' },
+      });
+      assertEqual(r2.statusCode, 403, 'API Key 调用 /api/bookmarks/fetch-meta 必须返回 403');
+
+      const r3 = await fastify.inject({
+        method: 'POST',
+        url: '/api/bookmarks/check-all',
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${rawKey}` },
+      });
+      assertEqual(r3.statusCode, 403, 'API Key 调用 /api/bookmarks/check-all 必须返回 403');
+    } finally {
+      if (keyId) {
+        await fastify.inject({
+          method: 'DELETE',
+          url: `/api/api-keys/${keyId}`,
+          remoteAddress: testIp,
+          headers: { authorization: `Bearer ${adminToken}` },
+        });
+      }
+    }
+  });
+
+  await runSecTest('[RESOURCE-404-SEC] 删除不存在笔记与更新不存在 AI 会话必须严格返回 404', async () => {
+    const testIp = '198.51.100.81';
+    const delNote = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/notes/9999999',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delNote.statusCode, 404, '删除不存在笔记 ID 必须返回 404');
+
+    const putConv = await fastify.inject({
+      method: 'PUT',
+      url: '/api/ai/conversations/nonexistent-conv-id',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'test' },
+    });
+    assertEqual(putConv.statusCode, 404, '更新不存在 AI 会话必须返回 404');
   });
 
   // ==========================================

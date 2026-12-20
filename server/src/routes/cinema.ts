@@ -106,6 +106,48 @@ const cinemaFanoutRateMap = new Map<string, { count: number; resetAt: number }>(
 const CINEMA_FANOUT_LIMIT_PER_MIN = 30;
 const cinemaReadRateMap = new Map<string, { count: number; resetAt: number }>();
 const CINEMA_READ_LIMIT_PER_MIN = 180;
+const cinemaHlsRateMap = new Map<string, { count: number; resetAt: number }>();
+const CINEMA_HLS_LIMIT_PER_MIN = 240;
+
+const GUEST_ALLOWED_CMS_ORIGINS = new Set([
+  'https://bfzyapi.com',
+  'https://cj.rycjapi.com',
+  'https://jszyapi.com',
+  'https://api.wujinapi.me',
+  'https://ffzy5.tv',
+]);
+
+const SAFE_HLS_MEDIA_MIME_RE =
+  /^(?:video\/(?:mp2t|mp4|webm|x-mpegurl|quicktime|x-matroska)|audio\/(?:mp4|aac|mpeg|webm|ogg)|application\/(?:vnd\.apple\.mpegurl|x-mpegurl|octet-stream|mp4))$/i;
+const FORBIDDEN_PROXY_MIME_RE =
+  /(?:text\/html|application\/xhtml|javascript|ecmascript|image\/svg|text\/xml|application\/xml)/i;
+
+function isAllowedGuestCmsUrl(apiUrl: string): boolean {
+  try {
+    const parsed = new URL(apiUrl);
+    return parsed.protocol === 'https:' && GUEST_ALLOWED_CMS_ORIGINS.has(parsed.origin.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function checkCinemaHlsRate(ip: string): boolean {
+  const now = Date.now();
+  if (cinemaHlsRateMap.size > 2000) {
+    for (const [k, v] of cinemaHlsRateMap.entries()) {
+      if (v.resetAt <= now) cinemaHlsRateMap.delete(k);
+    }
+    if (cinemaHlsRateMap.size > 2000) cinemaHlsRateMap.clear();
+  }
+  const rec = cinemaHlsRateMap.get(ip);
+  if (!rec || rec.resetAt <= now) {
+    cinemaHlsRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (rec.count >= CINEMA_HLS_LIMIT_PER_MIN) return false;
+  rec.count++;
+  return true;
+}
 
 function deletePosterCacheEntry(key: string) {
   const existing = posterCache.get(key);
@@ -183,10 +225,17 @@ const cinemaCacheCleanupTimer = setInterval(() => {
   for (const [k, v] of cinemaReadRateMap.entries()) {
     if (v.resetAt <= now) cinemaReadRateMap.delete(k);
   }
+  for (const [k, v] of cinemaHlsRateMap.entries()) {
+    if (v.resetAt <= now) cinemaHlsRateMap.delete(k);
+  }
 }, 60_000);
 cinemaCacheCleanupTimer.unref();
 
-async function fetchHlsSmart(targetUrl: string, headers: Record<string, string>): Promise<Response> {
+async function fetchHlsSmart(
+  targetUrl: string,
+  headers: Record<string, string>,
+  externalSignal?: AbortSignal
+): Promise<Response> {
   let host = '';
   try {
     host = new URL(targetUrl).hostname.toLowerCase();
@@ -195,12 +244,29 @@ async function fetchHlsSmart(targetUrl: string, headers: Record<string, string>)
   const cached = host ? hlsHostRouteCache.get(host) : undefined;
   const preferredMode: 'direct' | 'proxy' = cached && cached.expiresAt > now ? cached.mode : 'direct';
 
-  const tryFetch = async (mode: 'direct' | 'proxy', timeoutMs: number): Promise<Response> => {
-    return await safeFetch(targetUrl, {
-      headers,
-      direct: mode === 'direct',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+  // 仅对建连与响应头设置超时，响应头到达后立即释放定时器，防止大分片流式传输中途被误杀
+  const tryFetch = async (mode: 'direct' | 'proxy', connectTimeoutMs: number): Promise<Response> => {
+    const controller = new AbortController();
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal?.aborted) {
+      controller.abort();
+    } else if (externalSignal) {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+    const timer = setTimeout(() => controller.abort(), connectTimeoutMs);
+    try {
+      const res = await safeFetch(targetUrl, {
+        headers,
+        direct: mode === 'direct',
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
+      throw err;
+    }
   };
 
   try {
@@ -268,7 +334,13 @@ function parseAppleCmsPlayGroups(playFromRaw: string, playUrlRaw: string): Cinem
         epUrl = trimmed;
       }
       if (!/^https?:\/\//i.test(epUrl)) continue;
-      const isM3u8 = /\.m3u8(\?|$)/i.test(epUrl) || epUrl.toLowerCase().includes('m3u8');
+      let parsedPath = '';
+      try {
+        parsedPath = new URL(epUrl).pathname.toLowerCase();
+      } catch {
+        continue;
+      }
+      const isM3u8 = /\.m3u8(\?|$)/i.test(epUrl) || parsedPath.includes('m3u8');
       const isDirectVideo = /\.(mp4|webm|mkv|mov)(\?|$)/i.test(epUrl);
       if (!isM3u8 && !isDirectVideo) continue;
       episodes.push({
@@ -517,6 +589,12 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '请提供有效的影片名称与苹果 CMS 资源站地址' });
     }
     const { keyword, sources } = parsed.data;
+    if (!request.user) {
+      const unauthorizedSource = sources.find((src) => !isAllowedGuestCmsUrl(src.apiUrl));
+      if (unauthorizedSource) {
+        return reply.status(403).send({ error: '游客仅允许使用内置默认资源站，自定义资源站请先登录管理员账号' });
+      }
+    }
     const results: CinemaVodItem[] = [];
     const failedSources: string[] = [];
 
@@ -578,6 +656,12 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     if (!parsed.success) {
       return reply.status(400).send({ error: '请提供有效的资源站列表' });
     }
+    if (!request.user) {
+      const unauthorizedSource = parsed.data.sources.find((src) => !isAllowedGuestCmsUrl(src.apiUrl));
+      if (unauthorizedSource) {
+        return reply.status(403).send({ error: '游客仅允许测速内置默认资源站，自定义资源站请先登录管理员账号' });
+      }
+    }
     const results = await Promise.all(
       parsed.data.sources.map(async (src) => {
         const started = Date.now();
@@ -609,8 +693,12 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     return reply.send({ results });
   });
 
-  // 3. HLS (.m3u8 / .ts) 同源签名安全流式代理（HMAC 签名防开放代理滥用 + SSRF 防护 + 零 CSP 放宽 + 流式零缓冲）
+  // 3. HLS (.m3u8 / .ts) 同源签名安全流式代理（HMAC 签名防开放代理滥用 + SSRF 防护 + 沙箱 CSP + Content-Type 白名单 + 流式零缓冲）
   fastify.get('/api/cinema/hls', { preHandler: [requireCinemaAccess] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const ip = String(request.ip || 'unknown').slice(0, 64);
+    if (!checkCinemaHlsRate(ip)) {
+      return reply.status(429).header('Retry-After', '60').send({ error: '视频流请求过于频繁，请稍后再试' });
+    }
     const { url, exp, sig } = request.query as { url?: string; exp?: string; sig?: string };
     const targetUrl = String(url || '').trim();
     if (!targetUrl || !/^https?:\/\//i.test(targetUrl) || targetUrl.length > 2048) {
@@ -621,26 +709,50 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     }
 
     const rangeHeader = typeof request.headers.range === 'string' ? request.headers.range : undefined;
+    const upstreamAbort = new AbortController();
+    let clientDisconnected = false;
+    const onClientClose = () => {
+      if (!reply.raw.writableEnded) {
+        clientDisconnected = true;
+        upstreamAbort.abort();
+      }
+    };
+    request.raw.once('close', onClientClose);
+
     try {
-      const upstream = await fetchHlsSmart(targetUrl, {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
-        Accept: '*/*',
-        ...(rangeHeader ? { Range: rangeHeader } : {}),
-      });
+      const upstream = await fetchHlsSmart(
+        targetUrl,
+        {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          Accept: '*/*',
+          ...(rangeHeader ? { Range: rangeHeader } : {}),
+        },
+        upstreamAbort.signal
+      );
       if (!upstream.ok && upstream.status !== 206) {
+        request.raw.off('close', onClientClose);
         return reply.status(502).send({ error: `视频流上游异常 (HTTP ${upstream.status})` });
       }
-      const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+      const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();
+      const baseCt = rawCt.split(';')[0].trim();
+      if (baseCt && FORBIDDEN_PROXY_MIME_RE.test(baseCt)) {
+        try { await upstream.body?.cancel(); } catch {}
+        request.raw.off('close', onClientClose);
+        return reply.status(502).send({ error: '视频流上游返回了非媒体内容类型' });
+      }
+
       const isPlaylist =
-        ct.includes('mpegurl') ||
-        ct.includes('m3u8') ||
+        baseCt.includes('mpegurl') ||
+        baseCt.includes('m3u8') ||
         /\.m3u8(\?|$)/i.test(targetUrl);
 
       if (isPlaylist) {
         const text = await getBoundedResponseText(upstream, 2 * 1024 * 1024);
+        request.raw.off('close', onClientClose);
         const rewritten = rewriteM3u8Content(text, upstream.url || targetUrl);
         return reply
           .header('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8')
+          .header('Content-Security-Policy', "default-src 'none'; sandbox")
           .header('Cache-Control', 'private, max-age=120')
           .header('X-Content-Type-Options', 'nosniff')
           .send(rewritten);
@@ -650,13 +762,17 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       const contentLength = contentLengthHeader ? Number(contentLengthHeader) : 0;
       if (contentLength > MAX_HLS_SEGMENT_BYTES) {
         try { await upstream.body?.cancel(); } catch {}
+        request.raw.off('close', onClientClose);
         return reply.status(413).send({ error: '视频分片体积超过限制' });
       }
 
+      const safeContentType = baseCt && SAFE_HLS_MEDIA_MIME_RE.test(baseCt) ? baseCt : 'application/octet-stream';
       const contentRange = upstream.headers.get('content-range');
       reply
         .code(upstream.status === 206 ? 206 : 200)
-        .header('Content-Type', ct || 'video/mp2t')
+        .header('Content-Type', safeContentType)
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .header('Content-Disposition', 'attachment')
         .header('Accept-Ranges', 'bytes')
         .header('Cache-Control', 'private, max-age=600')
         .header('X-Content-Type-Options', 'nosniff');
@@ -665,6 +781,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
 
       if (upstream.body) {
         let streamedBytes = 0;
+        const sourceStream = Readable.fromWeb(upstream.body as any);
         const limiter = new Transform({
           transform(chunk: Buffer, _enc, cb) {
             streamedBytes += chunk.length;
@@ -675,11 +792,21 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
             cb(null, chunk);
           },
         });
-        return reply.send(Readable.fromWeb(upstream.body as any).pipe(limiter));
+        sourceStream.on('error', () => {
+          limiter.destroy();
+        });
+        limiter.on('close', () => {
+          request.raw.off('close', onClientClose);
+          if (!sourceStream.destroyed) sourceStream.destroy();
+        });
+        return reply.send(sourceStream.pipe(limiter));
       }
+      request.raw.off('close', onClientClose);
       const buf = await getBoundedResponseBuffer(upstream, MAX_HLS_SEGMENT_BYTES);
       return reply.send(buf);
     } catch {
+      request.raw.off('close', onClientClose);
+      if (clientDisconnected) return;
       return reply.status(502).send({ error: '拉取视频流失败' });
     }
   });

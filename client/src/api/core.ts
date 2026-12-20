@@ -11,18 +11,38 @@ export interface BootstrapPayload {
 
 let initialBootstrapPromise: Promise<BootstrapPayload | null> | null = null;
 let initialBootstrapStartedAt = 0;
+let initialBootstrapAuthKey = '';
+
+function getBootstrapAuthKey(): string {
+  try {
+    return localStorage.getItem('zenlink_token') ? 'auth' : 'guest';
+  } catch {
+    return 'guest';
+  }
+}
 
 export const bootstrapApi = {
   get() {
     return api.get<BootstrapPayload>('/bootstrap');
   },
+  invalidateInitialShared() {
+    initialBootstrapPromise = null;
+    initialBootstrapStartedAt = 0;
+    initialBootstrapAuthKey = '';
+  },
   /**
-   * 首屏单次共享聚合请求（5 秒窗口内复用同一 Promise，将 settings + auth/me + categories + bookmarks 合并为 1 次 RTT）
+   * 首屏单次共享聚合请求（5 秒窗口内复用同一 Promise，按登录态隔离防登录后命中旧访客缓存）
    */
   getInitialShared(): Promise<BootstrapPayload | null> {
     const now = Date.now();
-    if (!initialBootstrapPromise || now - initialBootstrapStartedAt > 5000) {
+    const authKey = getBootstrapAuthKey();
+    if (
+      !initialBootstrapPromise ||
+      now - initialBootstrapStartedAt > 5000 ||
+      initialBootstrapAuthKey !== authKey
+    ) {
       initialBootstrapStartedAt = now;
+      initialBootstrapAuthKey = authKey;
       initialBootstrapPromise = api
         .get<BootstrapPayload>('/bootstrap')
         .then((res) => res.data || null)

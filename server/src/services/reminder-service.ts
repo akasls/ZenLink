@@ -1003,6 +1003,7 @@ export async function runReminderScanOnce(): Promise<number> {
     const rows = dbHelper.all(
       `SELECT * FROM reminders
        WHERE status = 'pending'
+         AND (last_notified_at IS NULL OR (type = 'subscription' AND auto_renew = 1))
          AND (
            (remind_at IS NOT NULL AND remind_at <= ?)
            OR (remind_at IS NULL AND due_at IS NOT NULL AND due_at <= ?)
@@ -1012,6 +1013,7 @@ export async function runReminderScanOnce(): Promise<number> {
 
     const cfg = getRawNotifySettings();
     const hasAnyPush = cfg.tg_enabled || cfg.bark_enabled;
+    let mutated = false;
 
     for (const row of rows) {
       const item = serializeReminderRow(row);
@@ -1025,6 +1027,7 @@ export async function runReminderScanOnce(): Promise<number> {
             [nowIso, item.id]
           );
           notifiedCount++;
+          mutated = true;
         }
       }
 
@@ -1049,10 +1052,11 @@ export async function runReminderScanOnce(): Promise<number> {
            WHERE id = ?`,
           [nextDue, nextRemind, item.id]
         );
+        mutated = true;
       }
     }
 
-    if (rows.length > 0) {
+    if (mutated) {
       saveDatabase();
     }
     } catch (err: any) {

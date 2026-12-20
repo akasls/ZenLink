@@ -145,6 +145,9 @@ function isForbiddenApiKeyPath(pathname: string): boolean {
     pathname === '/api/snippets/nexterm-settings' ||
     pathname.startsWith('/api/snippets/nexterm-settings/') ||
     pathname === '/api/snippets/ai-assist' ||
+    pathname === '/api/clipboard/ai-organize' ||
+    pathname === '/api/bookmarks/fetch-meta' ||
+    pathname === '/api/bookmarks/check-all' ||
     pathname === '/api/bookmarks/check-settings' ||
     pathname.startsWith('/api/bookmarks/check-settings/') ||
     pathname === '/api/ytmusic/cookie' ||

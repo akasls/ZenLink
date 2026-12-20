@@ -106,17 +106,17 @@ function swapSides() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col p-5 gap-4 overflow-hidden">
+  <div class="flex-1 min-h-0 h-full flex flex-col p-4 sm:p-5 gap-4 overflow-y-auto md:overflow-hidden">
     <!-- Top Inputs -->
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 h-[42%] min-h-[160px] shrink-0">
-      <div class="flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:h-[42%] md:min-h-[160px] shrink-0">
+      <div class="min-h-[140px] md:min-h-0 flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="px-3.5 py-2 border-b text-[11px] font-semibold text-muted-foreground" :style="{ borderColor: 'var(--zen-glass-border)' }">
           基准 JSON (Before)
         </div>
         <textarea v-model="leftJson" class="flex-1 w-full p-3 bg-transparent font-mono text-xs leading-relaxed text-foreground outline-none resize-none" />
       </div>
 
-      <div class="flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
+      <div class="min-h-[140px] md:min-h-0 flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="px-3.5 py-2 border-b flex items-center justify-between text-[11px] font-semibold text-muted-foreground" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <span>目标 JSON (After)</span>
           <button type="button" class="inline-flex items-center gap-1 text-primary hover:underline cursor-pointer" @click="swapSides">
@@ -130,7 +130,7 @@ function swapSides() {
 
     <!-- Diff Summary & Filter Pills -->
     <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
-      <div class="inline-flex items-center gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
+      <div class="inline-flex flex-wrap items-center gap-1 p-0.5 rounded-2xl bg-foreground/[0.06] max-w-full">
         <button
           v-for="tab in [
             { id: 'all' as const, label: `全部差异 (${analysis.entries.length})` },

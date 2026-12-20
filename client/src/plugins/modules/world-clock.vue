@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, inject, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Globe, Plus, Trash2, Search, Sun, Moon, Clock, RotateCcw, X } from 'lucide-vue-next';
 import { useClockTick } from '@/composables/useClockTick';
 import { useWorldClockStore, WORLD_CITY_DIRECTORY, type WorldCityDef } from '@/stores/worldclock';
@@ -14,8 +14,13 @@ const mobileSidebarOpen = ref(false);
 
 // Meeting time planner: null = live clock, number = minutes since local midnight (0..1439)
 const simulatedMinutes = ref<number | null>(null);
+const isKeptActive = ref(true);
+onActivated(() => { isKeptActive.value = true; });
+onDeactivated(() => { isKeptActive.value = false; });
 
-const { now } = useClockTick(computed(() => simulatedMinutes.value === null));
+const { now } = useClockTick(
+  computed(() => props.active !== false && isKeptActive.value && simulatedMinutes.value === null)
+);
 
 const referenceDate = computed(() => {
   if (simulatedMinutes.value === null) return now.value;
@@ -352,7 +357,7 @@ onUnmounted(() => {
                 <button
                   v-if="pinnedZones.length > 1"
                   type="button"
-                  class="opacity-0 group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer shrink-0"
+                  class="opacity-75 md:opacity-0 md:group-hover:opacity-100 size-6 rounded-full hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center transition-all cursor-pointer shrink-0"
                   title="移除城市"
                   @click="toggleZone(card.tz)"
                 >

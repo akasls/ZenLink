@@ -68,6 +68,8 @@ const toggleMobileSidebar = () => {
 // 顶部标签模式：按当前活跃工具 ID 透明转发子模块的移动端侧栏开关（完全兼容 KeepAlive）
 // 左侧栏模式（如 21 工具开发者工具箱）：统一由套件壳接管移动端抽屉
 const childSidebarMap = new Map<string, () => void>();
+const fnToToolId = new WeakMap<() => void, string>();
+let lastRegisteredFn: (() => void) | null = null;
 function syncTopTabsMobileSidebar() {
   if (!useTopTabs.value) return;
   if (props.active === false) {
@@ -84,8 +86,17 @@ provide(
         register(fn: (() => void) | null) {
           const id = activeToolId.value;
           if (!id) return;
-          if (fn) childSidebarMap.set(id, fn);
-          else childSidebarMap.delete(id);
+          if (fn) {
+            childSidebarMap.set(id, fn);
+            fnToToolId.set(fn, id);
+            lastRegisteredFn = fn;
+          } else {
+            // 防止 KeepAlive 淘汰旧工具时在 onUnmounted 中误删当前活跃工具的侧栏回调
+            if (lastRegisteredFn && childSidebarMap.get(id) === lastRegisteredFn) {
+              const owner = fnToToolId.get(lastRegisteredFn);
+              if (owner === id) childSidebarMap.delete(id);
+            }
+          }
           syncTopTabsMobileSidebar();
         },
       }

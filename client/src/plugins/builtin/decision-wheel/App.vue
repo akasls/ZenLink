@@ -384,7 +384,8 @@ function onKeydown(e: KeyboardEvent) {
   if (!rootEl.value || rootEl.value.offsetParent === null) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (e.key === 'Escape' && settingsOpen.value) {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     settingsOpen.value = false;
     return;
   }
@@ -403,12 +404,12 @@ function onKeydown(e: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
-  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('keydown', onKeydown, true);
 });
 
 onUnmounted(() => {
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
-  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('keydown', onKeydown, true);
   if (spinTimer) clearTimeout(spinTimer);
   if (coinTimer) clearTimeout(coinTimer);
   if (diceInterval) clearInterval(diceInterval);

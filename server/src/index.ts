@@ -96,8 +96,8 @@ fastify.addHook('onRequest', async (request, reply) => {
     return reply.status(400).send({ error: '非法路径请求' });
   }
 
-  // 全局 API 兜底限流（每 IP 每分钟默认 600 次，防止未覆盖路由遭受扫库/慢速耗尽；健康检查与静态资源除外）
-  if (pathname.startsWith('/api/') && pathname !== '/api/health') {
+  // 全局 API & WebDAV 兜底限流（每 IP 每分钟默认 600 次，防止未覆盖路由遭受扫库/慢速耗尽；健康检查与静态资源除外）
+  if ((pathname.startsWith('/api/') && pathname !== '/api/health') || pathname === '/dav' || pathname.startsWith('/dav/')) {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     const now = Date.now();
     if (globalApiRateMap.size > 5000) {

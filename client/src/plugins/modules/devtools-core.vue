@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import {
   Braces,
   Binary,
@@ -40,8 +40,13 @@ function consumeInitialTab(): ToolId {
   return 'json';
 }
 
+const isKeptActive = ref(true);
+onActivated(() => { isKeptActive.value = true; });
+onDeactivated(() => { isKeptActive.value = false; });
 const activeTool = ref<ToolId>(consumeInitialTab());
-const { now } = useClockTick(true);
+const { now } = useClockTick(
+  computed(() => props.active !== false && isKeptActive.value && activeTool.value === 'timestamp')
+);
 
 function handleCoreTabEvent(e: Event) {
   const tab = (e as CustomEvent<{ tab?: ToolId }>).detail?.tab;
@@ -136,7 +141,7 @@ const tsParsed = computed(() => {
   if (!raw) return null;
   const num = Number(raw);
   const d = Number.isFinite(num)
-    ? new Date(raw.length <= 10 ? num * 1000 : num)
+    ? new Date(Math.abs(num) < 1e11 ? num * 1000 : num)
     : new Date(raw);
   if (Number.isNaN(d.getTime())) return null;
   return {

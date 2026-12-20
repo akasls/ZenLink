@@ -583,7 +583,10 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     }
 
     const rows = dbHelper.all(
-      'SELECT * FROM clipboard_items WHERE deleted_at IS NULL ORDER BY is_pinned DESC, created_at DESC'
+      `SELECT * FROM clipboard_items
+        WHERE deleted_at IS NULL
+          AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
+        ORDER BY is_pinned DESC, created_at DESC`
     );
 
     const items = rows
@@ -866,7 +869,8 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     purgeExpiredClipboardItems();
 
     const row = dbHelper.get('SELECT * FROM clipboard_items WHERE id = ?', [id]);
-    if (!row || !row.storage_key || !SAFE_STORAGE_KEY_RE.test(row.storage_key)) {
+    const isExpired = Boolean(row?.expires_at && new Date(row.expires_at).getTime() <= Date.now());
+    if (!row || isExpired || !row.storage_key || !SAFE_STORAGE_KEY_RE.test(row.storage_key)) {
       return reply.status(isAuth ? 404 : 401).send({ error: isAuth ? '文件不存在或已过期销毁' : '未授权访问' });
     }
 
@@ -926,20 +930,26 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       if (!isAuth) {
         purgeExpiredClipboardItems();
         const escapedKey = storageKey.replace(/\\/g, '\\\\').replace(/%/g, '\\%').replace(/_/g, '\\_');
-        const sharedRow = dbHelper.get(
-          `SELECT share_code, share_password FROM clipboard_items
-            WHERE deleted_at IS NULL AND share_code IS NOT NULL
-              AND (attachments LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')
-            LIMIT 1`,
+        const sharedRows = dbHelper.all(
+          `SELECT share_code, share_password, expires_at FROM clipboard_items
+            WHERE deleted_at IS NULL
+              AND share_code IS NOT NULL
+              AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
+              AND (attachments LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\')`,
           [`%${escapedKey}%`, `%${escapedKey}%`]
-        ) as { share_code?: string; share_password?: string | null } | undefined;
+        ) as Array<{ share_code?: string; share_password?: string | null; expires_at?: string | null }>;
 
-        if (!sharedRow || !sharedRow.share_code) {
+        const activeShares = sharedRows.filter(
+          (r) => r.share_code && (!r.expires_at || new Date(r.expires_at).getTime() > Date.now())
+        );
+        if (activeShares.length === 0) {
           return reply.status(401).send({ error: '未授权访问' });
         }
-        if (sharedRow.share_password) {
+        const hasPublicShare = activeShares.some((r) => !r.share_password);
+        if (!hasPublicShare) {
           const authedCode = getAuthorizedShareCodeFromCookie(fastify, request);
-          if (authedCode !== sharedRow.share_code) {
+          const matched = activeShares.some((r) => authedCode && authedCode === r.share_code);
+          if (!matched) {
             return reply.status(401).send({ error: '需要分享密码验证' });
           }
         }
@@ -1028,7 +1038,9 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       'SELECT * FROM clipboard_items WHERE share_code = ? AND deleted_at IS NULL',
       [code]
     );
-    if (!row) return reply.status(404).send({ error: '分享链接不存在或已取消' });
+    if (!row || (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())) {
+      return reply.status(404).send({ error: '分享链接不存在或已过期失效' });
+    }
 
     if (row.share_password) {
       const authedCode = getAuthorizedShareCodeFromCookie(fastify, request);
@@ -1055,7 +1067,9 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       'SELECT * FROM clipboard_items WHERE share_code = ? AND deleted_at IS NULL',
       [code]
     );
-    if (!row || !row.share_password) return reply.status(404).send({ error: '分享不存在或未设置密码' });
+    if (!row || !row.share_password || (row.expires_at && new Date(row.expires_at).getTime() <= Date.now())) {
+      return reply.status(404).send({ error: '分享不存在、已过期或未设置密码' });
+    }
 
     const ok = await bcrypt.compare(parsed.data.password.trim(), String(row.share_password));
     if (!ok) return reply.status(401).send({ error: '访问密码错误' });

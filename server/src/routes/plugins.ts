@@ -384,8 +384,8 @@ export function serializePluginRow(row: any) {
     author: row.author || '',
     permissions,
     allowedDomains: Array.isArray(manifest?.allowedDomains) ? manifest.allowedDomains : [],
-    hasWidget: Boolean(row.widget_html || row.widget_js),
-    hasApp: Boolean(row.app_html || row.app_js),
+    hasWidget: row.has_widget !== undefined ? Boolean(row.has_widget) : Boolean(row.widget_html || row.widget_js),
+    hasApp: row.has_app !== undefined ? Boolean(row.has_app) : Boolean(row.app_html || row.app_js),
     widgetSizes: Array.isArray(manifest?.widget?.sizes) ? manifest.widget.sizes : ['2x2'],
     widgetDefaultSize: manifest?.widget?.defaultSize || '2x2',
     widgetDefaultConfig: manifest?.widget?.defaultConfig || {},
@@ -394,10 +394,20 @@ export function serializePluginRow(row: any) {
   };
 }
 
+let customPluginsTableReady = false;
+
 export function listCustomPluginMetas() {
-  ensureCustomPluginsTable();
+  if (!customPluginsTableReady) {
+    ensureCustomPluginsTable();
+    customPluginsTableReady = true;
+  }
   const rows = dbHelper.all(
-    'SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_js, app_html, app_js, updated_at FROM custom_plugins ORDER BY updated_at DESC'
+    `SELECT id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json,
+            (LENGTH(COALESCE(widget_html, '')) + LENGTH(COALESCE(widget_js, '')) > 0) AS has_widget,
+            (LENGTH(COALESCE(app_html, '')) + LENGTH(COALESCE(app_js, '')) > 0) AS has_app,
+            updated_at
+       FROM custom_plugins
+      ORDER BY updated_at DESC`
   );
   return rows.map(serializePluginRow);
 }
@@ -741,8 +751,8 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     return reply.send({ ok: true });
   });
 
-  // 受控外部 HTTP 代理（强制校验 network 权限 + 插件声明的 allowedDomains 白名单 + safeFetch 防 SSRF）
-  fastify.post('/api/plugins/:id/proxy', async (request: FastifyRequest, reply: FastifyReply) => {
+  // 受控外部 HTTP 代理（强制管理员鉴权 + 校验 network 权限 + 插件声明的 allowedDomains 白名单 + safeFetch 防 SSRF）
+  fastify.post('/api/plugins/:id/proxy', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
 

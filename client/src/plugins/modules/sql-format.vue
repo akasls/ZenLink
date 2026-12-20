@@ -45,7 +45,11 @@ function formatSql(input: string, upper: boolean, compact: boolean): string {
   if (!compact) {
     for (const clause of NEWLINE_CLAUSES) {
       const target = upper ? clause : clause.toLowerCase();
-      const re = new RegExp(`\\s+(?=${target.replace(/\s+/g, '\\s+')}\\b)`, 'g');
+      const pattern = target.replace(/\s+/g, '\\s+');
+      const re =
+        clause === 'JOIN'
+          ? new RegExp(`(?<!\\b(?:LEFT|RIGHT|INNER|FULL|CROSS|OUTER))\\s+(?=${pattern}\\b)`, 'gi')
+          : new RegExp(`\\s+(?=${pattern}\\b)`, 'g');
       work = work.replace(re, '\n');
     }
     const andWord = upper ? 'AND' : 'and';
@@ -75,7 +79,7 @@ async function copyResult() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col p-5 gap-4 overflow-hidden">
+  <div class="flex-1 min-h-0 h-full flex flex-col p-4 sm:p-5 gap-4 overflow-y-auto md:overflow-hidden">
     <!-- Top Controls -->
     <div class="flex flex-wrap items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-2 flex-wrap">
@@ -108,7 +112,7 @@ async function copyResult() {
 
       <button
         type="button"
-        class="h-8 px-3.5 rounded-full bg-blue-500 hover:bg-blue-400 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
+        class="h-8 px-3.5 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all"
         @click="copyResult"
       >
         <Check v-if="copied" class="size-3.5" />
@@ -118,8 +122,8 @@ async function copyResult() {
     </div>
 
     <!-- Dual Pane -->
-    <div class="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div class="flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
+    <div class="flex-1 md:min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="min-h-[200px] md:min-h-0 flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="px-4 py-2 border-b text-[11px] font-semibold text-muted-foreground" :style="{ borderColor: 'var(--zen-glass-border)' }">
           原始 SQL 输入
         </div>

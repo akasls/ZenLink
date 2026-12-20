@@ -447,13 +447,16 @@ function onPlayerKeydown(e: KeyboardEvent) {
     e.preventDefault();
     music.toggleMute();
   } else if (e.key === 'Escape' && playlistPickerTrack.value) {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     playlistPickerTrack.value = null;
   } else if (e.key === 'Escape' && creatingPlaylist.value) {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     creatingPlaylist.value = false;
   } else if (e.key === 'Escape' && activeDockMenu.value !== 'none') {
-    e.stopPropagation();
+    e.preventDefault();
+    e.stopImmediatePropagation();
     activeDockMenu.value = 'none';
   }
 }
@@ -463,13 +466,13 @@ onMounted(() => {
   void music.fetchRecommendations();
   void music.syncBoundChannel();
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
-  window.addEventListener('keydown', onPlayerKeydown);
+  window.addEventListener('keydown', onPlayerKeydown, true);
   document.addEventListener('pointerdown', onDocumentPointerDown, true);
 });
 
 onUnmounted(() => {
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
-  window.removeEventListener('keydown', onPlayerKeydown);
+  window.removeEventListener('keydown', onPlayerKeydown, true);
   document.removeEventListener('pointerdown', onDocumentPointerDown, true);
 });
 </script>

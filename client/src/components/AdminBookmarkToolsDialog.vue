@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { bookmarkApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
+import { toSafeExternalUrl } from '@/utils/safe-url';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
@@ -190,7 +191,7 @@ async function handleHtmlFileChange(e: Event) {
                     <span v-if="item.category_name" class="text-[0.65625rem] text-muted-foreground shrink-0">· {{ item.category_name }}</span>
                   </div>
                   <a
-                    :href="item.url"
+                    :href="toSafeExternalUrl(item.url)"
                     target="_blank"
                     rel="noopener noreferrer"
                     class="text-[0.65625rem] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 truncate max-w-full"

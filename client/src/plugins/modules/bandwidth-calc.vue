@@ -31,10 +31,11 @@ const bytesPerSec = computed(() => {
 function formatDuration(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '0 秒';
   if (sec < 1) return `${Math.round(sec * 1000)} 毫秒`;
-  const d = Math.floor(sec / 86400);
-  const h = Math.floor((sec % 86400) / 3600);
-  const m = Math.floor((sec % 3600) / 60);
-  const s = Math.round(sec % 60);
+  const total = Math.round(sec);
+  const d = Math.floor(total / 86400);
+  const h = Math.floor((total % 86400) / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
   const parts: string[] = [];
   if (d > 0) parts.push(`${d} 天`);
   if (h > 0) parts.push(`${h} 小时`);

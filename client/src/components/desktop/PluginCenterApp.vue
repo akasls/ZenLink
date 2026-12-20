@@ -41,6 +41,8 @@ import type { WidgetSize, ZenPluginManifest } from '@/plugins/types';
 
 const PluginPlaygroundView = defineAsyncComponent(() => import('./PluginPlaygroundView.vue'));
 
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
+
 const emit = defineEmits<{
   openApp: [viewId: string];
 }>();
@@ -52,6 +54,7 @@ const query = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
 
 function handleCenterKeydown(e: KeyboardEvent) {
+  if (!props.active) return;
   const target = e.target as HTMLElement | null;
   const isTyping =
     target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);

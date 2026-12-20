@@ -126,9 +126,17 @@ function buildYouTubeAuthHeaders(
   return headers;
 }
 
-async function resolveAudioViaYtDlp(videoId: string): Promise<{ url: string; mime: string } | null> {
+const MAX_YTDLP_CONCURRENCY = 3;
+let activeYtDlpJobs = 0;
+const SAFE_AUDIO_MIME_RE = /^audio\/[a-z0-9.+-]+$/i;
+const FORBIDDEN_AUDIO_UPSTREAM_MIME_RE =
+  /(?:text\/html|application\/xhtml|javascript|ecmascript|image\/svg|text\/xml|application\/xml)/i;
+
+async function resolveAudioViaYtDlp(videoId: string, useCookies = false): Promise<{ url: string; mime: string } | null> {
   if (!(await checkYtDlpAvailable())) return null;
-  const cookies = loadStoredYouTubeCookies();
+  if (activeYtDlpJobs >= MAX_YTDLP_CONCURRENCY) return null;
+  activeYtDlpJobs++;
+  const cookies = useCookies ? loadStoredYouTubeCookies() : { netscape: '', count: 0 };
   let tmpCookiePath: string | null = null;
   try {
     const args: string[] = [
@@ -164,6 +172,7 @@ async function resolveAudioViaYtDlp(videoId: string): Promise<{ url: string; mim
   } catch {
     return null;
   } finally {
+    activeYtDlpJobs = Math.max(0, activeYtDlpJobs - 1);
     if (tmpCookiePath) {
       await unlink(tmpCookiePath).catch(() => {});
     }
@@ -763,6 +772,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   for (const [k, v] of ytmStreamRateMap.entries()) {
     if (v.resetAt <= now) ytmStreamRateMap.delete(k);
   }
+  for (const [k, v] of ytmCoverRateMap.entries()) {
+    if (v.resetAt <= now) ytmCoverRateMap.delete(k);
+  }
   if (recommendationsCache && recommendationsCache.expiresAt <= now) {
     recommendationsCache = null;
   }
@@ -1065,12 +1077,15 @@ async function resolveAudioStreamUrl(
   videoId: string,
   customBase?: string,
   meta?: { title?: string; artist?: string },
-  forceRefresh = false
+  forceRefresh = false,
+  options: { useCookies?: boolean; allowCacheWrite?: boolean } = {}
 ): Promise<{ url: string; mime: string; referer?: string; direct?: boolean } | null> {
   const now = Date.now();
-  if (forceRefresh) {
+  const useCustomPiped = Boolean(customBase && /^https:\/\//i.test(customBase));
+  const allowCache = options.allowCacheWrite !== false && !useCustomPiped;
+  if (forceRefresh && allowCache) {
     streamUrlCache.delete(videoId);
-  } else {
+  } else if (!useCustomPiped) {
     const cached = streamUrlCache.get(videoId);
     if (cached && cached.expiresAt > now) {
       return { url: cached.url, mime: cached.mime, referer: cached.referer, direct: cached.direct };
@@ -1081,12 +1096,17 @@ async function resolveAudioStreamUrl(
     }
   }
 
-  const job = resolveAudioStreamUrlUncached(videoId, customBase, meta);
-  streamResolveInFlight.set(videoId, job);
+  const job = resolveAudioStreamUrlUncached(videoId, customBase, meta, {
+    useCookies: Boolean(options.useCookies),
+    allowCacheWrite: allowCache,
+  });
+  if (!useCustomPiped) {
+    streamResolveInFlight.set(videoId, job);
+  }
   try {
     return await job;
   } finally {
-    if (streamResolveInFlight.get(videoId) === job) {
+    if (!useCustomPiped && streamResolveInFlight.get(videoId) === job) {
       streamResolveInFlight.delete(videoId);
     }
   }
@@ -1095,7 +1115,8 @@ async function resolveAudioStreamUrl(
 async function resolveAudioStreamUrlUncached(
   videoId: string,
   customBase?: string,
-  meta?: { title?: string; artist?: string }
+  meta?: { title?: string; artist?: string },
+  options: { useCookies?: boolean; allowCacheWrite?: boolean } = {}
 ): Promise<{ url: string; mime: string; referer?: string; direct?: boolean } | null> {
 
   const allPiped = customBase && /^https:\/\//i.test(customBase)
@@ -1105,12 +1126,15 @@ async function resolveAudioStreamUrlUncached(
   const invidiousBases = getHealthyBases(DEFAULT_INVIDIOUS_INSTANCES);
 
   const cacheResult = (url: string, mime: string, referer?: string, direct?: boolean) => {
-    const entry = { url, mime, referer, direct, expiresAt: Date.now() + STREAM_CACHE_TTL_MS };
-    if (streamUrlCache.size > 100) {
-      const firstKey = streamUrlCache.keys().next().value;
-      if (firstKey) streamUrlCache.delete(firstKey);
+    const safeMime = SAFE_AUDIO_MIME_RE.test(mime) ? mime : 'audio/mp4';
+    const entry = { url, mime: safeMime, referer, direct, expiresAt: Date.now() + STREAM_CACHE_TTL_MS };
+    if (options.allowCacheWrite !== false) {
+      if (streamUrlCache.size > 100) {
+        const firstKey = streamUrlCache.keys().next().value;
+        if (firstKey) streamUrlCache.delete(firstKey);
+      }
+      streamUrlCache.set(videoId, entry);
     }
-    streamUrlCache.set(videoId, entry);
     return { url: entry.url, mime: entry.mime, referer: entry.referer, direct: entry.direct };
   };
 
@@ -1124,10 +1148,10 @@ async function resolveAudioStreamUrlUncached(
     return null;
   }
 
-  // 1. 已配置 YouTube Cookie 时优先使用本地 yt-dlp 解析原版 YouTube 音频流
-  const storedCookies = loadStoredYouTubeCookies();
-  if (storedCookies.count > 0) {
-    const ytDlpRes = await resolveAudioViaYtDlp(videoId);
+  // 1. 仅已登录管理员且配置 YouTube Cookie 时优先使用本地 yt-dlp 解析原版 YouTube 音频流（绝不向游客暴露管理员私密 Cookie）
+  const storedCookies = options.useCookies ? loadStoredYouTubeCookies() : { netscape: '', count: 0 };
+  if (options.useCookies && storedCookies.count > 0) {
+    const ytDlpRes = await resolveAudioViaYtDlp(videoId, true);
     if (ytDlpRes) {
       return cacheResult(ytDlpRes.url, ytDlpRes.mime);
     }
@@ -1141,9 +1165,9 @@ async function resolveAudioStreamUrlUncached(
     }
   }
 
-  // 3. 若未配置 Cookie 也尝试一次免登录 yt-dlp（适用于非受限 IP 环境）
+  // 3. 若未配置 Cookie 也尝试一次免登录 yt-dlp（适用于非受限 IP 环境，受最大并发信号量约束）
   if (storedCookies.count === 0) {
-    const ytDlpRes = await resolveAudioViaYtDlp(videoId);
+    const ytDlpRes = await resolveAudioViaYtDlp(videoId, false);
     if (ytDlpRes) {
       return cacheResult(ytDlpRes.url, ytDlpRes.mime);
     }
@@ -2311,16 +2335,21 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     if (!videoId || !isValidStreamId(videoId)) {
       return reply.status(400).send({ error: '非法视频 ID' });
     }
+    if (pipedApi && !request.user) {
+      return reply.status(403).send({ error: '游客不允许指定自定义解析节点，请先登录管理员账号' });
+    }
 
-    const forceRefresh = retry === '1' || retry === 'true';
+    const isAdmin = Boolean(request.user);
+    const forceRefresh = isAdmin && (retry === '1' || retry === 'true');
     const resolved = await resolveAudioStreamUrl(
       videoId,
-      pipedApi,
+      isAdmin ? pipedApi : undefined,
       {
         title: typeof title === 'string' ? title.slice(0, 160) : undefined,
         artist: typeof artist === 'string' ? artist.slice(0, 100) : undefined,
       },
-      forceRefresh
+      forceRefresh,
+      { useCookies: isAdmin, allowCacheWrite: !(isAdmin && pipedApi) }
     );
     if (!resolved) {
       return reply.status(502).send({ error: '未能解析该曲目的无广告音频流，请在设置中配置 YouTube Cookie 或更换节点' });
@@ -2360,15 +2389,21 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
         return reply.status(413).send({ error: '音频流体积超过限制' });
       }
       const rawCt = (upstream.headers.get('content-type') || '').toLowerCase();
-      const contentType =
-        !rawCt || rawCt.includes('octet-stream') || rawCt.startsWith('video/')
-          ? resolved.mime || 'audio/mp4'
-          : rawCt;
+      const baseCt = rawCt.split(';')[0].trim();
+      if (baseCt && FORBIDDEN_AUDIO_UPSTREAM_MIME_RE.test(baseCt)) {
+        try { await upstream.body?.cancel(); } catch {}
+        request.raw.off('close', onClientClose);
+        return reply.status(502).send({ error: '音频流上游返回了非音频内容类型' });
+      }
+      const fallbackMime = SAFE_AUDIO_MIME_RE.test(resolved.mime || '') ? resolved.mime : 'audio/mp4';
+      const contentType = baseCt && SAFE_AUDIO_MIME_RE.test(baseCt) ? baseCt : fallbackMime;
       const contentRange = upstream.headers.get('content-range');
 
       reply
         .code(upstream.status === 206 ? 206 : 200)
         .header('Content-Type', contentType)
+        .header('Content-Security-Policy', "default-src 'none'; sandbox")
+        .header('Content-Disposition', 'attachment')
         .header('Accept-Ranges', 'bytes')
         .header('Cache-Control', 'private, max-age=600')
         .header('X-Content-Type-Options', 'nosniff');

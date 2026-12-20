@@ -14,11 +14,13 @@ const annualRate = ref('3.1');
 const mortgage = computed(() => {
   const P = Math.max(1, Number(loanWan.value) || 0) * 10000;
   const n = Math.max(1, Math.min(40, Math.round(Number(loanYears.value) || 30))) * 12;
-  const r = Math.max(0.01, Number(annualRate.value) || 3.1) / 100 / 12;
+  const rawRateStr = String(annualRate.value ?? '').trim();
+  const parsedRate = rawRateStr === '' ? 3.1 : Number(rawRateStr);
+  const safeAnnual = Number.isFinite(parsedRate) ? Math.max(0, Math.min(30, parsedRate)) : 3.1;
+  const r = safeAnnual / 100 / 12;
 
-  // 等额本息
-  const pow = Math.pow(1 + r, n);
-  const emi = (P * r * pow) / (pow - 1);
+  // 等额本息（0% 利率零利息快路径）
+  const emi = r === 0 ? P / n : (P * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
   const emiTotal = emi * n;
   const emiInterest = emiTotal - P;
 
@@ -184,7 +186,7 @@ function fmtYuan(n: number): string {
           </div>
         </div>
 
-        <div class="grid grid-cols-3 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div class="rounded-2xl p-4 bg-muted/35 border border-border/50">
             <div class="text-[11px] text-muted-foreground">期末总资产</div>
             <div class="text-xl font-bold tabular-nums mt-1 text-amber-500">¥{{ fmtYuan(compound.total) }}</div>
@@ -205,7 +207,7 @@ function fmtYuan(n: number): string {
             <span class="font-semibold">年度资产复利增长趋势</span>
             <span class="text-[11px] text-muted-foreground">深色：累计本金 · 暖色：复利收益</span>
           </div>
-          <div class="h-44 flex items-end gap-1.5 pt-2">
+          <div class="h-44 flex items-end gap-1 pt-2 overflow-x-auto">
             <div
               v-for="pt in compound.yearlyPoints"
               :key="pt.year"

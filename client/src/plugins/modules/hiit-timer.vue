@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onDeactivated, onUnmounted } from 'vue';
 import { Play, Pause, RotateCcw, Flame, Coffee, Minus, Plus } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
@@ -142,15 +142,36 @@ function onHiitKeydown(e: KeyboardEvent) {
 }
 
 const totalDurationLabel = computed(() => {
-  const total = workSec.value * totalRounds.value + restSec.value * Math.max(0, totalRounds.value - 1);
+  const w = Number.isFinite(workSec.value) ? Math.max(5, workSec.value) : 20;
+  const r = Number.isFinite(restSec.value) ? Math.max(5, restSec.value) : 10;
+  const rounds = Number.isFinite(totalRounds.value) ? Math.max(1, totalRounds.value) : 8;
+  const total = w * rounds + r * Math.max(0, rounds - 1);
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${m} 分 ${s} 秒`;
 });
 
+function sanitizeIntervalInputs() {
+  workSec.value = Math.max(5, Math.min(300, Math.round(Number(workSec.value) || 20)));
+  restSec.value = Math.max(5, Math.min(180, Math.round(Number(restSec.value) || 10)));
+  totalRounds.value = Math.max(1, Math.min(30, Math.round(Number(totalRounds.value) || 8)));
+  resetWorkout();
+}
+
 const ringTotal = computed(() => (phase.value === 'work' ? Math.max(1, workSec.value) : Math.max(1, restSec.value)));
 const ringCircumference = 2 * Math.PI * 98;
 const ringOffset = computed(() => ringCircumference * (1 - remaining.value / ringTotal.value));
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive === false) stopLoop();
+  }
+);
+
+onDeactivated(() => {
+  stopLoop();
+});
 
 onMounted(() => {
   window.addEventListener('keydown', onHiitKeydown);
@@ -165,8 +186,8 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col items-center justify-center p-6 overflow-y-auto">
-    <div class="w-full max-w-lg flex flex-col items-center gap-5">
+  <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
+    <div class="w-full max-w-lg my-auto flex flex-col items-center gap-5">
       <!-- Preset Pills -->
       <div class="flex flex-wrap items-center justify-center gap-2">
         <button
@@ -229,7 +250,7 @@ onUnmounted(() => {
       </div>
 
       <!-- Custom Interval Settings -->
-      <div class="w-full rounded-2xl border bg-card/85 p-4 grid grid-cols-3 gap-3 text-center" :style="{ borderColor: 'var(--zen-glass-border)' }">
+      <div class="w-full rounded-2xl border bg-card/85 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-center" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="space-y-1.5">
           <span class="text-[11px] text-muted-foreground block">训练 (秒)</span>
           <div class="flex items-center justify-between gap-1 h-8 px-1 rounded-xl bg-foreground/[0.06]">
@@ -241,7 +262,7 @@ onUnmounted(() => {
             >
               <Minus class="size-3" />
             </button>
-            <input v-model.number="workSec" type="number" min="5" max="300" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <input v-model.number="workSec" type="number" min="5" max="300" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="sanitizeIntervalInputs" @blur="sanitizeIntervalInputs" />
             <button
               type="button"
               :disabled="running"
@@ -263,7 +284,7 @@ onUnmounted(() => {
             >
               <Minus class="size-3" />
             </button>
-            <input v-model.number="restSec" type="number" min="5" max="180" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <input v-model.number="restSec" type="number" min="5" max="180" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="sanitizeIntervalInputs" @blur="sanitizeIntervalInputs" />
             <button
               type="button"
               :disabled="running"
@@ -285,7 +306,7 @@ onUnmounted(() => {
             >
               <Minus class="size-3" />
             </button>
-            <input v-model.number="totalRounds" type="number" min="1" max="30" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="resetWorkout" />
+            <input v-model.number="totalRounds" type="number" min="1" max="30" :disabled="running" class="w-10 text-center bg-transparent font-mono text-xs font-semibold text-foreground outline-none" @change="sanitizeIntervalInputs" @blur="sanitizeIntervalInputs" />
             <button
               type="button"
               :disabled="running"

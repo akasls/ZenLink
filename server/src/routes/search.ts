@@ -205,7 +205,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       `SELECT id, type, title, content, filename
          FROM clipboard_items
         WHERE deleted_at IS NULL
-          AND (expires_at IS NULL OR expires_at > datetime('now'))
+          AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
           AND (title LIKE ? ESCAPE '\\' OR content LIKE ? ESCAPE '\\' OR filename LIKE ? ESCAPE '\\')
         ORDER BY is_pinned DESC, created_at DESC
         LIMIT ?`,

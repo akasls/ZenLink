@@ -160,10 +160,11 @@ const conversion = computed<{ output: string; error: string }>(() => {
 
 function swapFormats() {
   const prevOut = conversion.value.output;
+  const prevErr = Boolean(conversion.value.error);
   const oldSrc = sourceFormat.value;
   sourceFormat.value = targetFormat.value;
   targetFormat.value = oldSrc;
-  if (prevOut && !conversion.value.error) {
+  if (prevOut && !prevErr) {
     inputText.value = prevOut;
   }
 }
@@ -182,7 +183,7 @@ async function copyOutput() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col p-5 gap-4 overflow-hidden">
+  <div class="flex-1 min-h-0 h-full flex flex-col p-4 sm:p-5 gap-4 overflow-y-auto md:overflow-hidden">
     <!-- Top Format Switcher Bar -->
     <div class="flex flex-wrap items-center justify-between gap-3 shrink-0">
       <div class="flex items-center gap-2 flex-wrap">
@@ -235,8 +236,8 @@ async function copyOutput() {
     </div>
 
     <!-- Dual Pane -->
-    <div class="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
-      <div class="flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
+    <div class="flex-1 md:min-h-0 grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div class="min-h-[200px] md:min-h-0 flex flex-col rounded-2xl border bg-card/85 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="px-4 py-2 border-b text-[11px] font-semibold text-muted-foreground" :style="{ borderColor: 'var(--zen-glass-border)' }">
           源输入 ({{ sourceFormat.toUpperCase() }})
         </div>

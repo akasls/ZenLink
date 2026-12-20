@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, inject, onMounted, onUnmounted } from 'vue';
 import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic, Square, Play, Pause } from 'lucide-vue-next';
 import { useMemoStore, type MemoVoiceClip } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { PluginSubViewHeader } from '@/plugins/sdk';
+
+const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
 
 const memoStore = useMemoStore();
 const searchQuery = ref('');
@@ -306,6 +308,7 @@ async function handleCopyMemo() {
 }
 
 function handleMemoKeydown(e: KeyboardEvent) {
+  if (!props.active) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') {
     e.preventDefault();
     handleCreate();
@@ -316,10 +319,29 @@ const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void
   'zenWindowMobileSidebar',
   null
 );
+const toggleMobileMemoSidebar = () => {
+  mobileListOpen.value = !mobileListOpen.value;
+};
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive) {
+      windowMobileSidebar?.register(toggleMobileMemoSidebar);
+    } else {
+      mobileListOpen.value = false;
+      stopVoiceRecording(true);
+      if (clipAudioEl) {
+        clipAudioEl.pause();
+        playingClipId.value = null;
+      }
+      windowMobileSidebar?.register(null);
+    }
+  },
+  { immediate: true }
+);
+
 onMounted(() => {
-  windowMobileSidebar?.register(() => {
-    mobileListOpen.value = !mobileListOpen.value;
-  });
   window.addEventListener('keydown', handleMemoKeydown);
 });
 onUnmounted(() => {

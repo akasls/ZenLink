@@ -235,11 +235,23 @@ function buildDefaultEvents(): CountdownEvent[] {
 
 function mergeChineseHolidaysIfNeeded(list: CountdownEvent[], isAuth: boolean): CountdownEvent[] {
   const flagKey = `${CN_HOLIDAYS_SEEDED_KEY}_${isAuth ? 'auth' : 'guest'}`;
+  const todayStr = toYmd(getTodayStart());
+  let isSeeded = false;
+  try {
+    isSeeded = Boolean(localStorage.getItem(flagKey));
+  } catch {}
+  const hasExpiredLunarHoliday = list.some(
+    (ev) => ev.id.startsWith('cd-cn-') && ev.repeat === 'none' && ev.targetDate < todayStr
+  );
+  // 首屏零开销快路径：已初始化且无过期农历节日时直接返回，避免主线程同步计算 2000+ 次农历转换
+  if (isSeeded && !hasExpiredLunarHoliday) {
+    return list;
+  }
+
   const holidays = buildChineseHolidayEvents();
   const holidayById = new Map(holidays.map((h) => [h.id, h]));
 
   // 自动将已过期的农历节日顺延到下一年的农历日期
-  const todayStr = toYmd(getTodayStart());
   let changed = false;
   const refreshed = list.map((ev) => {
     const fresh = holidayById.get(ev.id);
@@ -251,7 +263,7 @@ function mergeChineseHolidaysIfNeeded(list: CountdownEvent[], isAuth: boolean): 
   });
 
   try {
-    if (!localStorage.getItem(flagKey)) {
+    if (!isSeeded) {
       const existingTitles = new Set(refreshed.map((e) => e.title.trim()));
       const existingIds = new Set(refreshed.map((e) => e.id));
       for (const h of holidays) {

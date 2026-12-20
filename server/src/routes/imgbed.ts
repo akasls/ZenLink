@@ -1409,7 +1409,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     let requestedCategoryId = query.categoryId ? String(query.categoryId).trim() : '';
 
     try {
-      const parts = request.parts();
+      const parts = request.parts({ limits: { files: 1, fileSize: HARD_MAX_UPLOAD_BYTES } });
       for await (const part of parts) {
         if (part.type === 'file') {
           if (!fileBuffer) {
@@ -2283,8 +2283,9 @@ function isTrashedImgbedStorageKey(filename: string): boolean {
     let originalFilename = 'image.png';
     let rawMime = '';
 
+    const publicMaxUploadBytes = Math.max(1, Math.min(Number(settings.maxSizeMb) || 5, 50)) * 1024 * 1024;
     try {
-      const parts = request.parts();
+      const parts = request.parts({ limits: { files: 1, fileSize: publicMaxUploadBytes } });
       for await (const part of parts) {
         if (part.type === 'file') {
           if (!fileBuffer) {

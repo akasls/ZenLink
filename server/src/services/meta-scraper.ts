@@ -389,6 +389,21 @@ export async function safeFetch(url: string, options: SafeFetchOptions = {}, max
           throw new Error(`SSRF Blocked: ${hostname} resolved to private IP ${addr.address}`);
         }
       }
+    } else {
+      // 启用出站代理时同样预解析 DNS，阻断任何指向私有/环回/云元数据网段的域名（如 nip.io / 重绑定域名）
+      try {
+        const resolved = await dns.lookup(hostname, { all: true });
+        for (const addr of resolved) {
+          if (isPrivateIp(addr.address)) {
+            throw new Error(`SSRF Blocked: ${hostname} resolved to private IP ${addr.address}`);
+          }
+        }
+      } catch (dnsErr: any) {
+        if (String(dnsErr?.message || '').startsWith('SSRF Blocked:')) {
+          throw dnsErr;
+        }
+        // 本地无法解析的纯外网域名交由出站代理继续解析
+      }
     }
 
     let res: Response;
