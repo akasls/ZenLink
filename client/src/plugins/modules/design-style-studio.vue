@@ -38,7 +38,7 @@ async function copyText(val: string, key = 'css') {
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [59, 130, 246];
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [37, 99, 235];
   return [
     parseInt(full.slice(0, 2), 16),
     parseInt(full.slice(2, 4), 16),
@@ -107,7 +107,6 @@ const contrastRatio = computed(() => {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 });
 
-// Real Tailwind-style usable UI tonal scale (100 - 900)
 const tonalScale = computed(() => {
   const [h, s] = baseHsl.value;
   const steps = [
@@ -127,6 +126,9 @@ const tonalScale = computed(() => {
     darkText: item.l > 64,
   }));
 });
+
+const softSurfaceHex = computed(() => tonalScale.value[0]?.hex || '#EFF6FF');
+const deepToneHex = computed(() => tonalScale.value[7]?.hex || '#1E3A8A');
 
 const paletteCss = computed(() => {
   const lines = tonalScale.value.map((t) => `  --brand-${t.step}: ${t.hex};`).join('\n');
@@ -242,17 +244,18 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full overflow-y-auto px-5 sm:px-8 py-6 flex flex-col select-none">
-    <!-- ==================== 1. PALETTE: Calm Centered UI Design Token Showcase ==================== -->
-    <div v-if="props.tool === 'palette'" class="w-full max-w-4xl mx-auto my-auto space-y-6">
-      <!-- Top Control Row: Curated Swatches + Pickers + Copy CSS -->
-      <div class="flex flex-wrap items-center justify-between gap-3">
+  <!-- Full-Viewport Fluid Layout (Fills Large Screens, Scrolls Cleanly on Compact/Mobile Without Overlap) -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <!-- ==================== 1. PALETTE: Full-Bleed UI Design Token Workspace ==================== -->
+    <div v-if="props.tool === 'palette'" class="min-h-full w-full flex flex-col gap-5">
+      <!-- Top Bar: Curated Swatches + Copy CSS -->
+      <div class="flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div class="flex items-center gap-2 flex-wrap">
           <button
             v-for="t in CURATED_THEMES"
             :key="t.name"
             type="button"
-            class="h-7 pl-1.5 pr-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            class="h-8 pl-2 pr-3 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             @click="baseHex = t.hex; fgHex = t.fg"
           >
             <span class="size-3.5 rounded-full ring-1 ring-black/10" :style="{ backgroundColor: t.hex }" />
@@ -260,11 +263,11 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
           </button>
           <button
             type="button"
-            class="h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
+            class="h-8 px-3 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
             @click="randomizeBase"
           >
-            <Shuffle class="size-3" />
-            <span>随机</span>
+            <Shuffle class="size-3.5" />
+            <span>随机灵感</span>
           </button>
         </div>
 
@@ -279,21 +282,21 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
         </button>
       </div>
 
-      <!-- Live Real UI Preview + Color Inputs -->
-      <div
-        class="rounded-3xl border p-5 sm:p-6 grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-6 items-center"
-        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-      >
-        <!-- Left: Real Mini UI Component Specimen -->
-        <div class="space-y-4">
+      <!-- Middle Flex-1 Full-Width Showcase (Expands on Large Screens, Never Shrinks Below Content) -->
+      <div class="flex-1 grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-4">
+        <!-- Left: Rich Live UI Specimen Card -->
+        <div
+          class="rounded-3xl border p-5 flex flex-col justify-between gap-4"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-medium text-muted-foreground">实景可读性预览</span>
+            <span class="text-xs font-semibold text-muted-foreground">实景界面可读性预览</span>
             <div class="flex items-center gap-1.5 font-mono text-[11px]">
-              <span class="px-2 py-0.5 rounded-full bg-foreground/[0.06] text-foreground font-semibold tabular-nums">
+              <span class="px-2.5 py-0.5 rounded-full bg-foreground/[0.06] text-foreground font-semibold tabular-nums">
                 {{ contrastRatio.toFixed(2) }}:1
               </span>
               <span
-                class="px-2 py-0.5 rounded-full font-semibold"
+                class="px-2.5 py-0.5 rounded-full font-semibold"
                 :class="contrastRatio >= 4.5 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'"
               >
                 {{ contrastRatio >= 7 ? 'WCAG AAA' : contrastRatio >= 4.5 ? 'WCAG AA' : '对比度偏低' }}
@@ -301,79 +304,121 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
             </div>
           </div>
 
+          <!-- Hero Brand Surface -->
           <div
-            class="rounded-2xl p-5 space-y-3 transition-colors shadow-sm"
+            class="flex-1 rounded-2xl p-6 flex flex-col justify-between gap-4 transition-colors shadow-sm"
             :style="{ backgroundColor: baseHex, color: fgHex }"
           >
-            <div class="flex items-center justify-between gap-2">
-              <span class="text-base font-bold tracking-tight">品牌主色示例卡片</span>
-              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-black/20 text-white">
+            <div class="flex items-start justify-between gap-3">
+              <div class="space-y-1">
+                <div class="text-xl font-bold tracking-tight">品牌主色实景卡片</div>
+                <p class="text-xs sm:text-sm opacity-90 leading-relaxed m-0 max-w-lg">
+                  实时检验主按钮、浅色提示条与深色强调文案在不同屏幕尺寸下的对比层次与可读性。
+                </p>
+              </div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-black/20 text-white shrink-0">
                 {{ baseHex.toUpperCase() }}
               </span>
             </div>
-            <p class="text-xs opacity-90 leading-relaxed m-0">
-              用于检验按钮、徽章与标题文字在实际界面中的视觉层次与无障碍对比度。
-            </p>
-            <div class="flex items-center gap-2 pt-1">
+
+            <div class="flex items-center gap-2.5 flex-wrap">
               <span
-                class="h-7 px-3.5 rounded-full text-[11px] font-semibold inline-flex items-center"
+                class="h-8 px-4 rounded-full text-xs font-semibold inline-flex items-center shadow-xs"
                 :style="{ backgroundColor: fgHex, color: baseHex }"
               >
-                主要操作
+                主要按钮
               </span>
-              <span class="h-7 px-3 rounded-full text-[11px] font-medium bg-white/15 inline-flex items-center">
-                次要标签
+              <span class="h-8 px-4 rounded-full text-xs font-medium bg-white/15 inline-flex items-center">
+                次要操作
+              </span>
+              <span class="h-8 px-3.5 rounded-full text-xs font-medium border border-current/30 inline-flex items-center">
+                描边按钮
               </span>
             </div>
+          </div>
+
+          <!-- Secondary Soft Tinted Banner Preview -->
+          <div
+            class="rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs"
+            :style="{ backgroundColor: softSurfaceHex, color: deepToneHex }"
+          >
+            <span class="font-medium truncate">浅底徽章与提示条效果（Brand 100 / 800 组合）</span>
+            <span
+              class="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
+              :style="{ backgroundColor: baseHex, color: fgHex }"
+            >
+              状态正常
+            </span>
           </div>
         </div>
 
-        <!-- Right: Clean Inputs + RGB/HSL -->
-        <div class="space-y-4">
-          <div class="space-y-2">
-            <span class="text-[11px] text-muted-foreground block">主色 / 背景色</span>
-            <div class="flex items-center gap-2">
-              <input v-model="baseHex" type="color" aria-label="选择主色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
-              <input
-                v-model="baseHex"
-                type="text"
-                aria-label="主色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
-              />
+        <!-- Right: Pickers, Values & Live CSS Tokens -->
+        <div
+          class="rounded-3xl border p-5 flex flex-col justify-between gap-4"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div class="space-y-4">
+            <div class="space-y-1.5">
+              <span class="text-xs text-muted-foreground block">主色 / 背景色</span>
+              <div class="flex items-center gap-2">
+                <input v-model="baseHex" type="color" aria-label="选择主色" class="size-10 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+                <input
+                  v-model="baseHex"
+                  type="text"
+                  aria-label="主色 HEX"
+                  class="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+                />
+              </div>
             </div>
-          </div>
 
-          <div class="space-y-2">
-            <span class="text-[11px] text-muted-foreground block">文字前景色</span>
-            <div class="flex items-center gap-2">
-              <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
-              <input
-                v-model="fgHex"
-                type="text"
-                aria-label="文字色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
-              />
+            <div class="space-y-1.5">
+              <span class="text-xs text-muted-foreground block">文字前景色（WCAG）</span>
+              <div class="flex items-center gap-2">
+                <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-10 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+                <input
+                  v-model="fgHex"
+                  type="text"
+                  aria-label="文字色 HEX"
+                  class="flex-1 min-w-0 h-10 px-3.5 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+                />
+                <button
+                  type="button"
+                  class="size-10 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                  title="互换主色与文字色"
+                  aria-label="互换主色与文字色"
+                  @click="swapPaletteColors"
+                >
+                  <ArrowLeftRight class="size-4" />
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 pt-1">
               <button
                 type="button"
-                class="size-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                title="互换主色与文字色"
-                aria-label="互换主色与文字色"
-                @click="swapPaletteColors"
+                class="rounded-xl bg-foreground/[0.045] hover:bg-foreground/[0.09] px-3 py-2 text-left transition-colors cursor-pointer"
+                @click="copyText(`rgb(${baseRgb.join(', ')})`, 'rgb')"
               >
-                <ArrowLeftRight class="size-3.5" />
+                <div class="text-[10px] text-muted-foreground">RGB</div>
+                <div class="font-mono text-xs font-semibold text-foreground mt-0.5">{{ baseRgb.join(', ') }}</div>
+              </button>
+              <button
+                type="button"
+                class="rounded-xl bg-foreground/[0.045] hover:bg-foreground/[0.09] px-3 py-2 text-left transition-colors cursor-pointer"
+                @click="copyText(`hsl(${baseHsl[0]}, ${baseHsl[1]}%, ${baseHsl[2]}%)`, 'hsl')"
+              >
+                <div class="text-[10px] text-muted-foreground">HSL</div>
+                <div class="font-mono text-xs font-semibold text-foreground mt-0.5">{{ baseHsl[0] }}°, {{ baseHsl[1] }}%, {{ baseHsl[2] }}%</div>
               </button>
             </div>
           </div>
 
-          <div class="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-1">
-            <span>RGB({{ baseRgb.join(', ') }})</span>
-            <span>HSL({{ baseHsl[0] }}°, {{ baseHsl[1] }}%, {{ baseHsl[2] }}%)</span>
-          </div>
+          <pre class="h-32 lg:flex-1 lg:min-h-[96px] lg:max-h-48 rounded-2xl bg-foreground/[0.045] p-3.5 font-mono text-[11px] leading-relaxed text-foreground/80 overflow-auto m-0 select-all">{{ paletteCss }}</pre>
         </div>
       </div>
 
-      <!-- 9-Step Usable UI Tonal Scale (100 - 900) -->
-      <div class="space-y-2">
+      <!-- Bottom Full-Width 9-Step Tonal Scale (100 - 900) -->
+      <div class="space-y-2 shrink-0">
         <div class="flex items-center justify-between text-xs text-muted-foreground px-1">
           <span>UI 设计阶梯色（100 – 900）</span>
           <span class="text-[11px]">点击任意色阶复制 HEX</span>
@@ -383,12 +428,12 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
             v-for="t in tonalScale"
             :key="t.step"
             type="button"
-            class="h-20 sm:h-24 p-2.5 flex flex-col justify-between text-left transition-opacity hover:opacity-90 cursor-pointer"
+            class="h-18 lg:h-20 p-2.5 flex flex-col justify-between text-left transition-opacity hover:opacity-90 cursor-pointer"
             :style="{ backgroundColor: t.hex, color: t.darkText ? '#18181B' : '#FFFFFF' }"
             @click="copyText(t.hex, t.hex)"
           >
-            <span class="text-[10px] font-mono font-semibold opacity-75">{{ t.step }}</span>
-            <span class="text-[10px] font-mono font-semibold truncate">
+            <span class="text-[10.5px] font-mono font-semibold opacity-75">{{ t.step }}</span>
+            <span class="text-[10.5px] font-mono font-semibold truncate">
               {{ copiedKey === t.hex ? '已复制' : t.hex }}
             </span>
           </button>
@@ -396,11 +441,10 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
       </div>
     </div>
 
-    <!-- ==================== 2. GRADIENT: Centered Canvas + Wallpaper Export ==================== -->
-    <div v-else-if="props.tool === 'gradient'" class="w-full max-w-4xl mx-auto my-auto space-y-5">
-      <!-- Full Spacious Rounded Preview Stage -->
+    <!-- ==================== 2. GRADIENT: Full-Viewport Expandable Canvas ==================== -->
+    <div v-else-if="props.tool === 'gradient'" class="min-h-full w-full flex flex-col gap-5">
       <div
-        class="w-full h-56 sm:h-72 rounded-3xl shadow-xl relative overflow-hidden transition-all"
+        class="flex-1 min-h-[260px] w-full rounded-3xl shadow-xl relative overflow-hidden transition-all"
         :style="{ background: gradientBgValue }"
       >
         <div class="absolute top-4 right-4 flex items-center gap-2">
@@ -423,29 +467,27 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
         </div>
 
         <div class="absolute bottom-4 inset-x-4 flex items-center justify-between gap-2 flex-wrap">
-          <span class="px-3 py-1 rounded-full bg-black/35 backdrop-blur-md text-[11px] font-mono text-white">
+          <span class="px-3 py-1 rounded-full bg-black/35 backdrop-blur-md text-xs font-mono text-white">
             {{ gradAngle[0] }}° · {{ gradColor1.toUpperCase() }} → {{ gradColor2.toUpperCase() }}<template v-if="useThirdStop"> → {{ gradColor3.toUpperCase() }}</template>
           </span>
           <button
             type="button"
-            class="h-7 px-3 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+            class="h-8 px-3.5 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             @click="copyText(gradientCss, 'css')"
           >
-            <Check v-if="copiedKey === 'css'" class="size-3 text-emerald-300" />
-            <Copy v-else class="size-3" />
+            <Check v-if="copiedKey === 'css'" class="size-3.5 text-emerald-300" />
+            <Copy v-else class="size-3.5" />
             <span>{{ copiedKey === 'css' ? '已复制 CSS' : '复制 CSS' }}</span>
           </button>
         </div>
       </div>
 
-      <!-- Compact Horizontal Controls Strip -->
       <div
-        class="rounded-3xl border p-5 grid grid-cols-1 md:grid-cols-3 gap-5 items-center"
+        class="rounded-3xl border p-5 grid grid-cols-1 md:grid-cols-3 gap-6 items-center shrink-0"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <!-- Presets -->
         <div class="space-y-2">
-          <span class="text-[11px] font-medium text-muted-foreground block">精选预设</span>
+          <span class="text-xs font-medium text-muted-foreground block">精选预设</span>
           <div class="grid grid-cols-3 gap-1.5">
             <button
               v-for="p in GRAD_PRESETS"
@@ -460,9 +502,8 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
           </div>
         </div>
 
-        <!-- 3 Color Stops -->
         <div class="space-y-2">
-          <span class="text-[11px] font-medium text-muted-foreground block">颜色节点</span>
+          <span class="text-xs font-medium text-muted-foreground block">颜色节点</span>
           <div class="grid grid-cols-3 gap-2">
             <label class="space-y-1">
               <span class="text-[10.5px] text-muted-foreground block">起点</span>
@@ -482,14 +523,13 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
           </div>
         </div>
 
-        <!-- Angle Compass + Slider -->
         <div class="space-y-2.5">
-          <div class="flex items-center justify-between text-[11px]">
+          <div class="flex items-center justify-between text-xs">
             <span class="font-medium text-muted-foreground">方向角度</span>
             <span class="font-mono font-semibold text-foreground">{{ gradAngle[0] }}°</span>
           </div>
           <Slider v-model="gradAngle" :min="0" :max="360" :step="1" />
-          <div class="grid grid-cols-4 gap-1">
+          <div class="grid grid-cols-4 gap-1.5">
             <button
               v-for="ang in [0, 90, 135, 180]"
               :key="ang"
@@ -505,16 +545,16 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
       </div>
     </div>
 
-    <!-- ==================== 3. GLASSMORPHISM: Centered Tactile Showcase ==================== -->
-    <div v-else-if="props.tool === 'glass'" class="w-full max-w-4xl mx-auto my-auto space-y-5">
+    <!-- ==================== 3. GLASSMORPHISM: Full-Viewport Expandable Stage ==================== -->
+    <div v-else-if="props.tool === 'glass'" class="min-h-full w-full flex flex-col gap-5">
       <div
-        class="w-full h-64 sm:h-72 rounded-3xl p-6 flex items-center justify-center relative overflow-hidden shadow-xl"
+        class="flex-1 min-h-[280px] w-full rounded-3xl p-8 flex items-center justify-center relative overflow-hidden shadow-xl"
         style="background: radial-gradient(circle at 20% 20%, #38bdf8 0%, transparent 48%), radial-gradient(circle at 82% 80%, #f472b6 0%, transparent 50%), linear-gradient(135deg, #0f172a 0%, #312e81 55%, #581c87 100%)"
       >
-        <div class="size-36 rounded-full bg-amber-300/70 absolute top-8 left-20 blur-2xl" />
-        <div class="size-40 rounded-full bg-cyan-400/70 absolute bottom-6 right-20 blur-2xl" />
+        <div class="size-48 rounded-full bg-amber-300/70 absolute top-10 left-24 blur-3xl" />
+        <div class="size-56 rounded-full bg-cyan-400/70 absolute bottom-8 right-24 blur-3xl" />
         <div
-          class="relative z-10 w-80 max-w-full px-6 py-6 text-white shadow-2xl transition-all"
+          class="relative z-10 w-96 max-w-full px-7 py-7 text-white shadow-2xl transition-all"
           :style="{
             backgroundColor: `rgba(255, 255, 255, ${gAlpha[0] / 100})`,
             backdropFilter: `blur(${gBlur[0]}px) saturate(180%)`,
@@ -522,19 +562,20 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
             border: `1px solid rgba(255, 255, 255, ${gBorder[0] / 100})`,
           }"
         >
-          <div class="text-base font-bold tracking-tight">毛玻璃质感卡片</div>
-          <div class="text-xs text-white/85 mt-1.5 leading-relaxed">
-            实时调节模糊半径、通透度、圆角与边缘高光
+          <div class="text-lg font-bold tracking-tight">毛玻璃质感卡片</div>
+          <div class="text-xs sm:text-sm text-white/85 mt-2 leading-relaxed">
+            实时调节模糊半径、通透度、圆角与边缘高光描边，所见即所得一键复制 CSS。
           </div>
-          <div class="mt-4 flex items-center gap-2 font-mono text-[10.5px] text-white/80">
-            <span class="px-2 py-0.5 rounded-full bg-black/25">blur {{ gBlur[0] }}px</span>
-            <span class="px-2 py-0.5 rounded-full bg-black/25">alpha {{ gAlpha[0] }}%</span>
+          <div class="mt-5 flex items-center gap-2 font-mono text-[11px] text-white/85">
+            <span class="px-2.5 py-0.5 rounded-full bg-black/25">blur {{ gBlur[0] }}px</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-black/25">alpha {{ gAlpha[0] }}%</span>
+            <span class="px-2.5 py-0.5 rounded-full bg-black/25">radius {{ gRadius[0] }}px</span>
           </div>
         </div>
       </div>
 
       <div
-        class="rounded-3xl border p-5 space-y-4"
+        class="rounded-3xl border p-5 space-y-4 shrink-0"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -557,7 +598,7 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
         </div>
 
         <div class="flex items-center justify-between gap-3 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <code class="text-[11px] font-mono text-muted-foreground truncate flex-1">
+          <code class="text-xs font-mono text-muted-foreground truncate flex-1">
             backdrop-filter: blur({{ gBlur[0] }}px) saturate(180%); border-radius: {{ gRadius[0] }}px;
           </code>
           <button
@@ -573,35 +614,35 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
       </div>
     </div>
 
-    <!-- ==================== 4. SOFT SHADOW: Centered Elevation Showcase ==================== -->
-    <div v-else class="w-full max-w-4xl mx-auto my-auto space-y-5">
+    <!-- ==================== 4. SOFT SHADOW: Full-Viewport Expandable Stage ==================== -->
+    <div v-else class="min-h-full w-full flex flex-col gap-5">
       <div
-        class="w-full h-64 sm:h-72 rounded-3xl flex items-center justify-center p-6 relative transition-colors ring-1 ring-black/[0.06] dark:ring-white/10"
+        class="flex-1 min-h-[280px] w-full rounded-3xl flex items-center justify-center p-8 relative transition-colors ring-1 ring-black/[0.06] dark:ring-white/10"
         :class="shadowLightStage ? 'bg-[#eef2f7]' : 'bg-[#12151d]'"
       >
         <button
           type="button"
-          class="absolute top-4 right-4 h-7 px-3 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+          class="absolute top-4 right-4 h-8 px-3.5 rounded-full text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           :class="shadowLightStage ? 'bg-black/10 hover:bg-black/15 text-zinc-800' : 'bg-white/10 hover:bg-white/15 text-white/90'"
           @click="shadowLightStage = !shadowLightStage"
         >
-          <Sun v-if="!shadowLightStage" class="size-3 text-amber-300" />
-          <Moon v-else class="size-3 text-zinc-700" />
+          <Sun v-if="!shadowLightStage" class="size-3.5 text-amber-300" />
+          <Moon v-else class="size-3.5 text-zinc-700" />
           <span>{{ shadowLightStage ? '切暗色画布' : '切浅色画布' }}</span>
         </button>
 
         <div
-          class="w-72 h-40 rounded-3xl flex flex-col items-center justify-center gap-1.5 transition-all"
+          class="w-80 h-44 rounded-3xl flex flex-col items-center justify-center gap-1.5 transition-all"
           :class="shadowLightStage ? 'bg-white text-zinc-900' : 'bg-[#1c212e] text-white'"
           :style="{ boxShadow: shadowValue }"
         >
-          <span class="text-sm font-semibold">柔和悬浮阴影</span>
-          <span class="text-[11px] font-mono opacity-60">{{ sX[0] }}px / {{ sY[0] }}px / {{ sBlur[0] }}px</span>
+          <span class="text-base font-semibold">柔和悬浮阴影</span>
+          <span class="text-xs font-mono opacity-60">{{ sX[0] }}px / {{ sY[0] }}px / {{ sBlur[0] }}px</span>
         </div>
       </div>
 
       <div
-        class="rounded-3xl border p-5 space-y-4"
+        class="rounded-3xl border p-5 space-y-4 shrink-0"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -624,7 +665,7 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
         </div>
 
         <div class="flex items-center justify-between gap-3 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <code class="text-[11px] font-mono text-muted-foreground truncate flex-1">{{ shadowCss }}</code>
+          <code class="text-xs font-mono text-muted-foreground truncate flex-1">{{ shadowCss }}</code>
           <button
             type="button"
             class="h-8 px-4 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs"

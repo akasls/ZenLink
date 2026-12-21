@@ -258,117 +258,132 @@ async function copyCurrentSvg() {
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full overflow-y-auto px-5 sm:px-8 py-6 flex flex-col select-none">
-    <!-- ==================== 1. APP ICON STUDIO ==================== -->
-    <div v-if="props.tool === 'icon'" class="w-full max-w-4xl mx-auto my-auto grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6 items-center">
-      <!-- Left: Real-World Context Showcase (512px + macOS Dock + Browser Tab Favicon) -->
-      <div class="flex flex-col items-center justify-center gap-6 py-4">
-        <!-- Main 512px Preview -->
-        <img
-          :src="iconDataUri"
-          alt="512px 应用图标预览"
-          class="size-44 sm:size-52 shadow-2xl transition-all"
-        />
-
-        <!-- Real-World Context Pills: Browser Tab + Dock Size -->
-        <div class="flex items-center justify-center gap-4 flex-wrap">
-          <div
-            class="h-9 px-3 rounded-full border inline-flex items-center gap-2 text-xs text-foreground/85 shadow-xs"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <img :src="iconDataUri" alt="标签页图标" class="size-4" />
-            <span>ZenLink · 浏览器标签</span>
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <!-- ==================== 1. APP ICON STUDIO (Full-Viewport Balanced Stage) ==================== -->
+    <div v-if="props.tool === 'icon'" class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1fr_348px] xl:grid-cols-[1fr_384px] gap-5">
+      <!-- Left: Full-Height Real-World Context Showcase -->
+      <div
+        class="shrink-0 lg:shrink min-h-[340px] lg:min-h-0 rounded-3xl border p-8 flex flex-col items-center justify-center gap-8"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-end justify-center gap-8 sm:gap-12 flex-wrap">
+          <div class="flex flex-col items-center gap-3">
+            <img
+              :src="iconDataUri"
+              alt="512px 应用图标预览"
+              class="size-48 sm:size-56 shadow-2xl transition-all"
+            />
+            <span class="text-xs text-muted-foreground font-mono">512 × 512 px</span>
           </div>
-          <div
-            class="h-12 px-3 rounded-2xl border inline-flex items-center gap-2.5 shadow-xs"
-            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-          >
-            <img :src="iconDataUri" alt="Dock 64px 预览" class="size-8 shadow-sm" />
-            <span class="text-[11px] text-muted-foreground font-mono">512 / 64 / 16px</span>
+
+          <div class="flex flex-col items-center gap-2.5">
+            <img :src="iconDataUri" alt="Dock 64px 预览" class="size-16 shadow-lg" />
+            <span class="text-[11px] text-muted-foreground font-mono">64px</span>
+          </div>
+
+          <div class="flex flex-col items-center gap-2.5">
+            <img :src="iconDataUri" alt="桌面 32px 预览" class="size-9 shadow-md" />
+            <span class="text-[11px] text-muted-foreground font-mono">32px</span>
+          </div>
+        </div>
+
+        <!-- Real-World Context Strip: Browser Tab + Dock Bar -->
+        <div class="flex items-center justify-center gap-3 flex-wrap">
+          <div class="h-9 px-3.5 rounded-full bg-foreground/[0.05] inline-flex items-center gap-2 text-xs text-foreground/85">
+            <img :src="iconDataUri" alt="标签页图标" class="size-4" />
+            <span>ZenLink · 浏览器标签预览</span>
+          </div>
+          <div class="h-9 px-3.5 rounded-full bg-foreground/[0.05] inline-flex items-center gap-2 text-xs text-muted-foreground font-mono">
+            <span>圆角 {{ radiusPct[0] }}% · {{ iconKind === 'symbol' ? activeSymbol.label : glyph || 'Z' }}</span>
           </div>
         </div>
       </div>
 
-      <!-- Right: Calm Controls Card -->
+      <!-- Right: Full-Height Controls Card -->
       <div
-        class="rounded-3xl border p-5 space-y-4"
+        class="shrink-0 lg:shrink lg:min-h-0 rounded-3xl border p-5 flex flex-col justify-between gap-4 lg:overflow-y-auto scrollbar-none"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <!-- Symbol vs Text -->
-        <div class="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
-          <button
-            type="button"
-            class="h-7 rounded-full text-xs cursor-pointer transition-all"
-            :class="iconKind === 'symbol' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="iconKind = 'symbol'"
-          >
-            矢量图标
-          </button>
-          <button
-            type="button"
-            class="h-7 rounded-full text-xs cursor-pointer transition-all"
-            :class="iconKind === 'text' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="iconKind = 'text'"
-          >
-            文字 / Emoji
-          </button>
-        </div>
-
-        <div v-if="iconKind === 'symbol'" class="grid grid-cols-6 gap-1.5">
-          <button
-            v-for="sym in VECTOR_SYMBOLS"
-            :key="sym.id"
-            type="button"
-            class="h-9 rounded-xl flex items-center justify-center cursor-pointer transition-all"
-            :class="activeSymbolId === sym.id ? 'bg-foreground text-background shadow-xs' : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.11]'"
-            :title="sym.label"
-            @click="activeSymbolId = sym.id"
-          >
-            <component :is="sym.icon" class="size-4" />
-          </button>
-        </div>
-
-        <div v-else class="space-y-1.5">
-          <input
-            v-model="glyph"
-            type="text"
-            maxlength="4"
-            placeholder="输入 1–4 个字符或 Emoji"
-            class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-sm font-semibold text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
-          />
-        </div>
-
-        <!-- Gradients -->
-        <div class="grid grid-cols-4 gap-1.5">
-          <button
-            v-for="g in ICON_GRADIENTS"
-            :key="g.name"
-            type="button"
-            class="h-7 rounded-xl cursor-pointer transition-transform hover:scale-105 active:scale-95"
-            :style="{ background: `linear-gradient(135deg, ${g.c1}, ${g.c2})` }"
-            :title="g.name"
-            @click="iconC1 = g.c1; iconC2 = g.c2"
-          />
-        </div>
-
-        <!-- Sliders -->
-        <div class="space-y-2.5 pt-1">
-          <div class="space-y-1">
-            <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">圆角比例</span><span class="font-mono text-foreground">{{ radiusPct[0] }}%</span></div>
-            <Slider v-model="radiusPct" :min="0" :max="50" :step="1" />
+        <div class="space-y-4">
+          <!-- Symbol vs Text -->
+          <div class="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
+            <button
+              type="button"
+              class="h-7 rounded-full text-xs cursor-pointer transition-all"
+              :class="iconKind === 'symbol' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="iconKind = 'symbol'"
+            >
+              矢量图标
+            </button>
+            <button
+              type="button"
+              class="h-7 rounded-full text-xs cursor-pointer transition-all"
+              :class="iconKind === 'text' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="iconKind = 'text'"
+            >
+              文字 / Emoji
+            </button>
           </div>
-          <div class="space-y-1">
-            <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">图形大小</span><span class="font-mono text-foreground">{{ symbolScale[0] }}%</span></div>
-            <Slider v-model="symbolScale" :min="32" :max="76" :step="2" />
+
+          <div v-if="iconKind === 'symbol'" class="grid grid-cols-6 gap-1.5">
+            <button
+              v-for="sym in VECTOR_SYMBOLS"
+              :key="sym.id"
+              type="button"
+              class="h-9 rounded-xl flex items-center justify-center cursor-pointer transition-all"
+              :class="activeSymbolId === sym.id ? 'bg-foreground text-background shadow-xs' : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.11]'"
+              :title="sym.label"
+              @click="activeSymbolId = sym.id"
+            >
+              <component :is="sym.icon" class="size-4" />
+            </button>
           </div>
-          <label class="flex items-center justify-between pt-1 cursor-pointer">
-            <span class="text-xs text-foreground/85">顶部玻璃高光</span>
-            <input v-model="iconGloss" type="checkbox" class="accent-primary cursor-pointer" />
-          </label>
+
+          <div v-else class="space-y-1.5">
+            <input
+              v-model="glyph"
+              type="text"
+              maxlength="4"
+              placeholder="输入 1–4 个字符或 Emoji"
+              class="w-full h-9 px-3 rounded-xl bg-foreground/[0.06] text-sm font-semibold text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+            />
+          </div>
+
+          <!-- Gradients -->
+          <div class="space-y-1.5">
+            <span class="text-[11px] text-muted-foreground block">背景配色</span>
+            <div class="grid grid-cols-4 gap-1.5">
+              <button
+                v-for="g in ICON_GRADIENTS"
+                :key="g.name"
+                type="button"
+                class="h-8 rounded-xl cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                :style="{ background: `linear-gradient(135deg, ${g.c1}, ${g.c2})` }"
+                :title="g.name"
+                @click="iconC1 = g.c1; iconC2 = g.c2"
+              />
+            </div>
+          </div>
+
+          <!-- Sliders -->
+          <div class="space-y-3 pt-1">
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角比例</span><span class="font-mono text-foreground">{{ radiusPct[0] }}%</span></div>
+              <Slider v-model="radiusPct" :min="0" :max="50" :step="1" />
+            </div>
+            <div class="space-y-1.5">
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">图形大小</span><span class="font-mono text-foreground">{{ symbolScale[0] }}%</span></div>
+              <Slider v-model="symbolScale" :min="32" :max="76" :step="2" />
+            </div>
+            <label class="flex items-center justify-between pt-1 cursor-pointer">
+              <span class="text-xs text-foreground/85">顶部玻璃高光</span>
+              <input v-model="iconGloss" type="checkbox" class="accent-primary cursor-pointer" />
+            </label>
+          </div>
         </div>
 
         <!-- Export Buttons -->
-        <div class="space-y-2 pt-2 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+        <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <button
             type="button"
             class="w-full h-9 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-sm transition-all"
@@ -400,10 +415,9 @@ async function copyCurrentSvg() {
       </div>
     </div>
 
-    <!-- ==================== 2. SVG WAVE STUDIO ==================== -->
-    <div v-else class="w-full max-w-4xl mx-auto my-auto space-y-5">
-      <!-- Spacious Rounded Wave Canvas -->
-      <div class="w-full h-56 sm:h-72 rounded-3xl overflow-hidden shadow-xl relative">
+    <!-- ==================== 2. SVG WAVE STUDIO (Full-Viewport Expandable Canvas) ==================== -->
+    <div v-else class="min-h-full w-full flex flex-col gap-5">
+      <div class="flex-1 min-h-[260px] w-full rounded-3xl overflow-hidden shadow-xl relative">
         <button
           type="button"
           class="absolute top-4 right-4 z-10 h-8 px-3.5 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
@@ -430,9 +444,8 @@ async function copyCurrentSvg() {
         </svg>
       </div>
 
-      <!-- Compact Horizontal Controls Strip -->
       <div
-        class="rounded-3xl border p-5 space-y-4"
+        class="rounded-3xl border p-5 space-y-4 shrink-0"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <div class="flex flex-wrap items-center justify-between gap-3">

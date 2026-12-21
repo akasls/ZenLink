@@ -369,17 +369,17 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
   <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col select-none">
     <input ref="fileInputRef" type="file" accept="image/*" class="hidden" @change="onFileChange" />
 
-    <!-- Calm Centered Empty Stage (Zero Dead Disabled Sidebar — Mirrors Lucky Decision) -->
+    <!-- Full-Canvas Empty Stage (Fills Large Screens Cleanly Without Empty Void) -->
     <div
       v-if="!outputDataUrl"
-      class="flex-1 min-h-0 p-6 sm:p-10 flex flex-col items-center justify-center text-center transition-colors"
+      class="flex-1 min-h-0 p-5 sm:p-6 flex flex-col transition-colors"
       :class="dragging ? 'bg-primary/10' : ''"
       @dragover.prevent="dragging = true"
       @dragleave="dragging = false"
       @drop.prevent="onDrop"
     >
       <div
-        class="w-full max-w-lg rounded-3xl border border-dashed p-10 sm:p-12 flex flex-col items-center gap-5 cursor-pointer transition-all hover:bg-foreground/[0.03]"
+        class="flex-1 w-full rounded-3xl border border-dashed p-8 sm:p-12 flex flex-col items-center justify-center text-center gap-6 cursor-pointer transition-all hover:bg-foreground/[0.025]"
         :style="{
           backgroundColor: 'var(--zen-window-card)',
           borderColor: dragging ? 'hsl(var(--primary))' : 'var(--zen-glass-border)',
@@ -389,25 +389,32 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         <span class="size-16 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
           <Upload class="size-7" />
         </span>
-        <div class="space-y-1.5">
-          <div class="text-base font-bold text-foreground tracking-tight">选择、拖拽或 Ctrl+V 粘贴图片</div>
-          <div class="text-xs text-muted-foreground leading-relaxed">
-            支持 WebP / JPEG / PNG 格式转换、智能压缩、比例裁剪与滤镜调色
+        <div class="space-y-2 max-w-md">
+          <div class="text-lg font-bold text-foreground tracking-tight">选择、拖拽或 Ctrl+V 粘贴图片</div>
+          <div class="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+            支持 PNG / JPEG / WebP / GIF · 纯本地 Canvas 离线处理 · 自动去除 EXIF 隐私信息
           </div>
         </div>
-        <div class="flex items-center justify-center gap-2.5 flex-wrap pt-1">
+        <div class="flex items-center justify-center gap-3 flex-wrap pt-1">
           <span class="h-9 px-5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
             <Upload class="size-3.5" />
             <span>选择本地图片</span>
           </span>
           <button
             type="button"
-            class="h-9 px-4 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            class="h-9 px-5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
             @click.stop="loadSampleArtwork"
           >
             <Sparkles class="size-3.5 text-primary" />
             <span>载入示例体验</span>
           </button>
+        </div>
+
+        <div class="pt-4 flex items-center justify-center gap-2 sm:gap-3 flex-wrap text-[11px] text-muted-foreground">
+          <span class="px-3 py-1 rounded-full bg-foreground/[0.045]">WebP / JPEG / PNG 互转</span>
+          <span class="px-3 py-1 rounded-full bg-foreground/[0.045]">原图分屏拖动对比</span>
+          <span class="px-3 py-1 rounded-full bg-foreground/[0.045]">1:1 / 16:9 / 4:3 画幅裁剪</span>
+          <span class="px-3 py-1 rounded-full bg-foreground/[0.045]">5 款实拍风格滤镜</span>
         </div>
       </div>
     </div>
@@ -415,7 +422,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
     <!-- Active Editing Stage (Spacious Preview + Breathable 2-Tab Inspector) -->
     <div
       v-else
-      class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_308px] xl:grid-cols-[1fr_324px]"
+      class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_320px] xl:grid-cols-[1fr_360px]"
     >
       <!-- Left: Pure Preview Stage -->
       <section
