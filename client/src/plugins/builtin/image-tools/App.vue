@@ -1,15 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
-import {
-  ImageDown,
-  AppWindow,
-  Waves,
-  Palette,
-  Blend,
-  Sparkles,
-  Box,
-  Monitor,
-} from 'lucide-vue-next';
+import { ImageDown, Palette, Shapes, Monitor } from 'lucide-vue-next';
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
 
@@ -18,87 +9,81 @@ const DesignStyleStudio = defineAsyncComponent(() => import('@/plugins/modules/d
 const VectorStudio = defineAsyncComponent(() => import('@/plugins/modules/vector-studio.vue'));
 const ScreenStudio = defineAsyncComponent(() => import('@/plugins/modules/screen-studio.vue'));
 
-type StudioToolId = 'image' | 'icon' | 'wave' | 'palette' | 'gradient' | 'glass' | 'shadow' | 'screen';
+type StudioId = 'image' | 'style' | 'vector' | 'screen';
+type StyleToolId = 'palette' | 'gradient' | 'glass' | 'shadow';
+type VectorToolId = 'icon' | 'wave';
+
 const STORAGE_KEY = 'zl_suite_tool_image-tools';
 
-const TOOL_GROUPS: Array<{
-  label: string;
-  items: Array<{ id: StudioToolId; label: string; icon: any }>;
-}> = [
-  {
-    label: '图像与矢量',
-    items: [
-      { id: 'image', label: '图片压缩', icon: ImageDown },
-      { id: 'icon', label: '应用图标', icon: AppWindow },
-      { id: 'wave', label: 'SVG 波浪', icon: Waves },
-    ],
-  },
-  {
-    label: '配色与 CSS',
-    items: [
-      { id: 'palette', label: '配色与对比', icon: Palette },
-      { id: 'gradient', label: 'CSS 渐变', icon: Blend },
-      { id: 'glass', label: '毛玻璃', icon: Sparkles },
-      { id: 'shadow', label: '柔和阴影', icon: Box },
-    ],
-  },
-  {
-    label: '屏幕工具',
-    items: [
-      { id: 'screen', label: '检测与计算', icon: Monitor },
-    ],
-  },
+const STUDIOS: Array<{ id: StudioId; label: string; icon: any }> = [
+  { id: 'image', label: '图片处理', icon: ImageDown },
+  { id: 'style', label: '配色与样式', icon: Palette },
+  { id: 'vector', label: '图标与矢量', icon: Shapes },
+  { id: 'screen', label: '屏幕检测', icon: Monitor },
 ];
 
-const FLAT_TOOLS = TOOL_GROUPS.flatMap((g) => g.items);
+const activeStudio = ref<StudioId>('image');
+const activeStyleTool = ref<StyleToolId>('palette');
+const activeVectorTool = ref<VectorToolId>('icon');
 
-function parseToolId(raw: string | null): StudioToolId {
+function applyIncomingToolId(raw: string | null) {
   switch (raw) {
-    case 'icon-maker':
-    case 'icon':
-      return 'icon';
-    case 'wave-studio':
-    case 'wave':
-      return 'wave';
     case 'color-studio':
     case 'palette':
-      return 'palette';
+    case 'style':
+      activeStudio.value = 'style';
+      activeStyleTool.value = 'palette';
+      break;
     case 'gradient':
-      return 'gradient';
+      activeStudio.value = 'style';
+      activeStyleTool.value = 'gradient';
+      break;
     case 'css-lab':
     case 'glass':
-      return 'glass';
+      activeStudio.value = 'style';
+      activeStyleTool.value = 'glass';
+      break;
     case 'shadow':
-      return 'shadow';
+      activeStudio.value = 'style';
+      activeStyleTool.value = 'shadow';
+      break;
+    case 'icon-maker':
+    case 'icon':
+    case 'vector':
+      activeStudio.value = 'vector';
+      activeVectorTool.value = 'icon';
+      break;
+    case 'wave-studio':
+    case 'wave':
+      activeStudio.value = 'vector';
+      activeVectorTool.value = 'wave';
+      break;
     case 'display-test':
     case 'aspect-calc':
     case 'screen':
-      return 'screen';
+      activeStudio.value = 'screen';
+      break;
     default:
-      return 'image';
+      activeStudio.value = 'image';
+      break;
   }
 }
 
-function loadInitialTool(): StudioToolId {
-  try {
-    return parseToolId(localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return 'image';
-  }
-}
+try {
+  applyIncomingToolId(localStorage.getItem(STORAGE_KEY));
+} catch {}
 
-const activeTool = ref<StudioToolId>(loadInitialTool());
-
-watch(activeTool, (id) => {
+watch([activeStudio, activeStyleTool, activeVectorTool], ([studio, st, vt]) => {
   try {
-    localStorage.setItem(STORAGE_KEY, id);
+    const token = studio === 'style' ? st : studio === 'vector' ? vt : studio;
+    localStorage.setItem(STORAGE_KEY, token);
   } catch {}
 });
 
 function handleSuiteSelect(e: Event) {
   const detail = (e as CustomEvent<{ suiteKey?: string; toolId?: string }>).detail;
   if (!detail || detail.suiteKey !== 'image-tools' || !detail.toolId) return;
-  activeTool.value = parseToolId(detail.toolId);
+  applyIncomingToolId(detail.toolId);
 }
 
 onMounted(() => window.addEventListener('zenlink:suite-select', handleSuiteSelect));
@@ -106,77 +91,57 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden select-none">
-    <!-- Mobile Only: Single 1-Row Scrollable Chip Bar (Never 2 Rows!) -->
-    <nav
-      class="md:hidden px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-      aria-label="设计工具导航"
-    >
-      <button
-        v-for="item in FLAT_TOOLS"
-        :key="item.id"
-        type="button"
-        class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
-        :class="
-          activeTool === item.id
-            ? 'bg-primary text-primary-foreground font-medium shadow-xs'
-            : 'bg-foreground/[0.06] text-foreground/80'
-        "
-        @click="activeTool = item.id"
+  <div
+    class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden text-white select-none"
+    style="background: radial-gradient(ellipse 65% 42% at 12% 0%, rgba(56, 189, 248, 0.11) 0%, transparent 70%), linear-gradient(180deg, #13161e 0%, #0b0d12 100%)"
+  >
+    <!-- Distinct Editorial Creative Studio Top Header (Zero Left Sidebar, Zero Stacked Bars) -->
+    <header class="relative z-10 h-14 pl-4 pr-14 sm:pl-6 sm:pr-24 border-b border-white/[0.06] flex items-stretch shrink-0">
+      <nav
+        class="flex items-stretch gap-3.5 sm:gap-7 min-w-0 flex-1 overflow-x-auto scrollbar-none"
+        role="tablist"
+        aria-label="设计与图片工坊导航"
       >
-        <component :is="item.icon" class="size-3.5 shrink-0" />
-        <span>{{ item.label }}</span>
-      </button>
-    </nav>
-
-    <!-- Desktop Left Grouped Studio Rail (Zero Top Horizontal Tabs!) -->
-    <aside
-      class="hidden md:flex w-[184px] shrink-0 border-r flex-col p-3 gap-4 overflow-y-auto scrollbar-none"
-      :style="{
-        backgroundColor: 'var(--zen-window-header)',
-        borderColor: 'var(--zen-glass-border)',
-      }"
-      aria-label="设计工具侧栏"
-    >
-      <div v-for="group in TOOL_GROUPS" :key="group.label" class="space-y-1">
-        <div class="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground/75">
-          {{ group.label }}
-        </div>
         <button
-          v-for="item in group.items"
-          :key="item.id"
+          v-for="tab in STUDIOS"
+          :key="tab.id"
           type="button"
-          class="w-full h-9 px-2.5 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer text-left"
-          :class="
-            activeTool === item.id
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground'
-          "
-          @click="activeTool = item.id"
+          role="tab"
+          :aria-selected="activeStudio === tab.id"
+          class="relative h-full text-[13px] sm:text-[13.5px] font-semibold tracking-tight inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          :class="activeStudio === tab.id ? 'text-white' : 'text-white/45 hover:text-white/80'"
+          @click="activeStudio = tab.id"
         >
-          <component :is="item.icon" class="size-4 shrink-0" :class="activeTool === item.id ? '' : 'opacity-70'" />
-          <span class="truncate">{{ item.label }}</span>
+          <component
+            :is="tab.icon"
+            class="hidden sm:block size-3.5 shrink-0"
+            :class="activeStudio === tab.id ? 'text-sky-400' : 'opacity-70'"
+          />
+          <span>{{ tab.label }}</span>
+          <span
+            v-if="activeStudio === tab.id"
+            class="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.75)]"
+          />
         </button>
-      </div>
-    </aside>
+      </nav>
+    </header>
 
-    <!-- Full-Height Pure 2-Column Content Stage (Zero Nested Tabs Anywhere) -->
-    <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+    <!-- Pure Full-Bleed Creative Studio Stage -->
+    <section class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
       <KeepAlive>
-        <ImageToolsCore v-if="activeTool === 'image'" :active="props.active" />
-        <VectorStudio
-          v-else-if="activeTool === 'icon' || activeTool === 'wave'"
-          :tool="activeTool"
+        <ImageToolsCore v-if="activeStudio === 'image'" :active="props.active" />
+        <DesignStyleStudio
+          v-else-if="activeStudio === 'style'"
+          v-model:tool="activeStyleTool"
           :active="props.active"
         />
-        <DesignStyleStudio
-          v-else-if="activeTool === 'palette' || activeTool === 'gradient' || activeTool === 'glass' || activeTool === 'shadow'"
-          :tool="activeTool"
+        <VectorStudio
+          v-else-if="activeStudio === 'vector'"
+          v-model:tool="activeVectorTool"
           :active="props.active"
         />
         <ScreenStudio v-else :active="props.active" />
       </KeepAlive>
-    </div>
+    </section>
   </div>
 </template>

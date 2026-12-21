@@ -168,13 +168,17 @@ function handleSearchKeydown(e: KeyboardEvent) {
   }
 }
 
-// 天气（天空渐变）、在线观影（黑曜影院）与 YouTube Music（暗色音乐工作台）采用全沉浸无通用顶栏窗口
+// 天气（天空渐变）、在线观影（黑曜影院）、YouTube Music（暗色音乐工作台）与设计与图片工坊（暗色创意画布）采用全沉浸无通用顶栏窗口
 const isImmersiveApp = computed(
-  () => props.activeView === 'weather' || props.activeView === 'cinema' || props.activeView === 'ytmusic'
+  () =>
+    props.activeView === 'weather' ||
+    props.activeView === 'cinema' ||
+    props.activeView === 'ytmusic' ||
+    props.activeView === 'image-tools'
 );
-// 这些应用自带完整原生双栏，窗口外壳不再叠加左侧栏
+// 这些应用自带完整原生布局，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
@@ -433,8 +437,14 @@ onUnmounted(() => {
       data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
-        (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
-        activeView === 'cinema' ? '!border-white/10 !bg-[#111215]' : activeView === 'ytmusic' ? '!border-white/10 !bg-[#100e13]' : '',
+        (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' || activeView === 'image-tools' ? 'dark' : '',
+        activeView === 'cinema'
+          ? '!border-white/10 !bg-[#111215]'
+          : activeView === 'ytmusic'
+            ? '!border-white/10 !bg-[#100e13]'
+            : activeView === 'image-tools'
+              ? '!border-white/10 !bg-[#0e1015]'
+              : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : activeView === 'decision-wheel' || activeView === 'pomodoro' || activeView === 'countdown'

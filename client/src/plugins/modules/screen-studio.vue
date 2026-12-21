@@ -5,7 +5,6 @@ import { toast } from '@/components/ui/sonner';
 
 defineProps<{ active?: boolean }>();
 
-// ==================== 1. Display Diagnostic ====================
 interface TestPattern {
   id: string;
   label: string;
@@ -173,32 +172,25 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden p-4 sm:p-5 select-none">
-    <!-- Balanced 2-Column Screen & Layout Studio -->
-    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-4 sm:gap-5">
+  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden p-3.5 sm:p-5 select-none">
+    <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[1.1fr_1fr] gap-4">
       <!-- Left: Monitor Diagnostics -->
-      <section
-        class="min-h-0 flex flex-col rounded-2xl border overflow-hidden"
-        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-      >
-        <div
-          class="px-4 py-3 border-b flex flex-wrap items-center justify-between gap-2.5 shrink-0"
-          :style="{ borderColor: 'var(--zen-glass-border)' }"
-        >
+      <section class="min-h-0 flex flex-col rounded-2xl bg-[#0a0c11]/85 ring-1 ring-white/[0.07] overflow-hidden">
+        <div class="px-4 py-3 border-b border-white/[0.06] flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-white/[0.02]">
           <div class="flex items-center gap-2.5 min-w-0">
-            <span class="size-8 rounded-xl bg-primary/12 text-primary flex items-center justify-center shrink-0">
+            <span class="size-8 rounded-xl bg-sky-400/15 text-sky-400 ring-1 ring-sky-400/25 flex items-center justify-center shrink-0">
               <MonitorCheck class="size-4" />
             </span>
             <div class="min-w-0">
-              <div class="text-xs font-semibold text-foreground">屏幕坏点与色域检测</div>
-              <div class="text-[11px] text-muted-foreground font-mono tabular-nums truncate">
+              <div class="text-xs font-semibold text-white">屏幕坏点与色域检测</div>
+              <div class="text-[11px] text-white/45 font-mono tabular-nums truncate">
                 {{ screenInfo.w }}×{{ screenInfo.h }} · {{ screenInfo.dpr }}× · {{ screenInfo.depth }}-bit
               </div>
             </div>
           </div>
           <button
             type="button"
-            class="h-8 px-3.5 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95 transition-all shrink-0"
+            class="h-8 px-3.5 rounded-full bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition-all shrink-0"
             @click="startPattern(0)"
           >
             <Maximize2 class="size-3.5" />
@@ -211,12 +203,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
             v-for="(p, idx) in PATTERNS"
             :key="p.id"
             type="button"
-            class="group rounded-xl border bg-background/50 hover:bg-foreground/[0.04] p-2.5 text-left transition-all hover:-translate-y-0.5 cursor-pointer flex flex-col gap-2"
-            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            class="group rounded-xl bg-white/[0.03] hover:bg-white/[0.07] ring-1 ring-white/[0.07] hover:ring-white/20 p-2.5 text-left transition-all hover:-translate-y-0.5 cursor-pointer flex flex-col gap-2"
             @click="startPattern(idx)"
           >
             <div
-              class="w-full h-14 rounded-lg border border-black/10 dark:border-white/10 overflow-hidden"
+              class="w-full h-14 rounded-lg ring-1 ring-white/10 overflow-hidden"
               :style="
                 p.kind === 'solid'
                   ? { backgroundColor: p.bg }
@@ -232,23 +223,20 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
               "
             />
             <div class="min-w-0">
-              <div class="text-xs font-semibold text-foreground truncate">{{ p.label }}</div>
-              <div class="text-[10.5px] text-muted-foreground truncate mt-0.5">{{ p.hint }}</div>
+              <div class="text-xs font-semibold text-white/90 truncate">{{ p.label }}</div>
+              <div class="text-[10.5px] text-white/45 truncate mt-0.5">{{ p.hint }}</div>
             </div>
           </button>
         </div>
       </section>
 
       <!-- Right: PPI / Aspect Ratio + CSS Fluid clamp() -->
-      <section class="min-h-0 flex flex-col gap-4 lg:overflow-y-auto">
+      <section class="min-h-0 flex flex-col gap-4 lg:overflow-y-auto scrollbar-none">
         <!-- Card 1: Resolution & PPI -->
-        <div
-          class="rounded-2xl border p-4 space-y-3.5 shrink-0"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
+        <div class="rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.07] p-4 space-y-3.5 shrink-0">
           <div class="flex items-center justify-between flex-wrap gap-2">
-            <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <Monitor class="size-3.5 text-primary" />
+            <div class="flex items-center gap-1.5 text-xs font-semibold text-white/90">
+              <Monitor class="size-3.5 text-sky-400" />
               <span>分辨率比例 & PPI 计算</span>
             </div>
             <div class="flex items-center gap-1 flex-wrap">
@@ -257,7 +245,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
                 :key="p.label"
                 type="button"
                 class="h-6 px-2 rounded-full text-[10.5px] font-medium cursor-pointer transition-colors"
-                :class="widthPx === p.w && heightPx === p.h && diagInch === p.d ? 'bg-primary text-primary-foreground' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+                :class="widthPx === p.w && heightPx === p.h && diagInch === p.d ? 'bg-sky-400 text-zinc-950 font-semibold' : 'bg-white/[0.06] text-white/55 hover:text-white'"
                 @click="widthPx = p.w; heightPx = p.h; diagInch = p.d"
               >
                 {{ p.label }}
@@ -267,49 +255,46 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
 
           <div class="grid grid-cols-3 gap-2.5">
             <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground">宽度 (px)</span>
-              <input v-model.number="widthPx" type="number" min="1" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+              <span class="text-[11px] text-white/45">宽度 (px)</span>
+              <input v-model.number="widthPx" type="number" min="1" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
             </label>
             <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground">高度 (px)</span>
-              <input v-model.number="heightPx" type="number" min="1" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+              <span class="text-[11px] text-white/45">高度 (px)</span>
+              <input v-model.number="heightPx" type="number" min="1" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
             </label>
             <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground">对角线 (寸)</span>
-              <input v-model.number="diagInch" type="number" step="0.1" min="1" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+              <span class="text-[11px] text-white/45">对角线 (寸)</span>
+              <input v-model.number="diagInch" type="number" step="0.1" min="1" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
             </label>
           </div>
 
           <div class="grid grid-cols-3 gap-2.5">
-            <div class="rounded-xl bg-foreground/[0.04] p-3 text-center">
-              <div class="text-[10.5px] text-muted-foreground flex items-center justify-center gap-1"><Ratio class="size-3" /> 比例</div>
-              <div class="text-lg font-bold font-mono text-primary mt-0.5">{{ ratioLabel }}</div>
+            <div class="rounded-xl bg-white/[0.04] p-3 text-center">
+              <div class="text-[10.5px] text-white/45 flex items-center justify-center gap-1"><Ratio class="size-3" /> 比例</div>
+              <div class="text-lg font-bold font-mono text-sky-400 mt-0.5">{{ ratioLabel }}</div>
             </div>
-            <div class="rounded-xl bg-foreground/[0.04] p-3 text-center">
-              <div class="text-[10.5px] text-muted-foreground">像素密度</div>
-              <div class="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">{{ ppi }} <span class="text-[10px] font-normal text-muted-foreground">PPI</span></div>
+            <div class="rounded-xl bg-white/[0.04] p-3 text-center">
+              <div class="text-[10.5px] text-white/45">像素密度</div>
+              <div class="text-lg font-bold font-mono tabular-nums text-white mt-0.5">{{ ppi }} <span class="text-[10px] font-normal text-white/45">PPI</span></div>
             </div>
-            <div class="rounded-xl bg-foreground/[0.04] p-3 text-center">
-              <div class="text-[10.5px] text-muted-foreground">视网膜视距</div>
-              <div class="text-lg font-bold font-mono tabular-nums text-foreground mt-0.5">{{ retinaDistanceCm }} <span class="text-[10px] font-normal text-muted-foreground">cm</span></div>
+            <div class="rounded-xl bg-white/[0.04] p-3 text-center">
+              <div class="text-[10.5px] text-white/45">视网膜视距</div>
+              <div class="text-lg font-bold font-mono tabular-nums text-white mt-0.5">{{ retinaDistanceCm }} <span class="text-[10px] font-normal text-white/45">cm</span></div>
             </div>
           </div>
         </div>
 
         <!-- Card 2: CSS Fluid clamp() Generator -->
-        <div
-          class="rounded-2xl border p-4 space-y-3.5 flex-1 flex flex-col justify-between"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
+        <div class="rounded-2xl bg-white/[0.03] ring-1 ring-white/[0.07] p-4 space-y-3.5 flex-1 flex flex-col justify-between">
           <div class="space-y-3.5">
             <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                <Type class="size-3.5 text-primary" />
+              <div class="flex items-center gap-1.5 text-xs font-semibold text-white/90">
+                <Type class="size-3.5 text-sky-400" />
                 <span>CSS clamp() 流体字号</span>
               </div>
               <button
                 type="button"
-                class="h-7 px-3 rounded-full bg-primary hover:opacity-92 text-primary-foreground text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all"
+                class="h-7 px-3 rounded-full bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-all"
                 @click="copyClamp"
               >
                 <Check v-if="copiedClamp" class="size-3" />
@@ -320,39 +305,38 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
 
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               <label class="space-y-1">
-                <span class="text-[11px] text-muted-foreground">最小视口</span>
-                <input v-model.number="minVw" type="number" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+                <span class="text-[11px] text-white/45">最小视口</span>
+                <input v-model.number="minVw" type="number" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
               </label>
               <label class="space-y-1">
-                <span class="text-[11px] text-muted-foreground">最大视口</span>
-                <input v-model.number="maxVw" type="number" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+                <span class="text-[11px] text-white/45">最大视口</span>
+                <input v-model.number="maxVw" type="number" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
               </label>
               <label class="space-y-1">
-                <span class="text-[11px] text-muted-foreground">最小字号</span>
-                <input v-model.number="minPx" type="number" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+                <span class="text-[11px] text-white/45">最小字号</span>
+                <input v-model.number="minPx" type="number" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
               </label>
               <label class="space-y-1">
-                <span class="text-[11px] text-muted-foreground">最大字号</span>
-                <input v-model.number="maxPx" type="number" class="w-full h-9 px-2.5 rounded-xl bg-foreground/[0.06] font-mono text-xs text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text" />
+                <span class="text-[11px] text-white/45">最大字号</span>
+                <input v-model.number="maxPx" type="number" class="w-full h-9 px-2.5 rounded-xl !bg-white/[0.06] ring-1 ring-white/[0.08] font-mono text-xs !text-white outline-none focus:ring-sky-400/60 select-text" />
               </label>
             </div>
 
-            <!-- Live Multi-Viewport Fluid Size Preview -->
-            <div class="rounded-xl bg-foreground/[0.035] p-3.5 space-y-2.5">
-              <div class="text-[10.5px] text-muted-foreground">断点字号实时预览</div>
+            <div class="rounded-xl bg-black/30 ring-1 ring-white/[0.06] p-3.5 space-y-2.5">
+              <div class="text-[10.5px] text-white/45">断点字号实时预览</div>
               <div class="space-y-2">
                 <div
                   v-for="sample in clampSamples"
                   :key="sample.label"
-                  class="flex items-baseline justify-between gap-3 border-b border-border/40 last:border-b-0 pb-1.5 last:pb-0"
+                  class="flex items-baseline justify-between gap-3 border-b border-white/[0.06] last:border-b-0 pb-1.5 last:pb-0"
                 >
                   <span
-                    class="font-semibold text-foreground leading-tight truncate"
+                    class="font-semibold text-white leading-tight truncate"
                     :style="{ fontSize: `${Math.min(34, Math.max(12, sample.size))}px` }"
                   >
                     Aa 流畅排版
                   </span>
-                  <span class="text-[11px] font-mono tabular-nums text-muted-foreground shrink-0">
+                  <span class="text-[11px] font-mono tabular-nums text-white/50 shrink-0">
                     {{ sample.label }} · {{ sample.size }}px
                   </span>
                 </div>
@@ -360,7 +344,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
             </div>
           </div>
 
-          <pre class="rounded-xl bg-foreground/[0.045] px-3.5 py-3 font-mono text-[11.5px] text-foreground overflow-x-auto m-0 select-all">{{ clampExpr }}</pre>
+          <pre class="rounded-xl bg-black/40 ring-1 ring-white/[0.06] px-3.5 py-3 font-mono text-[11.5px] text-sky-200/90 overflow-x-auto m-0 select-all">{{ clampExpr }}</pre>
         </div>
       </section>
     </div>

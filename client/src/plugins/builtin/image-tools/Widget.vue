@@ -12,12 +12,12 @@ const emit = defineEmits<{
 }>();
 
 const STUDIO_TOOLS = [
-  { id: 'image-tools', label: '图片压缩', desc: '转码与裁剪', icon: ImageDown, bg: 'bg-sky-500/15 text-sky-500' },
-  { id: 'color-studio', label: '调色工坊', desc: '配色与对比', icon: Palette, bg: 'bg-pink-500/15 text-pink-500' },
-  { id: 'wave-studio', label: 'SVG 波浪', desc: '波浪图形', icon: Blend, bg: 'bg-violet-500/15 text-violet-500' },
-  { id: 'css-lab', label: 'CSS 拟态', desc: '阴影与玻璃', icon: Layers, bg: 'bg-amber-500/15 text-amber-500' },
-  { id: 'icon-maker', label: '图标工坊', desc: 'SVG / 图标', icon: Sparkles, bg: 'bg-emerald-500/15 text-emerald-500' },
-  { id: 'display-test', label: '屏幕检测', desc: '坏点与色域', icon: Monitor, bg: 'bg-indigo-500/15 text-indigo-500' },
+  { id: 'image', label: '图片处理', desc: '压缩与调色', icon: ImageDown, bg: 'bg-sky-500/15 text-sky-500' },
+  { id: 'palette', label: '配色对比', desc: '色板与 WCAG', icon: Palette, bg: 'bg-pink-500/15 text-pink-500' },
+  { id: 'wave', label: 'SVG 波浪', desc: '矢量波浪', icon: Blend, bg: 'bg-violet-500/15 text-violet-500' },
+  { id: 'glass', label: 'CSS 拟态', desc: '毛玻璃与阴影', icon: Layers, bg: 'bg-amber-500/15 text-amber-500' },
+  { id: 'icon', label: '应用图标', desc: '512px / SVG', icon: Sparkles, bg: 'bg-emerald-500/15 text-emerald-500' },
+  { id: 'screen', label: '屏幕检测', desc: '坏点与 clamp', icon: Monitor, bg: 'bg-indigo-500/15 text-indigo-500' },
 ];
 
 function openStudioTool(toolId: string) {
