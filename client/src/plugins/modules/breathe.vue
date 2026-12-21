@@ -20,10 +20,10 @@ const PATTERNS: BreathePattern[] = [
     rhythm: '4 · 4 · 4 · 4',
     desc: '快速平稳心率，缓解工作焦虑',
     steps: [
-      { label: '缓缓吸气', seconds: 4, scale: 1.38 },
-      { label: '保持屏息', seconds: 4, scale: 1.38 },
-      { label: '轻柔呼气', seconds: 4, scale: 0.72 },
-      { label: '静息片刻', seconds: 4, scale: 0.72 },
+      { label: '缓缓吸气', seconds: 4, scale: 1.32 },
+      { label: '保持屏息', seconds: 4, scale: 1.32 },
+      { label: '轻柔呼气', seconds: 4, scale: 0.76 },
+      { label: '静息片刻', seconds: 4, scale: 0.76 },
     ],
   },
   {
@@ -32,9 +32,9 @@ const PATTERNS: BreathePattern[] = [
     rhythm: '4 · 7 · 8',
     desc: '激活副交感神经，晚间放松助眠',
     steps: [
-      { label: '鼻腔深吸', seconds: 4, scale: 1.42 },
-      { label: '轻柔屏息', seconds: 7, scale: 1.42 },
-      { label: '缓慢长呼', seconds: 8, scale: 0.68 },
+      { label: '鼻腔深吸', seconds: 4, scale: 1.36 },
+      { label: '轻柔屏息', seconds: 7, scale: 1.36 },
+      { label: '缓慢长呼', seconds: 8, scale: 0.72 },
     ],
   },
   {
@@ -43,8 +43,8 @@ const PATTERNS: BreathePattern[] = [
     rhythm: '5 · 5',
     desc: '深度专注前 2 分钟重启大脑',
     steps: [
-      { label: '平稳吸气', seconds: 5, scale: 1.36 },
-      { label: '平稳呼气', seconds: 5, scale: 0.72 },
+      { label: '平稳吸气', seconds: 5, scale: 1.32 },
+      { label: '平稳呼气', seconds: 5, scale: 0.76 },
     ],
   },
 ];
@@ -72,9 +72,7 @@ function stopSession() {
 watch(
   () => props.active,
   (isActive) => {
-    if (isActive === false) {
-      stopSession();
-    }
+    if (isActive === false) stopSession();
   }
 );
 
@@ -130,10 +128,7 @@ function addMindfulSecond() {
   sessionSeconds.value += 1;
   todayTotalSeconds.value += 1;
   dirtySeconds = true;
-  // 每 10 秒批量落盘一次，避免每秒同步写入 localStorage
-  if (sessionSeconds.value % 10 === 0) {
-    flushMindfulStats();
-  }
+  if (sessionSeconds.value % 10 === 0) flushMindfulStats();
 }
 
 function playSoftChime(freq = 396) {
@@ -192,13 +187,6 @@ watch(selectedPatternId, () => {
   resetSession();
 });
 
-watch(
-  () => props.active,
-  (isActive) => {
-    if (isActive === false) stopSession();
-  }
-);
-
 onDeactivated(() => {
   stopSession();
 });
@@ -211,31 +199,39 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <main
-    class="h-full w-full flex flex-col items-center justify-between p-4 sm:p-7 select-none text-white overflow-y-auto"
-    style="background: radial-gradient(circle at 50% 45%, #115e59 0%, #0b1320 100%)"
-  >
-    <!-- Minimal Header Info + Sound Toggle (Zero Stacked Top Pill Bar) -->
-    <div class="w-full max-w-2xl flex items-center justify-between gap-2 shrink-0">
-      <p class="text-xs text-teal-100/80 m-0 truncate">
-        <strong class="text-white font-semibold">{{ activePattern.name }}</strong>
-        <span class="mx-1.5 opacity-55">·</span>
-        <span>{{ activePattern.rhythm }} · {{ activePattern.desc }}</span>
-      </p>
-      <button
-        type="button"
-        class="size-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
-        :title="soundEnabled ? '关闭轻柔提示音' : '开启轻柔提示音'"
-        @click="soundEnabled = !soundEnabled"
-      >
-        <Volume2 v-if="soundEnabled" class="size-4" />
-        <VolumeX v-else class="size-4 opacity-65" />
-      </button>
-    </div>
+  <!-- Adaptive Serene Frosted Sanctuary (Harmonizes with Both Light & Dark Themes) -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <div
+      class="min-h-full w-full rounded-3xl border p-6 sm:p-8 flex flex-col items-center justify-between gap-6 relative overflow-hidden"
+      :style="{
+        backgroundColor: 'var(--zen-window-card)',
+        borderColor: 'var(--zen-glass-border)',
+        backgroundImage: 'radial-gradient(circle at 50% 44%, rgba(20, 184, 166, 0.16) 0%, transparent 62%)',
+      }"
+    >
+      <!-- Top Row: Pattern Summary + Sound Toggle -->
+      <div class="w-full flex items-center justify-between gap-3 shrink-0">
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-foreground">{{ activePattern.name }}</div>
+          <div class="text-xs text-muted-foreground mt-0.5 truncate">
+            {{ activePattern.rhythm }} · {{ activePattern.desc }}
+          </div>
+        </div>
+        <button
+          type="button"
+          class="size-9 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0"
+          :title="soundEnabled ? '关闭轻柔提示音' : '开启轻柔提示音'"
+          :aria-label="soundEnabled ? '关闭轻柔提示音' : '开启轻柔提示音'"
+          @click="soundEnabled = !soundEnabled"
+        >
+          <Volume2 v-if="soundEnabled" class="size-4" />
+          <VolumeX v-else class="size-4 text-muted-foreground" />
+        </button>
+      </div>
 
-      <!-- Flower Animation -->
-      <div class="flex flex-col items-center justify-center gap-6 my-auto">
-        <div class="relative size-56 sm:size-64 flex items-center justify-center">
+      <!-- Centered Breathing Lotus -->
+      <div class="flex flex-col items-center justify-center gap-6 my-auto py-4">
+        <div class="relative size-60 sm:size-72 flex items-center justify-center">
           <div
             class="size-44 sm:size-52 flex items-center justify-center transition-transform ease-in-out"
             :style="{
@@ -251,11 +247,11 @@ onUnmounted(() => {
                   cx="0"
                   cy="-20"
                   r="24"
-                  fill="#2dd4bf"
-                  fill-opacity="0.28"
-                  stroke="#99f6e4"
-                  stroke-opacity="0.22"
-                  stroke-width="0.8"
+                  fill="#14b8a6"
+                  fill-opacity="0.22"
+                  stroke="#0d9488"
+                  stroke-opacity="0.28"
+                  stroke-width="0.9"
                   :transform="`rotate(${(i - 1) * 60})`"
                 />
               </g>
@@ -263,22 +259,38 @@ onUnmounted(() => {
           </div>
 
           <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <span class="text-xl sm:text-2xl font-semibold tracking-wide">
+            <span class="text-lg sm:text-xl font-semibold tracking-wide text-foreground">
               {{ running ? currentStep.label : '准备就绪' }}
             </span>
-            <span class="text-3xl sm:text-4xl font-light tabular-nums mt-1 text-teal-200">
+            <span class="text-4xl sm:text-5xl font-light font-mono tabular-nums mt-1 text-teal-600 dark:text-teal-300">
               {{ running ? stepRemaining : activePattern.steps[0].seconds }}
             </span>
           </div>
         </div>
+
+        <!-- Step Indicators -->
+        <div class="flex items-center gap-2">
+          <span
+            v-for="(s, idx) in activePattern.steps"
+            :key="`${s.label}-${idx}`"
+            class="px-2.5 py-1 rounded-full text-[11px] transition-all"
+            :class="
+              running && stepIndex === idx
+                ? 'bg-teal-500/20 text-teal-700 dark:text-teal-300 font-semibold'
+                : 'bg-foreground/[0.045] text-muted-foreground'
+            "
+          >
+            {{ s.label }} {{ s.seconds }}s
+          </span>
+        </div>
       </div>
 
-      <!-- Controls, Pattern Selector & Stats -->
-      <div class="w-full max-w-xl flex flex-col items-center gap-3.5 shrink-0">
+      <!-- Bottom Controls, Pattern Selector & Stats -->
+      <div class="w-full flex flex-col items-center gap-4 shrink-0">
         <div class="flex items-center gap-3">
           <button
             type="button"
-            class="h-11 px-7 rounded-full bg-white text-slate-900 text-sm font-semibold inline-flex items-center gap-2 hover:bg-white/95 active:scale-95 transition-all cursor-pointer shadow-lg"
+            class="h-10 px-8 rounded-full bg-primary text-primary-foreground text-xs sm:text-sm font-semibold inline-flex items-center gap-2 hover:opacity-92 active:scale-95 transition-all cursor-pointer shadow-sm"
             @click="toggleRun"
           >
             <Pause v-if="running" class="size-4 fill-current" />
@@ -287,24 +299,25 @@ onUnmounted(() => {
           </button>
           <button
             type="button"
-            class="size-11 rounded-full bg-white/12 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer"
+            class="size-10 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center transition-colors cursor-pointer"
             title="重置"
+            aria-label="重置呼吸练习"
             @click="resetSession"
           >
             <RotateCcw class="size-4" />
           </button>
         </div>
 
-        <div class="flex flex-wrap items-center justify-center gap-1.5">
+        <div class="flex flex-wrap items-center justify-center gap-2">
           <button
             v-for="p in PATTERNS"
             :key="p.id"
             type="button"
-            class="h-7 px-3 rounded-full text-[11px] sm:text-xs whitespace-nowrap transition-colors duration-100 cursor-pointer"
+            class="h-7 px-3.5 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
             :class="
               selectedPatternId === p.id
-                ? 'bg-white text-slate-900 font-semibold shadow-sm'
-                : 'bg-white/10 text-white/80 hover:text-white hover:bg-white/18'
+                ? 'bg-foreground text-background font-semibold'
+                : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'
             "
             @click="selectedPatternId = p.id"
           >
@@ -312,11 +325,12 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div class="flex items-center gap-4 text-[11px] text-white/65 tabular-nums">
+        <div class="flex items-center gap-4 text-[11px] text-muted-foreground font-mono tabular-nums">
           <span>今日正念 {{ Math.floor(todayTotalSeconds / 60) }} 分 {{ todayTotalSeconds % 60 }} 秒</span>
           <span>·</span>
-          <span>已完成 {{ completedCycles }} 轮</span>
+          <span>本次已完成 {{ completedCycles }} 轮</span>
         </div>
       </div>
-  </main>
+    </div>
+  </div>
 </template>

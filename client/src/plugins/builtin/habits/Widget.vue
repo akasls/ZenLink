@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { Check, Flame, HeartPulse } from 'lucide-vue-next';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { Check, Flame, HeartPulse, Droplets, Plus } from 'lucide-vue-next';
 import { useHabitsStore, computeHabitStreak, getRecentDateKeys, getTodayKey } from '@/stores/habits';
+import { useAuthStore } from '@/stores/auth';
 import { useClockTick } from '@/composables/useClockTick';
+import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
 defineProps<{
@@ -15,6 +17,7 @@ const emit = defineEmits<{
 }>();
 
 const store = useHabitsStore();
+const authStore = useAuthStore();
 const { now } = useClockTick(false);
 const dayTickKey = computed(() => `${now.value.getFullYear()}-${now.value.getMonth()}-${now.value.getDate()}`);
 const today = computed(() => {
@@ -24,6 +27,57 @@ const today = computed(() => {
 const last7Days = computed(() => {
   void dayTickKey.value;
   return getRecentDateKeys(7);
+});
+
+const waterIntake = ref(0);
+const waterGoal = ref(2000);
+
+function waterKey() {
+  return authStore.isLoggedIn ? 'zl_water_v1' : 'zl_water_guest_v1';
+}
+
+function loadWater() {
+  try {
+    const raw = localStorage.getItem(waterKey());
+    if (!raw) {
+      waterIntake.value = 0;
+      waterGoal.value = 2000;
+      return;
+    }
+    const parsed = JSON.parse(raw);
+    waterGoal.value = Math.max(500, Math.min(8000, Number(parsed?.goal) || 2000));
+    waterIntake.value = parsed?.date === getTodayKey() ? Number(parsed?.intake) || 0 : 0;
+  } catch {
+    waterIntake.value = 0;
+  }
+}
+
+function quickDrink250() {
+  try {
+    const key = waterKey();
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : {};
+    const isToday = parsed?.date === getTodayKey();
+    const nextIntake = (isToday ? Number(parsed?.intake) || 0 : 0) + 250;
+    const goal = Math.max(500, Math.min(8000, Number(parsed?.goal) || 2000));
+    const logs = isToday && Array.isArray(parsed?.logs) ? parsed.logs : [];
+    const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+    logs.unshift({ time, ml: 250 });
+    localStorage.setItem(key, JSON.stringify({ date: getTodayKey(), intake: nextIntake, goal, logs: logs.slice(0, 20) }));
+    waterIntake.value = nextIntake;
+    waterGoal.value = goal;
+    window.dispatchEvent(new CustomEvent('zenlink:water-updated'));
+    toast.success('已补充水分 +250ml');
+  } catch {}
+}
+
+watch(() => authStore.isLoggedIn, loadWater);
+onMounted(() => {
+  loadWater();
+  window.addEventListener('zenlink:water-updated', loadWater);
+});
+onUnmounted(() => {
+  window.removeEventListener('zenlink:water-updated', loadWater);
 });
 
 const smCirc = 2 * Math.PI * 16;
@@ -69,12 +123,12 @@ function openHabits() {
             class="transition-all duration-300"
           />
         </svg>
-        <span class="absolute text-[9.5px] font-bold tabular-nums">{{ store.todayProgress }}%</span>
+        <span class="absolute text-[9.5px] font-bold tabular-nums text-foreground">{{ store.todayProgress }}%</span>
       </div>
       <div class="min-w-0">
-        <div class="text-xs font-semibold truncate">{{ config?.title || '健康与习惯' }}</div>
+        <div class="text-xs font-semibold text-foreground truncate">{{ config?.title || '健康与习惯' }}</div>
         <div class="text-[10.5px] text-muted-foreground tabular-nums mt-0.5 truncate">
-          今日 {{ store.todayCompletedCount }}/{{ store.habits.length }}
+          今日 {{ store.todayCompletedCount }}/{{ store.habits.length }} · {{ waterIntake }}ml
         </div>
       </div>
     </div>
@@ -86,7 +140,7 @@ function openHabits() {
       :class="
         store.isChecked(nextPending.id)
           ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-          : 'bg-emerald-500 text-white hover:bg-emerald-600'
+          : 'bg-foreground/[0.08] hover:bg-foreground/[0.14] text-foreground'
       "
       @click.stop="store.toggleCheck(nextPending.id)"
     >
@@ -97,32 +151,34 @@ function openHabits() {
     </button>
   </div>
 
-  <!-- 2x2 统一 iOS 彩顶健康习惯卡片 -->
+  <!-- 2x2 统一原生磨砂顶栏（告别突兀大色块彩顶） -->
   <div
     v-else-if="size === '2x2'"
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="openHabits"
   >
-    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex items-center justify-between gap-2 shrink-0">
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <HeartPulse class="size-3.5 shrink-0 opacity-95" />
+        <span class="size-5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <HeartPulse class="size-3" />
+        </span>
         <span class="text-xs font-semibold truncate">{{ config?.title || '健康与习惯' }}</span>
       </div>
-      <span class="px-1.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold tabular-nums leading-none shrink-0">
+      <span class="text-[10.5px] font-mono tabular-nums text-muted-foreground shrink-0">
         {{ store.todayCompletedCount }}/{{ store.habits.length }}
       </span>
     </div>
 
     <div class="flex-1 min-h-0 p-2.5 flex flex-col gap-2 overflow-hidden">
-      <!-- 今日完成进度条 -->
-      <div class="space-y-1 shrink-0">
+      <!-- 紧凑进度条 -->
+      <div class="space-y-1 shrink-0 px-0.5">
         <div class="flex items-center justify-between text-[10px] text-muted-foreground tabular-nums">
-          <span>今日进度</span>
-          <span class="font-semibold text-emerald-600 dark:text-emerald-400">{{ store.todayProgress }}%</span>
+          <span>今日完成度</span>
+          <span class="font-mono font-semibold text-foreground">{{ store.todayProgress }}%</span>
         </div>
-        <div class="h-1.5 rounded-full bg-muted overflow-hidden">
+        <div class="h-1.5 rounded-full bg-foreground/[0.08] overflow-hidden">
           <div
-            class="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
+            class="h-full rounded-full bg-emerald-500 transition-all duration-300"
             :style="{ width: `${store.todayProgress}%` }"
           />
         </div>
@@ -137,7 +193,7 @@ function openHabits() {
           v-for="h in store.habits.slice(0, 3)"
           :key="h.id"
           type="button"
-          class="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-lg bg-foreground/[0.04] hover:bg-foreground/[0.08] active:scale-[0.985] transition-all cursor-pointer text-left"
+          class="w-full flex items-center justify-between gap-2 px-2 py-1 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.08] active:scale-[0.985] transition-all cursor-pointer text-left"
           @click.stop="store.toggleCheck(h.id)"
         >
           <div class="flex items-center gap-1.5 min-w-0">
@@ -152,7 +208,7 @@ function openHabits() {
               <Check v-if="store.isChecked(h.id)" class="size-2.5 stroke-[3]" />
             </span>
             <span
-              class="text-[11.5px] font-medium truncate"
+              class="text-[11px] font-medium text-foreground truncate"
               :class="store.isChecked(h.id) ? 'line-through opacity-50' : ''"
             >
               {{ h.name }}
@@ -160,7 +216,7 @@ function openHabits() {
           </div>
           <span
             v-if="computeHabitStreak(h.records) > 0"
-            class="inline-flex items-center gap-0.5 text-[10px] font-semibold tabular-nums text-amber-500 shrink-0"
+            class="inline-flex items-center gap-0.5 text-[10px] font-mono font-semibold tabular-nums text-amber-500 shrink-0"
           >
             <Flame class="size-2.5" />
             {{ computeHabitStreak(h.records) }}
@@ -170,21 +226,32 @@ function openHabits() {
     </div>
   </div>
 
-  <!-- 4x2 统一 iOS 彩顶 + 圆环概览 + 7 日打卡矩阵 -->
+  <!-- 4x2 统一原生顶栏 + 圆环概览 + 饮水快捷 + 7日点阵 -->
   <div
     v-else
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="openHabits"
   >
-    <div class="zen-widget-header h-9 px-3.5 bg-gradient-to-r from-emerald-500 to-teal-500 text-white flex items-center justify-between gap-2 shrink-0">
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <HeartPulse class="size-3.5 shrink-0 opacity-95" />
+        <span class="size-5 rounded-md bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+          <HeartPulse class="size-3" />
+        </span>
         <span class="text-xs font-semibold truncate">{{ config?.title || '健康与习惯' }}</span>
       </div>
-      <div class="flex items-center gap-2 text-[10.5px] text-white/90 tabular-nums shrink-0">
-        <span>今日 {{ store.todayCompletedCount }}/{{ store.habits.length }}</span>
-        <span class="px-1.5 py-0.5 rounded-full bg-white/20 inline-flex items-center gap-0.5 text-[10px] font-medium">
-          <Flame class="size-2.5" />连胜 {{ bestStreak }}天
+      <div class="flex items-center gap-2 text-[10.5px] text-muted-foreground tabular-nums shrink-0">
+        <button
+          type="button"
+          class="h-6 px-2 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground inline-flex items-center gap-1 text-[10px] font-medium transition-colors cursor-pointer"
+          title="快捷记录喝水 250ml"
+          @click.stop="quickDrink250"
+        >
+          <Droplets class="size-2.5 text-sky-500" />
+          <span>{{ waterIntake }}ml</span>
+          <Plus class="size-2.5 opacity-70" />
+        </button>
+        <span class="hidden sm:inline-flex items-center gap-0.5 font-mono">
+          <Flame class="size-2.5 text-amber-500" />{{ bestStreak }}天
         </span>
       </div>
     </div>
@@ -209,7 +276,7 @@ function openHabits() {
             />
           </svg>
           <div class="absolute flex flex-col items-center leading-none">
-            <span class="text-sm font-bold tabular-nums">{{ store.todayProgress }}%</span>
+            <span class="text-sm font-bold tabular-nums text-foreground">{{ store.todayProgress }}%</span>
             <span class="text-[9px] text-muted-foreground mt-0.5">已完成</span>
           </div>
         </div>
@@ -238,7 +305,7 @@ function openHabits() {
             >
               <Check v-if="store.isChecked(h.id)" class="size-2.5 stroke-[3]" />
             </span>
-            <span class="text-xs font-medium truncate" :class="store.isChecked(h.id) ? 'opacity-55 line-through' : ''">{{ h.name }}</span>
+            <span class="text-xs font-medium text-foreground truncate" :class="store.isChecked(h.id) ? 'opacity-55 line-through' : ''">{{ h.name }}</span>
           </div>
           <div class="flex items-center gap-1 shrink-0">
             <span
