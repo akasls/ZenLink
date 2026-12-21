@@ -81,7 +81,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: '周杰伦',
     duration: 269,
     durationText: '4:29',
-    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/DYptgVvkVLQ/hqdefault.jpg'),
+    thumbnail: '',
   },
   {
     videoId: 'bu7nU9Mhpyo',
@@ -89,7 +89,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: '周杰伦',
     duration: 215,
     durationText: '3:35',
-    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/bu7nU9Mhpyo/hqdefault.jpg'),
+    thumbnail: '',
   },
   {
     videoId: 'lTRiuFIWV54',
@@ -97,7 +97,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3684,
     durationText: '1:01:24',
-    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/lTRiuFIWV54/hqdefault.jpg'),
+    thumbnail: '',
   },
   {
     videoId: '_tV5LEBDs7w',
@@ -105,7 +105,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
-    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/_tV5LEBDs7w/hqdefault.jpg'),
+    thumbnail: '',
   },
   {
     videoId: 'DWcJFNfaw9c',
@@ -113,7 +113,7 @@ const CURATED_DEMO_TRACKS: YtTrack[] = [
     artist: 'Lofi Girl',
     duration: 3600,
     durationText: '1:00:00',
-    thumbnail: normalizeYtCover('https://i.ytimg.com/vi/DWcJFNfaw9c/hqdefault.jpg'),
+    thumbnail: '',
   },
 ];
 

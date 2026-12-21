@@ -1,4 +1,4 @@
-process.env.NODE_ENV = 'test';
+import './test-env.js';
 process.env.JWT_SECRET = 'zenlink_smoke_test_secret_1234567890';
 
 const { fastify } = await import('../index.js');

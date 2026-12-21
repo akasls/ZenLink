@@ -36,7 +36,7 @@ const showDate = computed(() =>
 
 const { now } = useClockTick(showSeconds);
 
-const isLight = computed(() => wallpaperStore.isLightWallpaper);
+const isLight = computed(() => wallpaperStore.isLightCanvas);
 const isBorderless = computed(() => props.size === 'full' || props.config?.borderless !== false);
 const isFullBanner = computed(() => props.size === 'full');
 

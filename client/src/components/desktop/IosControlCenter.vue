@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted } from 'vue';
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue';
 import {
   Sun,
   Moon,
@@ -51,6 +51,13 @@ const habitsStore = useHabitsStore();
 const ledgerStore = useLedgerStore();
 const eyeCareStore = useEyeCareStore();
 const ytMusicStore = useYtMusicStore();
+const ytCoverFailed = ref(false);
+watch(
+  () => ytMusicStore.currentTrack?.thumbnail,
+  () => {
+    ytCoverFailed.value = false;
+  }
+);
 
 const ambienceLabel = computed(() => {
   if (ambienceStore.activeTracks.length === 0) return '点击开启自然白噪音';
@@ -296,10 +303,19 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown, true));
             @click="emit('close'); emit('openApp', 'ytmusic')"
           >
             <img
+              v-if="ytMusicStore.currentTrack.thumbnail && !ytCoverFailed"
               :src="ytMusicStore.currentTrack.thumbnail"
               :alt="ytMusicStore.currentTrack.title"
               class="size-9 rounded-xl object-cover shrink-0 shadow-xs"
+              @error="ytCoverFailed = true"
             />
+            <span
+              v-else
+              class="size-9 rounded-xl shrink-0 shadow-xs flex items-center justify-center text-white"
+              style="background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)"
+            >
+              <Music class="size-4" />
+            </span>
             <div class="min-w-0">
               <div class="text-[12px] font-semibold leading-tight truncate">
                 {{ ytMusicStore.currentTrack.title }}

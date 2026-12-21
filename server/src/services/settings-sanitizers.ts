@@ -103,16 +103,21 @@ export function sanitizeSidebarModuleOrder(raw: unknown): string | null {
 
 export const DEFAULT_WALLPAPER_CONFIG = {
   mode: 'preset',
-  presetId: 'mist-ridge',
+  presetId: 'alpine-dawn',
   bingIndex: 0,
   customUrl: '',
   solidColor: '#111318',
-  blur: 4,
-  overlayOpacity: 24,
+  blur: 0,
+  overlayOpacity: 16,
   rotationMode: 'fixed',
   rotationIntervalMinutes: 30,
   rotationSource: 'all',
-  adaptiveColor: true,
+  adaptiveColor: false,
+  appearanceMode: 'auto',
+  accentColor: '#3b82f6',
+  widgetRadius: 'standard',
+  glassOpacity: 94,
+  fontScale: 'md',
   clockEnabled: true,
   clockShowSeconds: false,
   clock24h: true,
@@ -186,6 +191,23 @@ export function sanitizeWallpaperConfig(raw: unknown): string | null {
   const homeBookmarkStyle = ['icons', 'cards', 'compact', 'list'].includes(String(obj.homeBookmarkStyle || ''))
     ? String(obj.homeBookmarkStyle)
     : DEFAULT_WALLPAPER_CONFIG.homeBookmarkStyle;
+  const appearanceMode = ['auto', 'light', 'dark'].includes(String(obj.appearanceMode || ''))
+    ? String(obj.appearanceMode)
+    : DEFAULT_WALLPAPER_CONFIG.appearanceMode;
+  const accentColorRaw = typeof obj.accentColor === 'string' ? obj.accentColor.trim() : '';
+  const accentColor = /^#[0-9a-fA-F]{6}$/.test(accentColorRaw)
+    ? accentColorRaw
+    : DEFAULT_WALLPAPER_CONFIG.accentColor;
+  const widgetRadius = ['compact', 'standard', 'soft'].includes(String(obj.widgetRadius || ''))
+    ? String(obj.widgetRadius)
+    : DEFAULT_WALLPAPER_CONFIG.widgetRadius;
+  const glassOpacityNum = Number(obj.glassOpacity);
+  const glassOpacity = Number.isFinite(glassOpacityNum)
+    ? Math.min(100, Math.max(60, Math.round(glassOpacityNum)))
+    : DEFAULT_WALLPAPER_CONFIG.glassOpacity;
+  const fontScale = ['sm', 'md', 'lg'].includes(String(obj.fontScale || ''))
+    ? String(obj.fontScale)
+    : DEFAULT_WALLPAPER_CONFIG.fontScale;
 
   return JSON.stringify({
     mode,
@@ -198,7 +220,12 @@ export function sanitizeWallpaperConfig(raw: unknown): string | null {
     rotationMode,
     rotationIntervalMinutes,
     rotationSource,
-    adaptiveColor: obj.adaptiveColor !== false,
+    adaptiveColor: Boolean(obj.adaptiveColor),
+    appearanceMode,
+    accentColor,
+    widgetRadius,
+    glassOpacity,
+    fontScale,
     clockEnabled: obj.clockEnabled !== false,
     clockShowSeconds: Boolean(obj.clockShowSeconds),
     clock24h: obj.clock24h !== false,

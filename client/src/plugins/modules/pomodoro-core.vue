@@ -300,7 +300,7 @@ onUnmounted(() => {
             >
               <Pause v-if="pomoStore.running" class="size-4" />
               <Play v-else class="size-4" />
-              <span>{{ pomoStore.running ? '暂停' : '开始专注' }}</span>
+              <span>{{ pomoStore.running ? '暂停' : pomoStore.phase === 'focus' ? '开始专注' : '开始休息' }}</span>
             </button>
 
             <button

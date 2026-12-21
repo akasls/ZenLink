@@ -57,7 +57,7 @@ const SCOPE_LABEL_MAP: Record<string, string> = {
   'reminders:write': '待办写',
   'imgbed:read': '图床读',
   'imgbed:write': '图床写',
-  'clipboard:read': '闪传导读',
+  'clipboard:read': '闪传读取',
   'clipboard:write': '闪传写',
 };
 

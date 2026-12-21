@@ -338,11 +338,13 @@ function openReminderDetail(item?: any) {
               variant="compact"
               :clearable="false"
               placeholder="日期"
-              trigger-class="hidden sm:inline-flex shrink-0"
+              trigger-class="hidden xl:inline-flex shrink-0"
             />
             <button
               type="submit"
               :disabled="adding || !quickText.trim()"
+              title="添加待办"
+              aria-label="添加待办"
               class="size-6 rounded-lg bg-rose-500 text-white hover:bg-rose-600 disabled:opacity-40 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
             >
               <Plus class="size-3.5" />

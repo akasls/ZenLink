@@ -256,7 +256,7 @@ function toggleZone(tz: string) {
         </div>
 
         <!-- Clock Cards Grid -->
-        <div v-if="clockCards.length > 0" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 content-start">
+        <div v-if="clockCards.length > 0" class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-3 gap-4 content-start">
           <div
             v-for="card in clockCards"
             :key="card.tz"

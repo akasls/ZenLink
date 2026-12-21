@@ -380,9 +380,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     return '';
   });
 
-  const isLightWallpaper = computed(() => {
-    if (config.value.appearanceMode === 'light') return true;
-    if (config.value.appearanceMode === 'dark') return false;
+  const isLightCanvas = computed(() => {
     const dimFactor = 1 - config.value.overlayOpacity / 100;
     if (config.value.mode === 'preset') {
       return activePreset.value.mood === 'light' && config.value.overlayOpacity < 50;
@@ -396,6 +394,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       return extractedPalette.value.luminance > 0.44 && config.value.overlayOpacity < 50;
     }
     return false;
+  });
+
+  const isLightWallpaper = computed(() => {
+    if (config.value.appearanceMode === 'light') return true;
+    if (config.value.appearanceMode === 'dark') return false;
+    return isLightCanvas.value;
   });
 
   const activePalette = computed<AdaptivePalette>(() => {
@@ -735,6 +739,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     activePreset,
     activeImageUrl,
     activePalette,
+    isLightCanvas,
     isLightWallpaper,
     syncAdaptiveCss,
     applyImageAdaptivePalette,

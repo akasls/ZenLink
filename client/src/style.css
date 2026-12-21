@@ -169,8 +169,20 @@ body::-webkit-scrollbar,
 }
 .ai-markdown-body ul,
 .ai-markdown-body ol {
-  padding-left: 1.125rem;
-  margin: 0.4em 0;
+  padding-left: 1.35rem;
+  margin: 0.45em 0;
+}
+.ai-markdown-body ul {
+  list-style-type: disc;
+}
+.ai-markdown-body ul ul {
+  list-style-type: circle;
+}
+.ai-markdown-body ul ul ul {
+  list-style-type: square;
+}
+.ai-markdown-body ol {
+  list-style-type: decimal;
 }
 .ai-markdown-body li {
   margin: 0.2em 0;

@@ -196,6 +196,34 @@ async function runTests() {
     assertEqual(data.user.username, 'admin', '用户信息应匹配');
   });
 
+  await test('POST /api/settings 保存 wallpaper_config 外观配置（appearanceMode/accentColor 等）应持久化且过滤非法值', async () => {
+    const saveRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        wallpaper_config: {
+          mode: 'preset',
+          presetId: 'alpine-dawn',
+          appearanceMode: 'light',
+          accentColor: '#10b981',
+          widgetRadius: 'soft',
+          glassOpacity: 88,
+          fontScale: 'lg',
+        },
+      },
+    });
+    assertEqual(saveRes.statusCode, 200, '保存壁纸与外观配置应返回 200');
+    const getRes = await fastify.inject({ method: 'GET', url: '/api/settings' });
+    assertEqual(getRes.statusCode, 200, '读取配置应返回 200');
+    const wp = JSON.parse(JSON.parse(getRes.body).settings.wallpaper_config);
+    assertEqual(wp.appearanceMode, 'light', 'appearanceMode 必须完整保留');
+    assertEqual(wp.accentColor, '#10b981', 'accentColor 必须完整保留');
+    assertEqual(wp.widgetRadius, 'soft', 'widgetRadius 必须完整保留');
+    assertEqual(wp.glassOpacity, 88, 'glassOpacity 必须完整保留');
+    assertEqual(wp.fontScale, 'lg', 'fontScale 必须完整保留');
+  });
+
   await test('修改密码校验：旧密码错误应拒绝 (400)', async () => {
     const res = await fastify.inject({
       method: 'POST',

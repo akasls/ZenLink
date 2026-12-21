@@ -235,11 +235,11 @@ onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
 
 <template>
   <!-- Full-Viewport Balanced 2-Column Calculator + Live History Tape -->
-  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
-    <div class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1.25fr_340px] xl:grid-cols-[1.35fr_380px] gap-5">
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-3.5 sm:p-5 flex flex-col select-none">
+    <div class="flex-1 min-h-0 w-full flex flex-col lg:grid lg:grid-cols-[1.25fr_340px] xl:grid-cols-[1.35fr_380px] gap-4">
       <!-- Left Main Calculator Console -->
       <section
-        class="shrink-0 lg:shrink rounded-3xl border p-5 sm:p-6 flex flex-col justify-between gap-4"
+        class="shrink-0 lg:shrink rounded-3xl border p-4 sm:p-5 flex flex-col justify-between gap-3"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <!-- Mode & Utilities -->
@@ -286,19 +286,19 @@ onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
 
         <!-- LCD Readout -->
         <div
-          class="rounded-2xl border px-5 py-4 text-right bg-foreground/[0.035] shrink-0"
+          class="rounded-2xl border px-4 sm:px-5 py-3 text-right bg-foreground/[0.035] shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
-          <div class="h-5 text-xs font-mono text-muted-foreground truncate">
+          <div class="h-4 text-xs font-mono text-muted-foreground truncate">
             {{ expression || '\u00A0' }}
           </div>
-          <div class="text-4xl sm:text-5xl xl:text-6xl font-light font-mono tabular-nums tracking-tight text-foreground truncate mt-1.5">
+          <div class="text-3xl sm:text-4xl xl:text-5xl font-light font-mono tabular-nums tracking-tight text-foreground truncate mt-1">
             {{ display }}
           </div>
         </div>
 
         <!-- Scientific Strip -->
-        <div v-if="mode === 'scientific'" class="grid grid-cols-5 gap-2 shrink-0">
+        <div v-if="mode === 'scientific'" class="grid grid-cols-5 gap-1.5 shrink-0">
           <button
             v-for="item in [
               { id: 'sin', label: 'sin' },
@@ -314,7 +314,7 @@ onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
             ]"
             :key="item.id"
             type="button"
-            class="h-10 rounded-xl bg-foreground/[0.055] hover:bg-foreground/[0.11] active:scale-95 text-xs font-mono font-medium text-foreground transition-all cursor-pointer"
+            class="h-8.5 rounded-xl bg-foreground/[0.055] hover:bg-foreground/[0.11] active:scale-95 text-xs font-mono font-medium text-foreground transition-all cursor-pointer"
             @click="applyUnary(item.id)"
           >
             {{ item.label }}
@@ -322,47 +322,47 @@ onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
         </div>
 
         <!-- Standard iOS Keypad -->
-        <div class="flex-1 grid grid-cols-4 gap-2.5">
-          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="clearAll">AC</button>
-          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="toggleSign">+/−</button>
-          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="percent">%</button>
+        <div class="flex-1 grid grid-cols-4 gap-2">
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="clearAll">AC</button>
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="toggleSign">+/−</button>
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="percent">%</button>
           <button
             type="button"
-            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-10.5 sm:min-h-11 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '/' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('/')"
           >÷</button>
 
-          <button v-for="n in ['7', '8', '9']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['7', '8', '9']" :key="n" type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-10.5 sm:min-h-11 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '*' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('*')"
           >×</button>
 
-          <button v-for="n in ['4', '5', '6']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['4', '5', '6']" :key="n" type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-10.5 sm:min-h-11 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '-' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('-')"
           >−</button>
 
-          <button v-for="n in ['1', '2', '3']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['1', '2', '3']" :key="n" type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-10.5 sm:min-h-11 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '+' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('+')"
           >+</button>
 
-          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('0')">0</button>
-          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('.')">.</button>
-          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-foreground flex items-center justify-center cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" title="退格" @click="backspace">
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('0')">0</button>
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('.')">.</button>
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-foreground flex items-center justify-center cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" title="退格" aria-label="退格" @click="backspace">
             <Delete class="size-4" />
           </button>
-          <button type="button" class="min-h-13 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-xl font-semibold text-white cursor-pointer transition-all" @click="evaluate">=</button>
+          <button type="button" class="min-h-10.5 sm:min-h-11 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-xl font-semibold text-white cursor-pointer transition-all" @click="evaluate">=</button>
         </div>
       </section>
 

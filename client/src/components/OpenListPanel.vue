@@ -1272,7 +1272,7 @@ onUnmounted(() => {
         <div class="space-y-1">
           <h2 class="text-sm font-medium text-foreground/85 m-0">尚未挂载网盘</h2>
           <p class="text-xs text-muted-foreground m-0">
-            点击下方按钮或左侧「网盘挂载」添加云盘或本地目录即可浏览与管理
+            点击下方按钮或右上角「网盘挂载」添加云盘或本地目录即可浏览与管理
           </p>
         </div>
         <Button

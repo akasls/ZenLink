@@ -63,6 +63,7 @@ import {
   Unlock,
   AlertTriangle,
   Recycle,
+  List,
   X,
 } from 'lucide-vue-next';
 import type Sortable from 'sortablejs';

@@ -112,6 +112,7 @@ function clearRecentItems() {
 
 function executeItem(item: CommandItem) {
   recordRecentItem(item.id);
+  close();
   void item.run();
 }
 
@@ -678,10 +679,9 @@ function handleKeydown(e: KeyboardEvent) {
     if (results.value.length > 0) {
       activeIndex.value = (activeIndex.value - 1 + results.value.length) % results.value.length;
     }
-  } else if (e.key === 'Escape' && query.value) {
+  } else if (e.key === 'Escape') {
     e.preventDefault();
-    e.stopPropagation();
-    query.value = '';
+    close();
   } else if (e.key === 'Enter') {
     if (e.isComposing) return;
     e.preventDefault();

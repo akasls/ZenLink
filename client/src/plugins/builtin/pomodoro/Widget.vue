@@ -187,7 +187,7 @@ onMounted(() => {
   <div
     v-if="size === '2x1' && !inModal"
     ref="rootRef"
-    class="h-full px-3 py-2 bg-card text-foreground flex items-center justify-between gap-2.5 select-none relative overflow-hidden cursor-pointer"
+    class="h-full px-2.5 sm:px-3 py-1.5 sm:py-2 bg-card text-foreground flex items-center justify-between gap-1.5 sm:gap-2.5 select-none relative overflow-hidden cursor-pointer"
     @click="emit('openApp', 'pomodoro')"
   >
     <div
@@ -195,10 +195,10 @@ onMounted(() => {
       :style="{ background: phaseTheme.glow }"
     />
 
-    <div class="relative z-10 flex items-center gap-2.5 min-w-0">
-      <!-- 迷你进度环 -->
-      <div class="relative size-10 shrink-0 flex items-center justify-center">
-        <svg class="size-10 -rotate-90" viewBox="0 0 40 40">
+    <div class="relative z-10 flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+      <!-- 迷你进度环（极窄视口自动收敛隐藏，彻底杜绝文字折行与按钮遮挡） -->
+      <div class="relative hidden sm:flex size-9 shrink-0 items-center justify-center">
+        <svg class="size-9 -rotate-90" viewBox="0 0 40 40">
           <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="3.5" class="text-foreground/10" />
           <circle
             cx="20"
@@ -216,13 +216,13 @@ onMounted(() => {
         <Flame class="size-3.5 transition-colors" :class="phaseTheme.text" />
       </div>
 
-      <div class="min-w-0">
-        <div class="flex items-center gap-1" @click.stop>
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-0.5 sm:gap-1 flex-nowrap overflow-hidden" @click.stop>
           <button
             v-for="item in visibleModes"
             :key="item.id"
             type="button"
-            class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold transition-all cursor-pointer"
+            class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold leading-none whitespace-nowrap shrink-0 transition-all cursor-pointer"
             :class="mode === item.id ? phaseTheme.soft : 'text-muted-foreground hover:text-foreground'"
             @click="pomoStore.selectPhase(item.id)"
           >
@@ -281,7 +281,7 @@ onMounted(() => {
         <button
           v-else
           type="button"
-          class="text-lg font-bold tracking-tight tabular-nums leading-tight text-foreground hover:opacity-75 transition-opacity cursor-pointer bg-transparent border-0 p-0 block"
+          class="text-base sm:text-lg font-bold tracking-tight tabular-nums leading-tight text-foreground hover:opacity-75 transition-opacity cursor-pointer bg-transparent border-0 p-0 block whitespace-nowrap"
           title="点击自定义分钟数"
           @click.stop="startEditTime"
         >
@@ -293,9 +293,10 @@ onMounted(() => {
     <div class="relative z-10 flex items-center gap-1 shrink-0" @click.stop>
       <button
         type="button"
-        class="size-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+        class="size-7 sm:size-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         :class="phaseTheme.pill"
-        :title="running ? '暂停' : '开始专注'"
+        :title="running ? '暂停' : mode === 'focus' ? '开始专注' : '开始休息'"
+        :aria-label="running ? '暂停' : mode === 'focus' ? '开始专注' : '开始休息'"
         @click="pomoStore.toggleRun()"
       >
         <Pause v-if="running" class="size-3.5 fill-current" />
@@ -303,8 +304,9 @@ onMounted(() => {
       </button>
       <button
         type="button"
-        class="size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-muted-foreground hover:text-foreground flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+        class="hidden sm:flex size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-muted-foreground hover:text-foreground items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         title="重置计时"
+        aria-label="重置计时"
         @click="pomoStore.resetCurrent()"
       >
         <RotateCcw class="size-3" />

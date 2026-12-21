@@ -61,6 +61,7 @@ const siteStore = useSiteStore();
 const pluginStore = usePluginStore();
 
 const isLight = computed(() => wallpaperStore.isLightWallpaper);
+const isLightCanvas = computed(() => wallpaperStore.isLightCanvas);
 const projectLogoSrc = computed(() => siteStore.siteLogo || '/favicon.svg');
 const controlCenterOpen = ref(false);
 const controlCenterMounted = ref(false);
@@ -68,6 +69,13 @@ const controlCenterMounted = ref(false);
 watch(controlCenterOpen, (open) => {
   if (open) controlCenterMounted.value = true;
 });
+
+watch(
+  () => props.windowOpen,
+  (open) => {
+    if (open) controlCenterOpen.value = false;
+  }
+);
 
 function handleDesktopOsKeydown(e: KeyboardEvent) {
   const tag = (e.target as HTMLElement | null)?.tagName;
@@ -542,7 +550,7 @@ onUnmounted(() => {
             type="button"
             class="hidden sm:inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[34%] lg:max-w-[38%]"
             :class="
-              isLight
+              isLightCanvas
                 ? 'text-zinc-800/85 hover:text-zinc-950'
                 : 'text-white/85 hover:text-white [text-shadow:0_1px_6px_rgba(0,0,0,0.5)]'
             "
@@ -580,7 +588,7 @@ onUnmounted(() => {
               type="button"
               class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
               :class="
-                isLight
+                isLightCanvas
                   ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
                   : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
               "
@@ -595,7 +603,7 @@ onUnmounted(() => {
               type="button"
               class="size-8 rounded-lg flex items-center justify-center bg-transparent border-0 transition-all hover:scale-105 active:scale-95 cursor-pointer"
               :class="
-                isLight
+                isLightCanvas
                   ? 'text-zinc-800/85 hover:text-zinc-950 hover:bg-black/[0.06]'
                   : 'text-white/85 hover:text-white hover:bg-white/[0.12] [filter:drop-shadow(0_1px_4px_rgba(0,0,0,0.45))]'
               "

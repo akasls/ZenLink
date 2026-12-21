@@ -1349,6 +1349,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    :title="item.expiresAt ? '修改到期时间' : '设置到期时间'"
+                    :aria-label="item.expiresAt ? '修改到期时间' : '设置到期时间'"
                     class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                     @click="openExpiryDialog(item)"
                   >
@@ -1363,6 +1365,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    title="手机扫码"
+                    aria-label="手机扫码"
                     class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                     @click="openQuickQrDialog(item)"
                   >
@@ -1377,6 +1381,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    :title="item.shareCode ? '管理分享' : '公开分享'"
+                    :aria-label="item.shareCode ? '管理分享' : '公开分享'"
                     class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                     :class="{ 'text-primary': item.shareCode }"
                     @click="openShareDialog(item)"
@@ -1392,6 +1398,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    :title="item.isPinned ? '取消置顶' : '置顶'"
+                    :aria-label="item.isPinned ? '取消置顶' : '置顶'"
                     class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                     @click="togglePin(item)"
                   >
@@ -1407,6 +1415,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    title="编辑"
+                    aria-label="编辑"
                     class="size-6 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
                     @click="openEditEditor(item)"
                   >
@@ -1421,6 +1431,8 @@ defineExpose({
                   <Button
                     variant="ghost"
                     size="icon"
+                    title="移入回收站"
+                    aria-label="移入回收站"
                     class="size-6 rounded-md text-muted-foreground hover:text-destructive hover:bg-destructive/10 cursor-pointer"
                     @click="deleteItem(item)"
                   >

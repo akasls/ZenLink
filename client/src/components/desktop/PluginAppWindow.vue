@@ -168,23 +168,35 @@ function handleSearchKeydown(e: KeyboardEvent) {
   }
 }
 
+// 关闭离场动画期间保留最后一次打开的视图标识，避免标题栏短暂闪现 "? · 应用"
+const displayView = ref<string>(props.activeView && props.activeView !== 'home' ? props.activeView : '');
+watch(
+  () => props.activeView,
+  (v) => {
+    if (v && v !== 'home') {
+      displayView.value = v;
+    }
+  }
+);
+const resolvedView = computed(() => (props.activeView && props.activeView !== 'home' ? props.activeView : displayView.value || props.activeView));
+
 // 天气（天空渐变）、在线观影（黑曜影院）与 YouTube Music（暗色音乐工作台）采用全沉浸无通用顶栏窗口
 const isImmersiveApp = computed(
   () =>
-    props.activeView === 'weather' ||
-    props.activeView === 'cinema' ||
-    props.activeView === 'ytmusic'
+    resolvedView.value === 'weather' ||
+    resolvedView.value === 'cinema' ||
+    resolvedView.value === 'ytmusic'
 );
 // 这些应用自带完整原生布局，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(resolvedView.value)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
   if (isSelfSplitApp.value) return false;
-  if (props.activeView === 'imgbed' && !props.isLoggedIn) return false;
+  if (resolvedView.value === 'imgbed' && !props.isLoggedIn) return false;
   return ['notes', 'ai', 'clipboard', 'reminders', 'snippets', 'openlist', 'imgbed', 'admin'].includes(
-    props.activeView
+    resolvedView.value
   );
 });
 
@@ -290,15 +302,15 @@ const filteredAiConversations = computed(() => {
   return props.aiData.conversations.filter((c) => String(c.title || '新对话').toLowerCase().includes(q));
 });
 
-const activePlugin = computed(() => getAppPluginByViewId(props.activeView));
+const activePlugin = computed(() => getAppPluginByViewId(resolvedView.value));
 
 const windowTitle = computed(() => {
-  if (props.activeView === 'admin') return '系统设置';
-  if (props.activeView === 'memo') return '备忘录';
-  if (props.activeView === 'countdown') return '倒数日';
-  if (props.activeView === 'weather') return '天气';
-  if (props.activeView === 'plugins') return '插件中心';
-  if (props.activeView === 'wallpapers') return '主题样式';
+  if (resolvedView.value === 'admin') return '系统设置';
+  if (resolvedView.value === 'memo') return '备忘录';
+  if (resolvedView.value === 'countdown') return '倒数日';
+  if (resolvedView.value === 'weather') return '天气';
+  if (resolvedView.value === 'plugins') return '插件中心';
+  if (resolvedView.value === 'wallpapers') return '主题样式';
   return activePlugin.value?.name || '应用';
 });
 
@@ -525,7 +537,7 @@ onUnmounted(() => {
             class="zen-os-squircle size-7 rounded-[9px] overflow-hidden shrink-0 items-center justify-center"
             :class="showMobileSidebarBtn ? 'hidden md:flex' : 'flex'"
           >
-            <IosAppIcon :plugin-id="activePlugin?.id || activeView" size="sm" class="!size-full !rounded-[inherit]" />
+            <IosAppIcon :plugin-id="activePlugin?.id || resolvedView" size="sm" class="!size-full !rounded-[inherit]" />
           </span>
           <span class="text-sm sm:text-[15px] font-semibold text-foreground truncate">
             {{ windowTitle }}

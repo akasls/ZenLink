@@ -1615,6 +1615,20 @@ function formatDate(iso?: string) {
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
+function formatExpiryDate(iso?: string | null) {
+  if (!iso) return '永久有效';
+  const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const diffMs = d.getTime() - Date.now();
+  if (diffMs <= 0) return '已过期';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const abs = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const diffHours = Math.ceil(diffMs / (1000 * 60 * 60));
+  if (diffHours <= 24) return `${abs}（约 ${diffHours} 小时后）`;
+  const diffDays = Math.ceil(diffHours / 24);
+  return `${abs}（约 ${diffDays} 天后）`;
+}
+
 function getPreview(content?: string) {
   if (!content) return '无内容';
   if (isE2EECiphertext(content)) return '🔒 端到端加密笔记（点击解锁查看）';
@@ -2882,7 +2896,7 @@ watch(
               </div>
 
               <div class="text-[0.6875rem] text-muted-foreground flex items-center justify-between pt-1 border-t border-border">
-                <span>有效期：{{ createdShare.expires_at ? formatDate(createdShare.expires_at) : '永久有效' }}</span>
+                <span>有效期：{{ formatExpiryDate(createdShare.expires_at) }}</span>
                 <span v-if="createdShare.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
               </div>
             </div>
