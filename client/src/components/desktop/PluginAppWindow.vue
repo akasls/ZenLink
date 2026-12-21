@@ -177,13 +177,13 @@ const isImmersiveApp = computed(
 );
 // 这些应用自带完整原生布局，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['notes', 'snippets', 'memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
   if (isSelfSplitApp.value) return false;
   if (props.activeView === 'imgbed' && !props.isLoggedIn) return false;
-  return ['ai', 'clipboard', 'reminders', 'openlist', 'imgbed', 'admin'].includes(
+  return ['notes', 'ai', 'clipboard', 'reminders', 'snippets', 'openlist', 'imgbed', 'admin'].includes(
     props.activeView
   );
 });
