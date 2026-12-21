@@ -177,13 +177,13 @@ const isImmersiveApp = computed(
 );
 // 这些应用自带完整原生布局，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
-  ['memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
+  ['notes', 'snippets', 'memo', 'countdown', 'weather', 'cinema', 'ytmusic', 'image-tools', 'plugins', 'wallpapers'].includes(props.activeView)
 );
 // 其余所有应用由窗口统一提供极简一致的原生左侧导航栏（顶栏彻底零分类堆砌！）
 const hasWindowSidebar = computed(() => {
   if (isSelfSplitApp.value) return false;
   if (props.activeView === 'imgbed' && !props.isLoggedIn) return false;
-  return ['notes', 'ai', 'clipboard', 'reminders', 'snippets', 'openlist', 'imgbed', 'admin'].includes(
+  return ['ai', 'clipboard', 'reminders', 'openlist', 'imgbed', 'admin'].includes(
     props.activeView
   );
 });
@@ -212,7 +212,7 @@ const activeBottomView = ref<string | null>(null);
 
 const hasPluginSettingsBtn = computed(
   () =>
-    ['cinema', 'ytmusic', 'decision-wheel'].includes(props.activeView) ||
+    ['cinema', 'ytmusic', 'decision-wheel', 'snippets'].includes(props.activeView) ||
     (props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView))
 );
 
@@ -223,7 +223,8 @@ const isPluginSettingsActive = computed(
     (props.activeView === 'openlist' && activeBottomView.value === 'drive-settings') ||
     (props.activeView === 'cinema' && activeBottomView.value === 'cinema-settings') ||
     (props.activeView === 'ytmusic' && activeBottomView.value === 'ytmusic-settings') ||
-    (props.activeView === 'decision-wheel' && activeBottomView.value === 'decision-wheel-settings')
+    (props.activeView === 'decision-wheel' && activeBottomView.value === 'decision-wheel-settings') ||
+    (props.activeView === 'snippets' && activeBottomView.value === 'snippets-settings')
 );
 
 const pluginSettingsTitle = computed(() => {
@@ -233,6 +234,7 @@ const pluginSettingsTitle = computed(() => {
   if (props.activeView === 'cinema') return '播放源设置';
   if (props.activeView === 'ytmusic') return '音乐设置';
   if (props.activeView === 'decision-wheel') return '选项设置';
+  if (props.activeView === 'snippets') return 'Nexterm 订阅源设置';
   return '插件设置';
 });
 
@@ -250,7 +252,8 @@ function handleOpenPluginSettings() {
   } else if (
     props.activeView === 'cinema' ||
     props.activeView === 'ytmusic' ||
-    props.activeView === 'decision-wheel'
+    props.activeView === 'decision-wheel' ||
+    props.activeView === 'snippets'
   ) {
     const key = `${props.activeView}-settings`;
     activeBottomView.value = activeBottomView.value === key ? null : key;
