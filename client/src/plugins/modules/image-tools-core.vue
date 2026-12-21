@@ -8,9 +8,12 @@ import {
   Check,
   RotateCw,
   FlipHorizontal2,
+  FlipVertical2,
   RotateCcw,
   SplitSquareHorizontal,
   Sparkles,
+  SlidersHorizontal,
+  FileOutput,
 } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
@@ -18,9 +21,20 @@ import { toast } from '@/components/ui/sonner';
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
 
 type OutputMime = 'image/webp' | 'image/jpeg' | 'image/png';
+type CropRatio = 'free' | '1:1' | '16:9' | '4:3';
+type PanelTab = 'export' | 'edit';
+
+const FILTER_PRESETS = [
+  { id: 'none', label: '原片', b: 100, c: 100, s: 100, sepia: 0 },
+  { id: 'vivid', label: '通透', b: 104, c: 112, s: 122, sepia: 0 },
+  { id: 'film', label: '胶片', b: 102, c: 108, s: 88, sepia: 18 },
+  { id: 'warm', label: '暖阳', b: 105, c: 104, s: 114, sepia: 24 },
+  { id: 'mono', label: '黑白', b: 102, c: 118, s: 0, sepia: 0 },
+];
 
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const dragging = ref(false);
+const panelTab = ref<PanelTab>('export');
 
 const sourceName = ref('');
 const sourceSize = ref(0);
@@ -31,11 +45,15 @@ const sourceDataUrl = ref('');
 const outputMime = ref<OutputMime>('image/webp');
 const quality = ref([82]);
 const maxWidth = ref(0);
+const cropRatio = ref<CropRatio>('free');
 const rotation = ref(0);
 const flipH = ref(false);
+const flipV = ref(false);
+const activeFilterId = ref('none');
 const brightness = ref([100]);
 const contrast = ref([100]);
 const saturate = ref([100]);
+const sepia = ref(0);
 
 const compareMode = ref(false);
 const splitPos = ref(50);
@@ -64,61 +82,104 @@ const extLabel = computed(() =>
   outputMime.value === 'image/webp' ? 'WEBP' : outputMime.value === 'image/jpeg' ? 'JPG' : 'PNG'
 );
 
-const hasAdjustments = computed(
-  () =>
-    rotation.value !== 0 ||
-    flipH.value ||
-    brightness.value[0] !== 100 ||
-    contrast.value[0] !== 100 ||
-    saturate.value[0] !== 100
+const canSplitCompare = computed(
+  () => Boolean(outputDataUrl.value) && rotation.value === 0 && !flipH.value && !flipV.value && cropRatio.value === 'free'
 );
 
+const hasAdjustments = computed(
+  () =>
+    cropRatio.value !== 'free' ||
+    rotation.value !== 0 ||
+    flipH.value ||
+    flipV.value ||
+    brightness.value[0] !== 100 ||
+    contrast.value[0] !== 100 ||
+    saturate.value[0] !== 100 ||
+    sepia.value !== 0
+);
+
+function applyFilterPreset(preset: (typeof FILTER_PRESETS)[number]) {
+  activeFilterId.value = preset.id;
+  brightness.value = [preset.b];
+  contrast.value = [preset.c];
+  saturate.value = [preset.s];
+  sepia.value = preset.sepia;
+}
+
 function resetAdjustments() {
+  cropRatio.value = 'free';
   rotation.value = 0;
   flipH.value = false;
+  flipV.value = false;
+  activeFilterId.value = 'none';
   brightness.value = [100];
   contrast.value = [100];
   saturate.value = [100];
+  sepia.value = 0;
 }
 
 function reprocess() {
   if (!loadedImg) return;
   const swapAxes = rotation.value % 180 !== 0;
-  let w = swapAxes ? loadedImg.naturalHeight : loadedImg.naturalWidth;
-  let h = swapAxes ? loadedImg.naturalWidth : loadedImg.naturalHeight;
+  const fullW = swapAxes ? loadedImg.naturalHeight : loadedImg.naturalWidth;
+  const fullH = swapAxes ? loadedImg.naturalWidth : loadedImg.naturalHeight;
 
-  if (maxWidth.value > 0 && w > maxWidth.value) {
-    const ratio = maxWidth.value / w;
-    w = maxWidth.value;
-    h = Math.max(1, Math.round(h * ratio));
+  // Step 1: Render rotated/flipped image onto intermediate canvas
+  const temp = document.createElement('canvas');
+  temp.width = fullW;
+  temp.height = fullH;
+  const tctx = temp.getContext('2d');
+  if (!tctx) return;
+
+  tctx.save();
+  tctx.filter = `brightness(${brightness.value[0]}%) contrast(${contrast.value[0]}%) saturate(${saturate.value[0]}%) sepia(${sepia.value}%)`;
+  tctx.translate(fullW / 2, fullH / 2);
+  if (rotation.value !== 0) tctx.rotate((rotation.value * Math.PI) / 180);
+  tctx.scale(flipH.value ? -1 : 1, flipV.value ? -1 : 1);
+  const drawW = swapAxes ? fullH : fullW;
+  const drawH = swapAxes ? fullW : fullH;
+  tctx.drawImage(loadedImg, -drawW / 2, -drawH / 2, drawW, drawH);
+  tctx.restore();
+
+  // Step 2: Optional centered aspect crop
+  let sx = 0, sy = 0, sw = fullW, sh = fullH;
+  if (cropRatio.value !== 'free') {
+    const targetAspect = cropRatio.value === '1:1' ? 1 : cropRatio.value === '16:9' ? 16 / 9 : 4 / 3;
+    const currentAspect = fullW / fullH;
+    if (currentAspect > targetAspect) {
+      sw = Math.round(fullH * targetAspect);
+      sx = Math.round((fullW - sw) / 2);
+    } else {
+      sh = Math.round(fullW / targetAspect);
+      sy = Math.round((fullH - sh) / 2);
+    }
+  }
+
+  let outW = sw;
+  let outH = sh;
+  if (maxWidth.value > 0 && outW > maxWidth.value) {
+    const ratio = maxWidth.value / outW;
+    outW = maxWidth.value;
+    outH = Math.max(1, Math.round(outH * ratio));
   }
 
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = outW;
+  canvas.height = outH;
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
 
   if (outputMime.value === 'image/jpeg') {
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, outW, outH);
   }
-
-  ctx.save();
-  ctx.filter = `brightness(${brightness.value[0]}%) contrast(${contrast.value[0]}%) saturate(${saturate.value[0]}%)`;
-  ctx.translate(w / 2, h / 2);
-  if (rotation.value !== 0) ctx.rotate((rotation.value * Math.PI) / 180);
-  if (flipH.value) ctx.scale(-1, 1);
-  const drawW = swapAxes ? h : w;
-  const drawH = swapAxes ? w : h;
-  ctx.drawImage(loadedImg, -drawW / 2, -drawH / 2, drawW, drawH);
-  ctx.restore();
+  ctx.drawImage(temp, sx, sy, sw, sh, 0, 0, outW, outH);
 
   const q = outputMime.value === 'image/png' ? undefined : (quality.value[0] ?? 82) / 100;
   const dataUrl = canvas.toDataURL(outputMime.value, q);
   outputDataUrl.value = dataUrl;
-  outputWidth.value = w;
-  outputHeight.value = h;
+  outputWidth.value = outW;
+  outputHeight.value = outH;
   const commaIdx = dataUrl.indexOf(',');
   const b64Len = commaIdx >= 0 ? dataUrl.length - commaIdx - 1 : dataUrl.length;
   outputSize.value = Math.round((b64Len * 3) / 4);
@@ -128,8 +189,11 @@ function reprocess() {
 }
 
 watch(
-  [outputMime, quality, maxWidth, rotation, flipH, brightness, contrast, saturate],
-  reprocess,
+  [outputMime, quality, maxWidth, cropRatio, rotation, flipH, flipV, brightness, contrast, saturate, sepia],
+  () => {
+    if (!canSplitCompare.value) compareMode.value = false;
+    reprocess();
+  },
   { deep: true }
 );
 
@@ -209,7 +273,7 @@ function loadSampleArtwork() {
   const pngUrl = c.toDataURL('image/png');
   const approxBytes = Math.round(((pngUrl.length - pngUrl.indexOf(',') - 1) * 3) / 4);
   loadFromDataUrl(pngUrl, 'zenlink-studio-sample.png', approxBytes);
-  toast.success('已载入示例画布');
+  toast.success('已载入示例图片');
 }
 
 function onFileChange(e: Event) {
@@ -302,308 +366,387 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
 </script>
 
 <template>
-  <!-- Native Frosted Glass Workspace (Aligned with Lucky Decision) -->
-  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_304px] xl:grid-cols-[1fr_324px] select-none">
+  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col select-none">
     <input ref="fileInputRef" type="file" accept="image/*" class="hidden" @change="onFileChange" />
 
-    <!-- Left: Calm Centered Image Stage -->
-    <section
-      class="relative shrink-0 lg:shrink min-h-[320px] lg:min-h-0 flex flex-col items-center justify-center overflow-hidden transition-colors"
+    <!-- Calm Centered Empty Stage (Zero Dead Disabled Sidebar — Mirrors Lucky Decision) -->
+    <div
+      v-if="!outputDataUrl"
+      class="flex-1 min-h-0 p-6 sm:p-10 flex flex-col items-center justify-center text-center transition-colors"
       :class="dragging ? 'bg-primary/10' : ''"
       @dragover.prevent="dragging = true"
       @dragleave="dragging = false"
       @drop.prevent="onDrop"
     >
-      <!-- Subtle Floating Canvas Actions -->
       <div
-        v-if="outputDataUrl"
-        class="absolute top-3.5 inset-x-4 z-10 flex items-center justify-between gap-2 pointer-events-none"
-      >
-        <div
-          class="px-3 py-1 rounded-full border text-[11px] text-foreground/80 font-mono tabular-nums truncate max-w-[60%] pointer-events-auto shadow-xs"
-          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
-        >
-          {{ sourceName }} · {{ sourceWidth }}×{{ sourceHeight }} → {{ outputWidth }}×{{ outputHeight }}
-        </div>
-        <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
-          <button
-            v-if="rotation === 0 && !flipH"
-            type="button"
-            class="h-7 px-3 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-all shadow-xs"
-            :class="compareMode ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground'"
-            @click="compareMode = !compareMode"
-          >
-            <SplitSquareHorizontal class="size-3" />
-            <span>{{ compareMode ? '对比中' : '原图对比' }}</span>
-          </button>
-          <button
-            type="button"
-            class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[11px] font-medium text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
-            @click="fileInputRef?.click()"
-          >
-            <Upload class="size-3" />
-            <span>换图</span>
-          </button>
-          <button
-            type="button"
-            class="size-7 rounded-full bg-foreground/[0.06] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
-            title="清除图片"
-            aria-label="清除图片"
-            @click="clearImage"
-          >
-            <Trash2 class="size-3.5" />
-          </button>
-        </div>
-      </div>
-
-      <!-- Empty State -->
-      <div
-        v-if="!outputDataUrl"
-        class="p-8 flex flex-col items-center justify-center text-center gap-5 max-w-md cursor-pointer"
+        class="w-full max-w-lg rounded-3xl border border-dashed p-10 sm:p-12 flex flex-col items-center gap-5 cursor-pointer transition-all hover:bg-foreground/[0.03]"
+        :style="{
+          backgroundColor: 'var(--zen-window-card)',
+          borderColor: dragging ? 'hsl(var(--primary))' : 'var(--zen-glass-border)',
+        }"
         @click="fileInputRef?.click()"
       >
-        <span class="size-14 rounded-2xl bg-primary/12 text-primary flex items-center justify-center transition-transform hover:scale-105">
-          <Upload class="size-6" />
+        <span class="size-16 rounded-2xl bg-primary/12 text-primary flex items-center justify-center">
+          <Upload class="size-7" />
         </span>
         <div class="space-y-1.5">
-          <div class="text-[15px] font-semibold text-foreground">点击选择、拖拽或 Ctrl+V 粘贴图片</div>
+          <div class="text-base font-bold text-foreground tracking-tight">选择、拖拽或 Ctrl+V 粘贴图片</div>
           <div class="text-xs text-muted-foreground leading-relaxed">
-            支持 PNG / JPEG / WebP / GIF · 离线压缩、缩放与调色
+            支持 WebP / JPEG / PNG 格式转换、智能压缩、比例裁剪与滤镜调色
           </div>
         </div>
-        <button
-          type="button"
-          class="h-8 px-4 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          @click.stop="loadSampleArtwork"
-        >
-          <Sparkles class="size-3.5 text-primary" />
-          <span>载入示例画布体验</span>
-        </button>
+        <div class="flex items-center justify-center gap-2.5 flex-wrap pt-1">
+          <span class="h-9 px-5 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm">
+            <Upload class="size-3.5" />
+            <span>选择本地图片</span>
+          </span>
+          <button
+            type="button"
+            class="h-9 px-4 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            @click.stop="loadSampleArtwork"
+          >
+            <Sparkles class="size-3.5 text-primary" />
+            <span>载入示例体验</span>
+          </button>
+        </div>
       </div>
+    </div>
 
-      <!-- Live Preview -->
-      <div v-else class="w-full h-full px-5 pb-5 pt-14 sm:px-7 sm:pb-6 sm:pt-14 flex items-center justify-center overflow-hidden">
-        <div
-          v-if="compareMode && rotation === 0 && !flipH"
-          class="relative inline-grid max-h-full max-w-full select-none overflow-hidden rounded-2xl shadow-xl"
-        >
+    <!-- Active Editing Stage (Spacious Preview + Breathable 2-Tab Inspector) -->
+    <div
+      v-else
+      class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_308px] xl:grid-cols-[1fr_324px]"
+    >
+      <!-- Left: Pure Preview Stage -->
+      <section
+        class="relative shrink-0 lg:shrink min-h-[340px] lg:min-h-0 flex flex-col items-center justify-center overflow-hidden"
+        @dragover.prevent="dragging = true"
+        @dragleave="dragging = false"
+        @drop.prevent="onDrop"
+      >
+        <!-- Top Canvas Info & Actions -->
+        <div class="absolute top-3.5 inset-x-4 z-10 flex items-center justify-between gap-2 pointer-events-none">
+          <div
+            class="px-3 py-1 rounded-full border text-[11px] text-foreground/80 font-mono tabular-nums truncate max-w-[58%] pointer-events-auto"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            {{ sourceName }} · {{ outputWidth }}×{{ outputHeight }}
+          </div>
+          <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
+            <button
+              v-if="canSplitCompare"
+              type="button"
+              class="h-7 px-3 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-all"
+              :class="compareMode ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.07] hover:bg-foreground/[0.13] text-foreground'"
+              @click="compareMode = !compareMode"
+            >
+              <SplitSquareHorizontal class="size-3" />
+              <span>{{ compareMode ? '对比中' : '原图对比' }}</span>
+            </button>
+            <button
+              type="button"
+              class="h-7 px-3 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] font-medium text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
+              @click="fileInputRef?.click()"
+            >
+              <Upload class="size-3" />
+              <span>换图</span>
+            </button>
+            <button
+              type="button"
+              class="size-7 rounded-full bg-foreground/[0.07] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
+              title="清除图片"
+              aria-label="清除图片"
+              @click="clearImage"
+            >
+              <Trash2 class="size-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div class="w-full h-full px-5 pb-5 pt-14 sm:px-7 sm:pb-6 sm:pt-14 flex items-center justify-center overflow-hidden">
+          <div
+            v-if="compareMode && canSplitCompare"
+            class="relative inline-grid max-h-full max-w-full select-none overflow-hidden rounded-2xl shadow-xl"
+          >
+            <img
+              :src="outputDataUrl"
+              alt="处理后预览"
+              class="col-start-1 row-start-1 max-h-[58vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
+            />
+            <img
+              :src="sourceDataUrl"
+              alt="原图预览"
+              class="col-start-1 row-start-1 max-h-[58vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
+              :style="{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }"
+            />
+            <div
+              class="absolute inset-y-0 w-0.5 bg-primary shadow-md pointer-events-none"
+              :style="{ left: `${splitPos}%` }"
+            >
+              <span class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-7 rounded-full bg-primary text-primary-foreground font-bold text-[10px] flex items-center justify-center shadow-md">
+                ⇄
+              </span>
+            </div>
+            <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-[10.5px] font-medium text-white pointer-events-none">
+              原图 · {{ formatBytes(sourceSize) }}
+            </span>
+            <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-primary text-[10.5px] font-semibold text-primary-foreground pointer-events-none">
+              {{ extLabel }} · {{ formatBytes(outputSize) }}
+            </span>
+            <input
+              v-model.number="splitPos"
+              type="range"
+              min="0"
+              max="100"
+              aria-label="原图与压缩对比滑块"
+              class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize m-0"
+            />
+          </div>
+
           <img
+            v-else
             :src="outputDataUrl"
             alt="处理后预览"
-            class="col-start-1 row-start-1 max-h-[56vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
+            class="max-h-full max-w-full rounded-2xl object-contain shadow-xl"
           />
-          <img
-            :src="sourceDataUrl"
-            alt="原图预览"
-            class="col-start-1 row-start-1 max-h-[56vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
-            :style="{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }"
-          />
-          <div
-            class="absolute inset-y-0 w-0.5 bg-primary shadow-md pointer-events-none"
-            :style="{ left: `${splitPos}%` }"
-          >
-            <span class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-7 rounded-full bg-primary text-primary-foreground font-bold text-[10px] flex items-center justify-center shadow-md">
-              ⇄
+        </div>
+      </section>
+
+      <!-- Right: Breathable 2-Tab Controls (导出 | 裁剪与调色) -->
+      <aside
+        class="shrink-0 lg:shrink border-t lg:border-t-0 lg:border-l p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none"
+        :style="{ borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="space-y-5">
+          <!-- Clean 2-Tab Switch -->
+          <div class="grid grid-cols-2 gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
+            <button
+              type="button"
+              class="h-7 rounded-full text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              :class="panelTab === 'export' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="panelTab = 'export'"
+            >
+              <FileOutput class="size-3.5" />
+              <span>压缩导出</span>
+            </button>
+            <button
+              type="button"
+              class="h-7 rounded-full text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+              :class="panelTab === 'edit' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              @click="panelTab = 'edit'"
+            >
+              <SlidersHorizontal class="size-3.5" />
+              <span>裁剪与滤镜</span>
+            </button>
+          </div>
+
+          <!-- Tab 1: Export & Compression -->
+          <template v-if="panelTab === 'export'">
+            <div class="space-y-2">
+              <span class="text-xs font-medium text-muted-foreground block">输出格式</span>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button
+                  v-for="fmt in [
+                    { mime: 'image/webp', label: 'WebP' },
+                    { mime: 'image/jpeg', label: 'JPEG' },
+                    { mime: 'image/png', label: 'PNG' },
+                  ]"
+                  :key="fmt.mime"
+                  type="button"
+                  class="h-8 rounded-full text-xs font-medium cursor-pointer transition-all"
+                  :class="outputMime === fmt.mime ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'"
+                  @click="outputMime = fmt.mime as OutputMime"
+                >
+                  {{ fmt.label }}
+                </button>
+              </div>
+            </div>
+
+            <div v-if="outputMime !== 'image/png'" class="space-y-2.5">
+              <div class="flex items-center justify-between text-xs">
+                <span class="text-muted-foreground font-medium">压缩质量</span>
+                <span class="font-mono font-semibold text-foreground tabular-nums">{{ quality[0] }}%</span>
+              </div>
+              <Slider v-model="quality" :min="30" :max="100" :step="1" />
+              <div class="grid grid-cols-3 gap-1.5 pt-0.5">
+                <button
+                  v-for="qPreset in [
+                    { label: '轻量 65%', val: 65 },
+                    { label: '均衡 82%', val: 82 },
+                    { label: '高清 92%', val: 92 },
+                  ]"
+                  :key="qPreset.val"
+                  type="button"
+                  class="h-7 rounded-full text-[11px] cursor-pointer transition-colors"
+                  :class="quality[0] === qPreset.val ? 'bg-foreground text-background font-semibold' : 'bg-foreground/[0.05] text-muted-foreground hover:bg-foreground/[0.1] hover:text-foreground'"
+                  @click="quality = [qPreset.val]"
+                >
+                  {{ qPreset.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <span class="text-xs font-medium text-muted-foreground block">限制最大宽度</span>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button
+                  v-for="w in [0, 1920, 1280, 800]"
+                  :key="w"
+                  type="button"
+                  class="h-7 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+                  :class="maxWidth === w ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'"
+                  @click="maxWidth = w"
+                >
+                  {{ w === 0 ? '原图' : `${w}` }}
+                </button>
+              </div>
+            </div>
+          </template>
+
+          <!-- Tab 2: Crop, Transform & Curated Photo Filters -->
+          <template v-else>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-medium text-muted-foreground">居中画幅裁剪</span>
+                <button
+                  v-if="hasAdjustments"
+                  type="button"
+                  class="text-[11px] text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer"
+                  @click="resetAdjustments"
+                >
+                  <RotateCcw class="size-3" />
+                  <span>重置全部</span>
+                </button>
+              </div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button
+                  v-for="r in [
+                    { id: 'free', label: '原比例' },
+                    { id: '1:1', label: '1:1' },
+                    { id: '16:9', label: '16:9' },
+                    { id: '4:3', label: '4:3' },
+                  ]"
+                  :key="r.id"
+                  type="button"
+                  class="h-7 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+                  :class="cropRatio === r.id ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'"
+                  @click="cropRatio = r.id as CropRatio"
+                >
+                  {{ r.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-[11px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                @click="rotation = (rotation + 90) % 360"
+              >
+                <RotateCw class="size-3" />
+                <span>旋转</span>
+              </button>
+              <button
+                type="button"
+                class="h-8 rounded-full text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                :class="flipH ? 'bg-foreground text-background' : 'bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground'"
+                @click="flipH = !flipH"
+              >
+                <FlipHorizontal2 class="size-3" />
+                <span>左右翻</span>
+              </button>
+              <button
+                type="button"
+                class="h-8 rounded-full text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                :class="flipV ? 'bg-foreground text-background' : 'bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground'"
+                @click="flipV = !flipV"
+              >
+                <FlipVertical2 class="size-3" />
+                <span>上下翻</span>
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              <span class="text-xs font-medium text-muted-foreground block">风格滤镜</span>
+              <div class="grid grid-cols-5 gap-1.5">
+                <button
+                  v-for="fp in FILTER_PRESETS"
+                  :key="fp.id"
+                  type="button"
+                  class="h-7 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+                  :class="activeFilterId === fp.id ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'"
+                  @click="applyFilterPreset(fp)"
+                >
+                  {{ fp.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-3 pt-1">
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs"><span class="text-muted-foreground">亮度</span><span class="font-mono text-foreground/80 tabular-nums">{{ brightness[0] }}%</span></div>
+                <Slider v-model="brightness" :min="50" :max="150" :step="1" @update:model-value="activeFilterId = 'custom'" />
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs"><span class="text-muted-foreground">对比度</span><span class="font-mono text-foreground/80 tabular-nums">{{ contrast[0] }}%</span></div>
+                <Slider v-model="contrast" :min="50" :max="150" :step="1" @update:model-value="activeFilterId = 'custom'" />
+              </div>
+              <div class="space-y-1.5">
+                <div class="flex justify-between text-xs"><span class="text-muted-foreground">饱和度</span><span class="font-mono text-foreground/80 tabular-nums">{{ saturate[0] }}%</span></div>
+                <Slider v-model="saturate" :min="0" :max="200" :step="1" @update:model-value="activeFilterId = 'custom'" />
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- Clean Sticky Export Footer -->
+        <div class="space-y-2.5 pt-4 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
+            <div class="min-w-0">
+              <div class="text-[10.5px] text-muted-foreground">体积变化 ({{ extLabel }})</div>
+              <div class="font-mono font-semibold text-foreground mt-0.5 truncate">
+                {{ formatBytes(sourceSize) }} → {{ formatBytes(outputSize) }}
+              </div>
+            </div>
+            <span
+              class="px-2.5 py-0.5 rounded-full font-semibold text-[11px] shrink-0"
+              :class="savingPercent > 0 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-foreground/[0.07] text-muted-foreground'"
+            >
+              {{ savingPercent > 0 ? `省 ${savingPercent}%` : '原体积' }}
             </span>
           </div>
-          <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-[10.5px] font-medium text-white pointer-events-none">
-            原图 · {{ formatBytes(sourceSize) }}
-          </span>
-          <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-primary text-[10.5px] font-semibold text-primary-foreground pointer-events-none">
-            {{ extLabel }} · {{ formatBytes(outputSize) }}
-          </span>
-          <input
-            v-model.number="splitPos"
-            type="range"
-            min="0"
-            max="100"
-            aria-label="原图与压缩对比滑块"
-            class="absolute inset-0 w-full h-full opacity-0 cursor-ew-resize m-0"
-          />
-        </div>
 
-        <img
-          v-else
-          :src="outputDataUrl"
-          alt="处理后预览"
-          class="max-h-full max-w-full rounded-2xl object-contain shadow-xl"
-        />
-      </div>
-    </section>
+          <button
+            type="button"
+            class="w-full h-9 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all shadow-sm"
+            @click="downloadOutput"
+          >
+            <Download class="size-3.5" />
+            <span>下载 {{ extLabel }} 图片</span>
+          </button>
 
-    <!-- Right: Quiet Flush Controls Panel -->
-    <aside
-      class="shrink-0 lg:shrink border-t lg:border-t-0 lg:border-l p-3.5 flex flex-col justify-between gap-2.5 lg:overflow-y-auto scrollbar-none"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="space-y-2.5">
-        <!-- Format -->
-        <div class="space-y-1.5">
-          <span class="text-[11px] font-medium text-muted-foreground block">输出格式</span>
-          <div class="grid grid-cols-3 gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
-            <button
-              v-for="fmt in [
-                { mime: 'image/webp', label: 'WebP' },
-                { mime: 'image/jpeg', label: 'JPEG' },
-                { mime: 'image/png', label: 'PNG' },
-              ]"
-              :key="fmt.mime"
-              type="button"
-              class="h-7 rounded-full text-xs font-medium cursor-pointer transition-all"
-              :class="outputMime === fmt.mime ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-              @click="outputMime = fmt.mime as OutputMime"
-            >
-              {{ fmt.label }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Quality -->
-        <div v-if="outputMime !== 'image/png'" class="space-y-2">
-          <div class="flex items-center justify-between text-xs">
-            <span class="text-muted-foreground">压缩质量</span>
-            <span class="font-mono font-semibold text-primary tabular-nums">{{ quality[0] }}%</span>
-          </div>
-          <Slider v-model="quality" :min="30" :max="100" :step="1" />
-          <div class="grid grid-cols-3 gap-1.5 pt-0.5">
-            <button
-              v-for="qPreset in [
-                { label: '轻量 65%', val: 65 },
-                { label: '均衡 82%', val: 82 },
-                { label: '高清 92%', val: 92 },
-              ]"
-              :key="qPreset.val"
-              type="button"
-              class="h-6 rounded-full text-[10.5px] cursor-pointer transition-colors"
-              :class="quality[0] === qPreset.val ? 'bg-primary/15 text-primary font-semibold' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
-              @click="quality = [qPreset.val]"
-            >
-              {{ qPreset.label }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Max Width -->
-        <div class="space-y-1.5">
-          <span class="text-[11px] font-medium text-muted-foreground block">最大宽度</span>
-          <div class="grid grid-cols-4 gap-1.5">
-            <button
-              v-for="w in [0, 1920, 1280, 800]"
-              :key="w"
-              type="button"
-              class="h-7 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
-              :class="maxWidth === w ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
-              @click="maxWidth = w"
-            >
-              {{ w === 0 ? '原图' : `${w}` }}
-            </button>
-          </div>
-        </div>
-
-        <!-- Transform & Color Grading -->
-        <div class="space-y-2 pt-2.5 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-medium text-muted-foreground">变换与调色</span>
-            <button
-              v-if="hasAdjustments"
-              type="button"
-              class="text-[11px] text-primary hover:underline inline-flex items-center gap-0.5 cursor-pointer"
-              @click="resetAdjustments"
-            >
-              <RotateCcw class="size-2.5" />
-              <span>还原</span>
-            </button>
-          </div>
           <div class="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              :disabled="!outputDataUrl"
-              class="h-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11px] text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-              @click="rotation = (rotation + 90) % 360"
+              class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              @click="copyImageToClipboard"
             >
-              <RotateCw class="size-3" />
-              <span>旋转 90°</span>
+              <Check v-if="copiedKey === 'img'" class="size-3 text-emerald-500" />
+              <Copy v-else class="size-3" />
+              <span>{{ copiedKey === 'img' ? '已复制图' : '复制图片' }}</span>
             </button>
             <button
               type="button"
-              :disabled="!outputDataUrl"
-              class="h-7 rounded-full text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-40"
-              :class="flipH ? 'bg-primary/15 text-primary font-semibold' : 'bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground'"
-              @click="flipH = !flipH"
+              class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              @click="copyBase64"
             >
-              <FlipHorizontal2 class="size-3" />
-              <span>水平翻转</span>
+              <Check v-if="copiedKey === 'b64'" class="size-3 text-emerald-500" />
+              <Copy v-else class="size-3" />
+              <span>{{ copiedKey === 'b64' ? '已复制' : 'Base64' }}</span>
             </button>
           </div>
-          <div class="space-y-2">
-            <div class="space-y-1">
-              <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">亮度</span><span class="font-mono text-foreground/80 tabular-nums">{{ brightness[0] }}%</span></div>
-              <Slider v-model="brightness" :min="50" :max="150" :step="1" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">对比度</span><span class="font-mono text-foreground/80 tabular-nums">{{ contrast[0] }}%</span></div>
-              <Slider v-model="contrast" :min="50" :max="150" :step="1" />
-            </div>
-            <div class="space-y-1">
-              <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">饱和度</span><span class="font-mono text-foreground/80 tabular-nums">{{ saturate[0] }}%</span></div>
-              <Slider v-model="saturate" :min="0" :max="200" :step="1" />
-            </div>
-          </div>
         </div>
-      </div>
-
-      <!-- Export Actions -->
-      <div class="space-y-2 pt-2.5 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
-          <div class="min-w-0">
-            <div class="text-[10.5px] text-muted-foreground">预估体积 ({{ extLabel }})</div>
-            <div class="font-mono font-semibold text-foreground mt-0.5 truncate">
-              <template v-if="outputDataUrl">{{ formatBytes(sourceSize) }} → {{ formatBytes(outputSize) }}</template>
-              <template v-else>等待载入图片</template>
-            </div>
-          </div>
-          <span
-            v-if="outputDataUrl"
-            class="px-2 py-0.5 rounded-full font-semibold text-[11px] shrink-0"
-            :class="savingPercent > 0 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-foreground/[0.07] text-muted-foreground'"
-          >
-            {{ savingPercent > 0 ? `-${savingPercent}%` : '原体积' }}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          :disabled="!outputDataUrl"
-          class="w-full h-9 rounded-full bg-primary text-primary-foreground hover:opacity-92 disabled:opacity-40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all shadow-sm"
-          @click="downloadOutput"
-        >
-          <Download class="size-3.5" />
-          <span>下载 {{ extLabel }} 图片</span>
-        </button>
-
-        <div class="grid grid-cols-2 gap-1.5">
-          <button
-            type="button"
-            :disabled="!outputDataUrl"
-            class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-            @click="copyImageToClipboard"
-          >
-            <Check v-if="copiedKey === 'img'" class="size-3 text-emerald-500" />
-            <Copy v-else class="size-3" />
-            <span>{{ copiedKey === 'img' ? '已复制图' : '复制图片' }}</span>
-          </button>
-          <button
-            type="button"
-            :disabled="!outputDataUrl"
-            class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
-            @click="copyBase64"
-          >
-            <Check v-if="copiedKey === 'b64'" class="size-3 text-emerald-500" />
-            <Copy v-else class="size-3" />
-            <span>{{ copiedKey === 'b64' ? '已复制' : 'Base64' }}</span>
-          </button>
-        </div>
-      </div>
-    </aside>
+      </aside>
+    </div>
   </div>
 </template>

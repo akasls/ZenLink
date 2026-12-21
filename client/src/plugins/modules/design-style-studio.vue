@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
-import { Copy, Shuffle, Check, ArrowLeftRight, Sun, Moon } from 'lucide-vue-next';
+import { Copy, Shuffle, Check, ArrowLeftRight, Sun, Moon, Download } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 
@@ -38,7 +38,7 @@ async function copyText(val: string, key = 'css') {
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [56, 189, 248];
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [59, 130, 246];
   return [
     parseInt(full.slice(0, 2), 16),
     parseInt(full.slice(2, 4), 16),
@@ -86,8 +86,17 @@ function relativeLuminance([r, g, b]: [number, number, number]): number {
   return 0.2126 * norm[0] + 0.7152 * norm[1] + 0.0722 * norm[2];
 }
 
-// ==================== 1. Palette + Live WCAG Contrast ====================
-const baseHex = ref('#007AFF');
+// ==================== 1. Curated Palette & Real UI Scale ====================
+const CURATED_THEMES = [
+  { name: '雾蓝', hex: '#2563EB', fg: '#FFFFFF' },
+  { name: '抹茶', hex: '#059669', fg: '#FFFFFF' },
+  { name: '陶土', hex: '#C2410C', fg: '#FFFFFF' },
+  { name: '珊瑚', hex: '#E11D48', fg: '#FFFFFF' },
+  { name: '暮紫', hex: '#6D28D9', fg: '#FFFFFF' },
+  { name: '石墨', hex: '#27272A', fg: '#FFFFFF' },
+];
+
+const baseHex = ref('#2563EB');
 const fgHex = ref('#FFFFFF');
 const baseRgb = computed(() => hexToRgb(baseHex.value));
 const baseHsl = computed(() => rgbToHsl(...baseRgb.value));
@@ -98,52 +107,36 @@ const contrastRatio = computed(() => {
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 });
 
-const harmonyGroups = computed(() => {
-  const [h, s, l] = baseHsl.value;
-  return [
-    {
-      name: '单色明暗阶梯',
-      colors: [
-        hslToHex(h, Math.max(20, s - 10), Math.min(92, l + 32)),
-        hslToHex(h, s, Math.min(82, l + 16)),
-        hslToHex(h, s, l),
-        hslToHex(h, Math.min(100, s + 5), Math.max(18, l - 16)),
-        hslToHex(h, Math.min(100, s + 8), Math.max(10, l - 30)),
-      ],
-    },
-    {
-      name: '邻近和谐色',
-      colors: [
-        hslToHex(h - 35, s, l),
-        hslToHex(h - 18, s, l),
-        hslToHex(h, s, l),
-        hslToHex(h + 18, s, l),
-        hslToHex(h + 35, s, l),
-      ],
-    },
-    {
-      name: '互补与三色组',
-      colors: [
-        hslToHex(h, s, l),
-        hslToHex(h + 120, s, l),
-        hslToHex(h + 240, s, l),
-        hslToHex(h + 180, s, l),
-        hslToHex(h + 180, Math.max(25, s - 15), Math.min(88, l + 22)),
-      ],
-    },
+// Real Tailwind-style usable UI tonal scale (100 - 900)
+const tonalScale = computed(() => {
+  const [h, s] = baseHsl.value;
+  const steps = [
+    { step: '100', l: 94, sMul: 0.8 },
+    { step: '200', l: 86, sMul: 0.9 },
+    { step: '300', l: 74, sMul: 0.95 },
+    { step: '400', l: 61, sMul: 1 },
+    { step: '500', l: 50, sMul: 1 },
+    { step: '600', l: 42, sMul: 1 },
+    { step: '700', l: 33, sMul: 0.95 },
+    { step: '800', l: 24, sMul: 0.9 },
+    { step: '900', l: 16, sMul: 0.85 },
   ];
+  return steps.map((item) => ({
+    step: item.step,
+    hex: hslToHex(h, Math.min(95, Math.round(s * item.sMul)), item.l),
+    darkText: item.l > 64,
+  }));
 });
 
 const paletteCss = computed(() => {
-  const [h, s] = baseHsl.value;
-  const tones = [90, 75, 55, 40, 25].map((lv, i) => `  --brand-${(i + 1) * 200}: ${hslToHex(h, s, lv)};`).join('\n');
-  return `:root {\n  --brand-base: ${baseHex.value.toUpperCase()};\n  --brand-on: ${fgHex.value.toUpperCase()};\n  --brand-rgb: ${baseRgb.value.join(', ')};\n${tones}\n}`;
+  const lines = tonalScale.value.map((t) => `  --brand-${t.step}: ${t.hex};`).join('\n');
+  return `:root {\n  --brand-primary: ${baseHex.value.toUpperCase()};\n  --brand-on-primary: ${fgHex.value.toUpperCase()};\n${lines}\n}`;
 });
 
 function randomizeBase() {
   const h = Math.floor(Math.random() * 360);
-  const s = 62 + Math.floor(Math.random() * 30);
-  const l = 42 + Math.floor(Math.random() * 20);
+  const s = 55 + Math.floor(Math.random() * 28);
+  const l = 42 + Math.floor(Math.random() * 14);
   baseHex.value = hslToHex(h, s, l);
 }
 
@@ -153,27 +146,29 @@ function swapPaletteColors() {
   fgHex.value = prev;
 }
 
-// ==================== 2. Gradient ====================
+// ==================== 2. Gradient + Wallpaper PNG Export ====================
 const GRAD_PRESETS = [
-  { name: '极光', c1: '#6366F1', c2: '#EC4899', c3: '#F59E0B', third: true, angle: 135 },
-  { name: '深海', c1: '#0EA5E9', c2: '#2563EB', c3: '#1E1B4B', third: true, angle: 135 },
-  { name: '翡翠', c1: '#10B981', c2: '#06B6D4', c3: '#3B82F6', third: false, angle: 120 },
-  { name: '晚霞', c1: '#FB7185', c2: '#F97316', c3: '#FACC15', third: true, angle: 145 },
-  { name: '赛博', c1: '#22D3EE', c2: '#A855F7', c3: '#EC4899', third: true, angle: 125 },
-  { name: '曜石', c1: '#334155', c2: '#0F172A', c3: '#020617', third: true, angle: 160 },
+  { name: '晨雾', c1: '#3B82F6', c2: '#6366F1', c3: '#A855F7', third: true, angle: 135 },
+  { name: '海洋', c1: '#0EA5E9', c2: '#2563EB', c3: '#1E3A8A', third: true, angle: 135 },
+  { name: '翡翠', c1: '#10B981', c2: '#14B8A6', c3: '#0284C7', third: false, angle: 120 },
+  { name: '晚霞', c1: '#FB7185', c2: '#F97316', c3: '#F59E0B', third: true, angle: 135 },
+  { name: '薄暮', c1: '#312E81', c2: '#6D28D9', c3: '#DB2777', third: true, angle: 135 },
+  { name: '曜石', c1: '#334155', c2: '#1E293B', c3: '#09090B', third: true, angle: 160 },
 ];
-const gradColor1 = ref('#6366F1');
-const gradColor2 = ref('#EC4899');
-const gradColor3 = ref('#F59E0B');
+const QUICK_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
+
+const gradColor1 = ref('#3B82F6');
+const gradColor2 = ref('#6366F1');
+const gradColor3 = ref('#A855F7');
 const useThirdStop = ref(true);
 const gradAngle = ref([135]);
 
 function randomizeGradient() {
   const h = Math.floor(Math.random() * 360);
-  gradColor1.value = hslToHex(h, 78, 56);
-  gradColor2.value = hslToHex(h + 45, 82, 54);
-  gradColor3.value = hslToHex(h + 95, 76, 52);
-  gradAngle.value = [Math.floor(Math.random() * 12) * 30];
+  gradColor1.value = hslToHex(h, 74, 54);
+  gradColor2.value = hslToHex(h + 38, 76, 52);
+  gradColor3.value = hslToHex(h + 76, 72, 48);
+  gradAngle.value = [QUICK_ANGLES[Math.floor(Math.random() * QUICK_ANGLES.length)]];
 }
 
 const gradientBgValue = computed(() => {
@@ -184,11 +179,48 @@ const gradientBgValue = computed(() => {
 });
 const gradientCss = computed(() => `background: ${gradientBgValue.value};`);
 
+function exportGradientWallpaper() {
+  const w = 1920, h = 1080;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d');
+  if (!ctx) return;
+  const rad = ((gradAngle.value[0] - 90) * Math.PI) / 180;
+  const halfDiag = Math.hypot(w, h) / 2;
+  const cx = w / 2, cy = h / 2;
+  const g = ctx.createLinearGradient(
+    cx - Math.cos(rad) * halfDiag,
+    cy - Math.sin(rad) * halfDiag,
+    cx + Math.cos(rad) * halfDiag,
+    cy + Math.sin(rad) * halfDiag
+  );
+  g.addColorStop(0, gradColor1.value);
+  if (useThirdStop.value) {
+    g.addColorStop(0.52, gradColor2.value);
+    g.addColorStop(1, gradColor3.value);
+  } else {
+    g.addColorStop(1, gradColor2.value);
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  c.toBlob((blob) => {
+    if (!blob) return;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `zenlink-gradient-${gradAngle.value[0]}deg.png`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success('已导出 1920×1080 渐变壁纸');
+  }, 'image/png');
+}
+
 // ==================== 3. Glassmorphism ====================
 const gBlur = ref([20]);
-const gAlpha = ref([18]);
+const gAlpha = ref([20]);
 const gRadius = ref([24]);
-const gBorder = ref([24]);
+const gBorder = ref([28]);
 
 const glassCss = computed(
   () =>
@@ -201,106 +233,286 @@ const sX = ref([0]);
 const sY = ref([20]);
 const sBlur = ref([44]);
 const sSpread = ref([-8]);
-const sAlpha = ref([24]);
+const sAlpha = ref([22]);
 
 const shadowValue = computed(
   () => `${sX.value[0]}px ${sY.value[0]}px ${sBlur.value[0]}px ${sSpread.value[0]}px rgba(15, 23, 42, ${(sAlpha.value[0] / 100).toFixed(2)})`
 );
 const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
-
-const activeCssOutput = computed(() => {
-  if (props.tool === 'palette') return paletteCss.value;
-  if (props.tool === 'gradient') return gradientCss.value;
-  if (props.tool === 'glass') return glassCss.value;
-  return shadowCss.value;
-});
 </script>
 
 <template>
-  <!-- Native Frosted Glass Style Studio (Sub-mode switched via Top Bar right pills) -->
-  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_304px] xl:grid-cols-[1fr_324px] select-none">
-    <!-- Left: Clean Live Preview Stage -->
-    <section class="relative shrink-0 lg:shrink min-h-[320px] lg:min-h-0 flex flex-col overflow-hidden">
-      <!-- 1. Palette & WCAG Stage -->
-      <div v-if="props.tool === 'palette'" class="flex-1 min-h-0 overflow-y-auto p-6 sm:p-7 flex flex-col justify-center gap-5">
-        <div
-          class="rounded-2xl px-6 py-5 flex flex-wrap items-center justify-between gap-4 transition-colors shadow-lg"
-          :style="{ backgroundColor: baseHex, color: fgHex }"
+  <div class="flex-1 min-h-0 h-full overflow-y-auto px-5 sm:px-8 py-6 flex flex-col select-none">
+    <!-- ==================== 1. PALETTE: Calm Centered UI Design Token Showcase ==================== -->
+    <div v-if="props.tool === 'palette'" class="w-full max-w-4xl mx-auto my-auto space-y-6">
+      <!-- Top Control Row: Curated Swatches + Pickers + Copy CSS -->
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 flex-wrap">
+          <button
+            v-for="t in CURATED_THEMES"
+            :key="t.name"
+            type="button"
+            class="h-7 pl-1.5 pr-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            @click="baseHex = t.hex; fgHex = t.fg"
+          >
+            <span class="size-3.5 rounded-full ring-1 ring-black/10" :style="{ backgroundColor: t.hex }" />
+            <span>{{ t.name }}</span>
+          </button>
+          <button
+            type="button"
+            class="h-7 px-2.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
+            @click="randomizeBase"
+          >
+            <Shuffle class="size-3" />
+            <span>随机</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="h-8 px-4 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-xs shrink-0"
+          @click="copyText(paletteCss, 'css')"
         >
-          <div class="min-w-0 space-y-0.5">
-            <div class="text-lg font-bold tracking-tight">主色文字可读性预览</div>
-            <div class="text-xs opacity-85">点击下方色条一键复制 HEX 色值</div>
+          <Check v-if="copiedKey === 'css'" class="size-3.5" />
+          <Copy v-else class="size-3.5" />
+          <span>{{ copiedKey === 'css' ? '已复制变量' : '复制 CSS 色阶' }}</span>
+        </button>
+      </div>
+
+      <!-- Live Real UI Preview + Color Inputs -->
+      <div
+        class="rounded-3xl border p-5 sm:p-6 grid grid-cols-1 md:grid-cols-[1.2fr_1fr] gap-6 items-center"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <!-- Left: Real Mini UI Component Specimen -->
+        <div class="space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-medium text-muted-foreground">实景可读性预览</span>
+            <div class="flex items-center gap-1.5 font-mono text-[11px]">
+              <span class="px-2 py-0.5 rounded-full bg-foreground/[0.06] text-foreground font-semibold tabular-nums">
+                {{ contrastRatio.toFixed(2) }}:1
+              </span>
+              <span
+                class="px-2 py-0.5 rounded-full font-semibold"
+                :class="contrastRatio >= 4.5 ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'"
+              >
+                {{ contrastRatio >= 7 ? 'WCAG AAA' : contrastRatio >= 4.5 ? 'WCAG AA' : '对比度偏低' }}
+              </span>
+            </div>
           </div>
-          <div class="flex items-center gap-2 shrink-0 font-mono text-[11px]">
-            <span class="px-2.5 py-1 rounded-full bg-black/30 text-white font-semibold tabular-nums backdrop-blur-sm">
-              {{ contrastRatio.toFixed(2) }}:1
+
+          <div
+            class="rounded-2xl p-5 space-y-3 transition-colors shadow-sm"
+            :style="{ backgroundColor: baseHex, color: fgHex }"
+          >
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-base font-bold tracking-tight">品牌主色示例卡片</span>
+              <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-black/20 text-white">
+                {{ baseHex.toUpperCase() }}
+              </span>
+            </div>
+            <p class="text-xs opacity-90 leading-relaxed m-0">
+              用于检验按钮、徽章与标题文字在实际界面中的视觉层次与无障碍对比度。
+            </p>
+            <div class="flex items-center gap-2 pt-1">
+              <span
+                class="h-7 px-3.5 rounded-full text-[11px] font-semibold inline-flex items-center"
+                :style="{ backgroundColor: fgHex, color: baseHex }"
+              >
+                主要操作
+              </span>
+              <span class="h-7 px-3 rounded-full text-[11px] font-medium bg-white/15 inline-flex items-center">
+                次要标签
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right: Clean Inputs + RGB/HSL -->
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <span class="text-[11px] text-muted-foreground block">主色 / 背景色</span>
+            <div class="flex items-center gap-2">
+              <input v-model="baseHex" type="color" aria-label="选择主色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+              <input
+                v-model="baseHex"
+                type="text"
+                aria-label="主色 HEX"
+                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+              />
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <span class="text-[11px] text-muted-foreground block">文字前景色</span>
+            <div class="flex items-center gap-2">
+              <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+              <input
+                v-model="fgHex"
+                type="text"
+                aria-label="文字色 HEX"
+                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+              />
+              <button
+                type="button"
+                class="size-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="互换主色与文字色"
+                aria-label="互换主色与文字色"
+                @click="swapPaletteColors"
+              >
+                <ArrowLeftRight class="size-3.5" />
+              </button>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] font-mono text-muted-foreground pt-1">
+            <span>RGB({{ baseRgb.join(', ') }})</span>
+            <span>HSL({{ baseHsl[0] }}°, {{ baseHsl[1] }}%, {{ baseHsl[2] }}%)</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 9-Step Usable UI Tonal Scale (100 - 900) -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between text-xs text-muted-foreground px-1">
+          <span>UI 设计阶梯色（100 – 900）</span>
+          <span class="text-[11px]">点击任意色阶复制 HEX</span>
+        </div>
+        <div class="grid grid-cols-3 sm:grid-cols-9 rounded-2xl overflow-hidden shadow-sm ring-1 ring-black/[0.06] dark:ring-white/10">
+          <button
+            v-for="t in tonalScale"
+            :key="t.step"
+            type="button"
+            class="h-20 sm:h-24 p-2.5 flex flex-col justify-between text-left transition-opacity hover:opacity-90 cursor-pointer"
+            :style="{ backgroundColor: t.hex, color: t.darkText ? '#18181B' : '#FFFFFF' }"
+            @click="copyText(t.hex, t.hex)"
+          >
+            <span class="text-[10px] font-mono font-semibold opacity-75">{{ t.step }}</span>
+            <span class="text-[10px] font-mono font-semibold truncate">
+              {{ copiedKey === t.hex ? '已复制' : t.hex }}
             </span>
-            <span
-              class="px-2.5 py-1 rounded-full font-semibold"
-              :class="contrastRatio >= 4.5 ? 'bg-emerald-500 text-white' : 'bg-rose-500 text-white'"
-            >
-              {{ contrastRatio >= 7 ? 'AAA' : contrastRatio >= 4.5 ? 'AA' : '低对比' }}
-            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 2. GRADIENT: Centered Canvas + Wallpaper Export ==================== -->
+    <div v-else-if="props.tool === 'gradient'" class="w-full max-w-4xl mx-auto my-auto space-y-5">
+      <!-- Full Spacious Rounded Preview Stage -->
+      <div
+        class="w-full h-56 sm:h-72 rounded-3xl shadow-xl relative overflow-hidden transition-all"
+        :style="{ background: gradientBgValue }"
+      >
+        <div class="absolute top-4 right-4 flex items-center gap-2">
+          <button
+            type="button"
+            class="h-8 px-3.5 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            @click="randomizeGradient"
+          >
+            <Shuffle class="size-3.5" />
+            <span>随机渐变</span>
+          </button>
+          <button
+            type="button"
+            class="h-8 px-3.5 rounded-full bg-white/90 hover:bg-white text-zinc-900 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-sm"
+            @click="exportGradientWallpaper"
+          >
+            <Download class="size-3.5" />
+            <span>导出 1080p 壁纸</span>
+          </button>
+        </div>
+
+        <div class="absolute bottom-4 inset-x-4 flex items-center justify-between gap-2 flex-wrap">
+          <span class="px-3 py-1 rounded-full bg-black/35 backdrop-blur-md text-[11px] font-mono text-white">
+            {{ gradAngle[0] }}° · {{ gradColor1.toUpperCase() }} → {{ gradColor2.toUpperCase() }}<template v-if="useThirdStop"> → {{ gradColor3.toUpperCase() }}</template>
+          </span>
+          <button
+            type="button"
+            class="h-7 px-3 rounded-full bg-black/35 hover:bg-black/55 backdrop-blur-md text-[11px] font-medium text-white inline-flex items-center gap-1 cursor-pointer transition-colors"
+            @click="copyText(gradientCss, 'css')"
+          >
+            <Check v-if="copiedKey === 'css'" class="size-3 text-emerald-300" />
+            <Copy v-else class="size-3" />
+            <span>{{ copiedKey === 'css' ? '已复制 CSS' : '复制 CSS' }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Compact Horizontal Controls Strip -->
+      <div
+        class="rounded-3xl border p-5 grid grid-cols-1 md:grid-cols-3 gap-5 items-center"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <!-- Presets -->
+        <div class="space-y-2">
+          <span class="text-[11px] font-medium text-muted-foreground block">精选预设</span>
+          <div class="grid grid-cols-3 gap-1.5">
             <button
+              v-for="p in GRAD_PRESETS"
+              :key="p.name"
               type="button"
-              class="h-7 px-2.5 rounded-full bg-black/30 hover:bg-black/45 text-white font-sans text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors"
-              @click="randomizeBase"
+              class="h-8 rounded-xl text-[11px] font-semibold text-white cursor-pointer hover:opacity-90 active:scale-95 transition-all"
+              :style="{ background: `linear-gradient(${p.angle}deg, ${p.c1}, ${p.c2})` }"
+              @click="gradColor1 = p.c1; gradColor2 = p.c2; gradColor3 = p.c3; useThirdStop = p.third; gradAngle = [p.angle]"
             >
-              <Shuffle class="size-3" />
-              <span>随机主色</span>
+              {{ p.name }}
             </button>
           </div>
         </div>
 
-        <div class="space-y-4">
-          <div v-for="group in harmonyGroups" :key="group.name" class="space-y-1.5">
-            <div class="text-[11px] font-medium text-muted-foreground">{{ group.name }}</div>
-            <div class="grid grid-cols-5 rounded-xl overflow-hidden shadow-sm">
-              <button
-                v-for="hex in group.colors"
-                :key="hex"
-                type="button"
-                class="group relative h-20 flex flex-col justify-end p-2 cursor-pointer transition-opacity hover:opacity-95 text-left"
-                :style="{ backgroundColor: hex }"
-                @click="copyText(hex, hex)"
-              >
-                <span class="px-1.5 py-0.5 rounded bg-black/45 backdrop-blur-xs font-mono text-[10px] font-semibold text-white inline-flex items-center justify-between gap-1 w-fit max-w-full">
-                  <span class="truncate">{{ hex }}</span>
-                  <Check v-if="copiedKey === hex" class="size-2.5 text-emerald-300 shrink-0" />
-                </span>
-              </button>
-            </div>
+        <!-- 3 Color Stops -->
+        <div class="space-y-2">
+          <span class="text-[11px] font-medium text-muted-foreground block">颜色节点</span>
+          <div class="grid grid-cols-3 gap-2">
+            <label class="space-y-1">
+              <span class="text-[10.5px] text-muted-foreground block">起点</span>
+              <input v-model="gradColor1" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10.5px] text-muted-foreground block">中间</span>
+              <input v-model="gradColor2" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
+            </label>
+            <label class="space-y-1">
+              <span class="text-[10.5px] text-muted-foreground flex items-center justify-between">
+                <span>终点</span>
+                <input v-model="useThirdStop" type="checkbox" class="accent-primary cursor-pointer" />
+              </span>
+              <input v-model="gradColor3" :disabled="!useThirdStop" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0 disabled:opacity-30" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Angle Compass + Slider -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-medium text-muted-foreground">方向角度</span>
+            <span class="font-mono font-semibold text-foreground">{{ gradAngle[0] }}°</span>
+          </div>
+          <Slider v-model="gradAngle" :min="0" :max="360" :step="1" />
+          <div class="grid grid-cols-4 gap-1">
+            <button
+              v-for="ang in [0, 90, 135, 180]"
+              :key="ang"
+              type="button"
+              class="h-6 rounded-full text-[10.5px] font-mono cursor-pointer transition-colors"
+              :class="gradAngle[0] === ang ? 'bg-foreground text-background font-semibold' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
+              @click="gradAngle = [ang]"
+            >
+              {{ ang }}°
+            </button>
           </div>
         </div>
       </div>
+    </div>
 
-      <!-- 2. Full-Bleed Gradient Canvas -->
+    <!-- ==================== 3. GLASSMORPHISM: Centered Tactile Showcase ==================== -->
+    <div v-else-if="props.tool === 'glass'" class="w-full max-w-4xl mx-auto my-auto space-y-5">
       <div
-        v-else-if="props.tool === 'gradient'"
-        class="flex-1 min-h-[320px] relative transition-all"
-        :style="{ background: gradientBgValue }"
+        class="w-full h-64 sm:h-72 rounded-3xl p-6 flex items-center justify-center relative overflow-hidden shadow-xl"
+        style="background: radial-gradient(circle at 20% 20%, #38bdf8 0%, transparent 48%), radial-gradient(circle at 82% 80%, #f472b6 0%, transparent 50%), linear-gradient(135deg, #0f172a 0%, #312e81 55%, #581c87 100%)"
       >
-        <button
-          type="button"
-          class="absolute top-4 right-4 h-7 px-3 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-          @click="randomizeGradient"
-        >
-          <Shuffle class="size-3" />
-          <span>随机渐变</span>
-        </button>
-        <div class="absolute bottom-4 left-4 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-[11px] font-mono text-white/95">
-          {{ gradAngle[0] }}° · {{ gradColor1.toUpperCase() }} → {{ gradColor2.toUpperCase() }}<template v-if="useThirdStop"> → {{ gradColor3.toUpperCase() }}</template>
-        </div>
-      </div>
-
-      <!-- 3. Full-Bleed Glassmorphism Stage -->
-      <div
-        v-else-if="props.tool === 'glass'"
-        class="flex-1 min-h-[320px] p-6 flex items-center justify-center relative overflow-hidden"
-        style="background: radial-gradient(circle at 20% 20%, #38bdf8 0%, transparent 48%), radial-gradient(circle at 80% 80%, #ec4899 0%, transparent 50%), linear-gradient(135deg, #0f172a 0%, #312e81 55%, #581c87 100%)"
-      >
-        <div class="size-40 rounded-full bg-amber-300/70 absolute top-10 left-16 blur-2xl" />
-        <div class="size-44 rounded-full bg-cyan-400/70 absolute bottom-8 right-16 blur-2xl" />
+        <div class="size-36 rounded-full bg-amber-300/70 absolute top-8 left-20 blur-2xl" />
+        <div class="size-40 rounded-full bg-cyan-400/70 absolute bottom-6 right-20 blur-2xl" />
         <div
           class="relative z-10 w-80 max-w-full px-6 py-6 text-white shadow-2xl transition-all"
           :style="{
@@ -310,9 +522,9 @@ const activeCssOutput = computed(() => {
             border: `1px solid rgba(255, 255, 255, ${gBorder[0] / 100})`,
           }"
         >
-          <div class="text-base font-bold tracking-tight">ZenLink Glass Card</div>
+          <div class="text-base font-bold tracking-tight">毛玻璃质感卡片</div>
           <div class="text-xs text-white/85 mt-1.5 leading-relaxed">
-            实时调节模糊半径、通透度、圆角与高光描边
+            实时调节模糊半径、通透度、圆角与边缘高光
           </div>
           <div class="mt-4 flex items-center gap-2 font-mono text-[10.5px] text-white/80">
             <span class="px-2 py-0.5 rounded-full bg-black/25">blur {{ gBlur[0] }}px</span>
@@ -321,11 +533,51 @@ const activeCssOutput = computed(() => {
         </div>
       </div>
 
-      <!-- 4. Full-Bleed Soft Shadow Stage -->
       <div
-        v-else
-        class="flex-1 min-h-[320px] flex items-center justify-center p-6 relative transition-colors"
-        :class="shadowLightStage ? 'bg-[#eef2f7]' : 'bg-[#0e1118]'"
+        class="rounded-3xl border p-5 space-y-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono font-semibold text-foreground">{{ gBlur[0] }}px</span></div>
+            <Slider v-model="gBlur" :min="0" :max="40" :step="1" />
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono font-semibold text-foreground">{{ gAlpha[0] }}%</span></div>
+            <Slider v-model="gAlpha" :min="5" :max="65" :step="1" />
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角大小</span><span class="font-mono font-semibold text-foreground">{{ gRadius[0] }}px</span></div>
+            <Slider v-model="gRadius" :min="4" :max="40" :step="1" />
+          </div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">高光边框</span><span class="font-mono font-semibold text-foreground">{{ gBorder[0] }}%</span></div>
+            <Slider v-model="gBorder" :min="0" :max="70" :step="1" />
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between gap-3 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <code class="text-[11px] font-mono text-muted-foreground truncate flex-1">
+            backdrop-filter: blur({{ gBlur[0] }}px) saturate(180%); border-radius: {{ gRadius[0] }}px;
+          </code>
+          <button
+            type="button"
+            class="h-8 px-4 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs"
+            @click="copyText(glassCss, 'css')"
+          >
+            <Check v-if="copiedKey === 'css'" class="size-3.5" />
+            <Copy v-else class="size-3.5" />
+            <span>{{ copiedKey === 'css' ? '已复制 CSS' : '复制完整 CSS' }}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 4. SOFT SHADOW: Centered Elevation Showcase ==================== -->
+    <div v-else class="w-full max-w-4xl mx-auto my-auto space-y-5">
+      <div
+        class="w-full h-64 sm:h-72 rounded-3xl flex items-center justify-center p-6 relative transition-colors ring-1 ring-black/[0.06] dark:ring-white/10"
+        :class="shadowLightStage ? 'bg-[#eef2f7]' : 'bg-[#12151d]'"
       >
         <button
           type="button"
@@ -339,169 +591,51 @@ const activeCssOutput = computed(() => {
         </button>
 
         <div
-          class="w-68 h-40 rounded-3xl flex flex-col items-center justify-center gap-1 transition-all"
-          :class="shadowLightStage ? 'bg-white text-zinc-900' : 'bg-[#1a1f2c] text-white'"
+          class="w-72 h-40 rounded-3xl flex flex-col items-center justify-center gap-1.5 transition-all"
+          :class="shadowLightStage ? 'bg-white text-zinc-900' : 'bg-[#1c212e] text-white'"
           :style="{ boxShadow: shadowValue }"
         >
-          <span class="text-sm font-semibold">Soft Elevation</span>
-          <span class="text-[11px] font-mono opacity-60">{{ sX[0] }} / {{ sY[0] }} / {{ sBlur[0] }}px</span>
+          <span class="text-sm font-semibold">柔和悬浮阴影</span>
+          <span class="text-[11px] font-mono opacity-60">{{ sX[0] }}px / {{ sY[0] }}px / {{ sBlur[0] }}px</span>
         </div>
       </div>
-    </section>
 
-    <!-- Right: Quiet Flush Controls Panel -->
-    <aside
-      class="shrink-0 lg:shrink border-t lg:border-t-0 lg:border-l p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="space-y-4">
-        <!-- Palette Controls -->
-        <template v-if="props.tool === 'palette'">
+      <div
+        class="rounded-3xl border p-5 space-y-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
           <div class="space-y-1.5">
-            <span class="block text-[11px] text-muted-foreground">主色 / 背景色</span>
-            <div class="flex items-center gap-2">
-              <input v-model="baseHex" type="color" aria-label="选择主色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
-              <input
-                v-model="baseHex"
-                type="text"
-                aria-label="主色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
-              />
-            </div>
-          </div>
-
-          <div class="space-y-1.5">
-            <span class="block text-[11px] text-muted-foreground">前景文字色（WCAG）</span>
-            <div class="flex items-center gap-2">
-              <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
-              <input
-                v-model="fgHex"
-                type="text"
-                aria-label="文字色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
-              />
-              <button
-                type="button"
-                class="size-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground/80 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                title="互换主色与文字色"
-                aria-label="互换主色与文字色"
-                @click="swapPaletteColors"
-              >
-                <ArrowLeftRight class="size-3.5" />
-              </button>
-            </div>
-          </div>
-
-          <div class="grid grid-cols-2 gap-3 pt-3 border-t text-xs" :style="{ borderColor: 'var(--zen-glass-border)' }">
-            <div>
-              <div class="text-[10px] text-muted-foreground">RGB</div>
-              <div class="font-mono font-medium text-foreground mt-0.5">{{ baseRgb.join(', ') }}</div>
-            </div>
-            <div>
-              <div class="text-[10px] text-muted-foreground">HSL</div>
-              <div class="font-mono font-medium text-foreground mt-0.5">{{ baseHsl[0] }}°, {{ baseHsl[1] }}%, {{ baseHsl[2] }}%</div>
-            </div>
-          </div>
-        </template>
-
-        <!-- Gradient Controls -->
-        <template v-else-if="props.tool === 'gradient'">
-          <div class="grid grid-cols-3 gap-1.5">
-            <button
-              v-for="p in GRAD_PRESETS"
-              :key="p.name"
-              type="button"
-              class="h-8 rounded-xl text-[11px] font-semibold text-white cursor-pointer hover:opacity-90 active:scale-95 transition-all"
-              :style="{ background: `linear-gradient(${p.angle}deg, ${p.c1}, ${p.c2})` }"
-              @click="gradColor1 = p.c1; gradColor2 = p.c2; gradColor3 = p.c3; useThirdStop = p.third; gradAngle = [p.angle]"
-            >
-              {{ p.name }}
-            </button>
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground block">色标 1</span>
-              <input v-model="gradColor1" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
-            </label>
-            <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground block">色标 2</span>
-              <input v-model="gradColor2" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
-            </label>
-            <label class="space-y-1">
-              <span class="text-[11px] text-muted-foreground flex items-center justify-between">
-                <span>色标 3</span>
-                <input v-model="useThirdStop" type="checkbox" class="accent-primary cursor-pointer" />
-              </span>
-              <input v-model="gradColor3" :disabled="!useThirdStop" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0 disabled:opacity-30" />
-            </label>
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">X 偏移</span><span class="font-mono font-semibold text-foreground">{{ sX[0] }}px</span></div>
+            <Slider v-model="sX" :min="-40" :max="40" :step="1" />
           </div>
           <div class="space-y-1.5">
-            <div class="flex justify-between text-xs"><span class="text-muted-foreground">渐变角度</span><span class="font-mono font-semibold text-primary">{{ gradAngle[0] }}°</span></div>
-            <Slider v-model="gradAngle" :min="0" :max="360" :step="1" />
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">Y 偏移</span><span class="font-mono font-semibold text-foreground">{{ sY[0] }}px</span></div>
+            <Slider v-model="sY" :min="-40" :max="60" :step="1" />
           </div>
-        </template>
-
-        <!-- Glass Controls -->
-        <template v-else-if="props.tool === 'glass'">
-          <div class="space-y-3.5">
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-primary">{{ gBlur[0] }}px</span></div>
-              <Slider v-model="gBlur" :min="0" :max="40" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-primary">{{ gAlpha[0] }}%</span></div>
-              <Slider v-model="gAlpha" :min="5" :max="65" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角大小</span><span class="font-mono text-primary">{{ gRadius[0] }}px</span></div>
-              <Slider v-model="gRadius" :min="4" :max="40" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">边框高光</span><span class="font-mono text-primary">{{ gBorder[0] }}%</span></div>
-              <Slider v-model="gBorder" :min="0" :max="70" :step="1" />
-            </div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono font-semibold text-foreground">{{ sBlur[0] }}px</span></div>
+            <Slider v-model="sBlur" :min="0" :max="100" :step="1" />
           </div>
-        </template>
-
-        <!-- Shadow Controls -->
-        <template v-else>
-          <div class="space-y-3.5">
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">X 偏移</span><span class="font-mono text-primary">{{ sX[0] }}px</span></div>
-              <Slider v-model="sX" :min="-40" :max="40" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">Y 偏移</span><span class="font-mono text-primary">{{ sY[0] }}px</span></div>
-              <Slider v-model="sY" :min="-40" :max="60" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-primary">{{ sBlur[0] }}px</span></div>
-              <Slider v-model="sBlur" :min="0" :max="100" :step="1" />
-            </div>
-            <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-primary">{{ sAlpha[0] }}%</span></div>
-              <Slider v-model="sAlpha" :min="2" :max="60" :step="1" />
-            </div>
+          <div class="space-y-1.5">
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">阴影浓度</span><span class="font-mono font-semibold text-foreground">{{ sAlpha[0] }}%</span></div>
+            <Slider v-model="sAlpha" :min="2" :max="60" :step="1" />
           </div>
-        </template>
-      </div>
+        </div>
 
-      <!-- CSS Output Footer -->
-      <div class="space-y-2.5 pt-4 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <div class="flex items-center justify-between">
-          <span class="text-[11px] font-medium text-muted-foreground">CSS 输出</span>
+        <div class="flex items-center justify-between gap-3 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <code class="text-[11px] font-mono text-muted-foreground truncate flex-1">{{ shadowCss }}</code>
           <button
             type="button"
-            class="h-7 px-3 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all"
-            @click="copyText(activeCssOutput, 'css')"
+            class="h-8 px-4 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shrink-0 shadow-xs"
+            @click="copyText(shadowCss, 'css')"
           >
-            <Check v-if="copiedKey === 'css'" class="size-3" />
-            <Copy v-else class="size-3" />
-            <span>{{ copiedKey === 'css' ? '已复制' : '复制 CSS' }}</span>
+            <Check v-if="copiedKey === 'css'" class="size-3.5" />
+            <Copy v-else class="size-3.5" />
+            <span>{{ copiedKey === 'css' ? '已复制 CSS' : '复制 box-shadow' }}</span>
           </button>
         </div>
-        <pre class="p-3 rounded-xl bg-foreground/[0.05] font-mono text-[11px] leading-relaxed text-foreground/85 overflow-x-auto m-0 select-all whitespace-pre-wrap break-all">{{ activeCssOutput }}</pre>
       </div>
-    </aside>
+    </div>
   </div>
 </template>

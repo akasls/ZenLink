@@ -12,6 +12,7 @@ const ScreenStudio = defineAsyncComponent(() => import('@/plugins/modules/screen
 type StudioId = 'image' | 'style' | 'vector' | 'screen';
 type StyleToolId = 'palette' | 'gradient' | 'glass' | 'shadow';
 type VectorToolId = 'icon' | 'wave';
+type ScreenToolId = 'deadpixel' | 'ppi' | 'clamp';
 
 const STORAGE_KEY = 'zl_suite_tool_image-tools';
 
@@ -34,9 +35,16 @@ const VECTOR_MODES: Array<{ id: VectorToolId; label: string }> = [
   { id: 'wave', label: 'SVG 波浪' },
 ];
 
+const SCREEN_MODES: Array<{ id: ScreenToolId; label: string }> = [
+  { id: 'deadpixel', label: '坏点色域' },
+  { id: 'ppi', label: '分辨率 PPI' },
+  { id: 'clamp', label: '流体字号' },
+];
+
 const activeStudio = ref<StudioId>('image');
 const activeStyleTool = ref<StyleToolId>('palette');
 const activeVectorTool = ref<VectorToolId>('icon');
+const activeScreenTool = ref<ScreenToolId>('deadpixel');
 
 function applyIncomingToolId(raw: string | null) {
   switch (raw) {
@@ -71,9 +79,19 @@ function applyIncomingToolId(raw: string | null) {
       activeVectorTool.value = 'wave';
       break;
     case 'display-test':
-    case 'aspect-calc':
+    case 'deadpixel':
     case 'screen':
       activeStudio.value = 'screen';
+      activeScreenTool.value = 'deadpixel';
+      break;
+    case 'aspect-calc':
+    case 'ppi':
+      activeStudio.value = 'screen';
+      activeScreenTool.value = 'ppi';
+      break;
+    case 'clamp':
+      activeStudio.value = 'screen';
+      activeScreenTool.value = 'clamp';
       break;
     default:
       activeStudio.value = 'image';
@@ -85,9 +103,10 @@ try {
   applyIncomingToolId(localStorage.getItem(STORAGE_KEY));
 } catch {}
 
-watch([activeStudio, activeStyleTool, activeVectorTool], ([studio, st, vt]) => {
+watch([activeStudio, activeStyleTool, activeVectorTool, activeScreenTool], ([studio, st, vt, sct]) => {
   try {
-    const token = studio === 'style' ? st : studio === 'vector' ? vt : studio;
+    const token =
+      studio === 'style' ? st : studio === 'vector' ? vt : studio === 'screen' ? sct : studio;
     localStorage.setItem(STORAGE_KEY, token);
   } catch {}
 });
@@ -103,9 +122,8 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
 </script>
 
 <template>
-  <!-- Mirrors Lucky Decision (decision-wheel) Native Frosted Glass Layout -->
   <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
-    <!-- Top Bar: Left Primary Mode Switcher + Right Contextual Scenario Pills -->
+    <!-- Top Bar: Left Primary Switcher + Right Focused Sub-Mode Pills -->
     <header
       class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 flex-wrap sm:flex-nowrap shrink-0"
       :style="{
@@ -137,7 +155,7 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
         </button>
       </div>
 
-      <!-- Right Contextual Sub-Mode Pills (Identical to Lucky Decision Presets Bar) -->
+      <!-- Contextual Sub-Mode Pills -->
       <div
         v-if="activeStudio === 'style'"
         class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5"
@@ -181,14 +199,35 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
       </div>
 
       <div
-        v-else-if="activeStudio === 'image'"
+        v-else-if="activeStudio === 'screen'"
+        class="flex items-center gap-1.5 overflow-x-auto scrollbar-none min-w-0 py-0.5"
+        aria-label="屏幕工具"
+      >
+        <button
+          v-for="m in SCREEN_MODES"
+          :key="m.id"
+          type="button"
+          class="shrink-0 h-7 px-3 rounded-full text-xs whitespace-nowrap transition-all cursor-pointer"
+          :class="
+            activeScreenTool === m.id
+              ? 'bg-primary text-primary-foreground font-medium shadow-xs'
+              : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
+          "
+          @click="activeScreenTool = m.id"
+        >
+          {{ m.label }}
+        </button>
+      </div>
+
+      <div
+        v-else
         class="hidden md:flex items-center text-[11px] text-muted-foreground shrink-0"
       >
-        纯本地 Canvas 离线处理 · 自动去 EXIF
+        本地 Canvas 离线处理 · 自动去除 EXIF
       </div>
     </header>
 
-    <!-- Main Stage -->
+    <!-- Main Focused Stage -->
     <main class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
       <KeepAlive>
         <ImageToolsCore v-if="activeStudio === 'image'" :active="props.active" />
@@ -202,7 +241,11 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
           v-model:tool="activeVectorTool"
           :active="props.active"
         />
-        <ScreenStudio v-else :active="props.active" />
+        <ScreenStudio
+          v-else
+          v-model:tool="activeScreenTool"
+          :active="props.active"
+        />
       </KeepAlive>
     </main>
   </div>
