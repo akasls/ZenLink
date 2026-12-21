@@ -437,14 +437,12 @@ onUnmounted(() => {
       data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
-        (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' || activeView === 'image-tools' ? 'dark' : '',
+        (useDarkSurface && (!isImmersiveApp || activeView === 'image-tools')) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
         activeView === 'cinema'
           ? '!border-white/10 !bg-[#111215]'
           : activeView === 'ytmusic'
             ? '!border-white/10 !bg-[#100e13]'
-            : activeView === 'image-tools'
-              ? '!border-white/10 !bg-[#0e1015]'
-              : '',
+            : '',
         maximized
           ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : activeView === 'decision-wheel' || activeView === 'pomodoro' || activeView === 'countdown'
@@ -478,7 +476,12 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="hidden sm:flex size-7 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white/90 hover:text-white backdrop-blur-md items-center justify-center transition-all cursor-pointer"
+          class="hidden sm:flex size-7 rounded-full active:scale-95 items-center justify-center transition-all cursor-pointer"
+          :class="
+            activeView === 'image-tools'
+              ? 'bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground'
+              : 'bg-white/15 hover:bg-white/25 text-white/90 hover:text-white backdrop-blur-md'
+          "
           :title="maximized ? '还原窗口' : '全屏展开'"
           :aria-label="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
@@ -488,7 +491,12 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-7 rounded-full bg-white/15 hover:bg-white/30 active:scale-95 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
+          class="size-7 rounded-full active:scale-95 flex items-center justify-center transition-all cursor-pointer"
+          :class="
+            activeView === 'image-tools'
+              ? 'bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground'
+              : 'bg-white/15 hover:bg-white/30 text-white/90 hover:text-white backdrop-blur-md'
+          "
           title="关闭窗口 (ESC)"
           aria-label="关闭窗口"
           @click="emit('close')"

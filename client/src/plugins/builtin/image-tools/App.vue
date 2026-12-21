@@ -92,11 +92,11 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
 
 <template>
   <div
-    class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden text-white select-none"
-    style="background: radial-gradient(ellipse 65% 42% at 12% 0%, rgba(56, 189, 248, 0.11) 0%, transparent 70%), linear-gradient(180deg, #13161e 0%, #0b0d12 100%)"
+    class="relative flex-1 min-h-0 h-full flex flex-col overflow-hidden bg-background text-foreground select-none"
+    style="background-image: radial-gradient(ellipse 65% 42% at 12% 0%, rgba(14, 165, 233, 0.08) 0%, transparent 70%)"
   >
-    <!-- Distinct Editorial Creative Studio Top Header (Zero Left Sidebar, Zero Stacked Bars) -->
-    <header class="relative z-10 h-14 pl-4 pr-14 sm:pl-6 sm:pr-24 border-b border-white/[0.06] flex items-stretch shrink-0">
+    <!-- Single Editorial Studio Top Header (Follows Light/Dark Theme, Zero Stacked Bars) -->
+    <header class="relative z-10 h-14 pl-4 pr-14 sm:pl-6 sm:pr-24 border-b border-border/70 flex items-stretch shrink-0">
       <nav
         class="flex items-stretch gap-3.5 sm:gap-7 min-w-0 flex-1 overflow-x-auto scrollbar-none"
         role="tablist"
@@ -109,24 +109,24 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
           role="tab"
           :aria-selected="activeStudio === tab.id"
           class="relative h-full text-[13px] sm:text-[13.5px] font-semibold tracking-tight inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          :class="activeStudio === tab.id ? 'text-white' : 'text-white/45 hover:text-white/80'"
+          :class="activeStudio === tab.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'"
           @click="activeStudio = tab.id"
         >
           <component
             :is="tab.icon"
             class="hidden sm:block size-3.5 shrink-0"
-            :class="activeStudio === tab.id ? 'text-sky-400' : 'opacity-70'"
+            :class="activeStudio === tab.id ? 'text-sky-500' : 'opacity-70'"
           />
           <span>{{ tab.label }}</span>
           <span
             v-if="activeStudio === tab.id"
-            class="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.75)]"
+            class="absolute inset-x-0 bottom-0 h-[2px] rounded-full bg-sky-500"
           />
         </button>
       </nav>
     </header>
 
-    <!-- Pure Full-Bleed Creative Studio Stage -->
+    <!-- Full-Bleed Unified Studio Workspace -->
     <section class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
       <KeepAlive>
         <ImageToolsCore v-if="activeStudio === 'image'" :active="props.active" />

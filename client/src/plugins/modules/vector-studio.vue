@@ -199,20 +199,20 @@ async function copyCurrentSvg() {
 </script>
 
 <template>
-  <!-- Edge-to-Edge Seamless Vector Studio -->
+  <!-- Edge-to-Edge Adaptive Vector Studio -->
   <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[1fr_308px] xl:grid-cols-[1fr_332px] select-none">
     <!-- Left: Full-Bleed Vector Artboard -->
-    <section class="relative min-h-[320px] lg:min-h-0 flex flex-col overflow-hidden">
+    <section class="relative min-h-[320px] lg:min-h-0 flex flex-col overflow-hidden bg-muted/25 dark:bg-black/20">
       <!-- Icon Multi-Size Showcase -->
       <div
         v-if="props.tool === 'icon'"
         class="flex-1 p-8 flex flex-col items-center justify-center"
-        style="background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px); background-size: 20px 20px;"
+        style="background-image: radial-gradient(rgba(120, 130, 150, 0.2) 1px, transparent 1px); background-size: 20px 20px;"
       >
         <div class="flex items-end justify-center gap-7 sm:gap-10 flex-wrap">
           <div class="flex flex-col items-center gap-3">
             <div
-              class="relative size-44 sm:size-52 shadow-[0_28px_70px_rgba(0,0,0,0.6)] flex items-center justify-center font-bold overflow-hidden transition-all"
+              class="relative size-44 sm:size-52 shadow-2xl flex items-center justify-center font-bold overflow-hidden transition-all"
               :style="{
                 background: `linear-gradient(${angle[0]}deg, ${iconC1}, ${iconC2})`,
                 borderRadius: `${radiusPct[0]}%`,
@@ -227,12 +227,12 @@ async function copyCurrentSvg() {
               />
               <span class="relative z-10">{{ glyph || 'Z' }}</span>
             </div>
-            <span class="text-[11px] text-white/40 font-mono">512 × 512</span>
+            <span class="text-[11px] text-muted-foreground font-mono">512 × 512</span>
           </div>
 
           <div class="flex flex-col items-center gap-2.5">
             <div
-              class="relative size-16 shadow-xl flex items-center justify-center font-bold overflow-hidden transition-all"
+              class="relative size-16 shadow-lg flex items-center justify-center font-bold overflow-hidden transition-all"
               :style="{
                 background: `linear-gradient(${angle[0]}deg, ${iconC1}, ${iconC2})`,
                 borderRadius: `${radiusPct[0]}%`,
@@ -247,12 +247,12 @@ async function copyCurrentSvg() {
               />
               <span class="relative z-10">{{ glyph || 'Z' }}</span>
             </div>
-            <span class="text-[11px] text-white/40 font-mono">64px</span>
+            <span class="text-[11px] text-muted-foreground font-mono">64px</span>
           </div>
 
           <div class="flex flex-col items-center gap-2.5">
             <div
-              class="relative size-9 shadow-lg flex items-center justify-center font-bold overflow-hidden transition-all"
+              class="relative size-9 shadow-md flex items-center justify-center font-bold overflow-hidden transition-all"
               :style="{
                 background: `linear-gradient(${angle[0]}deg, ${iconC1}, ${iconC2})`,
                 borderRadius: `${radiusPct[0]}%`,
@@ -267,7 +267,7 @@ async function copyCurrentSvg() {
               />
               <span class="relative z-10">{{ glyph || 'Z' }}</span>
             </div>
-            <span class="text-[11px] text-white/40 font-mono">32px</span>
+            <span class="text-[11px] text-muted-foreground font-mono">32px</span>
           </div>
         </div>
       </div>
@@ -279,7 +279,7 @@ async function copyCurrentSvg() {
           class="absolute top-4 right-4 z-10 h-7 px-3 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           @click="seed++"
         >
-          <RefreshCw class="size-3 text-sky-400" />
+          <RefreshCw class="size-3 text-sky-300" />
           <span>随机形态</span>
         </button>
         <svg viewBox="0 0 1200 420" preserveAspectRatio="none" class="w-full h-full block">
@@ -302,14 +302,14 @@ async function copyCurrentSvg() {
     </section>
 
     <!-- Right: Flush Full-Height Vector Inspector -->
-    <aside class="border-t lg:border-t-0 lg:border-l border-white/[0.06] bg-white/[0.02] p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none">
+    <aside class="border-t lg:border-t-0 lg:border-l border-border/70 bg-background/80 dark:bg-white/[0.02] p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none">
       <div class="space-y-5">
         <!-- Compact 2-Way Toggle -->
-        <div class="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-white/[0.05]">
+        <div class="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-foreground/[0.06]">
           <button
             type="button"
             class="h-7 rounded-md text-xs font-medium cursor-pointer transition-all"
-            :class="props.tool === 'icon' ? 'bg-white text-zinc-950 font-semibold' : 'text-white/55 hover:text-white'"
+            :class="props.tool === 'icon' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="emit('update:tool', 'icon')"
           >
             应用图标
@@ -317,7 +317,7 @@ async function copyCurrentSvg() {
           <button
             type="button"
             class="h-7 rounded-md text-xs font-medium cursor-pointer transition-all"
-            :class="props.tool === 'wave' ? 'bg-white text-zinc-950 font-semibold' : 'text-white/55 hover:text-white'"
+            :class="props.tool === 'wave' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
             @click="emit('update:tool', 'wave')"
           >
             SVG 波浪
@@ -326,23 +326,23 @@ async function copyCurrentSvg() {
 
         <template v-if="props.tool === 'icon'">
           <div class="space-y-1.5">
-            <span class="block text-[11px] text-white/45">文字 / Emoji（1–4 字符）</span>
+            <span class="block text-[11px] text-muted-foreground">文字 / Emoji（1–4 字符）</span>
             <input
               v-model="glyph"
               type="text"
               maxlength="4"
-              class="w-full h-9 px-3 rounded-lg !bg-white/[0.06] text-sm font-semibold !text-white outline-none focus:ring-1 focus:ring-sky-400/70 select-text"
+              class="w-full h-9 px-3 rounded-lg bg-foreground/[0.05] border border-border/60 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-sky-500 select-text"
             />
           </div>
 
           <div class="space-y-2">
-            <span class="text-[11px] text-white/45 block">精选渐变</span>
+            <span class="text-[11px] text-muted-foreground block">精选渐变</span>
             <div class="grid grid-cols-4 gap-2">
               <button
                 v-for="g in ICON_GRADIENTS"
                 :key="g.name"
                 type="button"
-                class="h-8 rounded-lg cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                class="h-8 rounded-lg cursor-pointer transition-transform hover:scale-105 active:scale-95 shadow-xs"
                 :style="{ background: `linear-gradient(135deg, ${g.c1}, ${g.c2})` }"
                 :title="g.name"
                 @click="iconC1 = g.c1; iconC2 = g.c2"
@@ -352,49 +352,49 @@ async function copyCurrentSvg() {
 
           <div class="grid grid-cols-3 gap-2">
             <label class="space-y-1">
-              <span class="text-[11px] text-white/45 block">起始色</span>
+              <span class="text-[11px] text-muted-foreground block">起始色</span>
               <input v-model="iconC1" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" />
             </label>
             <label class="space-y-1">
-              <span class="text-[11px] text-white/45 block">结束色</span>
+              <span class="text-[11px] text-muted-foreground block">结束色</span>
               <input v-model="iconC2" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" />
             </label>
             <label class="space-y-1">
-              <span class="text-[11px] text-white/45 block">文字色</span>
+              <span class="text-[11px] text-muted-foreground block">文字色</span>
               <input v-model="textColor" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" />
             </label>
           </div>
 
-          <div class="space-y-3 pt-2 border-t border-white/[0.06]">
+          <div class="space-y-3 pt-2 border-t border-border/60">
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-white/55">圆角半径</span><span class="font-mono text-sky-400">{{ radiusPct[0] }}%</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角半径</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ radiusPct[0] }}%</span></div>
               <Slider v-model="radiusPct" :min="0" :max="50" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-white/55">字号大小</span><span class="font-mono text-sky-400">{{ fontSize[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">字号大小</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ fontSize[0] }}px</span></div>
               <Slider v-model="fontSize" :min="100" :max="320" :step="2" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-white/55">渐变角度</span><span class="font-mono text-sky-400">{{ angle[0] }}°</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">渐变角度</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ angle[0] }}°</span></div>
               <Slider v-model="angle" :min="0" :max="360" :step="5" />
             </div>
             <label class="flex items-center justify-between pt-1 cursor-pointer">
-              <span class="text-xs text-white/65">顶部玻璃高光质感</span>
-              <input v-model="iconGloss" type="checkbox" class="accent-sky-400 cursor-pointer" />
+              <span class="text-xs text-foreground/80">顶部玻璃高光质感</span>
+              <input v-model="iconGloss" type="checkbox" class="accent-sky-500 cursor-pointer" />
             </label>
           </div>
         </template>
 
         <template v-else>
           <div class="space-y-2">
-            <span class="text-[11px] text-white/45 block">主题配色</span>
+            <span class="text-[11px] text-muted-foreground block">主题配色</span>
             <div class="flex items-center gap-1.5 flex-wrap">
               <button
                 v-for="p in WAVE_PALETTES"
                 :key="p.name"
                 type="button"
                 class="h-7 px-2.5 rounded-full text-xs cursor-pointer transition-all"
-                :class="waveBg === p.bg && waveC1 === p.c1 && waveC2 === p.c2 ? 'bg-sky-400 text-zinc-950 font-semibold' : 'bg-white/[0.06] text-white/60 hover:text-white'"
+                :class="waveBg === p.bg && waveC1 === p.c1 && waveC2 === p.c2 ? 'bg-sky-500 text-white font-semibold' : 'bg-foreground/[0.06] text-muted-foreground hover:text-foreground'"
                 @click="waveBg = p.bg; waveC1 = p.c1; waveC2 = p.c2"
               >
                 {{ p.name }}
@@ -403,18 +403,18 @@ async function copyCurrentSvg() {
           </div>
 
           <div class="grid grid-cols-3 gap-2">
-            <label class="space-y-1"><span class="text-[11px] text-white/45 block">背景</span><input v-model="waveBg" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
-            <label class="space-y-1"><span class="text-[11px] text-white/45 block">色标 1</span><input v-model="waveC1" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
-            <label class="space-y-1"><span class="text-[11px] text-white/45 block">色标 2</span><input v-model="waveC2" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
+            <label class="space-y-1"><span class="text-[11px] text-muted-foreground block">背景</span><input v-model="waveBg" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
+            <label class="space-y-1"><span class="text-[11px] text-muted-foreground block">色标 1</span><input v-model="waveC1" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
+            <label class="space-y-1"><span class="text-[11px] text-muted-foreground block">色标 2</span><input v-model="waveC2" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" /></label>
           </div>
 
-          <div class="space-y-3 pt-2 border-t border-white/[0.06]">
+          <div class="space-y-3 pt-2 border-t border-border/60">
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-white/55">波浪层数</span><span class="font-mono text-sky-400">{{ layers[0] }} 层</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">波浪层数</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ layers[0] }} 层</span></div>
               <Slider v-model="layers" :min="1" :max="5" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-white/55">波幅起伏</span><span class="font-mono text-sky-400">{{ amplitude[0] }}</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">波幅起伏</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ amplitude[0] }}</span></div>
               <Slider v-model="amplitude" :min="20" :max="130" :step="5" />
             </div>
           </div>
@@ -422,10 +422,10 @@ async function copyCurrentSvg() {
       </div>
 
       <!-- Flat Export Footer -->
-      <div class="space-y-2 pt-4 border-t border-white/[0.06]">
+      <div class="space-y-2 pt-4 border-t border-border/60">
         <button
           type="button"
-          class="w-full h-9 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all"
+          class="w-full h-9 rounded-lg bg-sky-500 hover:bg-sky-600 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all shadow-xs"
           @click="downloadCurrentPng"
         >
           <Download class="size-3.5" />
@@ -435,7 +435,7 @@ async function copyCurrentSvg() {
         <div class="grid grid-cols-2 gap-1.5">
           <button
             type="button"
-            class="h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white/90 text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            class="h-8 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             @click="downloadCurrentSvg"
           >
             <Download class="size-3.5" />
@@ -443,10 +443,10 @@ async function copyCurrentSvg() {
           </button>
           <button
             type="button"
-            class="h-8 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white/90 text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            class="h-8 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground text-[11.5px] font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
             @click="copyCurrentSvg"
           >
-            <Check v-if="copiedKey === 'svg'" class="size-3.5 text-emerald-400" />
+            <Check v-if="copiedKey === 'svg'" class="size-3.5 text-emerald-500" />
             <Copy v-else class="size-3.5" />
             <span>{{ copiedKey === 'svg' ? '已复制' : '复制 SVG' }}</span>
           </button>
