@@ -271,18 +271,29 @@ async function copyCurrentSvg() {
             <img
               :src="iconDataUri"
               alt="512px 应用图标预览"
-              class="size-48 sm:size-56 shadow-2xl transition-all"
+              class="size-48 sm:size-56 overflow-hidden shadow-2xl transition-all"
+              :style="{ borderRadius: `${radiusPct[0]}%` }"
             />
             <span class="text-xs text-muted-foreground font-mono">512 × 512 px</span>
           </div>
 
           <div class="flex flex-col items-center gap-2.5">
-            <img :src="iconDataUri" alt="Dock 64px 预览" class="size-16 shadow-lg" />
+            <img
+              :src="iconDataUri"
+              alt="Dock 64px 预览"
+              class="size-16 overflow-hidden shadow-lg transition-all"
+              :style="{ borderRadius: `${radiusPct[0]}%` }"
+            />
             <span class="text-[11px] text-muted-foreground font-mono">64px</span>
           </div>
 
           <div class="flex flex-col items-center gap-2.5">
-            <img :src="iconDataUri" alt="桌面 32px 预览" class="size-9 shadow-md" />
+            <img
+              :src="iconDataUri"
+              alt="桌面 32px 预览"
+              class="size-9 overflow-hidden shadow-md transition-all"
+              :style="{ borderRadius: `${radiusPct[0]}%` }"
+            />
             <span class="text-[11px] text-muted-foreground font-mono">32px</span>
           </div>
         </div>
@@ -290,7 +301,12 @@ async function copyCurrentSvg() {
         <!-- Real-World Context Strip: Browser Tab + Dock Bar -->
         <div class="flex items-center justify-center gap-3 flex-wrap">
           <div class="h-9 px-3.5 rounded-full bg-foreground/[0.05] inline-flex items-center gap-2 text-xs text-foreground/85">
-            <img :src="iconDataUri" alt="标签页图标" class="size-4" />
+            <img
+              :src="iconDataUri"
+              alt="标签页图标"
+              class="size-4 overflow-hidden shrink-0"
+              :style="{ borderRadius: `${radiusPct[0]}%` }"
+            />
             <span>ZenLink · 浏览器标签预览</span>
           </div>
           <div class="h-9 px-3.5 rounded-full bg-foreground/[0.05] inline-flex items-center gap-2 text-xs text-muted-foreground font-mono">
@@ -349,19 +365,39 @@ async function copyCurrentSvg() {
             />
           </div>
 
-          <!-- Gradients -->
-          <div class="space-y-1.5">
+          <!-- Gradients + Custom Swatch Wells (Zero Chromium Square Padding) -->
+          <div class="space-y-2">
             <span class="text-[11px] text-muted-foreground block">背景配色</span>
             <div class="grid grid-cols-4 gap-1.5">
               <button
                 v-for="g in ICON_GRADIENTS"
                 :key="g.name"
                 type="button"
-                class="h-8 rounded-xl cursor-pointer transition-transform hover:scale-105 active:scale-95"
+                class="h-8 rounded-xl cursor-pointer transition-transform hover:scale-105 active:scale-95 ring-1 ring-black/10 dark:ring-white/10"
                 :style="{ background: `linear-gradient(135deg, ${g.c1}, ${g.c2})` }"
                 :title="g.name"
                 @click="iconC1 = g.c1; iconC2 = g.c2"
               />
+            </div>
+            <div class="grid grid-cols-3 gap-2 pt-0.5">
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted-foreground">
+                <span class="relative size-6 rounded-lg ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shrink-0" :style="{ backgroundColor: iconC1 }">
+                  <input v-model="iconC1" type="color" aria-label="图标起始色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+                </span>
+                <span>起始色</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted-foreground">
+                <span class="relative size-6 rounded-lg ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shrink-0" :style="{ backgroundColor: iconC2 }">
+                  <input v-model="iconC2" type="color" aria-label="图标结束色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+                </span>
+                <span>结束色</span>
+              </label>
+              <label class="flex items-center gap-1.5 cursor-pointer text-[11px] text-muted-foreground">
+                <span class="relative size-6 rounded-lg ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shrink-0" :style="{ backgroundColor: textColor }">
+                  <input v-model="textColor" type="color" aria-label="图标图形色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+                </span>
+                <span>图形色</span>
+              </label>
             </div>
           </div>
 
@@ -417,7 +453,7 @@ async function copyCurrentSvg() {
 
     <!-- ==================== 2. SVG WAVE STUDIO (Full-Viewport Expandable Canvas) ==================== -->
     <div v-else class="min-h-full w-full flex flex-col gap-5">
-      <div class="flex-1 min-h-[260px] w-full rounded-3xl overflow-hidden shadow-xl relative">
+      <div class="flex-1 min-h-[260px] w-full rounded-3xl overflow-hidden shadow-xl ring-1 ring-black/[0.08] dark:ring-white/10 relative">
         <button
           type="button"
           class="absolute top-4 right-4 z-10 h-8 px-3.5 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"

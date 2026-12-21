@@ -96,13 +96,23 @@ const CURATED_THEMES = [
   { name: '石墨', hex: '#27272A', fg: '#FFFFFF' },
 ];
 
+function normalizeHex(raw: string, fallback = '#2563EB'): string {
+  const clean = String(raw || '').replace('#', '').trim();
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return fallback;
+  return `#${full.toUpperCase()}`;
+}
+
 const baseHex = ref('#2563EB');
 const fgHex = ref('#FFFFFF');
-const baseRgb = computed(() => hexToRgb(baseHex.value));
+const safeBaseHex = computed(() => normalizeHex(baseHex.value, '#2563EB'));
+const safeFgHex = computed(() => normalizeHex(fgHex.value, '#FFFFFF'));
+const baseRgb = computed(() => hexToRgb(safeBaseHex.value));
 const baseHsl = computed(() => rgbToHsl(...baseRgb.value));
+const isBaseLight = computed(() => relativeLuminance(baseRgb.value) > 0.55);
 
 const contrastRatio = computed(() => {
-  const l1 = relativeLuminance(hexToRgb(fgHex.value));
+  const l1 = relativeLuminance(hexToRgb(safeFgHex.value));
   const l2 = relativeLuminance(baseRgb.value);
   return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
 });
@@ -132,7 +142,7 @@ const deepToneHex = computed(() => tonalScale.value[7]?.hex || '#1E3A8A');
 
 const paletteCss = computed(() => {
   const lines = tonalScale.value.map((t) => `  --brand-${t.step}: ${t.hex};`).join('\n');
-  return `:root {\n  --brand-primary: ${baseHex.value.toUpperCase()};\n  --brand-on-primary: ${fgHex.value.toUpperCase()};\n${lines}\n}`;
+  return `:root {\n  --brand-primary: ${safeBaseHex.value};\n  --brand-on-primary: ${safeFgHex.value};\n${lines}\n}`;
 });
 
 function randomizeBase() {
@@ -307,7 +317,8 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
           <!-- Hero Brand Surface -->
           <div
             class="flex-1 rounded-2xl p-6 flex flex-col justify-between gap-4 transition-colors shadow-sm"
-            :style="{ backgroundColor: baseHex, color: fgHex }"
+            :class="isBaseLight ? 'ring-1 ring-black/10' : ''"
+            :style="{ backgroundColor: safeBaseHex, color: safeFgHex }"
           >
             <div class="flex items-start justify-between gap-3">
               <div class="space-y-1">
@@ -316,19 +327,25 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
                   实时检验主按钮、浅色提示条与深色强调文案在不同屏幕尺寸下的对比层次与可读性。
                 </p>
               </div>
-              <span class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold bg-black/20 text-white shrink-0">
-                {{ baseHex.toUpperCase() }}
+              <span
+                class="px-2.5 py-1 rounded-full text-[11px] font-mono font-semibold shrink-0"
+                :class="isBaseLight ? 'bg-black/10 text-zinc-900' : 'bg-black/25 text-white'"
+              >
+                {{ safeBaseHex }}
               </span>
             </div>
 
             <div class="flex items-center gap-2.5 flex-wrap">
               <span
                 class="h-8 px-4 rounded-full text-xs font-semibold inline-flex items-center shadow-xs"
-                :style="{ backgroundColor: fgHex, color: baseHex }"
+                :style="{ backgroundColor: safeFgHex, color: safeBaseHex }"
               >
                 主要按钮
               </span>
-              <span class="h-8 px-4 rounded-full text-xs font-medium bg-white/15 inline-flex items-center">
+              <span
+                class="h-8 px-4 rounded-full text-xs font-medium inline-flex items-center"
+                :class="isBaseLight ? 'bg-black/10' : 'bg-white/15'"
+              >
                 次要操作
               </span>
               <span class="h-8 px-3.5 rounded-full text-xs font-medium border border-current/30 inline-flex items-center">
@@ -339,13 +356,14 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
 
           <!-- Secondary Soft Tinted Banner Preview -->
           <div
-            class="rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs"
+            class="rounded-2xl px-4 py-3 flex items-center justify-between gap-3 text-xs ring-1 ring-black/[0.05]"
             :style="{ backgroundColor: softSurfaceHex, color: deepToneHex }"
           >
             <span class="font-medium truncate">浅底徽章与提示条效果（Brand 100 / 800 组合）</span>
             <span
               class="px-2.5 py-0.5 rounded-full text-[10.5px] font-semibold shrink-0"
-              :style="{ backgroundColor: baseHex, color: fgHex }"
+              :class="isBaseLight ? 'ring-1 ring-black/10' : ''"
+              :style="{ backgroundColor: safeBaseHex, color: safeFgHex }"
             >
               状态正常
             </span>
@@ -361,7 +379,18 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
             <div class="space-y-1.5">
               <span class="text-xs text-muted-foreground block">主色 / 背景色</span>
               <div class="flex items-center gap-2">
-                <input v-model="baseHex" type="color" aria-label="选择主色" class="size-10 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+                <label
+                  class="relative size-10 rounded-xl ring-1 ring-black/15 dark:ring-white/20 overflow-hidden cursor-pointer shrink-0 shadow-xs"
+                  :style="{ backgroundColor: safeBaseHex }"
+                >
+                  <input
+                    :value="safeBaseHex"
+                    type="color"
+                    aria-label="选择主色"
+                    class="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                    @input="baseHex = ($event.target as HTMLInputElement).value.toUpperCase()"
+                  />
+                </label>
                 <input
                   v-model="baseHex"
                   type="text"
@@ -374,7 +403,18 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
             <div class="space-y-1.5">
               <span class="text-xs text-muted-foreground block">文字前景色（WCAG）</span>
               <div class="flex items-center gap-2">
-                <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-10 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
+                <label
+                  class="relative size-10 rounded-xl ring-1 ring-black/15 dark:ring-white/20 overflow-hidden cursor-pointer shrink-0 shadow-xs"
+                  :style="{ backgroundColor: safeFgHex }"
+                >
+                  <input
+                    :value="safeFgHex"
+                    type="color"
+                    aria-label="选择文字色"
+                    class="absolute inset-0 opacity-0 w-full h-full cursor-pointer"
+                    @input="fgHex = ($event.target as HTMLInputElement).value.toUpperCase()"
+                  />
+                </label>
                 <input
                   v-model="fgHex"
                   type="text"
@@ -505,21 +545,31 @@ const shadowCss = computed(() => `box-shadow: ${shadowValue.value};`);
         <div class="space-y-2">
           <span class="text-xs font-medium text-muted-foreground block">颜色节点</span>
           <div class="grid grid-cols-3 gap-2">
-            <label class="space-y-1">
+            <label class="space-y-1 cursor-pointer">
               <span class="text-[10.5px] text-muted-foreground block">起点</span>
-              <input v-model="gradColor1" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
+              <span class="relative block w-full h-8 rounded-xl ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shadow-xs" :style="{ backgroundColor: gradColor1 }">
+                <input v-model="gradColor1" type="color" aria-label="渐变起点色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+              </span>
             </label>
-            <label class="space-y-1">
+            <label class="space-y-1 cursor-pointer">
               <span class="text-[10.5px] text-muted-foreground block">中间</span>
-              <input v-model="gradColor2" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
+              <span class="relative block w-full h-8 rounded-xl ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shadow-xs" :style="{ backgroundColor: gradColor2 }">
+                <input v-model="gradColor2" type="color" aria-label="渐变中间色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+              </span>
             </label>
-            <label class="space-y-1">
+            <div class="space-y-1">
               <span class="text-[10.5px] text-muted-foreground flex items-center justify-between">
                 <span>终点</span>
-                <input v-model="useThirdStop" type="checkbox" class="accent-primary cursor-pointer" />
+                <input v-model="useThirdStop" type="checkbox" aria-label="启用第三色标" class="accent-primary cursor-pointer" />
               </span>
-              <input v-model="gradColor3" :disabled="!useThirdStop" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0 disabled:opacity-30" />
-            </label>
+              <label
+                class="relative block w-full h-8 rounded-xl ring-1 ring-black/15 dark:ring-white/20 overflow-hidden shadow-xs transition-opacity"
+                :class="useThirdStop ? 'cursor-pointer' : 'opacity-30 pointer-events-none'"
+                :style="{ backgroundColor: gradColor3 }"
+              >
+                <input v-model="gradColor3" :disabled="!useThirdStop" type="color" aria-label="渐变终点色" class="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+              </label>
+            </div>
           </div>
         </div>
 

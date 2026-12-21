@@ -473,17 +473,17 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         <div class="w-full h-full px-5 pb-5 pt-14 sm:px-7 sm:pb-6 sm:pt-14 flex items-center justify-center overflow-hidden">
           <div
             v-if="compareMode && canSplitCompare"
-            class="relative inline-grid max-h-full max-w-full select-none overflow-hidden rounded-2xl shadow-xl"
+            class="relative inline-grid max-h-full max-w-full select-none overflow-hidden rounded-2xl shadow-xl ring-1 ring-black/[0.08] dark:ring-white/10"
           >
             <img
               :src="outputDataUrl"
               alt="处理后预览"
-              class="col-start-1 row-start-1 max-h-[58vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
+              class="col-start-1 row-start-1 max-h-[68vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
             />
             <img
               :src="sourceDataUrl"
               alt="原图预览"
-              class="col-start-1 row-start-1 max-h-[58vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
+              class="col-start-1 row-start-1 max-h-[68vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
               :style="{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }"
             />
             <div
@@ -514,7 +514,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
             v-else
             :src="outputDataUrl"
             alt="处理后预览"
-            class="max-h-full max-w-full rounded-2xl object-contain shadow-xl"
+            class="max-h-full max-w-full rounded-2xl object-contain shadow-xl ring-1 ring-black/[0.08] dark:ring-white/10"
           />
         </div>
       </section>

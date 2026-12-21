@@ -125,11 +125,29 @@ const ppi = computed(() => {
 
 const retinaDistanceCm = computed(() => Math.round(8738 / Math.max(1, ppi.value)));
 
-const previewAspectStyle = computed(() => {
+const previewFrameStyle = computed(() => {
   const w = Math.max(1, Number(widthPx.value) || 16);
   const h = Math.max(1, Number(heightPx.value) || 9);
   const ratio = Math.min(2.6, Math.max(0.5, w / h));
-  return { aspectRatio: `${ratio.toFixed(3)} / 1` };
+  const maxW = 360;
+  const maxH = 210;
+  let boxW = maxW;
+  let boxH = boxW / ratio;
+  if (boxH > maxH) {
+    boxH = maxH;
+    boxW = boxH * ratio;
+  }
+  return {
+    width: `${Math.round(boxW)}px`,
+    maxWidth: '100%',
+    aspectRatio: `${ratio.toFixed(3)} / 1`,
+  };
+});
+
+const megapixels = computed(() => {
+  const w = Math.max(0, Number(widthPx.value) || 0);
+  const h = Math.max(0, Number(heightPx.value) || 0);
+  return ((w * h) / 1000000).toFixed(1);
 });
 
 const DISPLAY_PRESETS = [
@@ -232,7 +250,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
                 : p.kind === 'gradient'
                   ? { background: 'linear-gradient(90deg, #ff0000, #00ff00, #0000ff)' }
                   : p.kind === 'steps'
-                    ? { background: 'linear-gradient(90deg, #000000, #ffffff)' }
+                    ? { background: 'linear-gradient(90deg, #000 0% 12.5%, #242424 12.5% 25%, #494949 25% 37.5%, #6d6d6d 37.5% 50%, #929292 50% 62.5%, #b6b6b6 62.5% 75%, #dbdbdb 75% 87.5%, #fff 87.5% 100%)' }
                     : {
                         backgroundColor: '#111827',
                         backgroundImage: 'linear-gradient(rgba(255,255,255,0.22) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.22) 1px, transparent 1px)',
@@ -256,11 +274,11 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
         <div
-          class="h-44 sm:h-56 max-w-full rounded-2xl border-2 border-foreground/20 bg-foreground/[0.04] flex flex-col items-center justify-center px-8 text-center transition-all shadow-sm"
-          :style="previewAspectStyle"
+          class="rounded-2xl border-2 border-foreground/20 bg-foreground/[0.04] flex flex-col items-center justify-center px-6 text-center transition-all shadow-sm"
+          :style="previewFrameStyle"
         >
-          <div class="text-3xl sm:text-4xl font-bold font-mono tracking-tight text-foreground">{{ ratioLabel }}</div>
-          <div class="text-xs sm:text-sm font-mono text-muted-foreground mt-1.5">{{ widthPx }} × {{ heightPx }} · {{ diagInch }}"</div>
+          <div class="text-2xl sm:text-3xl font-bold font-mono tracking-tight text-foreground">{{ ratioLabel }}</div>
+          <div class="text-xs sm:text-sm font-mono text-muted-foreground mt-1">{{ widthPx || 0 }} × {{ heightPx || 0 }} · {{ diagInch || 0 }}"</div>
         </div>
 
         <div class="grid grid-cols-3 gap-6 sm:gap-10 w-full max-w-md text-center">
@@ -279,7 +297,7 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
           <div>
             <div class="text-xs text-muted-foreground">总像素</div>
             <div class="text-2xl sm:text-3xl font-bold font-mono tabular-nums text-foreground mt-1">
-              {{ ((widthPx * heightPx) / 1000000).toFixed(1) }} <span class="text-xs font-normal text-muted-foreground">MP</span>
+              {{ megapixels }} <span class="text-xs font-normal text-muted-foreground">MP</span>
             </div>
           </div>
         </div>

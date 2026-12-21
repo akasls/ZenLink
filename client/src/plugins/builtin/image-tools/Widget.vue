@@ -129,7 +129,7 @@ function openStudioTool(toolId: string) {
         </div>
         <div class="flex-1 min-h-12 rounded-xl overflow-hidden grid grid-cols-4 ring-1 ring-black/[0.07] dark:ring-white/10">
           <button
-            v-for="hex in activePalette.colors"
+            v-for="(hex, idx) in activePalette.colors"
             :key="hex"
             type="button"
             class="h-full flex items-center justify-center transition-opacity hover:opacity-90 active:opacity-80 cursor-pointer"
@@ -139,7 +139,8 @@ function openStudioTool(toolId: string) {
           >
             <Check
               v-if="copiedHex === hex"
-              class="size-3.5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
+              class="size-3.5"
+              :class="idx >= 2 ? 'text-zinc-900' : 'text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]'"
             />
           </button>
         </div>
