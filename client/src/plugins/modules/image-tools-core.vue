@@ -5,7 +5,6 @@ import {
   Download,
   Copy,
   Trash2,
-  ShieldCheck,
   Check,
   RotateCw,
   FlipHorizontal2,
@@ -303,33 +302,35 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
 </script>
 
 <template>
-  <!-- Edge-to-Edge Adaptive Studio Workspace -->
-  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[1fr_308px] xl:grid-cols-[1fr_332px] select-none">
+  <!-- Native Frosted Glass Workspace (Aligned with Lucky Decision) -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_304px] xl:grid-cols-[1fr_324px] select-none">
     <input ref="fileInputRef" type="file" accept="image/*" class="hidden" @change="onFileChange" />
 
-    <!-- Left: Full-Bleed Continuous Dot-Grid Canvas -->
+    <!-- Left: Calm Centered Image Stage -->
     <section
-      class="relative min-h-[340px] lg:min-h-0 flex flex-col items-center justify-center overflow-hidden bg-muted/25 dark:bg-black/20 transition-colors"
-      :class="dragging ? 'bg-sky-500/10' : ''"
-      style="background-image: radial-gradient(rgba(120, 130, 150, 0.2) 1px, transparent 1px); background-size: 20px 20px;"
+      class="relative shrink-0 lg:shrink min-h-[320px] lg:min-h-0 flex flex-col items-center justify-center overflow-hidden transition-colors"
+      :class="dragging ? 'bg-primary/10' : ''"
       @dragover.prevent="dragging = true"
       @dragleave="dragging = false"
       @drop.prevent="onDrop"
     >
-      <!-- Minimal Floating Top Canvas Actions -->
+      <!-- Subtle Floating Canvas Actions -->
       <div
         v-if="outputDataUrl"
         class="absolute top-3.5 inset-x-4 z-10 flex items-center justify-between gap-2 pointer-events-none"
       >
-        <div class="px-2.5 py-1 rounded-full bg-background/85 dark:bg-black/60 backdrop-blur-md border border-border/60 text-[11px] text-foreground/85 font-mono tabular-nums truncate max-w-[60%] pointer-events-auto shadow-xs">
+        <div
+          class="px-3 py-1 rounded-full border text-[11px] text-foreground/80 font-mono tabular-nums truncate max-w-[60%] pointer-events-auto shadow-xs"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
           {{ sourceName }} · {{ sourceWidth }}×{{ sourceHeight }} → {{ outputWidth }}×{{ outputHeight }}
         </div>
         <div class="flex items-center gap-1.5 pointer-events-auto shrink-0">
           <button
             v-if="rotation === 0 && !flipH"
             type="button"
-            class="h-7 px-2.5 rounded-full backdrop-blur-md text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
-            :class="compareMode ? 'bg-sky-500 text-white font-semibold' : 'bg-background/85 dark:bg-black/60 hover:bg-background border border-border/60 text-foreground/85'"
+            class="h-7 px-3 rounded-full text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer transition-all shadow-xs"
+            :class="compareMode ? 'bg-primary text-primary-foreground font-semibold' : 'bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground'"
             @click="compareMode = !compareMode"
           >
             <SplitSquareHorizontal class="size-3" />
@@ -337,7 +338,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
           </button>
           <button
             type="button"
-            class="h-7 px-2.5 rounded-full bg-background/85 dark:bg-black/60 hover:bg-background border border-border/60 backdrop-blur-md text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1 cursor-pointer transition-colors shadow-xs"
+            class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[11px] font-medium text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
             @click="fileInputRef?.click()"
           >
             <Upload class="size-3" />
@@ -345,7 +346,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
           </button>
           <button
             type="button"
-            class="size-7 rounded-full bg-background/85 dark:bg-black/60 hover:bg-rose-500 border border-border/60 hover:border-rose-500 backdrop-blur-md text-muted-foreground hover:text-white flex items-center justify-center cursor-pointer transition-colors shadow-xs"
+            class="size-7 rounded-full bg-foreground/[0.06] hover:bg-destructive/15 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
             title="清除图片"
             aria-label="清除图片"
             @click="clearImage"
@@ -355,60 +356,60 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         </div>
       </div>
 
-      <!-- Empty Seamless Drop Prompt -->
+      <!-- Empty State -->
       <div
         v-if="!outputDataUrl"
         class="p-8 flex flex-col items-center justify-center text-center gap-5 max-w-md cursor-pointer"
         @click="fileInputRef?.click()"
       >
-        <span class="size-14 rounded-2xl bg-sky-500/12 text-sky-600 dark:text-sky-400 flex items-center justify-center transition-transform hover:scale-105">
+        <span class="size-14 rounded-2xl bg-primary/12 text-primary flex items-center justify-center transition-transform hover:scale-105">
           <Upload class="size-6" />
         </span>
         <div class="space-y-1.5">
-          <div class="text-[15px] font-semibold text-foreground">选择、拖拽或 Ctrl+V 粘贴图片</div>
+          <div class="text-[15px] font-semibold text-foreground">点击选择、拖拽或 Ctrl+V 粘贴图片</div>
           <div class="text-xs text-muted-foreground leading-relaxed">
-            PNG / JPEG / WebP / GIF · 本地 Canvas 离线处理 · 自动去除 EXIF
+            支持 PNG / JPEG / WebP / GIF · 离线压缩、缩放与调色
           </div>
         </div>
         <button
           type="button"
-          class="h-8 px-4 rounded-full bg-background/90 dark:bg-white/[0.08] hover:bg-background border border-border/70 text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-xs"
+          class="h-8 px-4 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs font-medium text-foreground inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           @click.stop="loadSampleArtwork"
         >
-          <Sparkles class="size-3.5 text-sky-500" />
+          <Sparkles class="size-3.5 text-primary" />
           <span>载入示例画布体验</span>
         </button>
       </div>
 
-      <!-- Live Artboard Preview -->
+      <!-- Live Preview -->
       <div v-else class="w-full h-full px-5 pb-5 pt-14 sm:px-7 sm:pb-6 sm:pt-14 flex items-center justify-center overflow-hidden">
         <div
           v-if="compareMode && rotation === 0 && !flipH"
-          class="relative max-h-full max-w-full flex items-center justify-center select-none overflow-hidden rounded-xl shadow-xl ring-1 ring-border/60"
+          class="relative inline-grid max-h-full max-w-full select-none overflow-hidden rounded-2xl shadow-xl"
         >
           <img
             :src="outputDataUrl"
             alt="处理后预览"
-            class="max-h-[62vh] max-w-full object-contain block pointer-events-none"
+            class="col-start-1 row-start-1 max-h-[56vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
           />
           <img
             :src="sourceDataUrl"
             alt="原图预览"
-            class="absolute inset-0 w-full h-full object-contain pointer-events-none"
+            class="col-start-1 row-start-1 max-h-[56vh] max-w-full w-auto h-auto object-contain block pointer-events-none"
             :style="{ clipPath: `inset(0 ${100 - splitPos}% 0 0)` }"
           />
           <div
-            class="absolute inset-y-0 w-0.5 bg-sky-500 shadow-[0_0_10px_rgba(14,165,233,0.85)] pointer-events-none"
+            class="absolute inset-y-0 w-0.5 bg-primary shadow-md pointer-events-none"
             :style="{ left: `${splitPos}%` }"
           >
-            <span class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-7 rounded-full bg-sky-500 text-white font-bold text-[10px] flex items-center justify-center shadow-md">
+            <span class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 size-7 rounded-full bg-primary text-primary-foreground font-bold text-[10px] flex items-center justify-center shadow-md">
               ⇄
             </span>
           </div>
-          <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-[10.5px] font-medium text-white pointer-events-none">
+          <span class="absolute top-2.5 left-2.5 px-2.5 py-0.5 rounded-full bg-black/65 backdrop-blur-md text-[10.5px] font-medium text-white pointer-events-none">
             原图 · {{ formatBytes(sourceSize) }}
           </span>
-          <span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-sky-500/95 text-[10.5px] font-semibold text-white pointer-events-none">
+          <span class="absolute top-2.5 right-2.5 px-2.5 py-0.5 rounded-full bg-primary text-[10.5px] font-semibold text-primary-foreground pointer-events-none">
             {{ extLabel }} · {{ formatBytes(outputSize) }}
           </span>
           <input
@@ -425,24 +426,21 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
           v-else
           :src="outputDataUrl"
           alt="处理后预览"
-          class="max-h-full max-w-full rounded-xl object-contain shadow-xl ring-1 ring-border/50"
+          class="max-h-full max-w-full rounded-2xl object-contain shadow-xl"
         />
       </div>
     </section>
 
-    <!-- Right: Flush Full-Height Studio Inspector -->
-    <aside class="border-t lg:border-t-0 lg:border-l border-border/70 bg-background/80 dark:bg-white/[0.02] p-4 flex flex-col justify-between gap-3.5 lg:overflow-y-auto scrollbar-none">
-      <div class="space-y-3.5">
+    <!-- Right: Quiet Flush Controls Panel -->
+    <aside
+      class="shrink-0 lg:shrink border-t lg:border-t-0 lg:border-l p-3.5 flex flex-col justify-between gap-2.5 lg:overflow-y-auto scrollbar-none"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <div class="space-y-2.5">
         <!-- Format -->
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-medium text-muted-foreground">目标格式</span>
-            <span class="inline-flex items-center gap-1 text-[10.5px] text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck class="size-3" />
-              <span>去 EXIF</span>
-            </span>
-          </div>
-          <div class="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-foreground/[0.06]">
+        <div class="space-y-1.5">
+          <span class="text-[11px] font-medium text-muted-foreground block">输出格式</span>
+          <div class="grid grid-cols-3 gap-1 p-0.5 rounded-full bg-foreground/[0.06]">
             <button
               v-for="fmt in [
                 { mime: 'image/webp', label: 'WebP' },
@@ -451,7 +449,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
               ]"
               :key="fmt.mime"
               type="button"
-              class="h-7 rounded-md text-xs font-medium cursor-pointer transition-all"
+              class="h-7 rounded-full text-xs font-medium cursor-pointer transition-all"
               :class="outputMime === fmt.mime ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
               @click="outputMime = fmt.mime as OutputMime"
             >
@@ -464,7 +462,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         <div v-if="outputMime !== 'image/png'" class="space-y-2">
           <div class="flex items-center justify-between text-xs">
             <span class="text-muted-foreground">压缩质量</span>
-            <span class="font-mono font-semibold text-sky-600 dark:text-sky-400 tabular-nums">{{ quality[0] }}%</span>
+            <span class="font-mono font-semibold text-primary tabular-nums">{{ quality[0] }}%</span>
           </div>
           <Slider v-model="quality" :min="30" :max="100" :step="1" />
           <div class="grid grid-cols-3 gap-1.5 pt-0.5">
@@ -476,8 +474,8 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
               ]"
               :key="qPreset.val"
               type="button"
-              class="h-6 rounded-md text-[10.5px] cursor-pointer transition-colors"
-              :class="quality[0] === qPreset.val ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
+              class="h-6 rounded-full text-[10.5px] cursor-pointer transition-colors"
+              :class="quality[0] === qPreset.val ? 'bg-primary/15 text-primary font-semibold' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
               @click="quality = [qPreset.val]"
             >
               {{ qPreset.label }}
@@ -486,15 +484,15 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         </div>
 
         <!-- Max Width -->
-        <div class="space-y-2">
+        <div class="space-y-1.5">
           <span class="text-[11px] font-medium text-muted-foreground block">最大宽度</span>
           <div class="grid grid-cols-4 gap-1.5">
             <button
               v-for="w in [0, 1920, 1280, 800]"
               :key="w"
               type="button"
-              class="h-7 rounded-md text-[11px] font-medium cursor-pointer transition-colors"
-              :class="maxWidth === w ? 'bg-sky-500 text-white font-semibold' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
+              class="h-7 rounded-full text-[11px] font-medium cursor-pointer transition-colors"
+              :class="maxWidth === w ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
               @click="maxWidth = w"
             >
               {{ w === 0 ? '原图' : `${w}` }}
@@ -503,13 +501,13 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         </div>
 
         <!-- Transform & Color Grading -->
-        <div class="space-y-2.5 pt-3 border-t border-border/60">
+        <div class="space-y-2 pt-2.5 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
           <div class="flex items-center justify-between">
             <span class="text-[11px] font-medium text-muted-foreground">变换与调色</span>
             <button
               v-if="hasAdjustments"
               type="button"
-              class="text-[11px] text-sky-600 dark:text-sky-400 hover:underline inline-flex items-center gap-0.5 cursor-pointer"
+              class="text-[11px] text-primary hover:underline inline-flex items-center gap-0.5 cursor-pointer"
               @click="resetAdjustments"
             >
               <RotateCcw class="size-2.5" />
@@ -520,7 +518,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
             <button
               type="button"
               :disabled="!outputDataUrl"
-              class="h-7 rounded-md bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11px] text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+              class="h-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11px] text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
               @click="rotation = (rotation + 90) % 360"
             >
               <RotateCw class="size-3" />
@@ -529,15 +527,15 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
             <button
               type="button"
               :disabled="!outputDataUrl"
-              class="h-7 rounded-md text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-40"
-              :class="flipH ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 font-semibold' : 'bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground'"
+              class="h-7 rounded-full text-[11px] inline-flex items-center justify-center gap-1 cursor-pointer transition-colors disabled:opacity-40"
+              :class="flipH ? 'bg-primary/15 text-primary font-semibold' : 'bg-foreground/[0.06] hover:bg-foreground/[0.11] text-foreground'"
               @click="flipH = !flipH"
             >
               <FlipHorizontal2 class="size-3" />
               <span>水平翻转</span>
             </button>
           </div>
-          <div class="space-y-2.5">
+          <div class="space-y-2">
             <div class="space-y-1">
               <div class="flex justify-between text-[11px]"><span class="text-muted-foreground">亮度</span><span class="font-mono text-foreground/80 tabular-nums">{{ brightness[0] }}%</span></div>
               <Slider v-model="brightness" :min="50" :max="150" :step="1" />
@@ -554,8 +552,8 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         </div>
       </div>
 
-      <!-- Flat Output Summary & Export Actions -->
-      <div class="space-y-2 pt-3 border-t border-border/60">
+      <!-- Export Actions -->
+      <div class="space-y-2 pt-2.5 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
           <div class="min-w-0">
             <div class="text-[10.5px] text-muted-foreground">预估体积 ({{ extLabel }})</div>
@@ -576,7 +574,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
         <button
           type="button"
           :disabled="!outputDataUrl"
-          class="w-full h-9 rounded-lg bg-sky-500 hover:bg-sky-600 disabled:opacity-40 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all shadow-xs"
+          class="w-full h-9 rounded-full bg-primary text-primary-foreground hover:opacity-92 disabled:opacity-40 text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.99] transition-all shadow-sm"
           @click="downloadOutput"
         >
           <Download class="size-3.5" />
@@ -587,7 +585,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
           <button
             type="button"
             :disabled="!outputDataUrl"
-            class="h-8 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
             @click="copyImageToClipboard"
           >
             <Check v-if="copiedKey === 'img'" class="size-3 text-emerald-500" />
@@ -597,7 +595,7 @@ onUnmounted(() => window.removeEventListener('paste', onPaste));
           <button
             type="button"
             :disabled="!outputDataUrl"
-            class="h-8 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
+            class="h-8 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] disabled:opacity-40 text-[11.5px] font-medium text-foreground inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
             @click="copyBase64"
           >
             <Check v-if="copiedKey === 'b64'" class="size-3 text-emerald-500" />

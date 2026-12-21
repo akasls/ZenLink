@@ -17,16 +17,9 @@ const props = withDefaults(
   }
 );
 
-const emit = defineEmits<{
+defineEmits<{
   'update:tool': [val: StyleToolId];
 }>();
-
-const STYLE_MODES: Array<{ id: StyleToolId; label: string }> = [
-  { id: 'palette', label: '调色' },
-  { id: 'gradient', label: '渐变' },
-  { id: 'glass', label: '玻璃' },
-  { id: 'shadow', label: '阴影' },
-];
 
 const copiedKey = ref('');
 async function copyText(val: string, key = 'css') {
@@ -224,12 +217,12 @@ const activeCssOutput = computed(() => {
 </script>
 
 <template>
-  <!-- Edge-to-Edge Adaptive Style Studio -->
-  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[1fr_308px] xl:grid-cols-[1fr_332px] select-none">
-    <!-- Left: Full-Bleed Continuous Preview Stage -->
-    <section class="relative min-h-[320px] lg:min-h-0 flex flex-col overflow-hidden bg-muted/20 dark:bg-black/15">
+  <!-- Native Frosted Glass Style Studio (Sub-mode switched via Top Bar right pills) -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto lg:overflow-hidden flex flex-col lg:grid lg:grid-cols-[1fr_304px] xl:grid-cols-[1fr_324px] select-none">
+    <!-- Left: Clean Live Preview Stage -->
+    <section class="relative shrink-0 lg:shrink min-h-[320px] lg:min-h-0 flex flex-col overflow-hidden">
       <!-- 1. Palette & WCAG Stage -->
-      <div v-if="props.tool === 'palette'" class="flex-1 min-h-0 overflow-y-auto p-6 sm:p-7 flex flex-col justify-center gap-6">
+      <div v-if="props.tool === 'palette'" class="flex-1 min-h-0 overflow-y-auto p-6 sm:p-7 flex flex-col justify-center gap-5">
         <div
           class="rounded-2xl px-6 py-5 flex flex-wrap items-center justify-between gap-4 transition-colors shadow-lg"
           :style="{ backgroundColor: baseHex, color: fgHex }"
@@ -260,9 +253,9 @@ const activeCssOutput = computed(() => {
         </div>
 
         <div class="space-y-4">
-          <div v-for="group in harmonyGroups" :key="group.name" class="space-y-2">
+          <div v-for="group in harmonyGroups" :key="group.name" class="space-y-1.5">
             <div class="text-[11px] font-medium text-muted-foreground">{{ group.name }}</div>
-            <div class="grid grid-cols-5 rounded-xl overflow-hidden shadow-sm ring-1 ring-border/40">
+            <div class="grid grid-cols-5 rounded-xl overflow-hidden shadow-sm">
               <button
                 v-for="hex in group.colors"
                 :key="hex"
@@ -292,7 +285,7 @@ const activeCssOutput = computed(() => {
           class="absolute top-4 right-4 h-7 px-3 rounded-full bg-black/40 hover:bg-black/60 backdrop-blur-md text-xs font-medium text-white inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           @click="randomizeGradient"
         >
-          <Shuffle class="size-3 text-sky-300" />
+          <Shuffle class="size-3" />
           <span>随机渐变</span>
         </button>
         <div class="absolute bottom-4 left-4 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md text-[11px] font-mono text-white/95">
@@ -341,7 +334,7 @@ const activeCssOutput = computed(() => {
           @click="shadowLightStage = !shadowLightStage"
         >
           <Sun v-if="!shadowLightStage" class="size-3 text-amber-300" />
-          <Moon v-else class="size-3 text-sky-600" />
+          <Moon v-else class="size-3 text-zinc-700" />
           <span>{{ shadowLightStage ? '切暗色画布' : '切浅色画布' }}</span>
         </button>
 
@@ -356,34 +349,23 @@ const activeCssOutput = computed(() => {
       </div>
     </section>
 
-    <!-- Right: Flush Full-Height Inspector -->
-    <aside class="border-t lg:border-t-0 lg:border-l border-border/70 bg-background/80 dark:bg-white/[0.02] p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none">
-      <div class="space-y-5">
-        <!-- Compact 4-Way Mode Toggle -->
-        <div class="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-foreground/[0.06]">
-          <button
-            v-for="m in STYLE_MODES"
-            :key="m.id"
-            type="button"
-            class="h-7 rounded-md text-xs font-medium cursor-pointer transition-all"
-            :class="props.tool === m.id ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
-            @click="emit('update:tool', m.id)"
-          >
-            {{ m.label }}
-          </button>
-        </div>
-
+    <!-- Right: Quiet Flush Controls Panel -->
+    <aside
+      class="shrink-0 lg:shrink border-t lg:border-t-0 lg:border-l p-5 flex flex-col justify-between gap-5 lg:overflow-y-auto scrollbar-none"
+      :style="{ borderColor: 'var(--zen-glass-border)' }"
+    >
+      <div class="space-y-4">
         <!-- Palette Controls -->
         <template v-if="props.tool === 'palette'">
           <div class="space-y-1.5">
             <span class="block text-[11px] text-muted-foreground">主色 / 背景色</span>
             <div class="flex items-center gap-2">
-              <input v-model="baseHex" type="color" aria-label="选择主色" class="size-9 rounded-lg border-0 bg-transparent cursor-pointer shrink-0" />
+              <input v-model="baseHex" type="color" aria-label="选择主色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
               <input
                 v-model="baseHex"
                 type="text"
                 aria-label="主色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-lg bg-foreground/[0.05] border border-border/60 font-mono text-xs uppercase text-foreground outline-none focus:ring-1 focus:ring-sky-500 select-text"
+                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
               />
             </div>
           </div>
@@ -391,16 +373,16 @@ const activeCssOutput = computed(() => {
           <div class="space-y-1.5">
             <span class="block text-[11px] text-muted-foreground">前景文字色（WCAG）</span>
             <div class="flex items-center gap-2">
-              <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-9 rounded-lg border-0 bg-transparent cursor-pointer shrink-0" />
+              <input v-model="fgHex" type="color" aria-label="选择文字色" class="size-9 rounded-xl border-0 bg-transparent cursor-pointer shrink-0" />
               <input
                 v-model="fgHex"
                 type="text"
                 aria-label="文字色 HEX"
-                class="flex-1 min-w-0 h-9 px-3 rounded-lg bg-foreground/[0.05] border border-border/60 font-mono text-xs uppercase text-foreground outline-none focus:ring-1 focus:ring-sky-500 select-text"
+                class="flex-1 min-w-0 h-9 px-3 rounded-xl bg-foreground/[0.06] font-mono text-xs uppercase text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
               />
               <button
                 type="button"
-                class="size-9 rounded-lg bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground/80 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                class="size-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground/80 flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                 title="互换主色与文字色"
                 aria-label="互换主色与文字色"
                 @click="swapPaletteColors"
@@ -410,7 +392,7 @@ const activeCssOutput = computed(() => {
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-3 pt-2 border-t border-border/60 text-xs">
+          <div class="grid grid-cols-2 gap-3 pt-3 border-t text-xs" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div>
               <div class="text-[10px] text-muted-foreground">RGB</div>
               <div class="font-mono font-medium text-foreground mt-0.5">{{ baseRgb.join(', ') }}</div>
@@ -429,7 +411,7 @@ const activeCssOutput = computed(() => {
               v-for="p in GRAD_PRESETS"
               :key="p.name"
               type="button"
-              class="h-8 rounded-lg text-[11px] font-semibold text-white cursor-pointer hover:opacity-90 active:scale-95 transition-all"
+              class="h-8 rounded-xl text-[11px] font-semibold text-white cursor-pointer hover:opacity-90 active:scale-95 transition-all"
               :style="{ background: `linear-gradient(${p.angle}deg, ${p.c1}, ${p.c2})` }"
               @click="gradColor1 = p.c1; gradColor2 = p.c2; gradColor3 = p.c3; useThirdStop = p.third; gradAngle = [p.angle]"
             >
@@ -439,22 +421,22 @@ const activeCssOutput = computed(() => {
           <div class="grid grid-cols-3 gap-2">
             <label class="space-y-1">
               <span class="text-[11px] text-muted-foreground block">色标 1</span>
-              <input v-model="gradColor1" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" />
+              <input v-model="gradColor1" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
             </label>
             <label class="space-y-1">
               <span class="text-[11px] text-muted-foreground block">色标 2</span>
-              <input v-model="gradColor2" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0" />
+              <input v-model="gradColor2" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0" />
             </label>
             <label class="space-y-1">
               <span class="text-[11px] text-muted-foreground flex items-center justify-between">
                 <span>色标 3</span>
-                <input v-model="useThirdStop" type="checkbox" class="accent-sky-500 cursor-pointer" />
+                <input v-model="useThirdStop" type="checkbox" class="accent-primary cursor-pointer" />
               </span>
-              <input v-model="gradColor3" :disabled="!useThirdStop" type="color" class="w-full h-8 rounded-md cursor-pointer bg-transparent border-0 disabled:opacity-30" />
+              <input v-model="gradColor3" :disabled="!useThirdStop" type="color" class="w-full h-8 rounded-lg cursor-pointer bg-transparent border-0 disabled:opacity-30" />
             </label>
           </div>
           <div class="space-y-1.5">
-            <div class="flex justify-between text-xs"><span class="text-muted-foreground">渐变角度</span><span class="font-mono font-semibold text-sky-600 dark:text-sky-400">{{ gradAngle[0] }}°</span></div>
+            <div class="flex justify-between text-xs"><span class="text-muted-foreground">渐变角度</span><span class="font-mono font-semibold text-primary">{{ gradAngle[0] }}°</span></div>
             <Slider v-model="gradAngle" :min="0" :max="360" :step="1" />
           </div>
         </template>
@@ -463,19 +445,19 @@ const activeCssOutput = computed(() => {
         <template v-else-if="props.tool === 'glass'">
           <div class="space-y-3.5">
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ gBlur[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-primary">{{ gBlur[0] }}px</span></div>
               <Slider v-model="gBlur" :min="0" :max="40" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ gAlpha[0] }}%</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-primary">{{ gAlpha[0] }}%</span></div>
               <Slider v-model="gAlpha" :min="5" :max="65" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角大小</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ gRadius[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">圆角大小</span><span class="font-mono text-primary">{{ gRadius[0] }}px</span></div>
               <Slider v-model="gRadius" :min="4" :max="40" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">边框高光</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ gBorder[0] }}%</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">边框高光</span><span class="font-mono text-primary">{{ gBorder[0] }}%</span></div>
               <Slider v-model="gBorder" :min="0" :max="70" :step="1" />
             </div>
           </div>
@@ -485,32 +467,32 @@ const activeCssOutput = computed(() => {
         <template v-else>
           <div class="space-y-3.5">
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">X 偏移</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ sX[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">X 偏移</span><span class="font-mono text-primary">{{ sX[0] }}px</span></div>
               <Slider v-model="sX" :min="-40" :max="40" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">Y 偏移</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ sY[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">Y 偏移</span><span class="font-mono text-primary">{{ sY[0] }}px</span></div>
               <Slider v-model="sY" :min="-40" :max="60" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ sBlur[0] }}px</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">模糊半径</span><span class="font-mono text-primary">{{ sBlur[0] }}px</span></div>
               <Slider v-model="sBlur" :min="0" :max="100" :step="1" />
             </div>
             <div class="space-y-1.5">
-              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-sky-600 dark:text-sky-400">{{ sAlpha[0] }}%</span></div>
+              <div class="flex justify-between text-xs"><span class="text-muted-foreground">不透明度</span><span class="font-mono text-primary">{{ sAlpha[0] }}%</span></div>
               <Slider v-model="sAlpha" :min="2" :max="60" :step="1" />
             </div>
           </div>
         </template>
       </div>
 
-      <!-- Flat Hairline CSS Output Footer -->
-      <div class="space-y-2.5 pt-4 border-t border-border/60">
+      <!-- CSS Output Footer -->
+      <div class="space-y-2.5 pt-4 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
         <div class="flex items-center justify-between">
           <span class="text-[11px] font-medium text-muted-foreground">CSS 输出</span>
           <button
             type="button"
-            class="h-7 px-3 rounded-full bg-sky-500 hover:bg-sky-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all"
+            class="h-7 px-3 rounded-full bg-primary text-primary-foreground hover:opacity-90 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer transition-all"
             @click="copyText(activeCssOutput, 'css')"
           >
             <Check v-if="copiedKey === 'css'" class="size-3" />
@@ -518,7 +500,7 @@ const activeCssOutput = computed(() => {
             <span>{{ copiedKey === 'css' ? '已复制' : '复制 CSS' }}</span>
           </button>
         </div>
-        <pre class="p-3 rounded-lg bg-foreground/[0.045] font-mono text-[11px] leading-relaxed text-foreground/85 overflow-x-auto m-0 select-all whitespace-pre-wrap break-all">{{ activeCssOutput }}</pre>
+        <pre class="p-3 rounded-xl bg-foreground/[0.05] font-mono text-[11px] leading-relaxed text-foreground/85 overflow-x-auto m-0 select-all whitespace-pre-wrap break-all">{{ activeCssOutput }}</pre>
       </div>
     </aside>
   </div>

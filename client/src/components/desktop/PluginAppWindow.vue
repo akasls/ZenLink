@@ -168,13 +168,12 @@ function handleSearchKeydown(e: KeyboardEvent) {
   }
 }
 
-// 天气（天空渐变）、在线观影（黑曜影院）、YouTube Music（暗色音乐工作台）与设计与图片工坊（暗色创意画布）采用全沉浸无通用顶栏窗口
+// 天气（天空渐变）、在线观影（黑曜影院）与 YouTube Music（暗色音乐工作台）采用全沉浸无通用顶栏窗口
 const isImmersiveApp = computed(
   () =>
     props.activeView === 'weather' ||
     props.activeView === 'cinema' ||
-    props.activeView === 'ytmusic' ||
-    props.activeView === 'image-tools'
+    props.activeView === 'ytmusic'
 );
 // 这些应用自带完整原生布局，窗口外壳不再叠加左侧栏
 const isSelfSplitApp = computed(() =>
@@ -437,7 +436,7 @@ onUnmounted(() => {
       data-zen-window-shell="true"
       class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
       :class="[
-        (useDarkSurface && (!isImmersiveApp || activeView === 'image-tools')) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
+        (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
         activeView === 'cinema'
           ? '!border-white/10 !bg-[#111215]'
           : activeView === 'ytmusic'
@@ -476,12 +475,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="hidden sm:flex size-7 rounded-full active:scale-95 items-center justify-center transition-all cursor-pointer"
-          :class="
-            activeView === 'image-tools'
-              ? 'bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground'
-              : 'bg-white/15 hover:bg-white/25 text-white/90 hover:text-white backdrop-blur-md'
-          "
+          class="hidden sm:flex size-7 rounded-full bg-white/15 hover:bg-white/25 active:scale-95 text-white/90 hover:text-white backdrop-blur-md items-center justify-center transition-all cursor-pointer"
           :title="maximized ? '还原窗口' : '全屏展开'"
           :aria-label="maximized ? '还原窗口' : '全屏展开'"
           @click="maximized = !maximized"
@@ -491,12 +485,7 @@ onUnmounted(() => {
         </button>
         <button
           type="button"
-          class="size-7 rounded-full active:scale-95 flex items-center justify-center transition-all cursor-pointer"
-          :class="
-            activeView === 'image-tools'
-              ? 'bg-foreground/[0.08] hover:bg-foreground/15 text-muted-foreground hover:text-foreground'
-              : 'bg-white/15 hover:bg-white/30 text-white/90 hover:text-white backdrop-blur-md'
-          "
+          class="size-7 rounded-full bg-white/15 hover:bg-white/30 active:scale-95 text-white/90 hover:text-white backdrop-blur-md flex items-center justify-center transition-all cursor-pointer"
           title="关闭窗口 (ESC)"
           aria-label="关闭窗口"
           @click="emit('close')"
