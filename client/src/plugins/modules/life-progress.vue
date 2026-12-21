@@ -125,13 +125,13 @@ const stats = computed(() => {
 </script>
 
 <template>
-  <main class="flex-1 min-h-0 h-full overflow-y-auto p-4 sm:p-6">
-    <!-- Unified 2-Column Time & Goals Dashboard (Zero Nested Horizontal Tabs!) -->
-    <div class="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-[1.15fr_1fr] gap-5 items-start">
+  <!-- Full-Viewport Balanced 2-Column Time & Goals Dashboard -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <div class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1.15fr_1fr] gap-5">
       <!-- Left Column: Time Progress + 365-Day Year Dot Matrix -->
-      <section class="space-y-4">
+      <section class="flex flex-col gap-5">
         <div
-          class="rounded-3xl p-5 border space-y-3.5"
+          class="rounded-3xl p-5 sm:p-6 border space-y-3.5"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <div class="flex items-baseline justify-between gap-2">
@@ -156,7 +156,7 @@ const stats = computed(() => {
                   <div class="text-xs font-semibold">{{ card.title }}</div>
                   <div class="text-[10.5px] text-muted-foreground mt-0.5">{{ card.sub }}</div>
                 </div>
-                <span class="text-lg font-bold tabular-nums" :style="{ color: card.color }">
+                <span class="text-lg font-bold font-mono tabular-nums" :style="{ color: card.color }">
                   {{ card.pct.toFixed(2) }}%
                 </span>
               </div>
@@ -171,7 +171,7 @@ const stats = computed(() => {
         </div>
 
         <div
-          class="rounded-3xl p-5 border space-y-3"
+          class="flex-1 rounded-3xl p-5 sm:p-6 border space-y-3"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <div class="flex items-baseline justify-between gap-2">
@@ -179,7 +179,7 @@ const stats = computed(() => {
               <Grid3x3 class="size-4 text-violet-500" />
               <h3 class="text-xs font-semibold m-0">{{ stats.year }} 年度点阵</h3>
             </div>
-            <span class="text-xs font-semibold tabular-nums text-violet-500">
+            <span class="text-xs font-mono font-semibold tabular-nums text-violet-500">
               {{ ((stats.dayOfYear / stats.totalDays) * 100).toFixed(1) }}%
             </span>
           </div>
@@ -204,38 +204,38 @@ const stats = computed(() => {
 
       <!-- Right Column: Custom Goals & Milestones -->
       <section
-        class="rounded-3xl p-5 border space-y-4"
+        class="rounded-3xl p-5 sm:p-6 border flex flex-col gap-4"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2">
             <Target class="size-4 text-primary" />
             <h2 class="text-sm font-semibold m-0">自定义目标进度</h2>
           </div>
-          <span class="text-[11px] text-muted-foreground tabular-nums">{{ goals.length }} 项</span>
+          <span class="text-[11px] font-mono text-muted-foreground tabular-nums">{{ goals.length }} 项</span>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 shrink-0">
           <input
             v-model="newGoalTitle"
             type="text"
             placeholder="输入年度或阶段里程碑目标..."
-            class="flex-1 min-w-0 h-9 px-3.5 rounded-xl bg-foreground/[0.05] border border-border/50 text-xs outline-none"
+            class="flex-1 min-w-0 h-9 px-3.5 rounded-xl bg-foreground/[0.05] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:ring-2 focus:ring-primary/30 select-text"
             @keydown.enter="addGoal"
           />
           <button
             type="button"
-            class="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-92 transition-all"
+            class="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-92 transition-all"
             @click="addGoal"
           >
             <Plus class="size-3.5" />添加
           </button>
         </div>
 
-        <div v-if="goals.length === 0" class="py-10 text-center text-xs text-muted-foreground">
+        <div v-if="goals.length === 0" class="flex-1 py-12 flex items-center justify-center text-xs text-muted-foreground">
           暂无自定义目标，上方输入即可创建
         </div>
-        <div v-else class="space-y-3">
+        <div v-else class="flex-1 overflow-y-auto scrollbar-none space-y-3 pr-0.5">
           <div
             v-for="g in goals"
             :key="g.id"
@@ -245,7 +245,7 @@ const stats = computed(() => {
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold truncate">{{ g.title }}</span>
               <div class="flex items-center gap-2 shrink-0">
-                <span class="text-xs font-bold tabular-nums" :style="{ color: g.color }">
+                <span class="text-xs font-mono font-bold tabular-nums" :style="{ color: g.color }">
                   {{ g.progress }}%
                 </span>
                 <button
@@ -268,5 +268,5 @@ const stats = computed(() => {
         </div>
       </section>
     </div>
-  </main>
+  </div>
 </template>

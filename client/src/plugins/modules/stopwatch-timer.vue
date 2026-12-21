@@ -29,56 +29,61 @@ function createMultiTimer() {
 </script>
 
 <template>
-  <main class="flex-1 min-h-0 h-full overflow-y-auto p-4 sm:p-6">
-    <!-- Unified 2-Column Stopwatch & Multi-Timer Studio (Zero Nested Horizontal Tabs!) -->
-    <div class="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-[1fr_1.15fr] gap-5 items-start">
+  <!-- Full-Viewport Balanced 2-Column Stopwatch & Multi-Timer Studio -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <div class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1fr_1.15fr] gap-5">
       <!-- Left: Precision Stopwatch -->
       <section
-        class="rounded-3xl p-5 sm:p-6 border space-y-5"
+        class="rounded-3xl p-6 border flex flex-col gap-5"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
-          <Timer class="size-4 text-primary" />
-          <span>精密秒表</span>
+        <div class="flex items-center justify-between text-xs">
+          <div class="flex items-center gap-2 font-semibold text-foreground">
+            <Timer class="size-4 text-primary" />
+            <span>精密秒表</span>
+          </div>
+          <span class="text-[11px] font-mono tabular-nums text-muted-foreground">
+            {{ store.swLaps.length }} 次计圈
+          </span>
         </div>
 
-        <div class="text-center py-4">
-          <div class="text-4xl sm:text-6xl font-extralight font-mono tabular-nums tracking-tight">
+        <div class="flex-1 flex flex-col items-center justify-center py-6 gap-6">
+          <div class="text-5xl sm:text-6xl xl:text-7xl font-extralight font-mono tabular-nums tracking-tight text-foreground">
             {{ formatStopwatchMs(store.swElapsedMs) }}
           </div>
-        </div>
 
-        <div class="flex items-center justify-center gap-4">
-          <button
-            type="button"
-            class="size-13 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
-            :title="store.swRunning ? '分圈计次' : '复位'"
-            @click="store.swRunning ? store.lapStopwatch() : store.resetStopwatch()"
-          >
-            <Flag v-if="store.swRunning" class="size-5" />
-            <RotateCcw v-else class="size-5" />
-          </button>
+          <div class="flex items-center justify-center gap-4">
+            <button
+              type="button"
+              class="size-13 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] flex items-center justify-center transition-all active:scale-95 cursor-pointer"
+              :title="store.swRunning ? '分圈计次' : '复位'"
+              @click="store.swRunning ? store.lapStopwatch() : store.resetStopwatch()"
+            >
+              <Flag v-if="store.swRunning" class="size-5" />
+              <RotateCcw v-else class="size-5" />
+            </button>
 
-          <button
-            type="button"
-            class="size-15 rounded-full text-white flex items-center justify-center shadow-lg transition-all active:scale-95 cursor-pointer"
-            :class="store.swRunning ? 'bg-rose-500 hover:bg-rose-600' : 'bg-emerald-500 hover:bg-emerald-600'"
-            @click="store.toggleStopwatch()"
-          >
-            <Pause v-if="store.swRunning" class="size-6 fill-current" />
-            <Play v-else class="size-6 fill-current ml-0.5" />
-          </button>
+            <button
+              type="button"
+              class="size-15 rounded-full text-white flex items-center justify-center shadow-lg transition-all active:scale-95 cursor-pointer"
+              :class="store.swRunning ? 'bg-rose-500 hover:bg-rose-600' : 'bg-emerald-500 hover:bg-emerald-600'"
+              @click="store.toggleStopwatch()"
+            >
+              <Pause v-if="store.swRunning" class="size-6 fill-current" />
+              <Play v-else class="size-6 fill-current ml-0.5" />
+            </button>
+          </div>
         </div>
 
         <div
           v-if="store.swLaps.length > 0"
-          class="rounded-2xl border divide-y divide-border/40 overflow-hidden max-h-56 overflow-y-auto"
+          class="rounded-2xl border divide-y divide-border/40 overflow-hidden max-h-60 overflow-y-auto scrollbar-none"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
           <div
             v-for="lap in store.swLaps"
             :key="lap.idx"
-            class="px-4 py-2 flex items-center justify-between text-xs font-mono tabular-nums"
+            class="px-4 py-2.5 flex items-center justify-between text-xs font-mono tabular-nums"
             :class="
               lap.splitMs === lapExtremes.min
                 ? 'text-emerald-500 font-semibold'
@@ -96,26 +101,26 @@ function createMultiTimer() {
 
       <!-- Right: Multi Countdown Timers -->
       <section
-        class="rounded-3xl p-5 sm:p-6 border space-y-4"
+        class="rounded-3xl p-6 border flex flex-col gap-4"
         :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        <div class="flex items-center justify-between">
+        <div class="flex items-center justify-between shrink-0">
           <div class="flex items-center gap-2 text-xs font-semibold text-foreground">
             <Hourglass class="size-4 text-primary" />
             <span>多组倒计时</span>
           </div>
-          <span class="text-[11px] text-muted-foreground tabular-nums">{{ store.timers.length }} 组</span>
+          <span class="text-[11px] font-mono text-muted-foreground tabular-nums">{{ store.timers.length }} 组</span>
         </div>
 
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
           <input
             v-model="newLabel"
             type="text"
             placeholder="计时名称（如：泡茶、敷面膜...）"
-            class="flex-1 min-w-[140px] h-9 px-3 rounded-xl bg-foreground/[0.05] border border-border/50 text-xs outline-none"
+            class="flex-1 min-w-[140px] h-9 px-3.5 rounded-xl bg-foreground/[0.05] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:ring-2 focus:ring-primary/30 select-text"
             @keydown.enter="createMultiTimer"
           />
-          <div class="inline-flex items-center h-9 px-1 gap-1 rounded-xl bg-foreground/[0.05] border border-border/50 shrink-0">
+          <div class="inline-flex items-center h-9 px-1 gap-1 rounded-xl bg-foreground/[0.05] shrink-0">
             <button
               type="button"
               class="size-6 rounded-lg hover:bg-foreground/[0.09] text-foreground flex items-center justify-center cursor-pointer transition-colors"
@@ -129,7 +134,7 @@ function createMultiTimer() {
               type="number"
               min="1"
               max="180"
-              class="w-9 bg-transparent font-mono text-xs font-semibold text-center text-foreground outline-none"
+              class="w-9 bg-transparent font-mono text-xs font-semibold text-center text-foreground outline-none select-text"
             />
             <span class="text-[11px] text-muted-foreground pr-0.5">分</span>
             <button
@@ -143,14 +148,14 @@ function createMultiTimer() {
           </div>
           <button
             type="button"
-            class="h-9 px-3.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-92 transition-all"
+            class="h-9 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1 cursor-pointer hover:opacity-92 transition-all"
             @click="createMultiTimer"
           >
             <Plus class="size-3.5" />新建
           </button>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5 content-start flex-1">
           <div
             v-for="t in store.timers"
             :key="t.id"
@@ -203,5 +208,5 @@ function createMultiTimer() {
         </div>
       </section>
     </div>
-  </main>
+  </div>
 </template>

@@ -14,32 +14,17 @@ const SplitBill = defineAsyncComponent(() => import('@/plugins/modules/split-bil
 type CalcToolId = 'calculator' | 'converter' | 'date-calc' | 'finance-calc' | 'salary-tax' | 'split-bill';
 const STORAGE_KEY = 'zl_suite_tool_calculator';
 
-const TOOL_GROUPS: Array<{
-  label: string;
-  items: Array<{ id: CalcToolId; label: string; icon: any }>;
-}> = [
-  {
-    label: '日常计算',
-    items: [
-      { id: 'calculator', label: '标准计算器', icon: Calculator },
-      { id: 'converter', label: '单位与汇率', icon: ArrowLeftRight },
-      { id: 'date-calc', label: '日期推算', icon: CalendarRange },
-    ],
-  },
-  {
-    label: '财务估算',
-    items: [
-      { id: 'finance-calc', label: '理财与房贷', icon: Landmark },
-      { id: 'salary-tax', label: '薪资个税估算', icon: Wallet },
-      { id: 'split-bill', label: 'AA 分账', icon: Users },
-    ],
-  },
+const TOOLS: Array<{ id: CalcToolId; label: string; shortLabel: string; icon: any }> = [
+  { id: 'calculator', label: '标准计算', shortLabel: '计算', icon: Calculator },
+  { id: 'converter', label: '单位汇率', shortLabel: '换算', icon: ArrowLeftRight },
+  { id: 'date-calc', label: '日期推算', shortLabel: '日期', icon: CalendarRange },
+  { id: 'finance-calc', label: '房贷复利', shortLabel: '理财', icon: Landmark },
+  { id: 'salary-tax', label: '薪资个税', shortLabel: '个税', icon: Wallet },
+  { id: 'split-bill', label: 'AA 分账', shortLabel: '分账', icon: Users },
 ];
 
-const FLAT_TOOLS = TOOL_GROUPS.flatMap((g) => g.items);
-
 function parseToolId(raw: string | null): CalcToolId {
-  if (raw && FLAT_TOOLS.some((t) => t.id === raw)) return raw as CalcToolId;
+  if (raw && TOOLS.some((t) => t.id === raw)) return raw as CalcToolId;
   return 'calculator';
 }
 
@@ -70,64 +55,47 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex flex-col md:flex-row overflow-hidden select-none">
-    <!-- Mobile Only: Single 1-Row Scrollable Chip Bar -->
-    <nav
-      class="md:hidden px-3 py-2 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-      aria-label="计算工具导航"
-    >
-      <button
-        v-for="item in FLAT_TOOLS"
-        :key="item.id"
-        type="button"
-        class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
-        :class="
-          activeTool === item.id
-            ? 'bg-primary text-primary-foreground font-medium shadow-xs'
-            : 'bg-foreground/[0.06] text-foreground/80'
-        "
-        @click="activeTool = item.id"
-      >
-        <component :is="item.icon" class="size-3.5 shrink-0" />
-        <span>{{ item.label }}</span>
-      </button>
-    </nav>
-
-    <!-- Desktop Left Grouped Studio Rail (Zero Top Horizontal Tabs!) -->
-    <aside
-      class="hidden md:flex w-[184px] shrink-0 border-r flex-col p-3 gap-4 overflow-y-auto scrollbar-none"
+  <div class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
+    <!-- Single Frosted-Glass Top Pill Bar -->
+    <header
+      class="px-4 sm:px-6 py-2.5 border-b flex items-center justify-between gap-3 shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
-      aria-label="计算工具侧栏"
     >
-      <div v-for="group in TOOL_GROUPS" :key="group.label" class="space-y-1">
-        <div class="px-2.5 pb-1 text-[10.5px] font-semibold tracking-wider text-muted-foreground/75">
-          {{ group.label }}
-        </div>
+      <div
+        class="grid grid-cols-6 sm:inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] w-full sm:w-auto shrink-0"
+        role="tablist"
+        aria-label="计算与换算导航"
+      >
         <button
-          v-for="item in group.items"
-          :key="item.id"
+          v-for="tab in TOOLS"
+          :key="tab.id"
           type="button"
-          class="w-full h-9 px-2.5 rounded-xl text-xs flex items-center gap-2.5 transition-all cursor-pointer text-left"
+          role="tab"
+          :aria-selected="activeTool === tab.id"
+          class="h-7 px-1.5 sm:px-3 rounded-full text-[11px] sm:text-xs inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0"
           :class="
-            activeTool === item.id
-              ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-              : 'text-foreground/80 hover:bg-foreground/[0.06] hover:text-foreground'
+            activeTool === tab.id
+              ? 'bg-background text-foreground font-semibold shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
           "
-          @click="activeTool = item.id"
+          @click="activeTool = tab.id"
         >
-          <component :is="item.icon" class="size-4 shrink-0" :class="activeTool === item.id ? '' : 'opacity-70'" />
-          <span class="truncate">{{ item.label }}</span>
+          <component :is="tab.icon" class="size-3.5 hidden sm:block shrink-0" />
+          <span class="sm:hidden">{{ tab.shortLabel }}</span>
+          <span class="hidden sm:inline">{{ tab.label }}</span>
         </button>
       </div>
-    </aside>
 
-    <!-- Content Stage -->
-    <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
-      <KeepAlive :max="6">
+      <span class="hidden lg:inline text-[11px] text-muted-foreground shrink-0">
+        支持键盘数字与运算符直接输入
+      </span>
+    </header>
+
+    <main class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <KeepAlive>
         <CalculatorCore v-if="activeTool === 'calculator'" :active="props.active" />
         <Converter v-else-if="activeTool === 'converter'" :active="props.active" />
         <DateCalc v-else-if="activeTool === 'date-calc'" :active="props.active" />
@@ -135,6 +103,6 @@ onUnmounted(() => window.removeEventListener('zenlink:suite-select', handleSuite
         <SalaryTax v-else-if="activeTool === 'salary-tax'" :active="props.active" />
         <SplitBill v-else :active="props.active" />
       </KeepAlive>
-    </div>
+    </main>
   </div>
 </template>

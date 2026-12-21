@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch, inject, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
+import { ref, watch, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Trash2, Copy, Check, History, Delete } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
@@ -38,7 +38,6 @@ const pendingOp = ref<'+' | '-' | '*' | '/' | '^' | null>(null);
 const acc = ref<number | null>(null);
 const waitingNext = ref(false);
 const copied = ref(false);
-const mobileSidebarOpen = ref(false);
 
 let hydratingAuth = false;
 watch(() => authStore.isLoggedIn, () => {
@@ -208,7 +207,6 @@ async function copyDisplay() {
 function useHistoryResult(rec: CalcRecord) {
   display.value = rec.result;
   waitingNext.value = false;
-  mobileSidebarOpen.value = false;
 }
 
 const isKeptActive = ref(true);
@@ -229,100 +227,36 @@ function handleKeydown(e: KeyboardEvent) {
   else if (e.key === '%') { e.preventDefault(); percent(); }
 }
 
-const windowMobileSidebar = inject<{ register: (fn: (() => void) | null) => void } | null>('zenWindowMobileSidebar', null);
-function syncMobileSidebar() {
-  if (props.active === false) return;
-  windowMobileSidebar?.register(() => {
-    mobileSidebarOpen.value = !mobileSidebarOpen.value;
-  });
-}
-watch(() => props.active, (val) => {
-  if (val !== false) syncMobileSidebar();
-});
-onActivated(() => {
-  isKeptActive.value = true;
-  syncMobileSidebar();
-});
-onDeactivated(() => {
-  isKeptActive.value = false;
-});
-onMounted(() => {
-  syncMobileSidebar();
-  window.addEventListener('keydown', handleKeydown);
-});
-onUnmounted(() => {
-  window.removeEventListener('keydown', handleKeydown);
-  if (props.active !== false) windowMobileSidebar?.register(null);
-});
+onActivated(() => { isKeptActive.value = true; });
+onDeactivated(() => { isKeptActive.value = false; });
+onMounted(() => { window.addEventListener('keydown', handleKeydown); });
+onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
 </script>
 
 <template>
-  <div class="flex-1 min-h-0 h-full flex overflow-hidden relative select-none">
-    <!-- Mobile Backdrop -->
-    <div
-      v-if="mobileSidebarOpen"
-      class="md:hidden absolute inset-0 z-10 bg-black/35 backdrop-blur-[2px]"
-      aria-hidden="true"
-      @click="mobileSidebarOpen = false"
-    />
-
-    <!-- Left Sidebar: History Tape -->
-    <aside
-      class="w-60 sm:w-64 border-r flex-col shrink-0 overflow-hidden z-20"
-      :class="mobileSidebarOpen ? 'flex absolute inset-y-0 left-0 shadow-2xl md:static md:shadow-none' : 'hidden md:flex'"
-      :style="{ backgroundColor: 'var(--zen-window-header)', borderColor: 'var(--zen-glass-border)' }"
-    >
-      <div class="p-3 border-b flex items-center justify-between shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
-        <span class="text-xs font-semibold text-foreground inline-flex items-center gap-1.5">
-          <History class="size-3.5 text-amber-500" />
-          计算历史
-        </span>
-        <button
-          v-if="history.length > 0"
-          type="button"
-          class="text-[11px] text-muted-foreground hover:text-destructive inline-flex items-center gap-1 cursor-pointer"
-          @click="history = []"
-        >
-          <Trash2 class="size-3" />
-          <span>清空</span>
-        </button>
-      </div>
-
-      <div class="flex-1 overflow-y-auto p-2 space-y-1.5">
-        <div v-if="history.length === 0" class="py-12 text-center text-xs text-muted-foreground">
-          暂无计算记录
-        </div>
-        <button
-          v-for="item in history"
-          :key="item.id"
-          type="button"
-          class="w-full text-right px-3 py-2 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.09] transition-colors cursor-pointer"
-          @click="useHistoryResult(item)"
-        >
-          <div class="text-[11px] text-muted-foreground font-mono truncate">{{ item.expr }}</div>
-          <div class="text-base font-bold text-foreground font-mono tabular-nums truncate mt-0.5">= {{ item.result }}</div>
-        </button>
-      </div>
-    </aside>
-
-    <!-- Main Calculator Body -->
-    <section class="flex-1 min-w-0 flex flex-col items-center p-4 sm:p-6 overflow-y-auto">
-      <div class="w-full max-w-md my-auto flex flex-col gap-3">
-        <!-- Mode Toggle -->
-        <div class="flex items-center justify-between gap-2">
+  <!-- Full-Viewport Balanced 2-Column Calculator + Live History Tape -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <div class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1.25fr_340px] xl:grid-cols-[1.35fr_380px] gap-5">
+      <!-- Left Main Calculator Console -->
+      <section
+        class="shrink-0 lg:shrink rounded-3xl border p-5 sm:p-6 flex flex-col justify-between gap-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <!-- Mode & Utilities -->
+        <div class="flex items-center justify-between gap-2 shrink-0">
           <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
             <button
               type="button"
-              class="px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer"
-              :class="mode === 'standard' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              class="px-3.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer"
+              :class="mode === 'standard' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
               @click="mode = 'standard'"
             >
               标准
             </button>
             <button
               type="button"
-              class="px-3 py-1 rounded-full text-xs font-medium transition-all cursor-pointer"
-              :class="mode === 'scientific' ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+              class="px-3.5 py-1 rounded-full text-xs font-medium transition-all cursor-pointer"
+              :class="mode === 'scientific' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
               @click="mode = 'scientific'"
             >
               科学
@@ -331,50 +265,40 @@ onUnmounted(() => {
 
           <div class="flex items-center gap-1.5">
             <button
-              type="button"
-              class="md:hidden h-7 px-2.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] text-foreground inline-flex items-center gap-1 cursor-pointer"
-              title="计算历史"
-              @click="mobileSidebarOpen = !mobileSidebarOpen"
-            >
-              <History class="size-3 text-amber-500" />
-              <span>历史</span>
-              <span v-if="history.length > 0" class="tabular-nums opacity-70">({{ history.length }})</span>
-            </button>
-            <button
               v-if="mode === 'scientific'"
               type="button"
-              class="h-7 px-2.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] font-mono font-semibold text-foreground cursor-pointer"
+              class="h-7 px-3 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] font-mono font-semibold text-foreground cursor-pointer transition-colors"
               @click="angleUnit = angleUnit === 'DEG' ? 'RAD' : 'DEG'"
             >
               {{ angleUnit }}
             </button>
             <button
               type="button"
-              class="h-7 px-2.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] text-foreground inline-flex items-center gap-1 cursor-pointer"
+              class="h-7 px-3 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.13] text-[11px] text-foreground inline-flex items-center gap-1 cursor-pointer transition-colors"
               @click="copyDisplay"
             >
               <Check v-if="copied" class="size-3 text-emerald-500" />
               <Copy v-else class="size-3" />
-              <span>{{ copied ? '已复制' : '复制' }}</span>
+              <span>{{ copied ? '已复制' : '复制结果' }}</span>
             </button>
           </div>
         </div>
 
         <!-- LCD Readout -->
         <div
-          class="rounded-2xl border px-4 py-3.5 text-right bg-card/85"
+          class="rounded-2xl border px-5 py-4 text-right bg-foreground/[0.035] shrink-0"
           :style="{ borderColor: 'var(--zen-glass-border)' }"
         >
           <div class="h-5 text-xs font-mono text-muted-foreground truncate">
             {{ expression || '\u00A0' }}
           </div>
-          <div class="text-4xl sm:text-5xl font-light font-mono tabular-nums tracking-tight text-foreground truncate mt-1">
+          <div class="text-4xl sm:text-5xl xl:text-6xl font-light font-mono tabular-nums tracking-tight text-foreground truncate mt-1.5">
             {{ display }}
           </div>
         </div>
 
         <!-- Scientific Strip -->
-        <div v-if="mode === 'scientific'" class="grid grid-cols-5 gap-2">
+        <div v-if="mode === 'scientific'" class="grid grid-cols-5 gap-2 shrink-0">
           <button
             v-for="item in [
               { id: 'sin', label: 'sin' },
@@ -390,7 +314,7 @@ onUnmounted(() => {
             ]"
             :key="item.id"
             type="button"
-            class="h-9 rounded-xl bg-foreground/[0.06] hover:bg-foreground/[0.12] active:scale-95 text-xs font-mono font-medium text-foreground transition-all cursor-pointer"
+            class="h-10 rounded-xl bg-foreground/[0.055] hover:bg-foreground/[0.11] active:scale-95 text-xs font-mono font-medium text-foreground transition-all cursor-pointer"
             @click="applyUnary(item.id)"
           >
             {{ item.label }}
@@ -398,49 +322,91 @@ onUnmounted(() => {
         </div>
 
         <!-- Standard iOS Keypad -->
-        <div class="grid grid-cols-4 gap-2.5">
-          <button type="button" class="h-13 rounded-2xl bg-foreground/[0.12] hover:bg-foreground/[0.18] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="clearAll">AC</button>
-          <button type="button" class="h-13 rounded-2xl bg-foreground/[0.12] hover:bg-foreground/[0.18] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="toggleSign">+/−</button>
-          <button type="button" class="h-13 rounded-2xl bg-foreground/[0.12] hover:bg-foreground/[0.18] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="percent">%</button>
+        <div class="flex-1 grid grid-cols-4 gap-2.5">
+          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="clearAll">AC</button>
+          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="toggleSign">+/−</button>
+          <button type="button" class="min-h-13 rounded-2xl bg-foreground/[0.1] hover:bg-foreground/[0.16] active:scale-95 text-sm font-semibold text-foreground cursor-pointer transition-all" @click="percent">%</button>
           <button
             type="button"
-            class="h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '/' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('/')"
           >÷</button>
 
-          <button v-for="n in ['7', '8', '9']" :key="n" type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['7', '8', '9']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '*' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('*')"
           >×</button>
 
-          <button v-for="n in ['4', '5', '6']" :key="n" type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['4', '5', '6']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '-' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('-')"
           >−</button>
 
-          <button v-for="n in ['1', '2', '3']" :key="n" type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
+          <button v-for="n in ['1', '2', '3']" :key="n" type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit(n)">{{ n }}</button>
           <button
             type="button"
-            class="h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
+            class="min-h-13 rounded-2xl active:scale-95 text-xl font-semibold cursor-pointer transition-all"
             :class="pendingOp === '+' && waitingNext ? 'bg-white text-amber-500 ring-2 ring-amber-500' : 'bg-amber-500 hover:bg-amber-400 text-white'"
             @click="chooseOp('+')"
           >+</button>
 
-          <button type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('0')">0</button>
-          <button type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('.')">.</button>
-          <button type="button" class="h-13 rounded-2xl bg-card/90 border hover:bg-foreground/[0.08] active:scale-95 text-foreground flex items-center justify-center cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" title="退格" @click="backspace">
+          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('0')">0</button>
+          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-lg font-medium text-foreground cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" @click="inputDigit('.')">.</button>
+          <button type="button" class="min-h-13 rounded-2xl bg-background/85 dark:bg-foreground/[0.05] border hover:bg-foreground/[0.09] active:scale-95 text-foreground flex items-center justify-center cursor-pointer transition-all" :style="{ borderColor: 'var(--zen-glass-border)' }" title="退格" @click="backspace">
             <Delete class="size-4" />
           </button>
-          <button type="button" class="h-13 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-xl font-semibold text-white cursor-pointer transition-all" @click="evaluate">=</button>
+          <button type="button" class="min-h-13 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-xl font-semibold text-white cursor-pointer transition-all" @click="evaluate">=</button>
         </div>
-      </div>
-    </section>
+      </section>
+
+      <!-- Right Frosted Card: Live History Tape -->
+      <aside
+        class="rounded-3xl border p-5 flex flex-col gap-3 min-h-[240px] max-h-[320px] lg:max-h-none overflow-hidden"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-center justify-between shrink-0 pb-2.5 border-b" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <span class="text-xs font-semibold text-foreground inline-flex items-center gap-1.5">
+            <History class="size-3.5 text-amber-500" />
+            计算历史 ({{ history.length }})
+          </span>
+          <button
+            v-if="history.length > 0"
+            type="button"
+            class="text-[11px] text-muted-foreground hover:text-destructive inline-flex items-center gap-1 cursor-pointer transition-colors"
+            @click="history = []"
+          >
+            <Trash2 class="size-3" />
+            <span>清空</span>
+          </button>
+        </div>
+
+        <div class="flex-1 overflow-y-auto scrollbar-none space-y-2 pr-0.5">
+          <div v-if="history.length === 0" class="py-12 text-center text-xs text-muted-foreground">
+            暂无计算记录，点击结果可一键回填
+          </div>
+          <button
+            v-for="item in history"
+            :key="item.id"
+            type="button"
+            class="w-full text-right px-3.5 py-2.5 rounded-2xl bg-foreground/[0.04] hover:bg-foreground/[0.085] transition-colors cursor-pointer"
+            title="点击回填该结果"
+            @click="useHistoryResult(item)"
+          >
+            <div class="flex items-center justify-between gap-2 text-[10.5px] text-muted-foreground font-mono">
+              <span>{{ item.time }}</span>
+              <span class="truncate">{{ item.expr }}</span>
+            </div>
+            <div class="text-lg font-bold text-foreground font-mono tabular-nums truncate mt-0.5">= {{ item.result }}</div>
+          </button>
+        </div>
+      </aside>
+    </div>
   </div>
 </template>

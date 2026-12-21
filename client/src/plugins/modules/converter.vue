@@ -70,119 +70,140 @@ async function copyResult(val: string, key: string) {
 </script>
 
 <template>
-  <div class="h-full flex flex-col overflow-hidden">
-    <!-- 顶部横向 iOS 分类胶囊栏（消除双侧栏） -->
-    <div
-      class="px-4 sm:px-6 py-2.5 border-b flex items-center gap-1.5 overflow-x-auto scrollbar-none shrink-0"
-      :style="{ borderColor: 'var(--zen-glass-border)' }"
-    >
-      <button
-        v-for="cat in CONVERTER_CATEGORIES"
-        :key="cat.id"
-        type="button"
-        class="h-7 px-3 rounded-full text-xs shrink-0 cursor-pointer"
-        :class="
-          activeCatId === cat.id
-            ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
-            : 'bg-foreground/[0.05] text-foreground/80 hover:bg-foreground/[0.1]'
-        "
-        @click="activeCatId = cat.id"
+  <!-- Full-Viewport Balanced 2-Column Unit & Currency Converter -->
+  <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col select-none">
+    <div class="min-h-full w-full flex flex-col lg:grid lg:grid-cols-[1fr_1.15fr] gap-5">
+      <!-- Left: Category Selector & Bidirectional Input Card -->
+      <section
+        class="rounded-3xl p-6 border flex flex-col gap-5"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
       >
-        {{ cat.name }}
-      </button>
-    </div>
+        <div class="space-y-3">
+          <div>
+            <h2 class="text-base font-semibold text-foreground m-0">{{ activeCategory.name }}</h2>
+            <p class="text-xs text-muted-foreground mt-1 m-0">{{ activeCategory.subtitle }}</p>
+          </div>
 
-    <!-- Converter Stage -->
-    <main class="flex-1 min-w-0 overflow-y-auto p-5 sm:p-6">
-      <div class="max-w-2xl mx-auto space-y-6">
-        <div>
-          <h2 class="text-lg font-semibold">{{ activeCategory.name }}</h2>
-          <p class="text-xs text-muted-foreground mt-0.5">{{ activeCategory.subtitle }}</p>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              v-for="cat in CONVERTER_CATEGORIES"
+              :key="cat.id"
+              type="button"
+              class="h-7 px-3 rounded-full text-xs cursor-pointer transition-all"
+              :class="
+                activeCatId === cat.id
+                  ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                  : 'bg-foreground/[0.06] text-foreground/80 hover:bg-foreground/[0.11]'
+              "
+              @click="activeCatId = cat.id"
+            >
+              {{ cat.name }}
+            </button>
+          </div>
         </div>
 
-        <!-- Primary Bidirectional Card -->
-        <div class="rounded-3xl p-4 sm:p-5 bg-muted/35 border border-border/60 space-y-3.5">
-          <div class="grid grid-cols-1 sm:grid-cols-[1fr_auto_1fr] items-center gap-3">
-            <!-- From -->
-            <div class="space-y-2">
-              <Select v-model="fromUnitId">
-                <SelectTrigger class="h-9 rounded-xl text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="u in activeCategory.units" :key="u.id" :value="u.id">
-                    {{ u.name }} ({{ u.symbol }})
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <input
-                v-model="inputValue"
-                type="number"
-                inputmode="decimal"
-                placeholder="输入数值"
-                class="w-full h-12 px-3.5 rounded-2xl bg-background border border-border/60 text-xl font-bold tabular-nums outline-none"
-              />
-            </div>
+        <div class="space-y-4">
+          <div class="space-y-2">
+            <label class="text-[11px] text-muted-foreground block">源单位与数值</label>
+            <Select v-model="fromUnitId">
+              <SelectTrigger class="h-10 rounded-xl text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="u in activeCategory.units" :key="u.id" :value="u.id">
+                  {{ u.name }} ({{ u.symbol }})
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <input
+              v-model="inputValue"
+              type="number"
+              inputmode="decimal"
+              placeholder="输入数值"
+              class="w-full h-13 px-4 rounded-2xl bg-foreground/[0.05] text-2xl font-bold font-mono tabular-nums text-foreground outline-none focus:ring-2 focus:ring-primary/35 select-text"
+            />
+          </div>
 
-            <!-- Swap Button -->
+          <div class="flex items-center justify-center">
             <button
               type="button"
-              class="size-10 rounded-full bg-primary text-primary-foreground flex items-center justify-center mx-auto hover:opacity-90 active:scale-95 transition-all cursor-pointer shadow-xs"
+              class="h-9 px-4 rounded-full bg-primary text-primary-foreground text-xs font-semibold inline-flex items-center gap-1.5 hover:opacity-92 active:scale-95 transition-all cursor-pointer shadow-xs"
               title="互换单位"
               @click="swapUnits"
             >
-              <ArrowLeftRight class="size-4" />
+              <ArrowLeftRight class="size-3.5" />
+              <span>互换单位</span>
             </button>
-
-            <!-- To -->
-            <div class="space-y-2">
-              <Select v-model="toUnitId">
-                <SelectTrigger class="h-9 rounded-xl text-xs">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem v-for="u in activeCategory.units" :key="u.id" :value="u.id">
-                    {{ u.name }} ({{ u.symbol }})
-                  </SelectItem>
-                </SelectContent>
-              </Select>
-              <button
-                type="button"
-                class="w-full h-12 px-3.5 rounded-2xl bg-primary/10 border border-primary/25 text-xl font-bold tabular-nums text-primary flex items-center justify-between gap-2 cursor-pointer hover:bg-primary/15 transition-colors"
-                title="点击复制结果"
-                @click="copyResult(mainResult, 'main')"
-              >
-                <span class="truncate">{{ mainResult }}</span>
-                <Check v-if="copiedId === 'main'" class="size-4 shrink-0" />
-                <Copy v-else class="size-4 shrink-0 opacity-70" />
-              </button>
-            </div>
           </div>
-        </div>
 
-        <!-- Full Unit Reference Grid -->
-        <div class="space-y-2.5">
-          <div class="text-xs font-medium text-muted-foreground px-1">全部单位实时对照（点击复制）</div>
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div class="space-y-2">
+            <label class="text-[11px] text-muted-foreground block">目标单位与换算结果</label>
+            <Select v-model="toUnitId">
+              <SelectTrigger class="h-10 rounded-xl text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="u in activeCategory.units" :key="u.id" :value="u.id">
+                  {{ u.name }} ({{ u.symbol }})
+                </SelectItem>
+              </SelectContent>
+            </Select>
             <button
-              v-for="row in allConversions"
-              :key="row.unit.id"
               type="button"
-              class="rounded-2xl px-3.5 py-3 bg-muted/30 hover:bg-muted/60 border border-border/50 flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
-              @click="copyResult(row.value, row.unit.id)"
+              class="w-full h-13 px-4 rounded-2xl bg-primary/10 border border-primary/25 text-2xl font-bold font-mono tabular-nums text-primary flex items-center justify-between gap-2 cursor-pointer hover:bg-primary/15 transition-colors"
+              title="点击复制结果"
+              @click="copyResult(mainResult, 'main')"
             >
-              <div class="min-w-0">
-                <div class="text-xs font-medium text-foreground truncate">{{ row.unit.name }}</div>
-                <div class="text-[10.5px] text-muted-foreground">{{ row.unit.symbol }}</div>
-              </div>
-              <div class="flex items-center gap-1.5 shrink-0">
-                <span class="text-sm font-bold tabular-nums">{{ row.value }}</span>
-                <Check v-if="copiedId === row.unit.id" class="size-3.5 text-emerald-500" />
-              </div>
+              <span class="truncate">{{ mainResult }}</span>
+              <Check v-if="copiedId === 'main'" class="size-4 shrink-0" />
+              <Copy v-else class="size-4 shrink-0 opacity-70" />
             </button>
           </div>
         </div>
-      </div>
-    </main>
+
+        <div class="mt-auto flex flex-wrap gap-1.5 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <button
+            v-for="v in [1, 10, 100, 1000]"
+            :key="v"
+            type="button"
+            class="h-7 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-mono text-foreground cursor-pointer transition-colors"
+            @click="inputValue = String(v)"
+          >
+            {{ v }}
+          </button>
+        </div>
+      </section>
+
+      <!-- Right: Full Unit Reference Matrix -->
+      <section
+        class="rounded-3xl p-6 border flex flex-col gap-4"
+        :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+      >
+        <div class="flex items-center justify-between text-xs shrink-0">
+          <span class="font-semibold text-foreground">全部单位实时对照</span>
+          <span class="text-[11px] text-muted-foreground">点击任意项即可复制</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 content-start flex-1">
+          <button
+            v-for="row in allConversions"
+            :key="row.unit.id"
+            type="button"
+            class="rounded-2xl px-4 py-3.5 bg-foreground/[0.04] hover:bg-foreground/[0.085] border flex items-center justify-between gap-3 transition-colors cursor-pointer text-left"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
+            @click="copyResult(row.value, row.unit.id)"
+          >
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-foreground truncate">{{ row.unit.name }}</div>
+              <div class="text-[10.5px] font-mono text-muted-foreground mt-0.5">{{ row.unit.symbol }}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="text-sm font-bold font-mono tabular-nums text-foreground">{{ row.value }}</span>
+              <Check v-if="copiedId === row.unit.id" class="size-3.5 text-emerald-500" />
+            </div>
+          </button>
+        </div>
+      </section>
+    </div>
   </div>
 </template>

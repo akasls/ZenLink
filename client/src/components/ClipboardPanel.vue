@@ -3,7 +3,7 @@ import { ref, computed, onMounted, onUnmounted, watch, nextTick, defineAsyncComp
 import { clipboardApi, type ClipboardItem, type ClipboardAttachment } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
-import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
+import { useLazyMarkdown } from '@/composables/useLazyMarkdown';
 
 const ClipboardTrashDialog = defineAsyncComponent(() => import('@/components/ClipboardTrashDialog.vue'));
 import { Button } from '@/components/ui/button';
@@ -101,6 +101,10 @@ const fileInputRef = ref<HTMLInputElement | null>(null);
 
 // 详情预览弹窗
 const previewItem = ref<ClipboardItem | null>(null);
+const {
+  html: previewItemMarkdownHtml,
+  onCodeCopyClick: handleCodeCopyClick,
+} = useLazyMarkdown(() => previewItem.value?.content || '');
 
 // 大图灯箱
 const lightboxUrl = ref<string | null>(null);
@@ -1585,7 +1589,7 @@ defineExpose({
               <div
                 v-if="previewItem.content"
                 class="prose prose-sm dark:prose-invert max-w-none text-sm leading-relaxed break-words [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-                v-html="renderMarkdown(previewItem.content)"
+                v-html="previewItemMarkdownHtml"
                 @click="handleCodeCopyClick"
               />
 

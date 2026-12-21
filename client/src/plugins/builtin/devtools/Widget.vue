@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { Braces, KeyRound, Clock, Binary, Copy, Regex, Palette } from 'lucide-vue-next';
+import { Braces, KeyRound, Clock, Binary, Copy, Regex, Palette, Wrench } from 'lucide-vue-next';
 import { useClockTick } from '@/composables/useClockTick';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -81,7 +81,7 @@ function openShortcutTool(coreTabId: string) {
       <div class="text-[10px] text-muted-foreground font-medium">Unix 时间戳</div>
       <button
         type="button"
-        class="text-sm font-bold font-mono tabular-nums mt-0.5 hover:text-primary transition-colors cursor-pointer"
+        class="text-sm font-bold font-mono tabular-nums mt-0.5 hover:text-foreground/75 transition-colors cursor-pointer"
         title="点击复制时间戳"
         @click.stop="quickCopy(String(unixSec), `时间戳 ${unixSec}`)"
       >
@@ -90,7 +90,7 @@ function openShortcutTool(coreTabId: string) {
     </div>
     <button
       type="button"
-      class="h-7 px-2.5 rounded-full bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 hover:bg-indigo-500/25 active:scale-95 transition-all cursor-pointer"
+      class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-foreground text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 active:scale-95 transition-all cursor-pointer"
       @click.stop="quickCopy(generateUuid(), 'UUID')"
     >
       <Copy class="size-3" />
@@ -98,21 +98,26 @@ function openShortcutTool(coreTabId: string) {
     </button>
   </div>
 
-  <!-- 2x2 快捷工具四宫格 -->
+  <!-- 2x2 统一原生磨砂顶栏快捷工具四宫格 -->
   <div
     v-else-if="size === '2x2'"
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'devtools')"
   >
-    <div class="zen-widget-header h-9 px-3 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between gap-1.5 shrink-0">
-      <span class="text-xs font-semibold truncate">{{ config?.title || '开发工具箱' }}</span>
+    <div class="zen-widget-header h-9 px-3 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-1.5 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="size-5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <Wrench class="size-3" />
+        </span>
+        <span class="text-xs font-semibold whitespace-nowrap truncate">{{ config?.title || '开发工具箱' }}</span>
+      </div>
       <button
         type="button"
-        class="px-2 py-0.5 rounded-full bg-white/18 hover:bg-white/28 text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
+        class="px-2 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10px] font-medium text-foreground shrink-0 whitespace-nowrap transition-colors cursor-pointer"
         :title="`点击复制当前 Unix 秒级时间戳：${unixSec}`"
         @click.stop="quickCopy(String(unixSec), `Unix 时间戳 ${unixSec}`)"
       >
-        复制时间戳
+        时间戳
       </button>
     </div>
 
@@ -121,34 +126,39 @@ function openShortcutTool(coreTabId: string) {
         v-for="item in SHORTCUTS.slice(0, 4)"
         :key="item.id"
         type="button"
-        class="rounded-xl bg-muted/50 hover:bg-muted/80 p-2 flex flex-col items-start justify-between transition-colors cursor-pointer"
+        class="rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.085] p-2.5 flex flex-col items-start justify-between transition-colors cursor-pointer"
         @click.stop="openShortcutTool(item.id)"
       >
         <component :is="item.icon" class="size-4" :class="item.color" />
-        <span class="text-[11px] font-medium">{{ item.label }}</span>
+        <span class="text-[11px] font-medium text-foreground">{{ item.label }}</span>
       </button>
     </div>
   </div>
 
-  <!-- 4x2 完整快捷开发面板 -->
+  <!-- 4x2 统一原生磨砂顶栏完整快捷开发面板 -->
   <div
     v-else
     class="h-full bg-card text-foreground flex flex-col select-none cursor-pointer overflow-hidden"
     @click="emit('openApp', 'devtools')"
   >
-    <div class="zen-widget-header h-9 px-4 bg-gradient-to-r from-indigo-500 to-violet-600 text-white flex items-center justify-between shrink-0">
-      <span class="text-xs font-semibold">{{ config?.title || '开发工具箱' }}</span>
-      <div class="flex items-center gap-1.5">
+    <div class="zen-widget-header h-9 px-3.5 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="size-5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+          <Wrench class="size-3" />
+        </span>
+        <span class="text-xs font-semibold truncate">{{ config?.title || '开发工具箱' }}</span>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium cursor-pointer"
+          class="px-2.5 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10.5px] font-medium text-foreground transition-colors cursor-pointer"
           @click.stop="quickCopy(generateUuid(), 'UUID')"
         >
           复制 UUID
         </button>
         <button
           type="button"
-          class="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-[10px] font-medium cursor-pointer"
+          class="px-2.5 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10.5px] font-medium text-foreground transition-colors cursor-pointer"
           @click.stop="quickCopy(generatePassword(16), '16位强密码')"
         >
           生成密码
@@ -161,11 +171,11 @@ function openShortcutTool(coreTabId: string) {
         v-for="item in SHORTCUTS"
         :key="item.id"
         type="button"
-        class="rounded-xl bg-muted/45 hover:bg-muted/80 px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer text-left"
+        class="rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.085] px-3 py-2 flex items-center gap-2 transition-colors cursor-pointer text-left"
         @click.stop="openShortcutTool(item.id)"
       >
         <component :is="item.icon" class="size-4 shrink-0" :class="item.color" />
-        <span class="text-xs font-medium truncate">{{ item.label }}</span>
+        <span class="text-xs font-medium text-foreground truncate">{{ item.label }}</span>
       </button>
     </div>
   </div>

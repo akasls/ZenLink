@@ -12,7 +12,7 @@ import {
 
 const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
 import { useAuthStore } from '@/stores/auth';
-import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
+import { useLazyMarkdown } from '@/composables/useLazyMarkdown';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -409,9 +409,14 @@ const displayEntries = computed(() => {
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage)));
 
-const renderedPreviewMarkdownHtml = computed(() => {
-  if (!previewTextContent.value) return '';
-  return renderMarkdown(previewTextContent.value);
+const {
+  html: renderedPreviewMarkdownHtml,
+  onCodeCopyClick: handleCodeCopyClick,
+} = useLazyMarkdown(() => {
+  if (!previewFile.value || !isMarkdownFile(previewFile.value.name) || previewMarkdownRaw.value) {
+    return '';
+  }
+  return previewTextContent.value;
 });
 
 function emitSidebarState() {
