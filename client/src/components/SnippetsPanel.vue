@@ -40,6 +40,9 @@ import {
   Sparkles,
   Wand2,
   ExternalLink,
+  X,
+  Plus,
+  Tag,
 } from 'lucide-vue-next';
 
 export type SnippetCategoryFilter = 'all' | SnippetItem['category'];
@@ -86,9 +89,34 @@ const loading = ref(false);
 const searchQuery = ref('');
 const categoryFilter = ref<SnippetCategoryFilter>('all');
 const nextermFilter = ref<SnippetNextermFilter>('all');
+const selectedTag = ref<string>('');
 const selectedId = ref<string | null>(null);
 const showDetailDialog = ref(false);
+const showAdvancedMeta = ref(false);
 const copiedId = ref('');
+
+function getLangDotClass(lang: string): string {
+  const l = (lang || '').toLowerCase();
+  if (['bash', 'sh', 'zsh', 'powershell', 'cmd'].includes(l)) return 'bg-emerald-500';
+  if (['python', 'javascript', 'typescript'].includes(l)) return 'bg-sky-500';
+  if (['sql', 'yaml', 'json', 'dockerfile', 'nginx'].includes(l)) return 'bg-amber-500';
+  if (l === 'markdown') return 'bg-violet-500';
+  return 'bg-slate-400';
+}
+
+const availableTags = computed(() => {
+  const counts = new Map<string, number>();
+  for (const s of snippets.value) {
+    for (const t of s.tags || []) {
+      const clean = t.trim();
+      if (clean) counts.set(clean, (counts.get(clean) || 0) + 1);
+    }
+  }
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([name, count]) => ({ name, count }));
+});
 
 // 参数动态填充状态
 const varValues = reactive<Record<string, string>>({});
@@ -234,6 +262,7 @@ const filteredSnippets = computed(() => {
       return false;
     }
     if (nextermFilter.value !== 'all' && s.nexterm_effective_kind !== nextermFilter.value) return false;
+    if (selectedTag.value && !(s.tags || []).includes(selectedTag.value)) return false;
     if (!kw) return true;
     return (
       s.title.toLowerCase().includes(kw) ||
@@ -319,6 +348,7 @@ function openCreate() {
   editorForm.os_filter = '';
   aiPrompt.value = '';
   showAiAssistBar.value = false;
+  showAdvancedMeta.value = false;
   showTrashDialog.value = false;
   showEditor.value = true;
 }
@@ -336,13 +366,16 @@ function openEdit(snip: SnippetItem) {
   editorForm.os_filter = snip.os_filter || '';
   aiPrompt.value = '';
   showAiAssistBar.value = false;
+  showAdvancedMeta.value = Boolean((snip.nexterm_type && snip.nexterm_type !== 'auto') || snip.os_filter);
   showTrashDialog.value = false;
   showEditor.value = true;
 }
 
 function openDetail(item: SnippetItem) {
   selectedId.value = item.id;
-  showDetailDialog.value = true;
+  if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+    showDetailDialog.value = true;
+  }
 }
 
 function quickCopySnippet(item: SnippetItem) {
@@ -857,20 +890,35 @@ onMounted(() => {
           </div>
         </div>
 
-        <!-- 默认常显属性（用途、标签、Nexterm 同步、适用系统） -->
-        <div class="mb-3 rounded-2xl bg-foreground/[0.04] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs shrink-0">
+        <!-- 简短描述 + 标签精简行，Nexterm 与适用系统收纳至高级属性开关 -->
+        <div class="mb-3 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-2 text-xs shrink-0">
           <input
             v-model="editorForm.description"
             type="text"
             placeholder="简短描述（选填）"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
+            class="h-8.5 px-3.5 rounded-xl bg-foreground/[0.045] text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
           />
           <input
             v-model="editorForm.tagsText"
             type="text"
             placeholder="标签（逗号分隔，如 docker, linux）"
-            class="h-8 px-3 rounded-xl bg-background/75 text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:bg-background"
+            class="h-8.5 px-3.5 rounded-xl bg-foreground/[0.045] text-xs text-foreground placeholder:text-muted-foreground/60 outline-none focus:ring-2 focus:ring-primary/25"
           />
+          <button
+            type="button"
+            class="h-8.5 px-3 rounded-xl text-xs inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+            :class="showAdvancedMeta ? 'bg-primary/14 text-primary font-medium' : 'bg-foreground/[0.045] text-muted-foreground hover:text-foreground'"
+            @click="showAdvancedMeta = !showAdvancedMeta"
+          >
+            <Sliders class="size-3.5" />
+            <span>同步与系统</span>
+          </button>
+        </div>
+
+        <div
+          v-if="showAdvancedMeta"
+          class="mb-3 rounded-2xl bg-foreground/[0.04] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs shrink-0"
+        >
           <Select v-model="editorForm.nexterm_type">
             <SelectTrigger
               aria-label="Nexterm 同步方式"
@@ -928,122 +976,321 @@ onMounted(() => {
       </div>
 
       <template v-else>
-      <div v-if="loading && !snippets.length" class="py-24 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-        <Loader2 class="size-5 animate-spin text-primary" />
-        <span>加载中...</span>
-      </div>
+        <!-- Top Subtle Workspace Summary & Tag Filter Bar -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <div class="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-none py-0.5">
+            <span class="text-xs font-semibold text-foreground shrink-0 mr-1 tabular-nums">
+              {{ categoryFilter === 'all' ? '全部片段' : getCategoryLabel(categoryFilter) }}
+              <span class="font-mono text-muted-foreground font-normal ml-1">({{ filteredSnippets.length }})</span>
+            </span>
+            <template v-if="availableTags.length > 0">
+              <button
+                type="button"
+                class="h-6.5 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                :class="!selectedTag ? 'bg-foreground text-background font-medium' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
+                @click="selectedTag = ''"
+              >
+                全部标签
+              </button>
+              <button
+                v-for="tag in availableTags"
+                :key="tag.name"
+                type="button"
+                class="h-6.5 px-2.5 rounded-full text-[11px] inline-flex items-center gap-1 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                :class="selectedTag === tag.name ? 'bg-primary text-primary-foreground font-medium' : 'bg-foreground/[0.05] text-muted-foreground hover:text-foreground'"
+                @click="selectedTag = selectedTag === tag.name ? '' : tag.name"
+              >
+                <Tag class="size-2.5 opacity-75" />
+                <span>{{ tag.name }}</span>
+              </button>
+            </template>
+          </div>
 
-      <div
-        v-else-if="filteredSnippets.length === 0"
-        class="py-24 flex flex-col items-center justify-center text-center space-y-2.5 text-muted-foreground"
-      >
-        <Terminal class="size-9 stroke-[1.5] text-muted-foreground/40" />
-        <div class="space-y-1">
-          <p class="text-xs font-medium text-foreground/80 m-0">
-            {{ searchQuery.trim() ? '未找到匹配片段' : '暂无片段' }}
-          </p>
-          <p class="text-[0.6875rem] text-muted-foreground m-0">点击侧边栏「+」新建脚本或代码片段</p>
-        </div>
-        <div class="flex items-center gap-2">
-          <Button
-            v-if="searchQuery.trim()"
-            size="sm"
-            variant="outline"
-            class="h-7 px-3 text-xs cursor-pointer"
-            @click="searchQuery = ''"
-          >
-            清空搜索
-          </Button>
-          <Button
-            size="sm"
-            class="h-7 px-3 text-xs cursor-pointer"
-            @click="openCreate"
-          >
-            新建片段
-          </Button>
-        </div>
-      </div>
-
-      <div v-else class="grid grid-cols-1 sm:grid-cols-[repeat(auto-fill,minmax(21rem,1fr))] gap-3 sm:gap-3.5">
-        <article
-          v-for="item in filteredSnippets"
-          :key="item.id"
-          class="group rounded-xl border border-border/60 bg-card hover:border-primary/40 hover:shadow-md hover:-translate-y-0.5 active:scale-[0.99] transition-all duration-150 p-3.5 flex flex-col gap-2.5 cursor-pointer min-w-0"
-          @click="openDetail(item)"
-        >
-          <!-- 标题与快捷图标操作 -->
-          <div class="flex items-center justify-between gap-2 min-w-0">
-            <div class="flex items-center gap-1.5 min-w-0 flex-1">
-              <Pin v-if="item.is_pinned" class="size-3 text-primary shrink-0" />
-              <h3 class="text-[0.8125rem] font-semibold text-foreground truncate m-0">{{ item.title }}</h3>
-            </div>
-            <div
-              class="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
-              @click.stop
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              class="h-7 px-2.5 rounded-full bg-foreground/[0.055] hover:bg-foreground/[0.11] text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              title="Nexterm 订阅源配置"
+              @click="openNextermModal"
             >
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="复制片段"
-                class="size-7 rounded-md text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
-                title="复制"
-                @click="quickCopySnippet(item)"
-              >
-                <Check v-if="copiedId === item.id" class="size-3.5 text-emerald-500" />
-                <Copy v-else class="size-3.5" />
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="编辑片段"
-                class="size-7 rounded-md text-muted-foreground hover:text-foreground active:scale-95 transition-all cursor-pointer"
-                title="编辑"
-                @click="openEdit(item)"
-              >
-                <Pencil class="size-3.5" />
-              </Button>
-              <Button
-                size="icon"
-                variant="ghost"
-                aria-label="移入回收站"
-                class="size-7 rounded-md text-muted-foreground hover:text-destructive active:scale-95 transition-all cursor-pointer"
-                title="移入回收站"
-                @click="handleDelete(item)"
-              >
-                <Trash2 class="size-3.5" />
-              </Button>
-            </div>
+              <Link2 class="size-3 text-emerald-500" />
+              <span class="hidden sm:inline">Nexterm 同步</span>
+            </button>
+            <button
+              type="button"
+              class="h-7 px-3 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+              @click="openCreate"
+            >
+              <Plus class="size-3.5" />
+              <span>新建</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="loading && !snippets.length" class="py-24 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
+          <Loader2 class="size-5 animate-spin text-primary" />
+          <span>加载中...</span>
+        </div>
+
+        <div
+          v-else-if="filteredSnippets.length === 0"
+          class="py-24 flex flex-col items-center justify-center text-center space-y-2.5 text-muted-foreground rounded-3xl border"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <Terminal class="size-9 stroke-[1.5] text-muted-foreground/40" />
+          <div class="space-y-1">
+            <p class="text-xs font-medium text-foreground/80 m-0">
+              {{ searchQuery.trim() || selectedTag ? '未找到匹配片段' : '暂无片段' }}
+            </p>
+            <p class="text-[0.6875rem] text-muted-foreground m-0">点击右上角「新建」快速记录脚本、命令或提示词</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <Button
+              v-if="searchQuery.trim() || selectedTag"
+              size="sm"
+              variant="outline"
+              class="h-7 px-3 text-xs cursor-pointer rounded-full"
+              @click="searchQuery = ''; selectedTag = ''"
+            >
+              清空筛选
+            </Button>
+            <Button
+              size="sm"
+              class="h-7 px-3.5 text-xs cursor-pointer rounded-full"
+              @click="openCreate"
+            >
+              新建片段
+            </Button>
+          </div>
+        </div>
+
+        <!-- Desktop Master-Detail Split (Cards Grid + Docked Frosted Inspector) -->
+        <div
+          v-else
+          class="flex-1 min-h-0 flex items-start gap-4"
+        >
+          <div
+            class="flex-1 min-w-0 grid gap-3.5"
+            :class="
+              activeSnippet
+                ? 'grid-cols-1 xl:grid-cols-2'
+                : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
+            "
+          >
+            <article
+              v-for="item in filteredSnippets"
+              :key="item.id"
+              class="group rounded-2xl border p-4 flex flex-col gap-2.5 cursor-pointer min-w-0 transition-all duration-150"
+              :class="
+                activeSnippet?.id === item.id
+                  ? 'ring-2 ring-primary/45 shadow-sm'
+                  : 'hover:shadow-sm'
+              "
+              :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+              @click="openDetail(item)"
+            >
+              <!-- 标题与快捷操作 -->
+              <div class="flex items-center justify-between gap-2 min-w-0">
+                <div class="flex items-center gap-2 min-w-0 flex-1">
+                  <span class="size-2 rounded-full shrink-0" :class="getLangDotClass(item.language)" />
+                  <Pin v-if="item.is_pinned" class="size-3 text-primary shrink-0" />
+                  <h3 class="text-[0.8125rem] font-semibold text-foreground truncate m-0">{{ item.title }}</h3>
+                </div>
+                <div
+                  class="flex items-center gap-0.5 shrink-0 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity"
+                  @click.stop
+                >
+                  <button
+                    type="button"
+                    aria-label="复制片段"
+                    class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                    title="复制"
+                    @click="quickCopySnippet(item)"
+                  >
+                    <Check v-if="copiedId === item.id" class="size-3.5 text-emerald-500" />
+                    <Copy v-else class="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="编辑片段"
+                    class="size-7 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                    title="编辑"
+                    @click="openEdit(item)"
+                  >
+                    <Pencil class="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="移入回收站"
+                    class="size-7 rounded-full hover:bg-destructive/12 text-muted-foreground hover:text-destructive flex items-center justify-center active:scale-95 transition-all cursor-pointer"
+                    title="移入回收站"
+                    @click="handleDelete(item)"
+                  >
+                    <Trash2 class="size-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- 精简 3 行代码预览 -->
+              <pre class="flex-1 text-[0.71875rem] font-mono text-foreground/80 bg-foreground/[0.04] rounded-xl px-3 py-2.5 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
+
+              <!-- 极简底栏元信息 -->
+              <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/85 min-w-0 tabular-nums">
+                <div class="flex items-center gap-1.5 min-w-0 truncate">
+                  <span class="font-mono shrink-0">{{ item.language }}</span>
+                  <span v-if="item.description" class="truncate opacity-80">· {{ item.description }}</span>
+                  <template v-else-if="item.tags?.length">
+                    <span v-for="tag in item.tags.slice(0, 2)" :key="tag" class="truncate opacity-80">#{{ tag }}</span>
+                  </template>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <span
+                    v-if="countTemplateVars(item.content) > 0"
+                    class="text-[0.625rem] px-1.5 py-0.5 rounded-full bg-primary/12 text-primary font-medium"
+                  >
+                    {{ countTemplateVars(item.content) }} 参数
+                  </span>
+                  <span
+                    v-if="item.nexterm_effective_kind"
+                    class="text-[0.625rem] text-emerald-600 dark:text-emerald-400 font-medium"
+                  >
+                    Nexterm
+                  </span>
+                </div>
+              </div>
+            </article>
           </div>
 
-          <!-- 精简 3 行代码预览 -->
-          <pre class="flex-1 text-[0.71875rem] font-mono text-muted-foreground bg-muted/50 rounded-lg px-2.5 py-2 line-clamp-3 overflow-hidden m-0 whitespace-pre-wrap break-all leading-relaxed">{{ item.content }}</pre>
+          <!-- Desktop Sticky Frosted Detail & Variable Inspector Panel -->
+          <aside
+            v-if="activeSnippet"
+            class="hidden lg:flex w-[380px] xl:w-[440px] shrink-0 sticky top-3 rounded-3xl border p-5 flex-col gap-3.5 max-h-[calc(100vh-11rem)] overflow-hidden shadow-sm"
+            :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+          >
+            <div class="flex items-start justify-between gap-2 shrink-0">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="size-2 rounded-full shrink-0" :class="getLangDotClass(activeSnippet.language)" />
+                  <Pin v-if="activeSnippet.is_pinned" class="size-3.5 text-primary shrink-0" />
+                  <h3 class="text-sm font-semibold text-foreground truncate m-0">{{ activeSnippet.title }}</h3>
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap text-[11px] text-muted-foreground mt-1 tabular-nums">
+                  <span>{{ getCategoryLabel(activeSnippet.category) }}</span>
+                  <span>·</span>
+                  <span class="font-mono">{{ activeSnippet.language }}</span>
+                  <span>·</span>
+                  <span>{{ (activeSnippet.content || '').split(/\r?\n/).length }} 行</span>
+                  <template v-if="activeSnippet.os_filter">
+                    <span>·</span>
+                    <span>{{ activeSnippet.os_filter }}</span>
+                  </template>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-muted-foreground hover:text-foreground flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                title="收起预览"
+                @click="selectedId = null"
+              >
+                <X class="size-3.5" />
+              </button>
+            </div>
 
-          <!-- 极简底栏元信息（无堆叠彩色徽章噪音） -->
-          <div class="flex items-center justify-between gap-2 text-[0.6875rem] text-muted-foreground/80 min-w-0 tabular-nums">
-            <div class="flex items-center gap-1.5 min-w-0 truncate">
-              <span class="font-mono shrink-0">{{ item.language }}</span>
-              <span v-if="item.description" class="truncate opacity-80">· {{ item.description }}</span>
-              <template v-else-if="item.tags?.length">
-                <span v-for="tag in item.tags.slice(0, 2)" :key="tag" class="truncate opacity-80">#{{ tag }}</span>
-              </template>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span
-                v-if="countTemplateVars(item.content) > 0"
-                class="text-[0.625rem] px-1.5 py-0.5 rounded bg-primary/10 text-primary font-medium"
+            <div class="flex-1 min-h-0 overflow-y-auto scrollbar-none space-y-3 pr-0.5">
+              <p v-if="activeSnippet.description" class="text-xs text-muted-foreground leading-relaxed m-0">
+                {{ activeSnippet.description }}
+              </p>
+
+              <!-- 参数动态填空 -->
+              <div
+                v-if="activeParams.length > 0"
+                class="rounded-2xl border bg-foreground/[0.03] p-3.5 space-y-2.5"
+                :style="{ borderColor: 'var(--zen-glass-border)' }"
               >
-                {{ countTemplateVars(item.content) }} 参数
-              </span>
-              <span
-                v-if="item.nexterm_effective_kind"
-                class="text-[0.625rem] text-emerald-600 dark:text-emerald-400"
-              >
-                Nexterm
-              </span>
+                <div class="flex items-center justify-between gap-2 text-xs font-semibold text-foreground">
+                  <span class="inline-flex items-center gap-1.5">
+                    <Sliders class="size-3.5 text-primary" />
+                    <span>实时参数填空</span>
+                  </span>
+                  <button
+                    type="button"
+                    class="text-[11px] font-normal text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                    @click="resetActiveParams"
+                  >
+                    重置
+                  </button>
+                </div>
+                <div class="grid grid-cols-1 gap-2">
+                  <div v-for="p in activeParams" :key="p.key" class="space-y-1">
+                    <label class="block text-[11px] font-mono text-muted-foreground">{{ p.key }}</label>
+                    <input
+                      v-model="varValues[p.key]"
+                      type="text"
+                      :placeholder="p.defaultVal ? `默认：${p.defaultVal}` : `输入 ${p.key}`"
+                      class="w-full h-8 px-3 rounded-xl bg-background/90 border text-xs font-mono text-foreground outline-none focus:ring-2 focus:ring-primary/30"
+                      :style="{ borderColor: 'var(--zen-glass-border)' }"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <!-- 代码全文预览 -->
+              <pre
+                class="rounded-2xl border bg-foreground/[0.04] p-4 text-xs font-mono leading-relaxed overflow-x-auto whitespace-pre-wrap break-all m-0 text-foreground select-text"
+                :style="{ borderColor: 'var(--zen-glass-border)' }"
+              >{{ renderedActiveContent }}</pre>
             </div>
-          </div>
-        </article>
-      </div>
+
+            <div class="pt-3 border-t flex items-center justify-between gap-2 shrink-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+              <div class="flex items-center gap-1">
+                <button
+                  type="button"
+                  class="size-8 rounded-full hover:bg-foreground/[0.08] flex items-center justify-center cursor-pointer transition-colors"
+                  :title="activeSnippet.is_pinned ? '取消置顶' : '置顶'"
+                  @click="togglePin(activeSnippet)"
+                >
+                  <Pin class="size-3.5" :class="activeSnippet.is_pinned ? 'text-primary' : 'text-muted-foreground'" />
+                </button>
+                <button
+                  type="button"
+                  class="size-8 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer transition-colors"
+                  title="编辑"
+                  @click="openEdit(activeSnippet)"
+                >
+                  <Pencil class="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  class="size-8 rounded-full hover:bg-destructive/12 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer transition-colors"
+                  title="移入回收站"
+                  @click="handleDelete(activeSnippet)"
+                >
+                  <Trash2 class="size-3.5" />
+                </button>
+              </div>
+
+              <div class="flex items-center gap-1.5">
+                <button
+                  v-if="activeParams.length > 0"
+                  type="button"
+                  class="h-8 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-xs font-medium text-foreground cursor-pointer transition-colors"
+                  @click="copyText(activeSnippet.content, '原模板', 'raw')"
+                >
+                  原模板
+                </button>
+                <button
+                  type="button"
+                  class="h-8 px-4 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-all shadow-xs"
+                  @click="copyText(renderedActiveContent, '内容', 'rendered')"
+                >
+                  <Check v-if="copiedId === 'rendered'" class="size-3.5" />
+                  <Copy v-else class="size-3.5" />
+                  <span>{{ copiedId === 'rendered' ? '已复制' : '一键复制' }}</span>
+                </button>
+              </div>
+            </div>
+          </aside>
+        </div>
       </template>
     </main>
 

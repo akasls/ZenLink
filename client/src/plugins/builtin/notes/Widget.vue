@@ -48,35 +48,36 @@ useWindowCloseRefresh('notes', () => load(true));
     class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
     @click="emit('openApp', 'notes')"
   >
-    <!-- Clean Unified iOS Card Header -->
-    <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
+    <!-- Unified Native Frosted Widget Header -->
+    <div class="zen-widget-header h-9 px-3 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
         <span
-          class="size-5 rounded-[6px] flex items-center justify-center text-white shrink-0 shadow-xs"
-          style="background: linear-gradient(135deg, #10b981 0%, #059669 100%)"
+          class="size-5 rounded-md flex items-center justify-center text-white shrink-0"
+          style="background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%)"
         >
           <SquarePen class="size-3 stroke-[2.2]" />
         </span>
-        <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '在线笔记' }}</span>
+        <span class="text-xs font-semibold text-foreground whitespace-nowrap truncate">{{ config?.title || '在线笔记' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           type="button"
-          class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.14] text-foreground flex items-center justify-center transition-colors cursor-pointer"
           title="新建笔记"
+          aria-label="新建笔记"
           @click="emit('openApp', 'notes', { createNew: true })"
         >
-          <Plus class="size-3 stroke-[2.5]" />
+          <Plus class="size-3 stroke-[2.4]" />
         </button>
       </div>
     </div>
 
-    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-0.5 min-h-0">
+    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
       <button
         v-for="n in notes.slice(0, size === '2x1' ? 2 : 5)"
         :key="n.id"
         type="button"
-        class="w-full flex items-center gap-2 px-2 py-1.5 rounded-xl hover:bg-emerald-500/10 text-left transition-colors cursor-pointer border-b border-border/50 last:border-b-0"
+        class="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl hover:bg-foreground/[0.06] text-left transition-colors cursor-pointer"
         @click.stop="emit('openApp', 'notes', { noteId: n.id, note: n })"
       >
         <span class="text-xs font-medium text-foreground truncate flex-1">{{ n.title || '未命名笔记' }}</span>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, defineAsyncComponent, onMounted, onUnmounted } from 'vue';
 import {
   Wrench,
   GitCompare,
@@ -25,28 +25,29 @@ import {
   Search,
   Star,
   X,
+  ChevronDown,
+  LayoutGrid,
 } from 'lucide-vue-next';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 const props = withDefaults(defineProps<{ active?: boolean }>(), { active: true });
 
-type GroupId = 'all' | 'fav' | 'encode' | 'security' | 'network' | 'text';
+type GroupId = 'encode' | 'security' | 'network' | 'text';
 
 interface DevToolDef {
   id: string;
   label: string;
-  group: Exclude<GroupId, 'all' | 'fav'>;
+  group: GroupId;
   keywords: string;
   icon: any;
   component: any;
 }
 
-const GROUPS: Array<{ id: GroupId; label: string }> = [
-  { id: 'all', label: '全部' },
-  { id: 'encode', label: '编解码' },
-  { id: 'security', label: '安全运算' },
-  { id: 'network', label: '网络运维' },
-  { id: 'text', label: '文本数据' },
-  { id: 'fav', label: '收藏' },
+const GROUP_META: Array<{ id: GroupId; label: string }> = [
+  { id: 'encode', label: '编解码与格式' },
+  { id: 'security', label: '安全与运算' },
+  { id: 'network', label: '网络与运维' },
+  { id: 'text', label: '文本与数据' },
 ];
 
 const TOOLS: DevToolDef[] = [
@@ -80,7 +81,7 @@ const STORAGE_KEY = 'zl_suite_tool_devtools';
 const FAVS_KEY = 'zl_devtools_favs_v1';
 
 const activeToolId = ref<string>('core');
-const activeGroup = ref<GroupId>('all');
+const switcherOpen = ref(false);
 const searchQuery = ref('');
 const searchInputRef = ref<HTMLInputElement | null>(null);
 const rootEl = ref<HTMLElement | null>(null);
@@ -126,8 +127,40 @@ watch(
   { deep: true }
 );
 
+watch(switcherOpen, (open) => {
+  if (open) {
+    nextTick(() => searchInputRef.value?.focus());
+  } else {
+    searchQuery.value = '';
+  }
+});
+
 const activeTool = computed(() => TOOLS.find((t) => t.id === activeToolId.value) || TOOLS[0]);
+const activeGroupLabel = computed(() => GROUP_META.find((g) => g.id === activeTool.value.group)?.label || '');
 const isCurrentFav = computed(() => favIds.value.includes(activeToolId.value));
+
+const quickFavTools = computed(() =>
+  favIds.value
+    .map((id) => TOOLS.find((t) => t.id === id))
+    .filter((t): t is DevToolDef => Boolean(t))
+    .slice(0, 5)
+);
+
+const filteredGroupedTools = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase();
+  return GROUP_META.map((g) => ({
+    ...g,
+    items: TOOLS.filter((t) => {
+      if (t.group !== g.id) return false;
+      if (!q) return true;
+      return (
+        t.label.toLowerCase().includes(q) ||
+        t.id.toLowerCase().includes(q) ||
+        t.keywords.toLowerCase().includes(q)
+      );
+    }),
+  })).filter((g) => g.items.length > 0);
+});
 
 function toggleFav(id: string) {
   if (favIds.value.includes(id)) {
@@ -137,27 +170,9 @@ function toggleFav(id: string) {
   }
 }
 
-const visibleTools = computed(() => {
-  const q = searchQuery.value.trim().toLowerCase();
-  if (q) {
-    return TOOLS.filter(
-      (t) =>
-        t.label.toLowerCase().includes(q) ||
-        t.id.toLowerCase().includes(q) ||
-        t.keywords.toLowerCase().includes(q)
-    );
-  }
-  if (activeGroup.value === 'fav') {
-    return TOOLS.filter((t) => favIds.value.includes(t.id));
-  }
-  if (activeGroup.value === 'all') {
-    return TOOLS;
-  }
-  return TOOLS.filter((t) => t.group === activeGroup.value);
-});
-
 function selectTool(id: string) {
   activeToolId.value = id;
+  switcherOpen.value = false;
 }
 
 function handleSuiteSelect(e: Event) {
@@ -174,7 +189,7 @@ function handleKeydown(e: KeyboardEvent) {
     const tag = (target?.tagName || '').toLowerCase();
     if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
     e.preventDefault();
-    searchInputRef.value?.focus();
+    switcherOpen.value = true;
   }
 }
 
@@ -190,94 +205,174 @@ onUnmounted(() => {
 
 <template>
   <div ref="rootEl" class="flex-1 min-h-0 h-full flex flex-col overflow-hidden select-none">
-    <!-- Unified Frosted-Glass Top Navigation + Search + Tool Strip -->
+    <!-- Single Ultra-Clean Frosted Top Bar (Zero Multi-Row Stacked Tabs!) -->
     <header
-      class="px-4 sm:px-6 py-2.5 border-b flex flex-col gap-2 shrink-0"
+      class="px-4 sm:px-6 h-11 border-b flex items-center justify-between gap-2.5 shrink-0"
       :style="{
         backgroundColor: 'var(--zen-window-header)',
         borderColor: 'var(--zen-glass-border)',
       }"
     >
-      <!-- Row 1: Category Group Pills + Search Input + Favorite Star -->
-      <div class="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
-        <div
-          class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] overflow-x-auto scrollbar-none max-w-full shrink-0"
-          role="tablist"
-          aria-label="开发工具分类"
-        >
-          <button
-            v-for="g in GROUPS"
-            :key="g.id"
-            type="button"
-            role="tab"
-            :aria-selected="activeGroup === g.id && !searchQuery"
-            class="h-7 px-2.5 sm:px-3 rounded-full text-[11.5px] sm:text-xs inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0"
-            :class="
-              activeGroup === g.id && !searchQuery
-                ? 'bg-background text-foreground font-semibold shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-            "
-            @click="activeGroup = g.id; searchQuery = ''"
-          >
-            <Star v-if="g.id === 'fav'" class="size-3" :class="activeGroup === 'fav' && !searchQuery ? 'text-amber-500 fill-amber-500' : ''" />
-            <span>{{ g.label }}</span>
-            <span v-if="g.id === 'fav'" class="text-[10px] font-mono opacity-70">{{ favIds.length }}</span>
-          </button>
-        </div>
-
-        <div class="flex items-center gap-1.5 w-full sm:w-auto sm:min-w-[220px] sm:max-w-[280px]">
-          <div class="relative flex-1 min-w-0">
-            <Search class="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              ref="searchInputRef"
-              v-model="searchQuery"
-              type="text"
-              placeholder="搜索工具... (/)"
-              class="w-full h-7.5 pl-8 pr-7 rounded-full bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:ring-2 focus:ring-primary/30 select-text"
-            />
+      <!-- Left: All-in-One Categorized Tool Switcher Popover -->
+      <div class="flex items-center gap-2 min-w-0">
+        <Popover v-model:open="switcherOpen">
+          <PopoverTrigger as-child>
             <button
-              v-if="searchQuery"
               type="button"
-              class="absolute right-2 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
-              @click="searchQuery = ''"
+              class="h-8 pl-2.5 pr-3 rounded-full bg-background/90 hover:bg-background border shadow-xs inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer transition-all shrink-0 max-w-[230px]"
+              :style="{ borderColor: 'var(--zen-glass-border)' }"
+              aria-label="切换开发工具"
             >
-              <X class="size-2.5" />
+              <component :is="activeTool.icon" class="size-3.5 text-primary shrink-0" />
+              <span class="truncate">{{ activeTool.label }}</span>
+              <span class="hidden sm:inline text-[10.5px] font-normal text-muted-foreground/80">
+                · {{ activeGroupLabel }}
+              </span>
+              <ChevronDown class="size-3.5 text-muted-foreground shrink-0 ml-0.5" />
             </button>
-          </div>
+          </PopoverTrigger>
 
-          <button
-            type="button"
-            class="size-7.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-            :title="isCurrentFav ? '取消收藏当前工具' : '收藏当前工具'"
-            @click="toggleFav(activeToolId)"
+          <PopoverContent
+            align="start"
+            :side-offset="8"
+            class="w-[min(92vw,640px)] p-3.5 rounded-2xl shadow-xl border"
+            :style="{ borderColor: 'var(--zen-glass-border)' }"
           >
-            <Star
-              class="size-3.5 transition-colors"
-              :class="isCurrentFav ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'"
-            />
+            <!-- Search Input -->
+            <div class="relative mb-3">
+              <Search class="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                ref="searchInputRef"
+                v-model="searchQuery"
+                type="text"
+                placeholder="输入关键词快速定位工具（如 json / jwt / cron / sql）..."
+                class="w-full h-9 pl-9 pr-8 rounded-xl bg-foreground/[0.06] text-xs text-foreground placeholder:text-muted-foreground/65 outline-none focus:ring-2 focus:ring-primary/30 select-text"
+              />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 size-4 rounded-full bg-foreground/10 flex items-center justify-center text-muted-foreground hover:text-foreground cursor-pointer"
+                @click="searchQuery = ''"
+              >
+                <X class="size-2.5" />
+              </button>
+            </div>
+
+            <!-- Categorized Tool Directory Grid -->
+            <div class="max-h-[60vh] overflow-y-auto scrollbar-none space-y-3.5 pr-0.5">
+              <!-- Pinned Favorites Row (when not searching) -->
+              <div v-if="!searchQuery && quickFavTools.length > 0" class="space-y-1.5">
+                <div class="text-[10.5px] font-semibold text-muted-foreground flex items-center gap-1 px-1">
+                  <Star class="size-3 text-amber-500 fill-amber-500" />
+                  <span>常用收藏</span>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  <button
+                    v-for="tool in quickFavTools"
+                    :key="`fav-${tool.id}`"
+                    type="button"
+                    class="h-7.5 px-2.5 rounded-xl text-xs inline-flex items-center gap-1.5 transition-all cursor-pointer"
+                    :class="
+                      activeToolId === tool.id
+                        ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                        : 'bg-foreground/[0.05] hover:bg-foreground/[0.1] text-foreground'
+                    "
+                    @click="selectTool(tool.id)"
+                  >
+                    <component :is="tool.icon" class="size-3.5 shrink-0" />
+                    <span>{{ tool.label }}</span>
+                  </button>
+                </div>
+              </div>
+
+              <!-- 4 Grouped Sections -->
+              <div v-if="filteredGroupedTools.length === 0" class="py-8 text-center text-xs text-muted-foreground">
+                未找到匹配的开发工具
+              </div>
+              <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div v-for="group in filteredGroupedTools" :key="group.id" class="space-y-1.5">
+                  <div class="text-[10.5px] font-semibold text-muted-foreground px-1">
+                    {{ group.label }}
+                  </div>
+                  <div class="space-y-1">
+                    <div
+                      v-for="tool in group.items"
+                      :key="tool.id"
+                      class="group flex items-center gap-1 rounded-xl transition-colors"
+                      :class="
+                        activeToolId === tool.id
+                          ? 'bg-primary/12 text-primary font-semibold'
+                          : 'hover:bg-foreground/[0.06] text-foreground/85'
+                      "
+                    >
+                      <button
+                        type="button"
+                        class="flex-1 min-w-0 h-8 px-2.5 flex items-center gap-2 text-xs text-left cursor-pointer"
+                        @click="selectTool(tool.id)"
+                      >
+                        <component :is="tool.icon" class="size-3.5 shrink-0 opacity-85" />
+                        <span class="truncate">{{ tool.label }}</span>
+                      </button>
+                      <button
+                        type="button"
+                        class="size-7 rounded-lg flex items-center justify-center shrink-0 cursor-pointer opacity-75 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                        :class="favIds.includes(tool.id) ? '!opacity-100 text-amber-500' : 'text-muted-foreground hover:text-foreground'"
+                        :title="favIds.includes(tool.id) ? '取消收藏' : '加入常用'"
+                        @click.stop="toggleFav(tool.id)"
+                      >
+                        <Star class="size-3" :class="favIds.includes(tool.id) ? 'fill-amber-500' : ''" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </PopoverContent>
+        </Popover>
+
+        <!-- Wide-Screen Inline Pinned Quick-Switch (Same Single Row!) -->
+        <div class="hidden xl:flex items-center gap-1 pl-2 border-l min-w-0 overflow-hidden" :style="{ borderColor: 'var(--zen-glass-border)' }">
+          <button
+            v-for="tool in quickFavTools"
+            :key="`bar-${tool.id}`"
+            type="button"
+            class="h-7 px-2.5 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer"
+            :class="
+              activeToolId === tool.id
+                ? 'bg-foreground/[0.09] text-foreground font-semibold'
+                : 'text-muted-foreground hover:text-foreground hover:bg-foreground/[0.05]'
+            "
+            @click="selectTool(tool.id)"
+          >
+            <component :is="tool.icon" class="size-3 shrink-0" />
+            <span>{{ tool.label }}</span>
           </button>
         </div>
       </div>
 
-      <!-- Row 2: Horizontal Scrollable Tool Chips -->
-      <div class="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-        <span v-if="visibleTools.length === 0" class="text-xs text-muted-foreground py-1">
-          {{ activeGroup === 'fav' ? '暂无收藏工具，点击右上角星标添加常用工具' : '未找到匹配的开发工具' }}
-        </span>
+      <!-- Right: Quick Search Trigger + Star Favorite -->
+      <div class="flex items-center gap-1.5 shrink-0">
         <button
-          v-for="tool in visibleTools"
-          :key="tool.id"
           type="button"
-          class="h-7 px-2.5 rounded-full text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all cursor-pointer border"
-          :class="
-            activeToolId === tool.id
-              ? 'bg-primary text-primary-foreground border-primary font-semibold shadow-xs'
-              : 'bg-foreground/[0.035] hover:bg-foreground/[0.085] text-foreground/85 border-transparent'
-          "
-          @click="selectTool(tool.id)"
+          class="h-7.5 px-3 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-2 cursor-pointer transition-colors"
+          title="打开全部 21 款工具目录 (/)"
+          @click="switcherOpen = true"
         >
-          <component :is="tool.icon" class="size-3.5 shrink-0" />
-          <span>{{ tool.label }}</span>
+          <LayoutGrid class="size-3.5 shrink-0" />
+          <span class="hidden sm:inline">全部工具</span>
+          <kbd class="hidden md:inline-flex items-center justify-center min-w-4 px-1.5 h-4 rounded-full bg-background/85 text-[10px] font-mono text-muted-foreground">/</kbd>
+        </button>
+
+        <button
+          type="button"
+          class="size-7.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+          :title="isCurrentFav ? '取消收藏当前工具' : '收藏当前工具'"
+          @click="toggleFav(activeToolId)"
+        >
+          <Star
+            class="size-3.5 transition-colors"
+            :class="isCurrentFav ? 'text-amber-500 fill-amber-500' : 'text-muted-foreground'"
+          />
         </button>
       </div>
     </header>

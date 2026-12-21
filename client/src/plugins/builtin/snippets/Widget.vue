@@ -58,32 +58,32 @@ useWindowCloseRefresh('snippets', () => load(true));
     class="h-full flex flex-col bg-card text-foreground select-none cursor-pointer"
     @click="emit('openApp', 'snippets')"
   >
-    <!-- Clean Unified iOS Card Header -->
-    <div class="zen-widget-header px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2 shrink-0 bg-card border-b border-border/60">
+    <!-- Unified Native Frosted Widget Header -->
+    <div class="zen-widget-header h-9 px-3 border-b border-border/60 bg-foreground/[0.025] text-foreground flex items-center justify-between gap-2 shrink-0">
       <div class="flex items-center gap-1.5 min-w-0">
-        <span class="size-5 rounded-[6px] bg-zinc-800 dark:bg-zinc-700 text-emerald-400 flex items-center justify-center shrink-0 shadow-xs">
+        <span class="size-5 rounded-md bg-zinc-800 dark:bg-zinc-700 text-emerald-400 flex items-center justify-center shrink-0">
           <Terminal class="size-3 stroke-[2.2]" />
         </span>
-        <span class="text-xs font-semibold text-foreground truncate">{{ config?.title || '代码片段' }}</span>
+        <span class="text-xs font-semibold text-foreground whitespace-nowrap truncate">{{ config?.title || '代码片段' }}</span>
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
           type="button"
-          class="size-5 rounded-full bg-emerald-500/15 hover:bg-emerald-500 text-emerald-600 dark:text-emerald-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+          class="size-5.5 rounded-full bg-foreground/[0.07] hover:bg-foreground/[0.14] text-foreground flex items-center justify-center transition-colors cursor-pointer"
           title="新建代码片段"
           aria-label="新建代码片段"
           @click="emit('openApp', 'snippets', { createNew: true })"
         >
-          <Plus class="size-3 stroke-[2.5]" />
+          <Plus class="size-3 stroke-[2.4]" />
         </button>
       </div>
     </div>
 
-    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1 min-h-0">
+    <div class="flex-1 bg-card overflow-y-auto px-2.5 py-2 space-y-1.5 min-h-0">
       <div
         v-for="item in items.slice(0, size === '2x1' ? 2 : 4)"
         :key="item.id"
-        class="group w-full flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg bg-muted/60 hover:bg-muted transition-colors"
+        class="group w-full flex items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-xl bg-foreground/[0.04] hover:bg-foreground/[0.085] transition-colors"
       >
         <button
           type="button"

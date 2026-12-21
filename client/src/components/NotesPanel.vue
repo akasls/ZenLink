@@ -112,6 +112,9 @@ import {
   Lock,
   Unlock,
   Save,
+  LayoutGrid,
+  Columns2,
+  Maximize2,
 } from 'lucide-vue-next';
 
 const props = defineProps<{
@@ -216,6 +219,24 @@ const isCategoryPopoverVisible = ref(false);
 // 视图模式: 默认为沉浸式阅读预览态 'preview'，进入编辑时为 'edit' (移动端) 或 'split' (PC分栏)
 const viewMode = ref<'edit' | 'split' | 'preview'>('preview');
 const mobileEditTab = ref<'edit' | 'preview'>('edit');
+const desktopEditorLayout = ref<'split' | 'focus'>('split');
+const noteListLayout = ref<'grid' | 'list'>(
+  (() => {
+    try {
+      const saved = localStorage.getItem('zl_notes_layout');
+      return saved === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  })()
+);
+const noteSortBy = ref<'default' | 'updated' | 'title'>('default');
+
+watch(noteListLayout, (val) => {
+  try {
+    localStorage.setItem('zl_notes_layout', val);
+  } catch {}
+});
 
 function toggleMobilePreview() {
   mobileEditTab.value = mobileEditTab.value === 'edit' ? 'preview' : 'edit';
@@ -412,14 +433,22 @@ const filteredNotes = computed(() => {
   if (selectedTag.value) {
     list = list.filter(n => Array.isArray(n.tags) && n.tags.includes(selectedTag.value!));
   }
-  if (!searchQuery.value.trim()) return list;
-  const q = searchQuery.value.trim().toLowerCase();
-  return list.filter(
-    n =>
-      (n.title && n.title.toLowerCase().includes(q)) ||
-      (n.content && n.content.toLowerCase().includes(q)) ||
-      (Array.isArray(n.tags) && n.tags.some(t => t.toLowerCase().includes(q)))
-  );
+  if (searchQuery.value.trim()) {
+    const q = searchQuery.value.trim().toLowerCase();
+    list = list.filter(
+      n =>
+        (n.title && n.title.toLowerCase().includes(q)) ||
+        (n.content && n.content.toLowerCase().includes(q)) ||
+        (Array.isArray(n.tags) && n.tags.some(t => t.toLowerCase().includes(q)))
+    );
+  }
+  if (noteSortBy.value === 'updated') {
+    return [...list].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+  }
+  if (noteSortBy.value === 'title') {
+    return [...list].sort((a, b) => (a.title || '').localeCompare(b.title || '', 'zh-Hans-CN'));
+  }
+  return list;
 });
 
 const noteCategoriesWithCount = computed(() => {
@@ -2405,50 +2434,28 @@ watch(
 
       <!-- ==================== 2. 主体工作区 ==================== -->
     <div class="flex-1 flex flex-col min-h-0">
-      <!-- 场景 1：无选中笔记时的卡片网格列表 -->
-      <div v-if="!selectedNote" class="flex-1 px-3.5 sm:px-6 pt-2 pb-10 w-full min-w-0 box-border">
-        <div v-if="loading && notes.length === 0" class="py-20 text-center text-muted-foreground">
-          <Loader2 class="h-7 w-7 animate-spin mx-auto mb-2 text-primary" />
-          <p class="text-xs m-0">正在加载笔记列表...</p>
-        </div>
-
-        <div v-else-if="filteredNotes.length === 0" class="py-16 text-center bg-card border border-border rounded-xl p-8">
-          <FileText class="h-10 w-10 mx-auto text-muted-foreground/60 mb-2" />
-          <h3 class="text-sm font-semibold text-foreground m-0 mb-1">暂无匹配笔记</h3>
-          <p v-if="searchQuery" class="text-xs text-muted-foreground m-0 mb-4">没有搜索到包含「{{ searchQuery }}」的笔记</p>
-          <p v-else-if="selectedTag" class="text-xs text-muted-foreground m-0 mb-4">当前标签 #{{ selectedTag }} 下暂无笔记</p>
-          <p v-else class="text-xs text-muted-foreground m-0 mb-4">点击左侧「+」开启您的第一篇知识笔记</p>
-          <div class="flex items-center justify-center gap-2">
-            <Button
-              v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
-              size="sm"
-              variant="outline"
-              class="cursor-pointer"
-              @click="searchQuery = ''; filterByCategory(null); filterByTag(null)"
-            >
-              清空筛选
-            </Button>
-            <Button size="sm" class="gap-1.5 cursor-pointer" @click="createNote">
-              <Plus class="h-3.5 w-3.5" />
-              <span>立即新建</span>
-            </Button>
-          </div>
-        </div>
-
-        <!-- 笔记卡片网格 -->
-        <div v-else class="space-y-3">
-          <!-- 当前筛选条件摘要条（仅在搜索/分类/标签筛选激活时显示） -->
-          <div
-            v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
-            class="flex items-center justify-between gap-2 mb-1 px-1"
-          >
-            <div class="flex items-center gap-1.5 flex-wrap text-xs">
-              <span class="font-semibold text-foreground/85">
-                {{ searchQuery.trim() ? `搜索「${searchQuery.trim()}」` : selectedTag ? `标签 #${selectedTag}` : `分类：${getCategoryName(selectedCategoryId)}` }}
-              </span>
-              <span class="text-[0.6875rem] font-mono tabular-nums text-muted-foreground">({{ filteredNotes.length }})</span>
-            </div>
+      <!-- 场景 1：无选中笔记时的卡片网格 / 列表视图 -->
+      <div v-if="!selectedNote" class="flex-1 px-4 sm:px-6 pt-3 pb-10 w-full min-w-0 box-border flex flex-col gap-3.5">
+        <!-- 顶部简洁工作区栏（作用域 + 排序 + 卡片/列表切换 + 新建） -->
+        <div
+          class="flex flex-wrap items-center justify-between gap-2 pb-3 border-b shrink-0"
+          :style="{ borderColor: 'var(--zen-glass-border)' }"
+        >
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-xs font-semibold text-foreground truncate">
+              {{
+                searchQuery.trim()
+                  ? `搜索「${searchQuery.trim()}」`
+                  : selectedTag
+                    ? `#${selectedTag}`
+                    : selectedCategoryId !== null
+                      ? getCategoryName(selectedCategoryId) || '分类笔记'
+                      : '全部笔记'
+              }}
+            </span>
+            <span class="text-[11px] font-mono tabular-nums text-muted-foreground">({{ filteredNotes.length }})</span>
             <button
+              v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
               type="button"
               class="text-[11px] text-primary hover:underline cursor-pointer shrink-0"
               @click="searchQuery = ''; filterByCategory(null); filterByTag(null)"
@@ -2457,25 +2464,220 @@ watch(
             </button>
           </div>
 
-          <div class="flex flex-col space-y-1.5">
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div class="hidden sm:inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] text-[11px]">
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full transition-all cursor-pointer"
+                :class="noteSortBy === 'default' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @click="noteSortBy = 'default'"
+              >
+                默认
+              </button>
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full transition-all cursor-pointer"
+                :class="noteSortBy === 'updated' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @click="noteSortBy = 'updated'"
+              >
+                最近更新
+              </button>
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full transition-all cursor-pointer"
+                :class="noteSortBy === 'title' ? 'bg-background text-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                @click="noteSortBy = 'title'"
+              >
+                标题
+              </button>
+            </div>
+
+            <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06]">
+              <button
+                type="button"
+                class="size-6 rounded-full flex items-center justify-center transition-all cursor-pointer"
+                :class="noteListLayout === 'grid' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                title="卡片网格视图"
+                aria-label="卡片网格视图"
+                @click="noteListLayout = 'grid'"
+              >
+                <LayoutGrid class="size-3.5" />
+              </button>
+              <button
+                type="button"
+                class="size-6 rounded-full flex items-center justify-center transition-all cursor-pointer"
+                :class="noteListLayout === 'list' ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                title="紧凑列表视图"
+                aria-label="紧凑列表视图"
+                @click="noteListLayout = 'list'"
+              >
+                <List class="size-3.5" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              class="h-7 px-3 rounded-full bg-primary text-primary-foreground hover:opacity-92 text-[11px] font-semibold inline-flex items-center gap-1 transition-all cursor-pointer shadow-xs"
+              @click="createNote"
+            >
+              <Plus class="size-3.5" />
+              <span>新建笔记</span>
+            </button>
+          </div>
+        </div>
+
+        <div v-if="loading && notes.length === 0" class="py-20 text-center text-muted-foreground">
+          <Loader2 class="h-7 w-7 animate-spin mx-auto mb-2 text-primary" />
+          <p class="text-xs m-0">正在加载笔记列表...</p>
+        </div>
+
+        <div
+          v-else-if="filteredNotes.length === 0"
+          class="py-16 text-center border rounded-3xl p-8"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
+          <FileText class="h-10 w-10 mx-auto text-muted-foreground/50 mb-2" />
+          <h3 class="text-sm font-semibold text-foreground m-0 mb-1">暂无匹配笔记</h3>
+          <p v-if="searchQuery" class="text-xs text-muted-foreground m-0 mb-4">没有搜索到包含「{{ searchQuery }}」的笔记</p>
+          <p v-else-if="selectedTag" class="text-xs text-muted-foreground m-0 mb-4">当前标签 #{{ selectedTag }} 下暂无笔记</p>
+          <p v-else class="text-xs text-muted-foreground m-0 mb-4">点击右上角「新建笔记」开启您的第一篇知识笔记</p>
+          <div class="flex items-center justify-center gap-2">
+            <Button
+              v-if="searchQuery.trim() || selectedTag || selectedCategoryId !== null"
+              size="sm"
+              variant="outline"
+              class="cursor-pointer rounded-full"
+              @click="searchQuery = ''; filterByCategory(null); filterByTag(null)"
+            >
+              清空筛选
+            </Button>
+            <Button size="sm" class="gap-1.5 cursor-pointer rounded-full" @click="createNote">
+              <Plus class="h-3.5 w-3.5" />
+              <span>立即新建</span>
+            </Button>
+          </div>
+        </div>
+
+        <!-- 笔记卡片网格 / 紧凑列表 -->
+        <div
+          v-else
+          :class="
+            noteListLayout === 'grid'
+              ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5'
+              : 'flex flex-col space-y-2'
+          "
+        >
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>
-              <Card
-                class="group relative flex items-center justify-between gap-3 px-4 py-3 rounded-xl border border-border/60 bg-card/85 hover:bg-card hover:border-border shadow-none active:scale-[0.998] transition-all duration-150 cursor-pointer select-none"
+              <!-- 卡片网格态 -->
+              <article
+                v-if="noteListLayout === 'grid'"
+                class="group relative flex flex-col justify-between gap-3 p-4 rounded-2xl border shadow-none hover:shadow-sm transition-all duration-150 cursor-pointer select-none min-h-[148px]"
                 :class="{
                   'opacity-50': draggedNoteIndex === idx,
-                  'border-primary': dragOverNoteIndex === idx
+                  'ring-2 ring-primary/50': dragOverNoteIndex === idx,
                 }"
-                draggable="true"
-                @dragstart="onNoteDragStart(idx, $event)"
-                @dragover="onNoteDragOver(idx, $event)"
-                @drop="onNoteDrop(idx)"
+                :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+                :draggable="noteSortBy === 'default'"
+                @dragstart="noteSortBy === 'default' && onNoteDragStart(idx, $event)"
+                @dragover="noteSortBy === 'default' && onNoteDragOver(idx, $event)"
+                @drop="noteSortBy === 'default' && onNoteDrop(idx)"
                 @dragend="onNoteDragEnd"
                 @click="selectNote(n)"
               >
-                <!-- 左侧主体：标题 + 摘要 + 分类/标签 -->
+                <div class="space-y-2 min-w-0">
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex items-center gap-1.5 min-w-0 flex-1">
+                      <Lock v-if="n.is_encrypted" class="size-3.5 text-amber-500 shrink-0" />
+                      <h3 class="text-sm font-semibold text-foreground truncate m-0 group-hover:text-primary transition-colors">
+                        {{ n.title || '未命名笔记' }}
+                      </h3>
+                    </div>
+                    <div
+                      class="flex items-center gap-0.5 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0 -mr-1 -mt-0.5"
+                      @click.stop
+                    >
+                      <button
+                        type="button"
+                        aria-label="编辑笔记"
+                        class="size-6 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+                        title="编辑"
+                        @click="selectNote(n); startEditing('list')"
+                      >
+                        <Pencil class="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="分享笔记"
+                        class="size-6 rounded-full hover:bg-foreground/[0.08] text-muted-foreground hover:text-foreground flex items-center justify-center cursor-pointer"
+                        title="分享"
+                        @click="openShareModal(n, $event)"
+                      >
+                        <Share2 class="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="删除笔记"
+                        class="size-6 rounded-full hover:bg-destructive/12 text-muted-foreground hover:text-destructive flex items-center justify-center cursor-pointer"
+                        title="删除"
+                        @click="deleteNote(n, $event)"
+                      >
+                        <Trash2 class="size-3" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <p class="text-xs text-muted-foreground line-clamp-3 leading-relaxed m-0">
+                    {{ n.is_encrypted ? '🔒 端到端加密内容，点击输入口令查阅' : getPreview(n.content) }}
+                  </p>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-2 border-t text-[11px] text-muted-foreground min-w-0" :style="{ borderColor: 'var(--zen-glass-border)' }">
+                  <div class="flex items-center gap-1 min-w-0 overflow-hidden" @click.stop>
+                    <button
+                      v-if="getCategoryName(n.category_id)"
+                      type="button"
+                      class="px-2 py-0.5 rounded-full bg-foreground/[0.05] hover:bg-foreground/[0.1] text-[10px] text-foreground/80 truncate inline-flex items-center gap-1 cursor-pointer shrink-0 max-w-[90px]"
+                      @click="filterByCategory(n.category_id!)"
+                    >
+                      <component :is="mapIcon(getCategoryIcon(n.category_id))" class="size-2.5 text-muted-foreground shrink-0" />
+                      <span class="truncate">{{ getCategoryName(n.category_id) }}</span>
+                    </button>
+                    <button
+                      v-for="t in (n.tags || []).slice(0, 2)"
+                      :key="t"
+                      type="button"
+                      class="px-1.5 py-0.5 rounded-full bg-foreground/[0.045] hover:bg-primary/12 hover:text-primary text-[10px] truncate cursor-pointer max-w-[72px]"
+                      @click="filterByTag(t)"
+                    >
+                      #{{ t }}
+                    </button>
+                  </div>
+                  <span class="text-[10.5px] font-mono tabular-nums whitespace-nowrap shrink-0 opacity-80">
+                    {{ formatDate(n.updated_at) }}
+                  </span>
+                </div>
+              </article>
+
+              <!-- 紧凑列表态 -->
+              <Card
+                v-else
+                class="group relative flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border shadow-none hover:shadow-xs transition-all duration-150 cursor-pointer select-none"
+                :class="{
+                  'opacity-50': draggedNoteIndex === idx,
+                  'ring-2 ring-primary/50': dragOverNoteIndex === idx
+                }"
+                :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+                :draggable="noteSortBy === 'default'"
+                @dragstart="noteSortBy === 'default' && onNoteDragStart(idx, $event)"
+                @dragover="noteSortBy === 'default' && onNoteDragOver(idx, $event)"
+                @drop="noteSortBy === 'default' && onNoteDrop(idx)"
+                @dragend="onNoteDragEnd"
+                @click="selectNote(n)"
+              >
                 <div class="min-w-0 flex-1 space-y-1">
                   <div class="flex items-center gap-2 min-w-0">
+                    <Lock v-if="n.is_encrypted" class="size-3.5 text-amber-500 shrink-0" />
                     <span class="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                       {{ n.title || '未命名笔记' }}
                     </span>
@@ -2502,11 +2704,10 @@ watch(
                   </div>
 
                   <div class="text-xs text-muted-foreground truncate leading-relaxed">
-                    {{ getPreview(n.content) }}
+                    {{ n.is_encrypted ? '🔒 端到端加密内容，点击输入口令查阅' : getPreview(n.content) }}
                   </div>
                 </div>
 
-                <!-- 右侧：更新时间 + 悬浮操作按钮 -->
                 <div class="flex items-center gap-2 shrink-0">
                   <span class="text-[0.6875rem] text-muted-foreground font-mono tabular-nums whitespace-nowrap">
                     {{ formatDate(n.updated_at) }}
@@ -2586,17 +2787,19 @@ watch(
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
-          </div>
         </div>
       </div>
 
-      <!-- 场景 2：沉浸式阅读预览视图 (默认态) -->
-      <div v-else-if="viewMode === 'preview'" class="flex-1 overflow-y-auto px-4 sm:px-8 py-4 sm:py-6 bg-transparent">
+      <!-- 场景 2：沉浸式磨砂阅读预览视图 (默认态) -->
+      <div v-else-if="viewMode === 'preview'" class="flex-1 overflow-y-auto px-4 sm:px-6 py-4 sm:py-6 bg-transparent">
         <div
-          class="mx-auto w-full flex items-start gap-6"
+          class="mx-auto w-full flex items-start gap-5"
           :class="tocOpen && tocItems.length >= 2 ? 'max-w-6xl' : 'max-w-4xl 2xl:max-w-5xl'"
         >
-        <div class="min-w-0 flex-1">
+        <div
+          class="min-w-0 flex-1 rounded-3xl border p-5 sm:p-8 shadow-xs"
+          :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
+        >
           <!-- 笔记元信息栏 (标题已移入顶栏；左侧分类标签自适应，右侧更新时间单行不换行，且不再显示字符数) -->
           <div class="flex items-center justify-between gap-3 pb-3 border-b border-border/60 mb-5 text-xs text-muted-foreground">
             <!-- 分类与标签列表 (横向自适应，不换行挤压右侧) -->
@@ -2866,8 +3069,30 @@ watch(
             <PenTool class="h-3.5 w-3.5" />
           </Button>
 
-          <!-- PC 端在工具条靠右显示字数与保存状态 (移动端空间有限保持底部) -->
+          <!-- PC 端在工具条靠右显示布局切换（双栏/专注）、字数与保存状态 -->
           <div class="hidden md:flex ml-auto items-center gap-3 text-[0.6875rem] text-muted-foreground font-mono shrink-0 pl-3">
+            <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.08] font-sans">
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full text-[10.5px] inline-flex items-center gap-1 transition-all cursor-pointer"
+                :class="desktopEditorLayout === 'split' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                title="双栏实时对照"
+                @click="desktopEditorLayout = 'split'"
+              >
+                <Columns2 class="size-3" />
+                <span>双栏</span>
+              </button>
+              <button
+                type="button"
+                class="h-6 px-2.5 rounded-full text-[10.5px] inline-flex items-center gap-1 transition-all cursor-pointer"
+                :class="desktopEditorLayout === 'focus' ? 'bg-primary text-primary-foreground font-semibold shadow-xs' : 'text-muted-foreground hover:text-foreground'"
+                title="专注写作模式"
+                @click="desktopEditorLayout = 'focus'"
+              >
+                <Maximize2 class="size-3" />
+                <span>专注</span>
+              </button>
+            </div>
             <span>{{ noteStats.chars }} 字符</span>
             <div class="flex items-center gap-1.5">
               <template v-if="saveStatus === 'saving'">
@@ -2902,18 +3127,19 @@ watch(
 
         <!-- 内容分栏展示区域（无圆角全铺画布） -->
         <div class="flex-1 flex min-h-0 h-full overflow-hidden rounded-none">
-          <!-- 1. 编辑框 (PC端始终显示，移动端在 mobileEditTab === 'edit' 时显示) -->
+          <!-- 1. 编辑框 (PC端始终显示，专注模式居中宽幅排版；移动端在 mobileEditTab === 'edit' 时显示) -->
           <div
             v-show="!isMobile || mobileEditTab === 'edit'"
             class="flex-1 flex flex-col min-w-0 h-full min-h-0 relative bg-card overflow-hidden rounded-none"
-            :class="{ 'border-r border-border': !isMobile }"
+            :class="{ 'border-r border-border': !isMobile && desktopEditorLayout === 'split' }"
             @mouseenter="setScrollSource('editor')"
             @touchstart="setScrollSource('editor')"
           >
             <textarea
               ref="textareaRef"
               v-model="editContent"
-              class="flex-1 w-full h-full min-h-0 p-4 sm:p-5 rounded-none border-0 text-xs sm:text-[0.8125rem] font-mono bg-transparent text-foreground outline-none focus:outline-none focus:ring-0 resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
+              class="flex-1 w-full h-full min-h-0 p-4 sm:p-6 rounded-none border-0 text-xs sm:text-[0.84rem] font-mono bg-transparent text-foreground outline-none focus:outline-none focus:ring-0 resize-none leading-relaxed placeholder:text-muted-foreground overflow-y-auto"
+              :class="!isMobile && desktopEditorLayout === 'focus' ? 'max-w-4xl mx-auto' : ''"
               placeholder="在此撰写 Markdown 笔记内容，支持快捷键 (Ctrl+B/I/S, Tab缩进, 回车智能列表)..."
               @keydown="handleTextareaKeyDown($event); setScrollSource('editor')"
               @paste="handleNotesPaste"
@@ -2943,9 +3169,9 @@ watch(
             </div>
           </div>
 
-          <!-- 2. 实时分栏预览区 (PC端始终显示双栏对照，移动端在 mobileEditTab === 'preview' 时单屏预览) -->
+          <!-- 2. 实时分栏预览区 (PC端双栏模式显示，专注模式隐藏；移动端在 mobileEditTab === 'preview' 时单屏预览) -->
           <div
-            v-show="!isMobile || mobileEditTab === 'preview'"
+            v-show="(!isMobile && desktopEditorLayout === 'split') || (isMobile && mobileEditTab === 'preview')"
             ref="previewWrapperRef"
             class="flex-1 h-full min-h-0 p-4 sm:p-6 overflow-y-auto bg-muted/10"
             @scroll="onPreviewScroll"
