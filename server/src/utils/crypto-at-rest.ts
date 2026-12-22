@@ -63,11 +63,16 @@ export function encryptAtRest(plain: string | null | undefined): string {
 
   const key = resolveMasterKey();
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
   const encrypted = Buffer.concat([cipher.update(str, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return `${AT_REST_PREFIX}${iv.toString('hex')}$${tag.toString('hex')}$${encrypted.toString('hex')}`;
 }
+
+const HEX_12_BYTES_RE = /^[0-9a-f]{24}$/i;
+const HEX_16_BYTES_RE = /^[0-9a-f]{32}$/i;
+const HEX_NON_EMPTY_EVEN_RE = /^(?:[0-9a-f]{2})+$/i;
+const STRICT_BASE64_RE = /^[A-Za-z0-9+/]+=*$/;
 
 /**
  * 解密静态落盘密文；兼容历史明文直接透传，保证无损平滑升级
@@ -81,12 +86,16 @@ export function decryptAtRest(stored: string | null | undefined): string {
   const parts = rest.split('$');
   if (parts.length !== 3) return '';
   const [ivHex, tagHex, cipherHex] = parts;
+  if (!HEX_12_BYTES_RE.test(ivHex) || !HEX_16_BYTES_RE.test(tagHex) || !HEX_NON_EMPTY_EVEN_RE.test(cipherHex)) {
+    return '';
+  }
   try {
     const key = resolveMasterKey();
     const iv = Buffer.from(ivHex, 'hex');
     const tag = Buffer.from(tagHex, 'hex');
     const cipherBuf = Buffer.from(cipherHex, 'hex');
-    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    if (iv.length !== 12 || tag.length !== 16 || cipherBuf.length === 0) return '';
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
     const plain = Buffer.concat([decipher.update(cipherBuf), decipher.final()]);
     return plain.toString('utf8');
@@ -168,7 +177,7 @@ export async function encryptBackupPayload(plainJson: string, password: string):
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
   const derivedKey = await pbkdf2Async(pwd, salt, BACKUP_PBKDF2_ITERS, 32, 'sha256');
-  const cipher = crypto.createCipheriv('aes-256-gcm', derivedKey, iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', derivedKey, iv, { authTagLength: 16 });
   const encrypted = Buffer.concat([cipher.update(plainJson, 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
   return {
@@ -193,21 +202,44 @@ export async function decryptBackupPayload(envelope: EncryptedBackupEnvelope, pa
   if (!pwd) {
     throw new Error('该备份已端到端加密，请输入解密口令');
   }
+  if (!envelope || typeof envelope !== 'object') {
+    throw new Error('加密备份结构损坏');
+  }
+  if (
+    envelope.format !== 'zenlink-encrypted-backup' ||
+    envelope.version !== 1 ||
+    envelope.kdf !== 'pbkdf2-sha256' ||
+    envelope.cipher !== 'aes-256-gcm'
+  ) {
+    throw new Error('加密备份格式不支持或参数不合法');
+  }
   const iters = Number(envelope.iterations);
   if (!Number.isInteger(iters) || iters < 10_000 || iters > 1_000_000) {
     throw new Error('加密备份参数不合法');
   }
-  const salt = Buffer.from(String(envelope.salt || ''), 'base64');
-  const iv = Buffer.from(String(envelope.iv || ''), 'base64');
-  const tag = Buffer.from(String(envelope.tag || ''), 'base64');
-  const ciphertext = Buffer.from(String(envelope.ciphertext || ''), 'base64');
-  if (salt.length < 8 || iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
+  const saltB64 = String(envelope.salt || '');
+  const ivB64 = String(envelope.iv || '');
+  const tagB64 = String(envelope.tag || '');
+  const cipherB64 = String(envelope.ciphertext || '');
+  if (
+    !STRICT_BASE64_RE.test(saltB64) ||
+    !STRICT_BASE64_RE.test(ivB64) ||
+    !STRICT_BASE64_RE.test(tagB64) ||
+    !STRICT_BASE64_RE.test(cipherB64)
+  ) {
+    throw new Error('加密备份结构损坏');
+  }
+  const salt = Buffer.from(saltB64, 'base64');
+  const iv = Buffer.from(ivB64, 'base64');
+  const tag = Buffer.from(tagB64, 'base64');
+  const ciphertext = Buffer.from(cipherB64, 'base64');
+  if (salt.length < 8 || salt.length > 64 || iv.length !== 12 || tag.length !== 16 || ciphertext.length === 0) {
     throw new Error('加密备份结构损坏');
   }
 
   const derivedKey = await pbkdf2Async(pwd, salt, iters, 32, 'sha256');
   try {
-    const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey, iv);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', derivedKey, iv, { authTagLength: 16 });
     decipher.setAuthTag(tag);
     const plain = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
     return plain.toString('utf8');

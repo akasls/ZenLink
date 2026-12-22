@@ -295,7 +295,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
   });
 
   fastify.post('/api/auth/login', { bodyLimit: 64 * 1024 }, async (request, reply) => {
-    const clientIp = request.ip || 'unknown';
+    const clientIp = String(request.ip || 'unknown').slice(0, 64);
     const now = Date.now();
     const attempt = loginAttempts.get(clientIp);
 
@@ -364,6 +364,10 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       if (!cleanTotp) {
         return reply.status(200).send({ requireTotp: true, message: '请输入动态验证码' });
       }
+      if (!/^\d{6}$/.test(cleanTotp)) {
+        recordAttemptFailure(totpLoginAttempts, totpRateKey);
+        return reply.status(401).send({ error: '动态验证码格式无效，请输入 6 位数字' });
+      }
       const totpReplayKey = `${user.id}:${cleanTotp}`;
       const usedUntil = usedTotpCodes.get(totpReplayKey);
       if (usedUntil && usedUntil > Date.now()) {
@@ -390,6 +394,10 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
 
   fastify.post('/api/auth/totp/setup', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId } = request.user as any;
+    const rateKey = `totp_setup:${userId}:${String(request.ip || 'unknown').slice(0, 64)}`;
+    if (!checkWebAuthnRateLimit(rateKey, 10, 60_000)) {
+      return reply.status(429).send({ error: 'TOTP 配置请求过于频繁，请稍后再试' });
+    }
     const user = dbHelper.get('SELECT * FROM users WHERE id = ?', [userId]);
     if (!user) {
       return reply.status(404).send({ error: '用户不存在' });
@@ -433,6 +441,16 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     }
 
     const cleanCode = code ? String(code).replace(/\D/g, '') : '';
+    if (!/^\d{6}$/.test(cleanCode)) {
+      recordAttemptFailure(sensitiveActionAttempts, rateKey);
+      return reply.status(400).send({ error: '验证码格式无效，请输入 6 位数字' });
+    }
+    const totpReplayKey = `${userId}:${cleanCode}`;
+    const usedUntil = usedTotpCodes.get(totpReplayKey);
+    if (usedUntil && usedUntil > Date.now()) {
+      recordAttemptFailure(sensitiveActionAttempts, rateKey);
+      return reply.status(400).send({ error: '该动态验证码已使用，请等待下一个周期重试' });
+    }
     const isValid = authenticator.verify({ token: cleanCode, secret });
     if (!isValid) {
       recordAttemptFailure(sensitiveActionAttempts, rateKey);
@@ -440,7 +458,7 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     }
 
     sensitiveActionAttempts.delete(rateKey);
-    usedTotpCodes.set(`${userId}:${cleanCode}`, Date.now() + 95_000);
+    usedTotpCodes.set(totpReplayKey, Date.now() + 95_000);
     dbHelper.run('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?', [encryptAtRest(secret), userId]);
     pendingTotpSecrets.delete(userId);
     saveDatabase();
@@ -475,6 +493,10 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     sensitiveActionAttempts.delete(rateKey);
     dbHelper.run('UPDATE users SET totp_enabled = 0, totp_secret = NULL WHERE id = ?', [userId]);
     pendingTotpSecrets.delete(userId);
+    const replayPrefix = `${userId}:`;
+    for (const k of usedTotpCodes.keys()) {
+      if (k.startsWith(replayPrefix)) usedTotpCodes.delete(k);
+    }
     saveDatabase();
     return { success: true, message: 'TOTP 两步验证已成功关闭' };
   });
@@ -483,14 +505,16 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
 function getWebAuthnContext(request: any) {
   const reqOrigin = request.headers.origin;
   const hostHeader = (request.headers.host || 'localhost:3000').trim();
-  let parsedHost = hostHeader.toLowerCase();
+  let parsedHost = '';
   let hostname = 'localhost';
-  try {
-    const u = new URL(`http://${hostHeader}`);
-    parsedHost = u.host.toLowerCase();
-    hostname = u.hostname.replace(/^\[|\]$/g, '').toLowerCase() || 'localhost';
-  } catch {
-    hostname = hostHeader.split(':')[0] || 'localhost';
+  if (!/[@/\\?#\s\x00-\x1f\x7f]/.test(hostHeader)) {
+    try {
+      const u = new URL(`http://${hostHeader}`);
+      parsedHost = u.host.toLowerCase();
+      hostname = u.hostname.replace(/^\[|\]$/g, '').toLowerCase() || 'localhost';
+    } catch {
+      hostname = 'localhost';
+    }
   }
 
   const isDevOrTest = process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test' || (!process.env.NODE_ENV && !process.env.APP_URL);
@@ -538,8 +562,12 @@ function getWebAuthnContext(request: any) {
 
   // ==================== WebAuthn (Passkey) ====================
 
-  fastify.post('/api/auth/webauthn/register-options', { preHandler: [requireAuth] }, async (request) => {
+  fastify.post('/api/auth/webauthn/register-options', { preHandler: [requireAuth] }, async (request, reply) => {
     const { userId, username } = request.user as any;
+    const rateKey = `wa_reg_opt:${userId}:${String(request.ip || 'unknown').slice(0, 64)}`;
+    if (!checkWebAuthnRateLimit(rateKey, 15, 60_000)) {
+      return reply.status(429).send({ error: 'Passkey 注册请求过于频繁，请稍后再试' });
+    }
     const { rpName, rpId } = getWebAuthnContext(request);
 
     const existingCredentials = dbHelper.all(
