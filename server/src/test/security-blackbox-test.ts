@@ -3,9 +3,11 @@ process.env.JWT_SECRET = 'test-security-secret-key-12345678901234567890';
 
 const { fastify } = await import('../index.js');
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { isPrivateIp, isSafeUrl } from '../services/meta-scraper.js';
+import { isPrivateIp, isSafeUrl, isForbiddenHostname, getBoundedResponseText, safeFetch } from '../services/meta-scraper.js';
+import { isSafeImageSettingUrl, isSafeSvgDataUrl, isValidSearchEngineUrl } from '../services/settings-sanitizers.js';
 import { handleTelegramLoginCallback, resetTgLoginTestState } from '../services/tg-auth-service.js';
-import { decryptAtRest } from '../utils/crypto-at-rest.js';
+import { encryptAtRest, decryptAtRest, encryptBackupPayload, decryptBackupPayload, AT_REST_PREFIX } from '../utils/crypto-at-rest.js';
+import http from 'http';
 import bcrypt from 'bcryptjs';
 
 interface SecurityTestResult {
@@ -4787,6 +4789,397 @@ async function runSecurityAudit() {
       payload: { title: 'test' },
     });
     assertEqual(putConv.statusCode, 404, '更新不存在 AI 会话必须返回 404');
+  });
+
+  // ==========================================
+  // 纵深防御专项审计回归测试 (Defense-in-Depth Hardening)
+  // ==========================================
+  category('纵深防御专项审计回归测试 (Defense-in-Depth Hardening)');
+
+  await runSecTest('[PERIMETER-PATH-SEC] 拦截编码/双重/三重编码路径穿越且放行合法百分号文件名（真实 HTTP 报文）', async () => {
+    const testIp = '198.51.100.90';
+    const badPaths = [
+      '/%2e%2e/etc/passwd',
+      '/api/%2e%2e/auth/me',
+      '/api/.%2e/auth/me',
+      '/api/%2e./auth/me',
+      '/api/%2e/auth/me',
+      '/api/notes/%5c..%5cpackage.json',
+      '/%252e%252e/etc/passwd',
+      '/api/%252f..%252fpackage.json',
+      '/api/%255cetc%255cpasswd',
+      '/api/notes/file%2500.png',
+      '/%25252e%25252e/etc/passwd',
+    ];
+
+    // 使用真实 loopback HTTP socket，避免 light-my-request 的 new URL() 预先折叠 %2e%2e 掩盖真实报文行为
+    const addr = await fastify.listen({ port: 0, host: '127.0.0.1' });
+    const port = Number(new URL(addr).port);
+    const rawGet = (rawPath: string) =>
+      new Promise<number>((resolve, reject) => {
+        const req = http.request({ host: '127.0.0.1', port, path: rawPath, method: 'GET' }, (res) => {
+          res.resume();
+          resolve(res.statusCode || 0);
+        });
+        req.on('error', reject);
+        req.end();
+      });
+
+    for (const badPath of badPaths) {
+      const code = await rawGet(badPath);
+      assertEqual(code, 400, `真实 HTTP 编码路径穿越 ${badPath} 必须返回 400，实际为 ${code}`);
+    }
+
+    // 合法含百分号编码的文件名（如 100%.png）不得误伤为 400
+    const benignCode = await rawGet('/api/favicon/100%25.png');
+    assert(benignCode !== 400, `合法编码文件名不应被边界 Hook 误杀为 400，实际为 ${benignCode}`);
+
+    // 双重编码在 inject 通道也必须返回 400
+    const injectDouble = await fastify.inject({
+      method: 'GET',
+      url: '/%252e%252e/etc/passwd',
+      remoteAddress: testIp,
+    });
+    assertEqual(injectDouble.statusCode, 400, 'inject 通道双重编码路径穿越必须返回 400');
+  });
+
+  await runSecTest('[PERIMETER-CSRF-SEC] Cookie 写请求 Referer / Sec-Fetch-Site / 伪造 Auth 头 / Host 注入纵深防护', async () => {
+    const testIp = '198.51.100.91';
+    const cookieHeader = `token=${adminToken}`;
+
+    // 1. 无 Origin 但携带跨站 Referer -> 403
+    const badRef = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      remoteAddress: testIp,
+      headers: { host: 'app.example.com', cookie: cookieHeader, referer: 'https://evil.example/form' },
+      payload: { title: 'x', url: 'https://example.com' },
+    });
+    assertEqual(badRef.statusCode, 403, '跨站 Referer 写请求必须返回 403');
+
+    // 2. 无 Origin/Referer 但 Sec-Fetch-Site: same-site -> 403（防兄弟子域 CSRF）
+    const sameSite = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      remoteAddress: testIp,
+      headers: { host: 'app.example.com', cookie: cookieHeader, 'sec-fetch-site': 'same-site' },
+      payload: { title: 'x', url: 'https://example.com' },
+    });
+    assertEqual(sameSite.statusCode, 403, '无来源 same-site 写请求必须返回 403');
+
+    // 3. 伪造空/无效 Authorization 头绝不可绕过 CSRF 检测
+    const fakeAuth = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      remoteAddress: testIp,
+      headers: { host: 'app.example.com', cookie: cookieHeader, authorization: '   ', origin: 'https://evil.example' },
+      payload: { title: 'x', url: 'https://example.com' },
+    });
+    assertEqual(fakeAuth.statusCode, 403, '空白 Authorization 头不可绕过 CSRF');
+
+    const dummyAuth = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      remoteAddress: testIp,
+      headers: { host: 'app.example.com', cookie: cookieHeader, authorization: 'DummyToken', origin: 'https://evil.example' },
+      payload: { title: 'x', url: 'https://example.com' },
+    });
+    assertEqual(dummyAuth.statusCode, 403, '非 Bearer/zlk_ 的无效 Authorization 头不可绕过 CSRF');
+
+    // 4. 畸形 userinfo Host 头 (evil.com@app.example.com) 不可欺骗同源判定
+    const spoofHost = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      remoteAddress: testIp,
+      headers: { host: 'evil.com@app.example.com', cookie: cookieHeader, origin: 'http://app.example.com' },
+      payload: { title: 'x', url: 'https://example.com' },
+    });
+    assertEqual(spoofHost.statusCode, 403, '含 @ 的畸形 Host 头必须被 CSRF 拦截');
+  });
+
+  await runSecTest('[PERIMETER-HEADERS-SEC] CSP 包含 form-action self、限流响应头齐全且私有数据接口禁缓存', async () => {
+    const testIp = '198.51.100.92';
+    const healthRes = await fastify.inject({ method: 'GET', url: '/api/health', remoteAddress: testIp });
+    const csp = String(healthRes.headers['content-security-policy'] || '');
+    assert(csp.includes("form-action 'self'"), `CSP 必须包含 form-action 'self'，实际: ${csp}`);
+    assert(!csp.includes('unsafe-eval'), 'CSP 不得包含 unsafe-eval');
+    assert(csp.includes("connect-src 'self' ws: wss:"), 'CSP connect-src 基线必须保持收敛');
+
+    const rlRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/notes',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assert(Boolean(rlRes.headers['x-ratelimit-limit']), 'API 响应必须包含 X-RateLimit-Limit 头');
+    assert(rlRes.headers['x-ratelimit-remaining'] !== undefined, 'API 响应必须包含 X-RateLimit-Remaining 头');
+
+    // 校验所有私有用户数据前缀响应都包含防缓存策略（no-store 或路由显式声明的 private, no-cache）
+    for (const ep of ['/api/notes', '/api/snippets', '/api/clipboard', '/api/reminders', '/api/plugins', '/api/imgbed/profiles']) {
+      const r = await fastify.inject({
+        method: 'GET',
+        url: ep,
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      const cc = String(r.headers['cache-control'] || '').toLowerCase();
+      assert(cc.includes('no-store') || (cc.includes('private') && cc.includes('no-cache')), `${ep} 必须禁止共享缓存，实际 Cache-Control: ${cc}`);
+    }
+  });
+
+  await runSecTest('[SSRF-EXTENDED-SEC] 拦截 IPv4-mapped/translated IPv6、八/十六/整数 IP、尾点 IP、.svc 与有界文本截断', async () => {
+    const privateIps = [
+      '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '::ffff:a9fe:a9fe',
+      '::ffff:0:127.0.0.1',
+      '::ffff:0:7f00:1',
+      '::1',
+      'fe80::1',
+      'fe80::1%eth0',
+      'fc00::1',
+      'fd12:3456::1',
+      '0177.0.0.1',
+      '0x7f000001',
+      '2130706433',
+      '127.1',
+    ];
+    for (const ip of privateIps) {
+      assertEqual(isPrivateIp(ip), true, `isPrivateIp 必须阻断 ${ip}`);
+    }
+
+    const unsafeUrls = [
+      'http://[::ffff:127.0.0.1]/',
+      'http://[::ffff:7f00:1]/',
+      'http://[::ffff:a9fe:a9fe]/latest/meta-data/',
+      'http://[::ffff:0:127.0.0.1]/',
+      'http://0177.0.0.1/',
+      'http://0x7f000001/',
+      'http://2130706433/',
+      'http://127.1/',
+      'http://127.0.0.1./',
+      'http://metadata.google.internal./',
+      'http://metadata/',
+      'http://kubernetes.default.svc/',
+      'http://example.com/\r\nInjected: 1',
+    ];
+    for (const u of unsafeUrls) {
+      assertEqual(isSafeUrl(u), false, `isSafeUrl 必须阻断 ${u}`);
+    }
+    assertEqual(isForbiddenHostname('metadata'), true, 'metadata 主机名必须被阻断');
+    assertEqual(isForbiddenHostname('api.default.svc'), true, '.svc 主机名必须被阻断');
+    assertEqual(isForbiddenHostname('bad host'), true, '含空白主机名必须被阻断');
+
+    // getBoundedResponseText 无 reader 回退仍按字节上限截断
+    const bigText = 'A'.repeat(2048);
+    const fakeResp = { body: null, text: async () => bigText } as unknown as Response;
+    const bounded = await getBoundedResponseText(fakeResp, 128);
+    assertEqual(Buffer.byteLength(bounded, 'utf8'), 128, '无 body reader 的响应也必须严格截断到 maxSize 字节');
+
+    // safeFetch allowedProtocols 阻断 HTTP
+    let blockedHttp = false;
+    try {
+      await safeFetch('http://example.com/', { allowedProtocols: ['https:'] }, 0);
+    } catch (e: any) {
+      blockedHttp = String(e?.message || '').includes('Invalid protocol');
+    }
+    assert(blockedHttp, 'safeFetch allowedProtocols: [https:] 必须阻断 http:// 请求');
+  });
+
+  await runSecTest('[SVG-SANITIZE-SEC] data:image/svg+xml base64 拦截 XSS 载荷并放行纯净 SVG', async () => {
+    const cleanSvg = `data:image/svg+xml;base64,${Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>').toString('base64')}`;
+    assertEqual(isSafeSvgDataUrl(cleanSvg), true, '纯净 SVG data URL 应允许');
+    assertEqual(isSafeImageSettingUrl(cleanSvg), true, 'isSafeImageSettingUrl 应允许纯净 SVG');
+
+    const badSvgs = [
+      '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject><div>hi</div></foreignObject></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg"><a href="javascript:alert(1)"><rect/></a></svg>',
+      '<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>',
+    ];
+    for (const raw of badSvgs) {
+      const uri = `data:image/svg+xml;base64,${Buffer.from(raw).toString('base64')}`;
+      assertEqual(isSafeSvgDataUrl(uri), false, `危险 SVG 必须被拦截: ${raw.slice(0, 48)}`);
+      assertEqual(isSafeImageSettingUrl(uri), false, `isSafeImageSettingUrl 必须拦截危险 SVG`);
+    }
+    assertEqual(isValidSearchEngineUrl('https://example.com/?q=1\x00'), false, '搜索引擎 URL 含控制字符必须被拦截');
+  });
+
+  await runSecTest('[AEAD-CRYPTO-SEC] 静态加密与备份加密严格校验 IV / AuthTag / 信封参数', async () => {
+    const enc = encryptAtRest('top-secret-token-value');
+    assert(enc.startsWith(AT_REST_PREFIX), '密文应带标准版本前缀');
+    assertEqual(decryptAtRest(enc), 'top-secret-token-value', '合法密文应准确解密');
+
+    const [, rest] = enc.split(AT_REST_PREFIX);
+    const [ivHex, tagHex, cipherHex] = rest.split('$');
+    assertEqual(decryptAtRest(`${AT_REST_PREFIX}${ivHex}$${tagHex.slice(0, 16)}$${cipherHex}`), '', '截断 AuthTag 必须拒绝解密');
+    assertEqual(decryptAtRest(`${AT_REST_PREFIX}${ivHex.slice(0, 16)}$${tagHex}$${cipherHex}`), '', '非 12 字节 IV 必须拒绝解密');
+    assertEqual(decryptAtRest(`${AT_REST_PREFIX}${ivHex.slice(0, 23)}g$${tagHex}$${cipherHex}`), '', '含非十六进制字符 IV 必须拒绝解密');
+
+    const env = await encryptBackupPayload('{"hello":"world"}', 'StrongPass#123');
+    assertEqual(await decryptBackupPayload(env, 'StrongPass#123'), '{"hello":"world"}', '合法备份封包应准确解密');
+
+    const badEnvs: any[] = [
+      { ...env, format: 'unknown' },
+      { ...env, version: 2 },
+      { ...env, cipher: 'aes-128-cbc' },
+      { ...env, salt: Buffer.alloc(128).toString('base64') },
+      { ...env, tag: Buffer.alloc(8).toString('base64') },
+      { ...env, iv: 'not*base64!' },
+    ];
+    for (const bad of badEnvs) {
+      let threw = false;
+      try {
+        await decryptBackupPayload(bad, 'StrongPass#123');
+      } catch {
+        threw = true;
+      }
+      assert(threw, `非法加密备份封包必须抛出错误: ${JSON.stringify(bad).slice(0, 80)}`);
+    }
+  });
+
+  await runSecTest('[PLUGIN-HARDEN-SEC] 插件原型污染、内网域名、代理端口/凭据/CRLF 注入全面拦截', async () => {
+    const testIp = '198.51.100.93';
+    const pid = 'sec-audit-test-plugin';
+
+    // 1. 内网/元数据域名 (.svc / metadata.google.internal) 禁止加入 allowedDomains
+    for (const badDom of ['metadata.google.internal', 'api.default.svc', 'instance-data']) {
+      const r = await fastify.inject({
+        method: 'POST',
+        url: '/api/plugins/upload',
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          id: pid,
+          name: 'Sec Test',
+          permissions: ['network'],
+          allowedDomains: [badDom],
+          widget: { html: '<div>ok</div>' },
+        },
+      });
+      assertEqual(r.statusCode, 400, `allowedDomains 包含 ${badDom} 必须返回 400`);
+    }
+
+    // 2. fetch-url 禁止 URL 携带 userinfo 凭据
+    const fetchCred = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/fetch-url',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { url: 'https://user:pass@example.com/plugin.json' },
+    });
+    assertEqual(fetchCred.statusCode, 400, 'fetch-url 携带凭据必须返回 400');
+
+    // 3. 含 __proto__ 的原始 JSON 必须被 Fastify 原型投毒防护拒绝（400）
+    const protoRawRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' },
+      payload: `{"id":"${pid}","name":"Sec","permissions":["storage"],"widget":{"html":"<div>ok</div>","defaultConfig":{"__proto__":{"polluted":true}}}}`,
+    });
+    assertEqual(protoRawRes.statusCode, 400, '含 __proto__ 原始 JSON 必须返回 400');
+
+    // 4. 上传合法插件（含 constructor / prototype 键）并测试 defaultConfig 清洗、storage 原型污染键与 proxy 边界
+    const up = await fastify.inject({
+      method: 'POST',
+      url: '/api/plugins/upload',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        id: pid,
+        name: 'Sec Audit Plugin',
+        permissions: ['storage', 'network'],
+        allowedDomains: ['api.github.com'],
+        widget: {
+          html: '<div>ok</div>',
+          defaultConfig: { constructor: { polluted: true }, prototype: { polluted: true }, safeKey: 'ok' },
+        },
+      },
+    });
+    assert([200, 201].includes(up.statusCode), `上传合法测试插件应成功，实际: ${up.statusCode} body=${up.body}`);
+    try {
+      const upData = JSON.parse(up.body);
+      assert(!Object.prototype.hasOwnProperty.call(upData.plugin?.widgetDefaultConfig || {}, 'constructor'), 'defaultConfig 不得保留 constructor');
+      assert(!Object.prototype.hasOwnProperty.call(upData.plugin?.widgetDefaultConfig || {}, 'prototype'), 'defaultConfig 不得保留 prototype');
+      assertEqual(upData.plugin?.widgetDefaultConfig?.safeKey, 'ok', 'defaultConfig 应保留安全字段');
+
+      for (const badKey of ['__proto__', 'constructor', 'prototype', 'bad/key']) {
+        const sRes = await fastify.inject({
+          method: 'PUT',
+          url: `/api/plugins/${pid}/storage`,
+          remoteAddress: testIp,
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: { key: badKey, value: 'x' },
+        });
+        assertEqual(sRes.statusCode, 400, `插件存储键 ${badKey} 必须返回 400`);
+      }
+
+      const pPort = await fastify.inject({
+        method: 'POST',
+        url: `/api/plugins/${pid}/proxy`,
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { url: 'https://api.github.com:8443/' },
+      });
+      assertEqual(pPort.statusCode, 400, '插件代理非 443 端口必须返回 400');
+
+      const pCred = await fastify.inject({
+        method: 'POST',
+        url: `/api/plugins/${pid}/proxy`,
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { url: 'https://u:p@api.github.com/' },
+      });
+      assertEqual(pCred.statusCode, 400, '插件代理携带 userinfo 凭据必须返回 400');
+
+      const pCrlf = await fastify.inject({
+        method: 'POST',
+        url: `/api/plugins/${pid}/proxy`,
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { url: 'https://api.github.com/', headers: { accept: 'application/json\r\nX-Injected: 1' } },
+      });
+      assertEqual(pCrlf.statusCode, 400, '插件代理 CRLF 请求头注入必须返回 400');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/plugins/${pid}`,
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  await runSecTest('[AUTH-HARDEN-SEC] API Key 名称禁控制字符、伪造 isApiKey/异常 userId JWT 必须拒绝', async () => {
+    const testIp = '198.51.100.94';
+    const badKeyName = await fastify.inject({
+      method: 'POST',
+      url: '/api/api-keys',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { name: 'bad\r\nkey', scopes: ['bookmarks:read'] },
+    });
+    assertEqual(badKeyName.statusCode, 400, 'API Key 名称含 CRLF 控制字符必须返回 400');
+
+    const forgedApiKeyJwt = fastify.jwt.sign({ userId: 1, username: 'admin', tokenVersion: 1, isApiKey: true });
+    const r1 = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${forgedApiKeyJwt}` },
+    });
+    assertEqual(r1.statusCode, 401, '含 isApiKey:true 的伪造 JWT 必须返回 401');
+
+    const forgedFloatUserJwt = fastify.jwt.sign({ userId: 1.5, username: 'admin', tokenVersion: 1 });
+    const r2 = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${forgedFloatUserJwt}` },
+    });
+    assertEqual(r2.statusCode, 401, '非整数 userId JWT 必须返回 401');
   });
 
   // ==========================================

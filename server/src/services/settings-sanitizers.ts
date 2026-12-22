@@ -1,11 +1,50 @@
+const DANGEROUS_SVG_PATTERNS = [
+  /<\s*script\b/i,
+  /<\s*foreignobject\b/i,
+  /<\s*iframe\b/i,
+  /<\s*object\b/i,
+  /<\s*embed\b/i,
+  /<\s*applet\b/i,
+  /<\s*meta\b/i,
+  /<\s*link\b/i,
+  /<\s*base\b/i,
+  /<\s*animate\b/i,
+  /<\s*set\b/i,
+  /<!\s*(?:entity|doctype)\b/i,
+  /\bon[a-z0-9_-]+\s*=/i,
+  /(?:javascript|vbscript)\s*:/i,
+  /data\s*:\s*(?:text\/html|image\/svg\+xml)/i,
+];
+
+export function isSafeSvgDataUrl(val: string): boolean {
+  const m = val.match(/^data:image\/svg\+xml;base64,([a-z0-9+/=]+)$/i);
+  if (!m) return false;
+  const b64 = m[1];
+  if (b64.length === 0 || b64.length > 256 * 1024 || b64.length % 4 !== 0) return false;
+  let decoded = '';
+  try {
+    decoded = Buffer.from(b64, 'base64').toString('utf8');
+  } catch {
+    return false;
+  }
+  if (!decoded || decoded.includes('\0') || !/<\s*svg[\s>]/i.test(decoded)) return false;
+  for (const re of DANGEROUS_SVG_PATTERNS) {
+    if (re.test(decoded)) return false;
+  }
+  return true;
+}
+
 export function isSafeImageSettingUrl(val: string): boolean {
   const v = val.trim();
   if (!v) return true;
-  if (/[\r\n"')]/.test(v)) return false;
+  if (/[\x00-\x1f\x7f"'<>\\)]/.test(v)) return false;
   if (v.startsWith('/') && !v.startsWith('//')) return true;
   if (/^https?:\/\//i.test(v)) return true;
-  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) {
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$/i.test(v)) {
     return true;
+  }
+  if (/^data:image\/svg\+xml;base64,/i.test(v)) {
+    return isSafeSvgDataUrl(v);
   }
   return false;
 }
@@ -31,7 +70,7 @@ export const DEFAULT_SEARCH_ENGINES_JSON = JSON.stringify(DEFAULT_SEARCH_ENGINES
 
 export function isValidSearchEngineUrl(raw: string): boolean {
   const v = raw.trim();
-  if (!v || v.length > 500 || /[\r\n"'<>]/.test(v) || !/^https?:\/\//i.test(v)) return false;
+  if (!v || v.length > 500 || /[\x00-\x1f\x7f"'<>\\]/.test(v) || !/^https?:\/\//i.test(v)) return false;
   try {
     const parsed = new URL(v.replace(/\{q\}/g, 'test'));
     return parsed.protocol === 'http:' || parsed.protocol === 'https:';

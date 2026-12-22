@@ -100,6 +100,16 @@ export function isPrivateIp(ip: string): boolean {
       ].join('.');
       return isPrivateIp(v4);
     }
+    // IPv4-translated ::ffff:0:0:0/96 (RFC 2765)
+    if (groups.slice(0, 4).every(g => g === 0) && groups[4] === 0xffff && groups[5] === 0) {
+      const v4 = [
+        (groups[6] >> 8) & 0xff,
+        groups[6] & 0xff,
+        (groups[7] >> 8) & 0xff,
+        groups[7] & 0xff,
+      ].join('.');
+      return isPrivateIp(v4);
+    }
     // 64:ff9b::/96 & 64:ff9b:1::/48 (NAT64)
     if (groups[0] === 0x0064 && groups[1] === 0xff9b) return true;
     // 100::/64 (Discard-only)
@@ -130,6 +140,7 @@ export function isPrivateIp(ip: string): boolean {
 const FORBIDDEN_HOSTNAMES = new Set([
   'localhost',
   'instance-data',
+  'metadata',
   'metadata.google.internal',
 ]);
 
@@ -140,10 +151,12 @@ const FORBIDDEN_SUFFIXES = [
   '.lan',
   '.arpa',
   '.invalid',
+  '.svc',
 ];
 
 export function isForbiddenHostname(hostname: string): boolean {
   if (!hostname) return true;
+  if (/[\x00-\x20\x7f]/.test(hostname)) return true;
   // 剥离末尾 FQDN 根点号（防范 localhost. / metadata.google.internal. 绕过）
   const h = hostname.toLowerCase().trim().replace(/\.+$/, '');
   if (!h) return true;
@@ -158,7 +171,7 @@ export function isForbiddenHostname(hostname: string): boolean {
  * 深度 SSRF 防御（异步 DNS 校验）：严格解析实际 IP 记录，抵御 DNS Rebinding 与私网映射
  */
 export async function isSafeUrlAsync(targetUrl: string): Promise<boolean> {
-  if (!targetUrl || typeof targetUrl !== 'string') return false;
+  if (!targetUrl || typeof targetUrl !== 'string' || /[\x00-\x1f\x7f]/.test(targetUrl)) return false;
   try {
     const parsed = new URL(targetUrl);
     if (!['http:', 'https:'].includes(parsed.protocol)) return false;
@@ -167,6 +180,7 @@ export async function isSafeUrlAsync(targetUrl: string): Promise<boolean> {
     if (hostname.startsWith('[') && hostname.endsWith(']')) {
       hostname = hostname.slice(1, -1);
     }
+    hostname = hostname.replace(/\.+$/, '');
 
     if (!hostname || isForbiddenHostname(hostname)) {
       return false;
@@ -199,7 +213,7 @@ export async function isSafeUrlAsync(targetUrl: string): Promise<boolean> {
  * 同步基础 URL 安全检查（快速初筛）
  */
 export function isSafeUrl(targetUrl: string): boolean {
-  if (!targetUrl || typeof targetUrl !== 'string') return false;
+  if (!targetUrl || typeof targetUrl !== 'string' || /[\x00-\x1f\x7f]/.test(targetUrl)) return false;
   try {
     const parsed = new URL(targetUrl);
     if (!['http:', 'https:'].includes(parsed.protocol)) return false;
@@ -208,6 +222,7 @@ export function isSafeUrl(targetUrl: string): boolean {
     if (hostname.startsWith('[') && hostname.endsWith(']')) {
       hostname = hostname.slice(1, -1);
     }
+    hostname = hostname.replace(/\.+$/, '');
 
     if (!hostname || isForbiddenHostname(hostname)) {
       return false;
@@ -227,7 +242,9 @@ export function isSafeUrl(targetUrl: string): boolean {
 export async function getBoundedResponseText(response: Response, maxSize = 512 * 1024): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) {
-    return await response.text();
+    const text = await response.text();
+    const buf = Buffer.from(text, 'utf8');
+    return buf.byteLength > maxSize ? buf.subarray(0, maxSize).toString('utf8') : text;
   }
 
   const decoder = new TextDecoder('utf-8');
@@ -237,20 +254,27 @@ export async function getBoundedResponseText(response: Response, maxSize = 512 *
   try {
     while (true) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done) {
+        result += decoder.decode();
+        break;
+      }
       bytesRead += value.byteLength;
       if (bytesRead > maxSize) {
         const remaining = Math.max(0, maxSize - (bytesRead - value.byteLength));
         if (remaining > 0) {
           result += decoder.decode(value.slice(0, remaining), { stream: false });
+        } else {
+          result += decoder.decode();
         }
-        await reader.cancel();
+        try { await reader.cancel(); } catch {}
         break;
       }
       result += decoder.decode(value, { stream: true });
     }
   } catch {
     // 捕获可能产生的 stream 中断
+  } finally {
+    try { reader.releaseLock(); } catch {}
   }
 
   return result;
@@ -306,6 +330,10 @@ function stripSensitiveHeaders(headers: RequestInit['headers'] | undefined): Req
   h.delete('authorization');
   h.delete('proxy-authorization');
   h.delete('cookie');
+  h.delete('x-api-key');
+  h.delete('api-key');
+  h.delete('x-goog-api-key');
+  h.delete('x-auth-token');
   return h;
 }
 
@@ -343,6 +371,8 @@ function getConfiguredProxyUrl(target: URL): { url: string; isSocks: boolean } |
 export interface SafeFetchOptions extends RequestInit {
   /** 强制直连（忽略环境变量代理，仍执行完整 DNS/私网 IP SSRF 防护），适合国内直连 CDN 避免被海外代理 403 */
   direct?: boolean;
+  /** 可选协议白名单（如 ['https:'] 防止重定向降级至 HTTP） */
+  allowedProtocols?: Array<'http:' | 'https:'>;
 }
 
 /**
@@ -350,13 +380,17 @@ export interface SafeFetchOptions extends RequestInit {
  */
 export async function safeFetch(url: string, options: SafeFetchOptions = {}, maxRedirects = 3): Promise<Response> {
   let currentUrl = url;
-  const { direct = false, ...restOptions } = options;
+  const { direct = false, allowedProtocols, ...restOptions } = options;
+  const protocolAllowlist = allowedProtocols?.length ? allowedProtocols : ['http:', 'https:'];
   let currentOptions: RequestInit = { ...restOptions };
   let redirectCount = 0;
 
   while (redirectCount <= maxRedirects) {
+    if (/[\x00-\x1f\x7f]/.test(currentUrl)) {
+      throw new Error('SSRF Blocked: control characters in URL');
+    }
     const parsed = new URL(currentUrl);
-    if (!['http:', 'https:'].includes(parsed.protocol)) {
+    if (!protocolAllowlist.includes(parsed.protocol as 'http:' | 'https:')) {
       throw new Error(`Invalid protocol: ${parsed.protocol}`);
     }
 
@@ -364,6 +398,7 @@ export async function safeFetch(url: string, options: SafeFetchOptions = {}, max
     if (hostname.startsWith('[') && hostname.endsWith(']')) {
       hostname = hostname.slice(1, -1);
     }
+    hostname = hostname.replace(/\.+$/, '');
 
     if (!hostname || isForbiddenHostname(hostname)) {
       throw new Error(`SSRF Blocked: forbidden hostname ${hostname}`);
@@ -456,6 +491,9 @@ export async function safeFetch(url: string, options: SafeFetchOptions = {}, max
       try { await res.body?.cancel(); } catch {}
       if (!location) {
         return res;
+      }
+      if (/[\x00-\x1f\x7f]/.test(location)) {
+        throw new Error('SSRF Blocked: invalid redirect location');
       }
       const nextUrl = new URL(location, currentUrl);
       // 跨源重定向时剥离 Authorization / Cookie 等敏感头

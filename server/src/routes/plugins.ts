@@ -6,7 +6,7 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 import { bumpCacheVersion } from '../utils/cache.js';
-import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+import { isSafeUrl, isForbiddenHostname, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 
 const RESERVED_BUILTIN_IDS = new Set([
   'ai',
@@ -47,8 +47,27 @@ const SAFE_GRADIENT_RE = /^(?:#[0-9a-fA-F]{6}|linear-gradient\([0-9]{1,3}deg,\s*
 const PLUGIN_ID_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
 const SAFE_DOMAIN_RE = /^(?=.{3,120}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z]{2,24}$/;
 
+const FORBIDDEN_PROTO_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const STORAGE_KEY_RE = /^[a-zA-Z0-9._:-]{1,64}$/;
+
+function sanitizePluginDefaultConfig(raw: Record<string, unknown>): Record<string, unknown> {
+  const clean: Record<string, unknown> = Object.create(null);
+  const entries = Object.entries(raw || {}).slice(0, 32);
+  for (const [k, v] of entries) {
+    if (!/^[a-zA-Z0-9_]{1,32}$/.test(k) || FORBIDDEN_PROTO_KEYS.has(k)) continue;
+    if (typeof v === 'string') clean[k] = v.slice(0, 2000);
+    else if (typeof v === 'number' && Number.isFinite(v)) clean[k] = v;
+    else if (typeof v === 'boolean' || v === null) clean[k] = v;
+  }
+  return clean;
+}
+
 const configFieldSchema = z.object({
-  key: z.string().trim().regex(/^[a-zA-Z0-9_]{1,32}$/),
+  key: z
+    .string()
+    .trim()
+    .regex(/^[a-zA-Z0-9_]{1,32}$/)
+    .refine((k) => !FORBIDDEN_PROTO_KEYS.has(k), '配置键名不可使用保留关键字'),
   label: z.string().trim().min(1).max(32),
   type: z.enum(['text', 'textarea', 'number', 'select', 'switch']),
   placeholder: z.string().max(80).optional(),
@@ -100,7 +119,10 @@ export const pluginPackageSchema = z
           .trim()
           .toLowerCase()
           .regex(SAFE_DOMAIN_RE, '白名单域名格式无效，禁止使用 IP 或内网主机名')
-          .refine((d) => isIP(d) === 0 && !d.endsWith('.local') && !d.endsWith('.internal') && d !== 'localhost', '禁止将 IP 或内网域名加入白名单')
+          .refine(
+            (d) => isIP(d) === 0 && !isForbiddenHostname(d),
+            '禁止将 IP 或内网域名加入白名单'
+          )
       )
       .max(5, '最多允许声明 5 个外部域名白名单')
       .optional()
@@ -109,7 +131,11 @@ export const pluginPackageSchema = z
       .extend({
         sizes: z.array(z.enum(ALLOWED_SIZES)).min(1).max(4).optional().default(['2x2']),
         defaultSize: z.enum(ALLOWED_SIZES).optional().default('2x2'),
-        defaultConfig: z.record(z.string(), z.any()).optional().default({}),
+        defaultConfig: z
+          .record(z.string(), z.any())
+          .optional()
+          .default({})
+          .transform((obj) => sanitizePluginDefaultConfig(obj)),
         configSchema: z.array(configFieldSchema).max(12).optional().default([]),
       })
       .optional(),
@@ -495,9 +521,13 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     if (parsedUrl.protocol !== 'https:') {
       return reply.status(400).send({ error: '远程拉取插件仅允许 HTTPS 协议' });
     }
+    if (parsedUrl.username || parsedUrl.password) {
+      return reply.status(400).send({ error: '远程插件 URL 禁止携带凭据信息' });
+    }
     try {
       const resp = await safeFetch(rawUrl, {
         method: 'GET',
+        allowedProtocols: ['https:'],
         headers: { Accept: 'application/json, text/plain' },
         signal: AbortSignal.timeout(8000),
       }, 3);
@@ -543,7 +573,12 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
         return reply.status(400).send({ error: '插件包 JSON 解析失败，请检查文件格式' });
       }
     } else {
-      const bodyStr = JSON.stringify(request.body ?? {});
+      let bodyStr = '';
+      try {
+        bodyStr = JSON.stringify(request.body ?? {});
+      } catch {
+        return reply.status(400).send({ error: '插件包 JSON 序列化失败' });
+      }
       if (Buffer.byteLength(bodyStr, 'utf-8') > MAX_PACKAGE_BYTES) {
         return reply.status(413).send({ error: '插件包体积超过 512 KB 限制' });
       }
@@ -695,8 +730,9 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
     const rows = dbHelper.all('SELECT key, value FROM custom_plugin_storage WHERE plugin_id = ?', [id]);
-    const data: Record<string, unknown> = {};
+    const data: Record<string, unknown> = Object.create(null);
     for (const r of rows) {
+      if (FORBIDDEN_PROTO_KEYS.has(String(r.key))) continue;
       try {
         data[r.key] = JSON.parse(r.value);
       } catch {
@@ -717,7 +753,9 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
 
     const body = (request.body || {}) as { key?: string; value?: unknown };
     const key = String(body.key || '').trim();
-    if (!key || key.length > 64) return reply.status(400).send({ error: '存储键名无效（1~64 字符）' });
+    if (!key || !STORAGE_KEY_RE.test(key) || FORBIDDEN_PROTO_KEYS.has(key)) {
+      return reply.status(400).send({ error: '存储键名无效（1~64 位字母/数字/._:-，且禁止保留关键字）' });
+    }
     const serialized = JSON.stringify(body.value ?? null);
     if (Buffer.byteLength(serialized, 'utf-8') > MAX_PLUGIN_STORAGE_BYTES) {
       return reply.status(413).send({ error: '单条数据超过 256 KB 配额' });
@@ -743,7 +781,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   fastify.delete('/api/plugins/:id/storage/:key', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     const key = String((request.params as any)?.key || '').trim();
-    if (!PLUGIN_ID_RE.test(id) || !key || key.length > 64) {
+    if (!PLUGIN_ID_RE.test(id) || !key || !STORAGE_KEY_RE.test(key) || FORBIDDEN_PROTO_KEYS.has(key)) {
       return reply.status(400).send({ error: '无效参数' });
     }
     dbHelper.run('DELETE FROM custom_plugin_storage WHERE plugin_id = ? AND key = ?', [id, key]);
@@ -756,13 +794,17 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
 
-    const rlKey = `${request.ip || 'unknown'}:${id}`;
+    const rlKey = `${String(request.ip || 'unknown').slice(0, 64)}:${id}`;
     const now = Date.now();
-    if (proxyRateMap.size > 5000) {
+    if (proxyRateMap.size >= 5000 && !proxyRateMap.has(rlKey)) {
       for (const [k, v] of proxyRateMap.entries()) {
         if (v.resetAt <= now) proxyRateMap.delete(k);
       }
-      if (proxyRateMap.size > 5000) proxyRateMap.clear();
+      while (proxyRateMap.size >= 5000) {
+        const oldestKey = proxyRateMap.keys().next().value;
+        if (oldestKey === undefined) break;
+        proxyRateMap.delete(oldestKey);
+      }
     }
     const rec = proxyRateMap.get(rlKey);
     if (!rec || rec.resetAt <= now) {
@@ -807,18 +849,28 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     if (parsedUrl.protocol !== 'https:') {
       return reply.status(400).send({ error: '插件外部代理仅允许 HTTPS 协议' });
     }
-    const host = parsedUrl.hostname.toLowerCase();
+    if (parsedUrl.username || parsedUrl.password) {
+      return reply.status(400).send({ error: '插件代理 URL 禁止携带凭据信息' });
+    }
+    if (parsedUrl.port && parsedUrl.port !== '443') {
+      return reply.status(400).send({ error: '插件外部代理仅允许标准 HTTPS 443 端口' });
+    }
+    const host = parsedUrl.hostname.toLowerCase().replace(/\.+$/, '');
     const domainAllowed = allowedDomains.some((d) => host === d || host.endsWith(`.${d}`));
     if (!domainAllowed) {
       return reply.status(403).send({ error: `域名 ${host} 不在该插件声明的 allowedDomains 白名单内` });
     }
 
-    const safeHeaders: Record<string, string> = { Accept: 'application/json, text/plain, */*' };
-    if (body.headers && typeof body.headers === 'object') {
+    const safeHeaders: Record<string, string> = { accept: 'application/json, text/plain, */*' };
+    if (body.headers && typeof body.headers === 'object' && !Array.isArray(body.headers)) {
       for (const [k, v] of Object.entries(body.headers)) {
         const lk = k.toLowerCase();
         if (lk === 'accept' || lk === 'content-type' || lk === 'accept-language') {
-          safeHeaders[k] = String(v || '').slice(0, 128);
+          const valStr = String(v || '').slice(0, 128);
+          if (/[\x00-\x1f\x7f]/.test(valStr)) {
+            return reply.status(400).send({ error: '请求头包含非法控制字符' });
+          }
+          safeHeaders[lk] = valStr;
         }
       }
     }

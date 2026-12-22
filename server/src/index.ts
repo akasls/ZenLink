@@ -49,6 +49,7 @@ import cinemaRoutes from './routes/cinema.js';
 import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
+import { isSafeSvgDataUrl } from './services/settings-sanitizers.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -72,6 +73,8 @@ import { ZodError } from 'zod';
 
 const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GLOBAL_API_RATE_LIMIT = Math.max(120, Number(process.env.GLOBAL_API_RATE_LIMIT || 600));
+const GLOBAL_API_RATE_MAX_ENTRIES = 5000;
+const ENCODED_TRAVERSAL_RE = /%(?:2e|2f|5c|00)/i;
 const globalApiRateMap = new Map<string, { count: number; resetAt: number }>();
 const globalApiRateCleanupTimer = setInterval(() => {
   const now = Date.now();
@@ -81,18 +84,74 @@ const globalApiRateCleanupTimer = setInterval(() => {
 }, 60_000);
 globalApiRateCleanupTimer.unref();
 
+function hasSuspiciousDotSegments(pathStr: string): boolean {
+  return (
+    pathStr.includes('/../') ||
+    pathStr.endsWith('/..') ||
+    pathStr.includes('\\') ||
+    pathStr.includes('\0') ||
+    pathStr.includes('//') ||
+    (pathStr.includes('/.') && pathStr.split('/').some((s) => s === '.' || s === '..'))
+  );
+}
+
+function isIllegalRequestPath(pathname: string): boolean {
+  if (hasSuspiciousDotSegments(pathname)) return true;
+  const lower = pathname.toLowerCase();
+  // 阻断编码空字节、编码反斜杠及编码点段穿越（同时保留单层 ..%2F 交由既有路由级防穿越测试处理）
+  if (
+    lower.includes('%00') ||
+    lower.includes('%5c') ||
+    lower.includes('%2e%2e') ||
+    lower.includes('.%2e') ||
+    lower.includes('%2e.')
+  ) {
+    return true;
+  }
+  if (lower.includes('%2e')) {
+    const dotDecoded = pathname.replace(/%2e/gi, '.');
+    if (dotDecoded.split('/').some((s) => s === '.' || s === '..')) return true;
+  }
+  // 多层解码阻断双重/三重编码穿越（%252e、%252f、%255c、%2500 等）
+  let prev = pathname;
+  for (let pass = 1; pass <= 3; pass++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(prev);
+    } catch {
+      if (pass === 1) return true;
+      break;
+    }
+    if (decoded === prev) break;
+    if (ENCODED_TRAVERSAL_RE.test(decoded)) return true;
+    if (pass >= 2 && hasSuspiciousDotSegments(decoded)) return true;
+    prev = decoded;
+  }
+  return false;
+}
+
+function isAllowedCrossOriginCheck(originOrReferer: string, request: any): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(originOrReferer);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+  if (configuredOrigins.has(parsed.origin.toLowerCase())) return true;
+  if (request.protocol === 'https' && parsed.protocol !== 'https:') return false;
+  const { host: reqHost, hostname: reqHostname } = parseHostHeader(request.headers.host);
+  const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  if (reqHost && parsed.host.toLowerCase() === reqHost) return true;
+  if (isDevOrTestEnv && isLoopbackHost(reqHostname) && isLoopbackHost(originHostname)) return true;
+  return false;
+}
+
 // 全局路径穿越拦截、兜底 API 限流与 Cookie 写请求 CSRF 纵深防护
 fastify.addHook('onRequest', async (request, reply) => {
   const rawUrl = request.raw.url || '';
   const pathname = rawUrl.split('?')[0];
-  if (pathname.includes('/../') || pathname.endsWith('/..') || pathname.includes('\\') || pathname.includes('\0') || pathname.toLowerCase().includes('%00')) {
-    return reply.status(400).send({ error: '非法路径请求' });
-  }
-  // 阻断重复斜杠与点段路径（如 ....//....//package.json），仅在含点段迹象时拆分数组以降低热路径分配
-  if (
-    pathname.includes('//') ||
-    (pathname.includes('/.') && pathname.split('/').some((s) => s === '.' || s === '..'))
-  ) {
+  if (isIllegalRequestPath(pathname)) {
     return reply.status(400).send({ error: '非法路径请求' });
   }
 
@@ -100,25 +159,43 @@ fastify.addHook('onRequest', async (request, reply) => {
   if ((pathname.startsWith('/api/') && pathname !== '/api/health') || pathname === '/dav' || pathname.startsWith('/dav/')) {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     const now = Date.now();
-    if (globalApiRateMap.size > 5000) {
+    if (globalApiRateMap.size >= GLOBAL_API_RATE_MAX_ENTRIES && !globalApiRateMap.has(ip)) {
       for (const [k, v] of globalApiRateMap.entries()) {
         if (v.resetAt <= now) globalApiRateMap.delete(k);
       }
-      if (globalApiRateMap.size > 5000) globalApiRateMap.clear();
+      while (globalApiRateMap.size >= GLOBAL_API_RATE_MAX_ENTRIES) {
+        const oldestKey = globalApiRateMap.keys().next().value;
+        if (oldestKey === undefined) break;
+        globalApiRateMap.delete(oldestKey);
+      }
     }
     const rec = globalApiRateMap.get(ip);
     if (!rec || rec.resetAt <= now) {
       globalApiRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
+      reply.header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT));
+      reply.header('X-RateLimit-Remaining', String(GLOBAL_API_RATE_LIMIT - 1));
     } else if (rec.count >= GLOBAL_API_RATE_LIMIT) {
-      return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
+      const retryAfter = Math.max(1, Math.ceil((rec.resetAt - now) / 1000));
+      return reply
+        .status(429)
+        .header('Retry-After', String(retryAfter))
+        .header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT))
+        .header('X-RateLimit-Remaining', '0')
+        .send({ error: '请求过于频繁，请稍后再试' });
     } else {
       rec.count++;
+      reply.header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT));
+      reply.header('X-RateLimit-Remaining', String(Math.max(0, GLOBAL_API_RATE_LIMIT - rec.count)));
     }
   }
 
-  // 纵深 CSRF 防护：仅携带 Cookie（无显式 Authorization / X-API-Key 头）的跨站写请求直接拒绝
+  // 纵深 CSRF 防护：仅携带 Cookie（无有效显式 Bearer / zlk_ API Key 头）的跨站写请求直接拒绝
   if (pathname.startsWith('/api/') && WRITE_METHODS.has(request.method.toUpperCase())) {
-    const hasExplicitAuth = Boolean(request.headers.authorization || request.headers['x-api-key']);
+    const authHeader = typeof request.headers.authorization === 'string' ? request.headers.authorization.trim() : '';
+    const apiKeyHeader = typeof request.headers['x-api-key'] === 'string' ? request.headers['x-api-key'].trim() : '';
+    const hasExplicitAuth =
+      (authHeader.startsWith('Bearer ') && authHeader.length > 7) ||
+      apiKeyHeader.startsWith('zlk_');
     const rawCookie = String(request.headers.cookie || '');
     const hasSessionCookie = /(?:^|;\s*)(?:token|drive_share_[^=]+|share_access|clip_share_access)=/.test(rawCookie);
     if (!hasExplicitAuth && hasSessionCookie) {
@@ -127,39 +204,39 @@ fastify.addHook('onRequest', async (request, reply) => {
         return reply.status(403).send({ error: '跨站写入请求已被安全策略拦截' });
       }
       const origin = String(request.headers.origin || '').trim();
-      if (origin && !configuredOrigins.has(origin)) {
-        let allowedOrigin = false;
-        try {
-          const parsed = new URL(origin);
-          const { host: reqHost, hostname: reqHostname } = parseHostHeader(request.headers.host);
-          const originHostname = parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-          if (reqHost && parsed.host.toLowerCase() === reqHost) {
-            allowedOrigin = true;
-          } else if (isDevOrTestEnv && isLoopbackHost(reqHostname) && isLoopbackHost(originHostname)) {
-            allowedOrigin = true;
-          }
-        } catch {}
-        if (!allowedOrigin) {
+      const referer = String(request.headers.referer || '').trim();
+      if (origin) {
+        if (!isAllowedCrossOriginCheck(origin, request)) {
           return reply.status(403).send({ error: '跨站来源写入请求已被安全策略拦截' });
         }
+      } else if (referer) {
+        if (!isAllowedCrossOriginCheck(referer, request)) {
+          return reply.status(403).send({ error: '跨站引荐写入请求已被安全策略拦截' });
+        }
+      } else if (fetchSite === 'same-site') {
+        return reply.status(403).send({ error: '同站子域无来源写入请求已被安全策略拦截' });
       }
     }
   }
 });
 
-// 敏感/管理接口前缀：若路由未显式设置 Cache-Control，自动强制禁止代理与浏览器缓存
+// 敏感/私有用户数据接口前缀：若路由未显式设置 Cache-Control，自动强制禁止代理与浏览器缓存
 const NO_STORE_API_PREFIXES = [
   '/api/auth/',
   '/api/api-keys',
   '/api/backup',
   '/api/system-logs',
   '/api/storage',
-  '/api/openlist/mounts',
-  '/api/openlist/webdav-accounts',
-  '/api/openlist/shares',
+  '/api/notes',
+  '/api/note-categories',
+  '/api/snippets',
+  '/api/clipboard',
+  '/api/reminders',
+  '/api/mcp',
+  '/api/plugins',
+  '/api/openlist',
+  '/api/imgbed',
   '/api/ai/settings',
-  '/api/imgbed/profiles',
-  '/api/reminders/notify-settings',
   '/api/ytmusic/cookie',
 ];
 
@@ -175,7 +252,7 @@ fastify.addHook('onSend', async (request, reply) => {
   if (!reply.hasHeader('content-security-policy')) {
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self';"
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http: blob:; media-src 'self' https: http: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self';"
     );
   }
 
@@ -234,11 +311,13 @@ const isDevOrTestEnv =
 
 const configuredOrigins = new Set<string>();
 if (process.env.ORIGIN) {
-  configuredOrigins.add(process.env.ORIGIN);
+  try {
+    configuredOrigins.add(new URL(process.env.ORIGIN).origin.toLowerCase());
+  } catch {}
 }
 if (process.env.APP_URL) {
   try {
-    configuredOrigins.add(new URL(process.env.APP_URL).origin);
+    configuredOrigins.add(new URL(process.env.APP_URL).origin.toLowerCase());
   } catch {}
 }
 
@@ -249,12 +328,12 @@ function isLoopbackHost(hostname: string): boolean {
 
 function parseHostHeader(rawHost: string | undefined): { host: string; hostname: string } {
   const h = (rawHost || '').trim().toLowerCase();
-  if (!h) return { host: '', hostname: '' };
+  if (!h || /[@/\\?#\s\x00-\x1f\x7f]/.test(h)) return { host: '', hostname: '' };
   try {
     const parsed = new URL(`http://${h}`);
     return { host: parsed.host.toLowerCase(), hostname: parsed.hostname.replace(/^\[|\]$/g, '').toLowerCase() };
   } catch {
-    return { host: h, hostname: h.split(':')[0] };
+    return { host: '', hostname: '' };
   }
 }
 
@@ -276,7 +355,7 @@ await fastify.register(cors, {
       return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: false });
     }
 
-    if (configuredOrigins.has(origin)) {
+    if (configuredOrigins.has(origin.toLowerCase())) {
       return cb(null, { ...CORS_COMMON_OPTIONS, origin: true, credentials: true });
     }
 
@@ -389,11 +468,14 @@ function escapeHtmlAttr(str: string): string {
 
 function isSafeAssetUrl(url: string): boolean {
   const u = (url || '').trim();
-  if (!u) return false;
+  if (!u || /[\x00-\x1f\x7f"'<>\\]/.test(u)) return false;
   if (u.startsWith('/')) return !u.startsWith('//');
   if (/^https?:\/\//i.test(u)) return true;
-  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(u)) {
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$/i.test(u)) {
     return true;
+  }
+  if (/^data:image\/svg\+xml;base64,/i.test(u)) {
+    return isSafeSvgDataUrl(u);
   }
   return false;
 }

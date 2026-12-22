@@ -23,13 +23,24 @@ const scopeArraySchema = z
   .transform((arr) => Array.from(new Set(arr)) as ApiKeyScope[]);
 
 const createApiKeySchema = z.object({
-  name: z.string().trim().min(1, '请输入 API Key 名称').max(60, '名称最多 60 字'),
+  name: z
+    .string()
+    .trim()
+    .min(1, '请输入 API Key 名称')
+    .max(60, '名称最多 60 字')
+    .refine((v) => !/[\x00-\x1f\x7f]/.test(v), '名称不能包含控制字符'),
   scopes: scopeArraySchema,
   expiresInDays: z.number().int().min(0).max(3650).nullable().optional().default(0),
 });
 
 const updateApiKeySchema = z.object({
-  name: z.string().trim().min(1, '名称不能为空').max(60, '名称最多 60 字').optional(),
+  name: z
+    .string()
+    .trim()
+    .min(1, '名称不能为空')
+    .max(60, '名称最多 60 字')
+    .refine((v) => !/[\x00-\x1f\x7f]/.test(v), '名称不能包含控制字符')
+    .optional(),
   scopes: scopeArraySchema.optional(),
   isActive: z.boolean().optional(),
   expiresInDays: z.number().int().min(0).max(3650).nullable().optional(),
@@ -184,7 +195,12 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
       });
 
       const updated = dbHelper.get('SELECT * FROM api_keys WHERE id = ?', [id]);
-      if (!updated?.is_active) {
+      let nextScopesList: string[] = [];
+      try {
+        const parsedScopes = JSON.parse(String(updated?.scopes || '[]'));
+        if (Array.isArray(parsedScopes)) nextScopesList = parsedScopes;
+      } catch {}
+      if (!updated?.is_active || !nextScopesList.includes('clipboard:read')) {
         revokeClipboardSseConnections({ apiKeyId: id });
       }
       return { key: serializeApiKeyRow(updated) };

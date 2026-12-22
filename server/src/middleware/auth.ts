@@ -58,6 +58,20 @@ const authCacheCleanupTimer = setInterval(() => {
 }, 60_000);
 authCacheCleanupTimer.unref();
 
+function evictOldestIfFull<K, V>(store: Map<K, V>, maxEntries: number, isExpired?: (v: V) => boolean): void {
+  if (store.size < maxEntries) return;
+  if (isExpired) {
+    for (const [k, v] of store.entries()) {
+      if (isExpired(v)) store.delete(k);
+    }
+  }
+  while (store.size >= maxEntries) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
+}
+
 function checkWindowRate(
   store: Map<string, { count: number; resetAt: number }>,
   key: string,
@@ -65,11 +79,8 @@ function checkWindowRate(
   windowMs = 60_000
 ): boolean {
   const now = Date.now();
-  if (store.size > 2000) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
-    if (store.size > 2000) store.clear();
+  if (!store.has(key)) {
+    evictOldestIfFull(store, 2000, (v) => v.resetAt <= now);
   }
   const rec = store.get(key);
   if (!rec || rec.resetAt <= now) {
@@ -103,14 +114,26 @@ export function extractApiKey(request: FastifyRequest): string | null {
 }
 
 function normalizeScopePath(rawPath: string): string | null {
-  const pathOnly = String(rawPath || '').split('?')[0];
-  let decoded = pathOnly;
-  try {
-    decoded = decodeURIComponent(pathOnly);
-  } catch {
+  let current = String(rawPath || '').split('?')[0];
+  for (let i = 0; i < 3; i++) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(current);
+    } catch {
+      return null;
+    }
+    if (decoded === current) break;
+    current = decoded;
+  }
+  if (
+    current.includes('\0') ||
+    current.includes('\\') ||
+    current.includes('//') ||
+    current.split('/').some((s) => s === '.' || s === '..')
+  ) {
     return null;
   }
-  const normalized = decoded.toLowerCase().replace(/\/+$/, '') || '/';
+  const normalized = current.toLowerCase().replace(/\/+$/, '') || '/';
   return normalized;
 }
 
@@ -271,7 +294,7 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
 
     const keyHash = hashApiKey(rawApiKey);
     const row = dbHelper.get(
-      `SELECT k.id, k.user_id, k.name, k.scopes, k.is_active, k.expires_at, u.username
+      `SELECT k.id, k.user_id, k.name, k.key_hash, k.scopes, k.is_active, k.expires_at, u.username
          FROM api_keys k
          INNER JOIN users u ON k.user_id = u.id
         WHERE k.key_hash = ?`,
@@ -281,6 +304,7 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
           id: string;
           user_id: number;
           name: string;
+          key_hash: string;
           scopes: string;
           is_active: number;
           expires_at: string | null;
@@ -288,7 +312,13 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
         }
       | undefined;
 
-    if (!row || Number(row.is_active) !== 1) {
+    const hashMatches = Boolean(
+      row &&
+        typeof row.key_hash === 'string' &&
+        row.key_hash.length === keyHash.length &&
+        crypto.timingSafeEqual(Buffer.from(row.key_hash, 'utf8'), Buffer.from(keyHash, 'utf8'))
+    );
+    if (!row || !hashMatches || Number(row.is_active) !== 1) {
       checkWindowRate(apiKeyFailRateByIp, reqIp, API_KEY_FAIL_LIMIT_PER_MIN);
       (request as any).apiKeyAuthError = { status: 401, message: 'API Key 无效或已被禁用' };
       return null;
@@ -356,8 +386,8 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
     const now = Date.now();
     const lastTouched = apiKeyTouchCache.get(row.id) || 0;
     if (now - lastTouched > 60_000) {
+      evictOldestIfFull(apiKeyTouchCache, 1000, (ts) => now - ts > 120_000);
       apiKeyTouchCache.set(row.id, now);
-      if (apiKeyTouchCache.size > 1000) apiKeyTouchCache.clear();
       try {
         dbHelper.run(
           `UPDATE api_keys SET last_used_at = datetime('now'), last_used_ip = ? WHERE id = ?`,
@@ -383,7 +413,15 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
   if (!token) return null;
   try {
     const decoded = request.server.jwt.verify<JwtPayload>(token, { algorithms: ['HS256'] } as any);
-    if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded) || typeof decoded.userId !== 'number') {
+    if (
+      !decoded ||
+      typeof decoded !== 'object' ||
+      Array.isArray(decoded) ||
+      typeof decoded.userId !== 'number' ||
+      !Number.isInteger(decoded.userId) ||
+      decoded.userId <= 0 ||
+      decoded.isApiKey === true
+    ) {
       return null;
     }
 
@@ -418,10 +456,8 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
       const now = Date.now();
       const lastTouched = sessionTouchCache.get(sess.id) || 0;
       if (now - lastTouched > 60_000) {
+        evictOldestIfFull(sessionTouchCache, 2000, (ts) => now - ts > 120_000);
         sessionTouchCache.set(sess.id, now);
-        if (sessionTouchCache.size > 2000) {
-          sessionTouchCache.clear();
-        }
         try {
           dbHelper.run(
             `UPDATE user_sessions SET last_active_at = datetime('now'), ip_address = ? WHERE id = ?`,
