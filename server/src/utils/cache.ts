@@ -57,6 +57,24 @@ export function buildWeakEtag(key: CacheKey, scope: string): string {
   return `W/"${hash}"`;
 }
 
+/**
+ * RFC 9110 弱 ETag 比较：支持多值逗号分隔的 If-None-Match 与通配符 *
+ */
+export function matchesIfNoneMatch(headerValue: string | string[] | undefined, etag: string): boolean {
+  if (!headerValue || !etag) return false;
+  const raw = Array.isArray(headerValue) ? headerValue.join(',') : headerValue;
+  const targetOpaque = etag.replace(/^W\//i, '').trim();
+  for (const part of raw.split(',')) {
+    const candidate = part.trim();
+    if (!candidate) continue;
+    if (candidate === '*') return true;
+    if (candidate === etag || candidate.replace(/^W\//i, '').trim() === targetOpaque) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function getCachedIndexHtml(): string | null {
   if (renderedIndexCache && renderedIndexCache.version === versions.settings) {
     return renderedIndexCache.html;

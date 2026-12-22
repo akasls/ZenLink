@@ -7,7 +7,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { resolve, extname } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { buildWeakEtag } from '../utils/cache.js';
+import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { saveClipboardAsset, openClipboardAssetStream, deleteClipboardAsset } from '../utils/s3.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
@@ -24,6 +24,7 @@ const MAX_UPLOAD_BYTES = 20 * 1024 * 1024; // 20MB
 const MAX_ACTIVE_ITEMS = 500;
 const CLIP_SHARE_COOKIE = 'clip_share_access';
 const MAX_SSE_CLIENTS = 50;
+const MAX_SSE_CLIENTS_PER_USER = 16;
 
 interface ClipboardSseClient {
   reply: FastifyReply;
@@ -470,8 +471,17 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
   // 0.5 跨设备闪传实时同步 SSE 事件流（基于 HttpOnly Cookie / Bearer 鉴权，禁止 Query 传 token）
   fastify.get('/api/clipboard/events', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const preUser = (request.user || {}) as { userId?: number };
+    const preUserId = Number(preUser.userId || 0);
     if (clipboardSseClients.size >= MAX_SSE_CLIENTS) {
       return reply.status(429).send({ error: '当前实时同步连接数已达上限，请稍后重试' });
+    }
+    let userSseCount = 0;
+    for (const c of clipboardSseClients) {
+      if (c.userId === preUserId) userSseCount++;
+    }
+    if (userSseCount >= MAX_SSE_CLIENTS_PER_USER) {
+      return reply.status(429).send({ error: '当前账号实时同步连接数已达上限，请关闭多余标签页后重试' });
     }
     const existingHeaders = reply.getHeaders();
     for (const [k, v] of Object.entries(existingHeaders)) {
@@ -525,26 +535,40 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       expMs: typeof reqUser.exp === 'number' ? reqUser.exp * 1000 : undefined,
     };
 
+    if (request.raw.destroyed || reply.raw.destroyed || reply.raw.writableEnded) {
+      return;
+    }
+
     clipboardSseClients.add(sseClient);
+    let cleaned = false;
     const pingTimer = setInterval(() => {
       if (!isSseClientStillAuthorized(sseClient)) {
-        clearInterval(pingTimer);
+        cleanup();
         closeSseClient(sseClient);
         return;
       }
       try {
         reply.raw.write(': ping\n\n');
       } catch {
-        clearInterval(pingTimer);
+        cleanup();
         closeSseClient(sseClient);
       }
     }, 25_000);
     pingTimer.unref();
 
-    request.raw.on('close', () => {
+    const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
       clearInterval(pingTimer);
       clipboardSseClients.delete(sseClient);
-    });
+      request.raw.off('close', cleanup);
+      reply.raw.off('close', cleanup);
+      reply.raw.off('error', cleanup);
+    };
+
+    request.raw.once('close', cleanup);
+    reply.raw.once('close', cleanup);
+    reply.raw.once('error', cleanup);
   });
 
   // 0.6 生成闪传分享 / 文本二维码 DataURL（纯本地生成，零外部请求）
@@ -578,7 +602,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
     const etag = buildWeakEtag('clipboard', `${typeFilter}:${search}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -620,7 +644,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     purgeExpiredClipboardItems();
     const etag = buildWeakEtag('clipboard', 'trash');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const rows = dbHelper.all(
@@ -756,11 +780,16 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     }
 
     const expiresAt = computeExpiresAt(Number.isFinite(ttlNum) ? ttlNum : 0);
-    dbHelper.run(
-      `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
-       VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?)`,
-      [id, isImage ? 'image' : 'file', title || origName, origName, storageKey, mime, buf.length, expiresAt]
-    );
+    try {
+      dbHelper.run(
+        `INSERT INTO clipboard_items (id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at)
+         VALUES (?, ?, ?, '', ?, ?, ?, ?, 0, ?)`,
+        [id, isImage ? 'image' : 'file', title || origName, origName, storageKey, mime, buf.length, expiresAt]
+      );
+    } catch (err) {
+      removePhysicalFile(storageKey);
+      throw err;
+    }
     saveDatabase();
     broadcastClipboardEvent('created', id);
 
@@ -901,6 +930,11 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       .header('Content-Length', String(asset.size));
 
     const payload = asset.kind === 'local' ? asset.stream : asset.buffer;
+    if (asset.kind === 'local') {
+      request.raw.once('close', () => {
+        if (!asset.stream.destroyed) asset.stream.destroy();
+      });
+    }
     if (isSafeImg) {
       return reply.header('Content-Type', row.mime_type).send(payload);
     }
@@ -970,6 +1004,11 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
         .header('Content-Length', String(asset.size));
 
       const payload = asset.kind === 'local' ? asset.stream : asset.buffer;
+      if (asset.kind === 'local') {
+        request.raw.once('close', () => {
+          if (!asset.stream.destroyed) asset.stream.destroy();
+        });
+      }
       if (isSafeImg) {
         return reply.header('Content-Type', mime).send(payload);
       }
@@ -1074,6 +1113,20 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     const ok = await bcrypt.compare(parsed.data.password.trim(), String(row.share_password));
     if (!ok) return reply.status(401).send({ error: '访问密码错误' });
 
+    // Re-check DB state after async bcrypt.compare to guard against concurrent delete/unshare/password change/expiry
+    const freshRow = dbHelper.get(
+      'SELECT * FROM clipboard_items WHERE id = ? AND share_code = ? AND deleted_at IS NULL',
+      [row.id, code]
+    );
+    if (
+      !freshRow ||
+      !freshRow.share_password ||
+      freshRow.share_password !== row.share_password ||
+      (freshRow.expires_at && new Date(freshRow.expires_at).getTime() <= Date.now())
+    ) {
+      return reply.status(404).send({ error: '分享已失效或密码已变更，请重试' });
+    }
+
     const scopeToken = signShareCookie(code, 6 * 3600);
     reply.setCookie(CLIP_SHARE_COOKIE, scopeToken, {
       httpOnly: true,
@@ -1083,7 +1136,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       maxAge: 6 * 3600,
     });
 
-    return { item: serializeClipboardRow(row, true) };
+    return { item: serializeClipboardRow(freshRow, true) };
   });
 
   // 6. 更新置顶状态、内容或有效期
@@ -1154,20 +1207,19 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     return { item: serializeClipboardRow(updated) };
   });
 
-  // 7. 软删除单条记录至回收站（立即吊销外链分享）
+  // 7. 软删除单条记录至回收站（原子更新并立即吊销外链分享）
   fastify.delete('/api/clipboard/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的条目 ID' });
     }
-    const existing = dbHelper.get('SELECT id FROM clipboard_items WHERE id = ? AND deleted_at IS NULL', [id]);
-    if (!existing) {
-      return reply.status(404).send({ error: '剪贴板条目不存在' });
-    }
-    dbHelper.run(
-      `UPDATE clipboard_items SET deleted_at = datetime('now'), share_code = NULL, share_password = NULL WHERE id = ?`,
+    const res = dbHelper.run(
+      `UPDATE clipboard_items SET deleted_at = datetime('now'), share_code = NULL, share_password = NULL WHERE id = ? AND deleted_at IS NULL`,
       [id]
     );
+    if (res.changes === 0) {
+      return reply.status(404).send({ error: '剪贴板条目不存在' });
+    }
     saveDatabase();
     broadcastClipboardEvent('deleted', id);
     return { success: true };
@@ -1196,10 +1248,14 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
-      const existing = dbHelper.get('SELECT id, storage_key, attachments FROM clipboard_items WHERE id = ?', [id]);
-      if (!existing) return reply.status(404).send({ error: '条目不存在' });
-      removeItemPhysicalFiles(existing);
-      dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [id]);
+      const deletedRow = dbHelper.transaction(() => {
+        const existing = dbHelper.get('SELECT id, storage_key, attachments FROM clipboard_items WHERE id = ?', [id]);
+        if (!existing) return null;
+        const delRes = dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [id]);
+        return delRes.changes > 0 ? existing : null;
+      });
+      if (!deletedRow) return reply.status(404).send({ error: '条目不存在' });
+      removeItemPhysicalFiles(deletedRow);
       saveDatabase();
       broadcastClipboardEvent('deleted', id);
       return { success: true };
@@ -1207,13 +1263,18 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   );
 
   fastify.delete('/api/clipboard/trash', { preHandler: [requireAuth] }, async () => {
-    const rows = dbHelper.all(
-      'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NOT NULL'
-    ) as Array<{ id: string; storage_key: string; attachments?: string }>;
+    const rows = dbHelper.transaction(() => {
+      const victims = dbHelper.all(
+        'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NOT NULL'
+      ) as Array<{ id: string; storage_key: string; attachments?: string }>;
+      if (victims.length > 0) {
+        dbHelper.run('DELETE FROM clipboard_items WHERE deleted_at IS NOT NULL');
+      }
+      return victims;
+    });
     for (const r of rows) {
       removeItemPhysicalFiles(r);
     }
-    dbHelper.run('DELETE FROM clipboard_items WHERE deleted_at IS NOT NULL');
     saveDatabase();
     broadcastClipboardEvent('cleared');
     return { success: true, cleared: rows.length };

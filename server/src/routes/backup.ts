@@ -275,15 +275,18 @@ async function restoreDirectoryFiles(
       warnings.push(`已拒绝越界路径: ${label}/${entry.filename}`);
       continue;
     }
+    const tmpTarget = `${target}.${process.pid}.${Math.random().toString(16).slice(2, 8)}.tmp`;
     try {
       const buf = Buffer.from(entry.base64, 'base64');
       if (buf.length > 20 * 1024 * 1024) {
         warnings.push(`文件过大已跳过: ${label}/${entry.filename}`);
         continue;
       }
-      await fsPromises.writeFile(target, buf, { mode: 0o644 });
+      await fsPromises.writeFile(tmpTarget, buf, { mode: 0o644 });
+      await fsPromises.rename(tmpTarget, target);
       count++;
     } catch {
+      await fsPromises.unlink(tmpTarget).catch(() => {});
       warnings.push(`写入文件失败: ${label}/${entry.filename}`);
     }
   }
@@ -681,7 +684,34 @@ function formatBackupTimestamp(d: Date): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`;
 }
 
+let isAutoBackupRunning = false;
+
 export async function executeAutoBackup(opts: {
+  actor?: string;
+  ip?: string;
+  targetOverride?: 'local' | 'r2' | 'both';
+}): Promise<{
+  filename: string;
+  size: number;
+  savedLocal: boolean;
+  uploadedR2Key: string | null;
+  uploadedWebDavPath: string | null;
+  prunedLocal: number;
+  prunedR2: number;
+  prunedWebDav: number;
+}> {
+  if (isAutoBackupRunning) {
+    throw new Error('正在执行备份任务，请稍后再试');
+  }
+  isAutoBackupRunning = true;
+  try {
+    return await executeAutoBackupInner(opts);
+  } finally {
+    isAutoBackupRunning = false;
+  }
+}
+
+async function executeAutoBackupInner(opts: {
   actor?: string;
   ip?: string;
   targetOverride?: 'local' | 'r2' | 'both';
@@ -725,7 +755,14 @@ export async function executeAutoBackup(opts: {
     if (!targetPath.startsWith(BACKUPS_DIR + sep)) {
       throw new Error('备份快照路径非法');
     }
-    await fsPromises.writeFile(targetPath, jsonBuf, { mode: 0o600 });
+    const tmpBackupPath = `${targetPath}.${process.pid}.tmp`;
+    try {
+      await fsPromises.writeFile(tmpBackupPath, jsonBuf, { mode: 0o600 });
+      await fsPromises.rename(tmpBackupPath, targetPath);
+    } catch (err) {
+      await fsPromises.unlink(tmpBackupPath).catch(() => {});
+      throw err;
+    }
     savedLocal = true;
 
     const existing = await listLocalBackupSnapshots();
@@ -1275,6 +1312,15 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         filesRestored: 0,
       };
 
+      const hasCustomPluginsField = Boolean(
+        rawBody &&
+          typeof rawBody === 'object' &&
+          rawBody.data &&
+          typeof rawBody.data === 'object' &&
+          Object.prototype.hasOwnProperty.call(rawBody.data, 'custom_plugins') &&
+          Array.isArray(rawBody.data.custom_plugins)
+      );
+
       dbHelper.transaction(() => {
         // 按外键依赖从子表到父表安全清空现有业务数据
         dbHelper.run('DELETE FROM ai_messages');
@@ -1291,7 +1337,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         dbHelper.run('DELETE FROM reminders');
         dbHelper.run('DELETE FROM clipboard_items');
         dbHelper.run('DELETE FROM snippets');
-        if (Array.isArray(data.custom_plugins)) {
+        if (hasCustomPluginsField) {
           dbHelper.run('DELETE FROM custom_plugin_storage');
           dbHelper.run('DELETE FROM custom_plugins');
         }
@@ -1782,6 +1828,14 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       bumpCacheVersion('settings');
       bumpCacheVersion('categories');
       bumpCacheVersion('bookmarks');
+      bumpCacheVersion('notes');
+      bumpCacheVersion('snippets');
+      bumpCacheVersion('reminders');
+      bumpCacheVersion('clipboard');
+      bumpCacheVersion('imgbed');
+      bumpCacheVersion('ai');
+      bumpCacheVersion('plugins');
+      bumpCacheVersion('users');
       saveDatabase(true);
 
       const importDetail = `还原全站完整备份（书签 ${summary.bookmarks}、笔记 ${summary.notes}、文件 ${summary.filesRestored}）`;
@@ -2216,6 +2270,7 @@ let autoBackupInitTimer: ReturnType<typeof setTimeout> | null = null;
 let autoBackupInterval: ReturnType<typeof setInterval> | null = null;
 
 async function checkAndRunScheduledAutoBackup(): Promise<void> {
+  if (isAutoBackupRunning) return;
   try {
     const cfg = getAutoBackupSettings();
     if (!cfg.enabled) return;

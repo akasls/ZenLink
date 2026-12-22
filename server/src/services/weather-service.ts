@@ -121,7 +121,10 @@ function aqiInfo(aqi: number | null): { value: number; level: string; advice: st
 
 const WEATHER_TTL_MS = 15 * 60 * 1000;
 const WEATHER_MAX_CACHE = 32;
+const GEO_TTL_MS = 24 * 60 * 60 * 1000;
+const GEO_MAX_CACHE = 128;
 const weatherCache = new Map<string, { expiresAt: number; data: WeatherPayload }>();
+const geoCache = new Map<string, { expiresAt: number; data: { lat: number; lon: number; cityName: string; regionName: string } }>();
 const inFlightWeather = new Map<string, Promise<WeatherPayload>>();
 
 function coalesceWeatherFetch(
@@ -153,6 +156,26 @@ function pruneExpiredWeatherCache(now: number) {
       weatherCache.delete(k);
     }
   }
+  for (const [k, entry] of geoCache.entries()) {
+    if (entry.expiresAt <= now) {
+      geoCache.delete(k);
+    }
+  }
+}
+
+function touchWeatherCache(key: string, entry: { expiresAt: number; data: WeatherPayload }) {
+  weatherCache.delete(key);
+  weatherCache.set(key, entry);
+}
+
+function setWeatherCache(key: string, data: WeatherPayload, now = Date.now()) {
+  pruneExpiredWeatherCache(now);
+  weatherCache.delete(key);
+  if (weatherCache.size >= WEATHER_MAX_CACHE) {
+    const oldest = weatherCache.keys().next().value;
+    if (oldest) weatherCache.delete(oldest);
+  }
+  weatherCache.set(key, { expiresAt: now + WEATHER_TTL_MS, data });
 }
 
 const weatherCacheCleanupTimer = setInterval(() => {
@@ -171,6 +194,24 @@ async function resolveCityCoordinates(
   const cleanQuery = queryName.trim();
   const cleanPro = provinceHint.trim();
   if (!cleanQuery) return null;
+
+  const geoKey = `${cleanQuery.toLowerCase()}|${cleanPro.toLowerCase()}`;
+  const geoNow = Date.now();
+  const cachedGeo = geoCache.get(geoKey);
+  if (cachedGeo && cachedGeo.expiresAt > geoNow) {
+    geoCache.delete(geoKey);
+    geoCache.set(geoKey, cachedGeo);
+    return cachedGeo.data;
+  }
+
+  const saveGeo = (res: { lat: number; lon: number; cityName: string; regionName: string }) => {
+    if (geoCache.size >= GEO_MAX_CACHE) {
+      const oldest = geoCache.keys().next().value;
+      if (oldest) geoCache.delete(oldest);
+    }
+    geoCache.set(geoKey, { expiresAt: Date.now() + GEO_TTL_MS, data: res });
+    return res;
+  };
 
   const queryOpenMeteo = async (name: string) => {
     const gUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(name)}&count=5&language=zh&format=json`;
@@ -201,7 +242,7 @@ async function resolveCityCoordinates(
   // 1. Open-Meteo 官方地理编码
   try {
     const hit = await queryOpenMeteo(cleanQuery);
-    if (hit) return hit;
+    if (hit) return saveGeo(hit);
   } catch {}
 
   // 2. Photon (OSM) 地理编码：完整收录中国地级市与县区（如宜春、景德镇等）
@@ -227,12 +268,12 @@ async function resolveCityCoordinates(
       const coords = matched?.geometry?.coordinates;
       if (Array.isArray(coords) && Number.isFinite(Number(coords[0])) && Number.isFinite(Number(coords[1]))) {
         const props = matched.properties || {};
-        return {
+        return saveGeo({
           lat: Number(coords[1]),
           lon: Number(coords[0]),
           cityName: cleanQuery.replace(/(?:市|地区|盟|自治州)$/, '').trim() || cleanQuery,
           regionName: [props.state, props.country].filter((s) => typeof s === 'string' && s.trim()).join(' · '),
-        };
+        });
       }
     }
   } catch {}
@@ -256,10 +297,10 @@ async function resolveCityCoordinates(
         if (pinyin && /^[A-Za-z\s-]+$/.test(pinyin)) {
           const hit = await queryOpenMeteo(pinyin);
           if (hit) {
-            return {
+            return saveGeo({
               ...hit,
               cityName: cleanQuery.replace(/(?:市|地区|盟|自治州)$/, '').trim() || cleanQuery,
-            };
+            });
           }
         }
       }
@@ -281,12 +322,12 @@ async function resolveCityCoordinates(
       const nLon = Number(hit?.lon);
       if (hit && Number.isFinite(nLat) && Number.isFinite(nLon)) {
         const addr = hit.address || {};
-        return {
+        return saveGeo({
           lat: nLat,
           lon: nLon,
           cityName: cleanQuery.replace(/(?:市|地区|盟|自治州)$/, '').trim() || cleanQuery,
           regionName: [addr.state, addr.country].filter((s) => typeof s === 'string' && s.trim()).join(' · '),
-        };
+        });
       }
     }
   } catch {}
@@ -299,7 +340,8 @@ async function fetchForecastPayload(
   lon: number,
   cityName: string,
   regionName: string,
-  cacheKey: string
+  cacheKey: string,
+  skipCacheWrite = false
 ): Promise<WeatherPayload> {
   const now = Date.now();
   const forecastUrl =
@@ -404,12 +446,9 @@ async function fetchForecastPayload(
     daily: dailyList,
   };
 
-  pruneExpiredWeatherCache(now);
-  if (weatherCache.size >= WEATHER_MAX_CACHE) {
-    const oldest = weatherCache.keys().next().value;
-    if (oldest) weatherCache.delete(oldest);
+  if (!skipCacheWrite) {
+    setWeatherCache(cacheKey, payload, now);
   }
-  weatherCache.set(cacheKey, { expiresAt: now + WEATHER_TTL_MS, data: payload });
   return payload;
 }
 
@@ -423,6 +462,7 @@ export async function fetchWeatherByCoords(lat: number, lon: number): Promise<We
   const now = Date.now();
   const cached = weatherCache.get(cacheKey);
   if (cached && cached.expiresAt > now) {
+    touchWeatherCache(cacheKey, cached);
     return cached.data;
   }
 
@@ -452,11 +492,11 @@ export async function fetchWeatherByCoords(lat: number, lon: number): Promise<We
 
     const [loc, payload] = await Promise.all([
       revPromise,
-      fetchForecastPayload(lat, lon, '当前位置', '', cacheKey),
+      fetchForecastPayload(lat, lon, '当前位置', '', cacheKey, true),
     ]);
     payload.city = loc.cityName;
     payload.region = loc.regionName;
-    weatherCache.set(cacheKey, { expiresAt: Date.now() + WEATHER_TTL_MS, data: payload });
+    setWeatherCache(cacheKey, payload);
     return payload;
   });
 }
@@ -484,6 +524,7 @@ export async function fetchWeatherByIp(clientIpRaw?: string, force = false): Pro
   const now = Date.now();
   const cached = weatherCache.get(cacheKey);
   if (!force && cached && cached.expiresAt > now) {
+    touchWeatherCache(cacheKey, cached);
     return cached.data;
   }
 
@@ -579,6 +620,7 @@ export async function fetchCityWeather(cityRaw: string, force = false): Promise<
   const now = Date.now();
   const cached = weatherCache.get(cacheKey);
   if (!force && cached && cached.expiresAt > now) {
+    touchWeatherCache(cacheKey, cached);
     return cached.data;
   }
 

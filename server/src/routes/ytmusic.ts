@@ -305,31 +305,40 @@ function cleanMusicSearchText(raw: string): string {
 }
 
 let cachedBiliBuvid: { value: string; expiresAt: number } | null = null;
+let biliBuvidInFlight: Promise<string> | null = null;
 
 async function getBiliBuvidCookie(): Promise<string> {
   const now = Date.now();
   if (cachedBiliBuvid && cachedBiliBuvid.expiresAt > now) {
     return cachedBiliBuvid.value;
   }
-  try {
-    const res = await safeFetch('https://api.bilibili.com/x/frontend/finger/spi', {
-      direct: true,
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
-        Referer: 'https://www.bilibili.com/',
-      },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (res.ok) {
-      const data = JSON.parse(await getBoundedResponseText(res, 32 * 1024));
-      const b3 = String(data?.data?.b_3 || '').trim();
-      if (b3) {
-        cachedBiliBuvid = { value: `buvid3=${b3}`, expiresAt: now + 2 * 3600 * 1000 };
-        return cachedBiliBuvid.value;
+  if (biliBuvidInFlight) {
+    return biliBuvidInFlight;
+  }
+  biliBuvidInFlight = (async () => {
+    try {
+      const res = await safeFetch('https://api.bilibili.com/x/frontend/finger/spi', {
+        direct: true,
+        headers: {
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36',
+          Referer: 'https://www.bilibili.com/',
+        },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (res.ok) {
+        const data = JSON.parse(await getBoundedResponseText(res, 32 * 1024));
+        const b3 = String(data?.data?.b_3 || '').trim();
+        if (b3) {
+          cachedBiliBuvid = { value: `buvid3=${b3}`, expiresAt: Date.now() + 2 * 3600 * 1000 };
+          return cachedBiliBuvid.value;
+        }
       }
-    }
-  } catch {}
-  return `buvid3=${crypto.randomUUID().toUpperCase()}infoc`;
+    } catch {}
+    return `buvid3=${crypto.randomUUID().toUpperCase()}infoc`;
+  })().finally(() => {
+    biliBuvidInFlight = null;
+  });
+  return biliBuvidInFlight;
 }
 
 async function resolveAudioViaBilibiliByBvid(
@@ -508,12 +517,27 @@ let recommendationsCache: {
   source: string;
   expiresAt: number;
 } | null = null;
+let recommendationsInFlight: Promise<{
+  items: YtTrackItem[];
+  playlists: YtChannelPlaylistSummary[];
+  source: string;
+}> | null = null;
 const ACCOUNT_PLAYLISTS_CACHE_TTL_MS = 5 * 60 * 1000;
 let accountPlaylistsCache: {
   accountTitle: string;
   playlists: YtChannelPlaylistSummary[];
   expiresAt: number;
 } | null = null;
+let accountPlaylistsInFlight: Promise<{
+  configured: boolean;
+  accountTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+  error?: string;
+}> | null = null;
+const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
+const SEARCH_CACHE_MAX_ITEMS = 100;
+const searchCache = new Map<string, { items: YtTrackItem[]; expiresAt: number }>();
+const searchInFlight = new Map<string, Promise<YtTrackItem[]>>();
 
 interface LyricLine {
   time: number;
@@ -531,9 +555,11 @@ interface LyricsResult {
 const LYRICS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const LYRICS_CACHE_MAX_ITEMS = 200;
 const lyricsCache = new Map<string, { data: LyricsResult; expiresAt: number }>();
+const lyricsInFlight = new Map<string, Promise<LyricsResult>>();
 
 const DIRECT_PLAYLIST_CACHE_TTL_MS = 15 * 60 * 1000;
 const directPlaylistCache = new Map<string, { title: string; tracks: YtTrackItem[]; expiresAt: number }>();
+const directPlaylistInFlight = new Map<string, Promise<{ title: string; tracks: YtTrackItem[] } | null>>();
 
 interface CuratedDirectTheme {
   id: string;
@@ -786,6 +812,9 @@ const ytmCacheCleanupTimer = setInterval(() => {
   }
   for (const [k, v] of directPlaylistCache.entries()) {
     if (v.expiresAt <= now) directPlaylistCache.delete(k);
+  }
+  for (const [k, v] of searchCache.entries()) {
+    if (v.expiresAt <= now) searchCache.delete(k);
   }
 }, 60_000);
 ytmCacheCleanupTimer.unref();
@@ -1434,14 +1463,24 @@ async function resolveDirectThemePlaylist(themeId: string): Promise<{ title: str
   if (cached && cached.expiresAt > now) {
     return { title: cached.title, tracks: cached.tracks };
   }
-  const tracks = await searchViaBilibili(theme.query, 24, { preferSingle: theme.preferSingle });
-  if (tracks.length === 0) return null;
-  directPlaylistCache.set(themeId, {
-    title: theme.title,
-    tracks,
-    expiresAt: now + DIRECT_PLAYLIST_CACHE_TTL_MS,
+  const existing = directPlaylistInFlight.get(themeId);
+  if (existing) return existing;
+  const job = (async () => {
+    const tracks = await searchViaBilibili(theme.query, 24, { preferSingle: theme.preferSingle });
+    if (tracks.length === 0) return null;
+    directPlaylistCache.set(themeId, {
+      title: theme.title,
+      tracks,
+      expiresAt: Date.now() + DIRECT_PLAYLIST_CACHE_TTL_MS,
+    });
+    return { title: theme.title, tracks };
+  })().finally(() => {
+    if (directPlaylistInFlight.get(themeId) === job) {
+      directPlaylistInFlight.delete(themeId);
+    }
   });
-  return { title: theme.title, tracks };
+  directPlaylistInFlight.set(themeId, job);
+  return job;
 }
 
 async function fetchYtMusicRecommendations(force = false): Promise<{
@@ -1457,6 +1496,32 @@ async function fetchYtMusicRecommendations(force = false): Promise<{
       source: recommendationsCache.source,
     };
   }
+  if (recommendationsInFlight) {
+    return recommendationsInFlight;
+  }
+  const stale = recommendationsCache?.items?.length
+    ? {
+        items: recommendationsCache.items,
+        playlists: recommendationsCache.playlists,
+        source: recommendationsCache.source,
+      }
+    : null;
+  const job = fetchYtMusicRecommendationsUncached(now)
+    .then((res) => (res.items.length === 0 && stale ? stale : res))
+    .finally(() => {
+      if (recommendationsInFlight === job) {
+        recommendationsInFlight = null;
+      }
+    });
+  recommendationsInFlight = job;
+  return job;
+}
+
+async function fetchYtMusicRecommendationsUncached(now: number): Promise<{
+  items: YtTrackItem[];
+  playlists: YtChannelPlaylistSummary[];
+  source: string;
+}> {
 
   // 1. 优先拉取 YouTube Music 官方 InnerTube 首页 / 探索推荐（同步提取推荐歌曲与推荐歌单）
   const ytCoolingDown = (nodeCooldownMap.get(YOUTUBE_DIRECT_COOLDOWN_KEY) || 0) > now;
@@ -1800,6 +1865,24 @@ async function fetchAccountPlaylistsViaCookies(force = false): Promise<{
       playlists: accountPlaylistsCache.playlists,
     };
   }
+  if (accountPlaylistsInFlight) {
+    return accountPlaylistsInFlight;
+  }
+  const job = fetchAccountPlaylistsViaCookiesUncached(stored).finally(() => {
+    if (accountPlaylistsInFlight === job) {
+      accountPlaylistsInFlight = null;
+    }
+  });
+  accountPlaylistsInFlight = job;
+  return job;
+}
+
+async function fetchAccountPlaylistsViaCookiesUncached(stored: { netscape: string; header: string; count: number }): Promise<{
+  configured: boolean;
+  accountTitle: string;
+  playlists: YtChannelPlaylistSummary[];
+  error?: string;
+}> {
 
   const authHeaders = buildYouTubeAuthHeaders(stored.header, 'https://music.youtube.com');
   let bestAccountTitle = '';
@@ -2085,14 +2168,43 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     if (!q || q.length > 120) {
       return reply.status(400).send({ error: '请输入有效的搜索关键词' });
     }
+    const useCustom = Boolean(query.pipedApi && /^https:\/\//i.test(query.pipedApi));
+    const searchKey = q.toLowerCase();
+    if (!useCustom) {
+      const cached = searchCache.get(searchKey);
+      if (cached && cached.expiresAt > Date.now()) {
+        searchCache.delete(searchKey);
+        searchCache.set(searchKey, cached);
+        return reply.header('Cache-Control', 'public, max-age=300').send({ items: cached.items });
+      }
+    }
     try {
-      let items = await searchViaPiped(q, query.pipedApi);
-      if (items.length === 0) {
-        items = await searchViaYoutubeHtml(q);
+      let pending = !useCustom ? searchInFlight.get(searchKey) : undefined;
+      if (!pending) {
+        pending = (async () => {
+          let items = await searchViaPiped(q, query.pipedApi);
+          if (items.length === 0) {
+            items = await searchViaYoutubeHtml(q);
+          }
+          if (items.length === 0) {
+            items = await searchViaBilibili(q, 24);
+          }
+          if (!useCustom && items.length > 0) {
+            if (searchCache.size >= SEARCH_CACHE_MAX_ITEMS) {
+              const oldest = searchCache.keys().next().value;
+              if (oldest) searchCache.delete(oldest);
+            }
+            searchCache.set(searchKey, { items, expiresAt: Date.now() + SEARCH_CACHE_TTL_MS });
+          }
+          return items;
+        })().finally(() => {
+          if (!useCustom && searchInFlight.get(searchKey) === pending) {
+            searchInFlight.delete(searchKey);
+          }
+        });
+        if (!useCustom) searchInFlight.set(searchKey, pending);
       }
-      if (items.length === 0) {
-        items = await searchViaBilibili(q, 24);
-      }
+      const items = await pending;
       return reply.header('Cache-Control', 'public, max-age=300').send({ items });
     } catch {
       const fallbackItems = await searchViaBilibili(q, 24);
@@ -2296,26 +2408,37 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
       return reply.header('Cache-Control', 'public, max-age=3600').send(cached.data);
     }
 
-    let result = await fetchLyricsViaNetEase(title, artist);
-    if (!result) {
-      result = await fetchLyricsViaLrclib(title, artist);
-    }
-    const finalData: LyricsResult = result || {
-      synced: false,
-      lines: [],
-      plain: '',
-      source: '',
-    };
+    let pending = lyricsInFlight.get(cacheKey);
+    if (!pending) {
+      pending = (async () => {
+        let result = await fetchLyricsViaNetEase(title, artist);
+        if (!result) {
+          result = await fetchLyricsViaLrclib(title, artist);
+        }
+        const finalData: LyricsResult = result || {
+          synced: false,
+          lines: [],
+          plain: '',
+          source: '',
+        };
 
-    if (lyricsCache.size >= LYRICS_CACHE_MAX_ITEMS) {
-      const oldest = lyricsCache.keys().next().value;
-      if (oldest) lyricsCache.delete(oldest);
+        if (lyricsCache.size >= LYRICS_CACHE_MAX_ITEMS) {
+          const oldest = lyricsCache.keys().next().value;
+          if (oldest) lyricsCache.delete(oldest);
+        }
+        lyricsCache.set(cacheKey, {
+          data: finalData,
+          expiresAt: Date.now() + (result ? LYRICS_CACHE_TTL_MS : 10 * 60 * 1000),
+        });
+        return finalData;
+      })().finally(() => {
+        if (lyricsInFlight.get(cacheKey) === pending) {
+          lyricsInFlight.delete(cacheKey);
+        }
+      });
+      lyricsInFlight.set(cacheKey, pending);
     }
-    lyricsCache.set(cacheKey, {
-      data: finalData,
-      expiresAt: now + (result ? LYRICS_CACHE_TTL_MS : 10 * 60 * 1000),
-    });
-
+    const finalData = await pending;
     return reply.header('Cache-Control', 'public, max-age=3600').send(finalData);
   });
 

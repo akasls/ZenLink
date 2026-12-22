@@ -104,6 +104,47 @@ const shareCleanupTimer = setInterval(() => {
 shareCleanupTimer.unref();
 
 export default async function shareRoutes(fastify: FastifyInstance) {
+  function consumeNoteShareAtomically(
+    code: string,
+    expectedBurn?: boolean,
+    expectedPassword?: string | null
+  ):
+    | { ok: true; note: any; isBurned: boolean }
+    | { ok: false; status: 404 | 410; error: string } {
+    return dbHelper.transaction(() => {
+      const share = dbHelper.get('SELECT * FROM note_shares WHERE id = ?', [code]);
+      if (!share) {
+        return { ok: false as const, status: 404 as const, error: '分享链接不存在或已被销毁' };
+      }
+      if (isShareExpired(share.expires_at)) {
+        return { ok: false as const, status: 410 as const, error: '该分享链接已过期失效' };
+      }
+      if (expectedPassword !== undefined && (share.password ?? null) !== expectedPassword) {
+        return { ok: false as const, status: 404 as const, error: '分享密码已变更，请重试' };
+      }
+      const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [share.note_id]);
+      if (!note) {
+        return { ok: false as const, status: 404 as const, error: '原笔记已被删除' };
+      }
+      const isBurned = !!share.burn_after_reading;
+      if (expectedBurn !== undefined && isBurned !== expectedBurn) {
+        return { ok: false as const, status: 404 as const, error: '分享状态已变更，请重试' };
+      }
+      if (isBurned) {
+        const delRes = dbHelper.run('DELETE FROM note_shares WHERE id = ? AND burn_after_reading = 1', [code]);
+        if (delRes.changes === 0) {
+          return { ok: false as const, status: 404 as const, error: '该阅后即焚分享链接已被查看并销毁' };
+        }
+      } else {
+        const updRes = dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
+        if (updRes.changes === 0) {
+          return { ok: false as const, status: 404 as const, error: '分享链接不存在或已被销毁' };
+        }
+      }
+      return { ok: true as const, note, isBurned };
+    });
+  }
+
   // 1. 获取公开笔记分享内容元数据及公开正文（带 IP 滑动节流，防随机分享码扫描）
   fastify.get('/api/shares/:code', async (request: FastifyRequest<{ Params: { code: string } }>, reply: FastifyReply) => {
     const clientIp = request.ip || 'unknown';
@@ -141,23 +182,19 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       });
     }
 
-    // 无密码直接访问：增加访问次数并处理阅后即焚（校验 changes 防止并发双读）
-    const isBurned = !!noteShare.burn_after_reading;
-    if (isBurned) {
-      const delRes = dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
-      if (delRes.changes === 0) {
-        return reply.status(404).send({ error: '分享链接不存在或已被销毁' });
-      }
-    } else {
-      dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
+    // 无密码直接访问：事务内原子消费阅后即焚/递增阅读数（校验 note 未删、未过期及 changes === 1）
+    const consumed = consumeNoteShareAtomically(code);
+    if (!consumed.ok) {
+      return reply.status(consumed.status).send({ error: consumed.error });
     }
+    const { note: freshNote, isBurned } = consumed;
     saveDatabase();
 
     // 下发短期签名 HttpOnly Cookie 供该分享页面加载笔记内嵌图片/附件（阅后即焚缩短至 5 分钟，普通分享绑定 shareCode 随撤销即刻失效）
     const shareAccessToken = fastify.jwt.sign(
       isBurned
-        ? ({ shareNoteId: note.id, scope: 'share_attachment', burned: true } as any)
-        : ({ shareNoteId: note.id, shareCode: code, scope: 'share_attachment' } as any),
+        ? ({ shareNoteId: freshNote.id, scope: 'share_attachment', burned: true } as any)
+        : ({ shareNoteId: freshNote.id, shareCode: code, scope: 'share_attachment' } as any),
       { expiresIn: isBurned ? '5m' : '2h' }
     );
     reply.setCookie('share_access', shareAccessToken, {
@@ -170,7 +207,7 @@ export default async function shareRoutes(fastify: FastifyInstance) {
 
     let parsedTags: string[] = [];
     try {
-      parsedTags = typeof note.tags === 'string' ? JSON.parse(note.tags) : (note.tags || []);
+      parsedTags = typeof freshNote.tags === 'string' ? JSON.parse(freshNote.tags) : (freshNote.tags || []);
     } catch {
       parsedTags = [];
     }
@@ -179,16 +216,16 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       need_password: false,
       is_burned: isBurned,
       transfer: {
-        id: note.id,
+        id: freshNote.id,
         type: 'note',
-        title: note.title,
-        content: note.content,
+        title: freshNote.title,
+        content: freshNote.content,
         tags: parsedTags,
         file_name: null,
         file_size: null,
         mime_type: null,
         file_url: null,
-        created_at: note.created_at,
+        created_at: freshNote.created_at,
       },
     });
   });
@@ -238,20 +275,12 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     shareVerifyAttempts.delete(rateLimitKey);
     shareCodeAttempts.delete(code);
 
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [noteShare.note_id]);
-    if (!note) {
-      return reply.status(404).send({ error: '原笔记已被删除' });
+    // 验证通过后在事务内重新校验分享未过期、未撤销、密码未变更、原笔记未删，并原子消费阅后即焚或递增计数
+    const consumed = consumeNoteShareAtomically(code, !!noteShare.burn_after_reading, noteShare.password ?? null);
+    if (!consumed.ok) {
+      return reply.status(consumed.status).send({ error: consumed.error });
     }
-
-    const isBurned = !!noteShare.burn_after_reading;
-    if (isBurned) {
-      const delRes = dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
-      if (delRes.changes === 0) {
-        return reply.status(404).send({ error: '该阅后即焚分享链接已被查看并销毁' });
-      }
-    } else {
-      dbHelper.run('UPDATE note_shares SET views_count = views_count + 1 WHERE id = ?', [code]);
-    }
+    const { note, isBurned } = consumed;
     saveDatabase();
 
     // 下发短期签名 HttpOnly Cookie 供已验密用户安全加载该笔记内嵌图片/附件（阅后即焚缩短至 5 分钟，普通分享绑定 shareCode 随撤销即刻失效）

@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
-import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 
 const searchRateByIp = new Map<string, { count: number; resetAt: number }>();
 
@@ -63,7 +63,8 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
 
     const queryObj = (request.query || {}) as { q?: string; limit?: string };
     const rawQ = String(queryObj.q || '').trim().slice(0, 100);
-    const limit = Math.min(10, Math.max(1, Number(queryObj.limit) || 6));
+    const rawLimit = queryObj.limit !== undefined && String(queryObj.limit).trim() !== '' ? Number(queryObj.limit) : 6;
+    const limit = Number.isFinite(rawLimit) ? Math.min(10, Math.max(1, Math.trunc(rawLimit))) : 6;
 
     if (!rawQ) {
       return {
@@ -82,7 +83,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       : `pub:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}`;
     const etag = buildWeakEtag('bookmarks', `search:${searchVer}:${limit}:${rawQ}`);
     reply.header('ETag', etag).header('Vary', 'Cookie, Authorization').header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

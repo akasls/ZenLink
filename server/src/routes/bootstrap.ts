@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
-import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { listCustomPluginMetas } from './plugins.js';
 
 const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'snippets', 'imgbed', 'openlist', 'reminders', 'clipboard'] as const;
@@ -131,7 +131,7 @@ export default async function bootstrapRoutes(fastify: FastifyInstance): Promise
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
     reply.header('Cache-Control', isLoggedIn ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

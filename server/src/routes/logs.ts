@@ -27,16 +27,20 @@ export default async function logsRoutes(fastify: FastifyInstance): Promise<void
         level?: string;
         q?: string;
         limit?: string;
+        offset?: string;
       };
       const category = parseCategory(q.category);
       const level = parseLevel(q.level);
-      const rawLimit = Number(q.limit || 100);
-      const safeLimit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 100;
+      const rawLimit = q.limit !== undefined && String(q.limit).trim() !== '' ? Number(q.limit) : 100;
+      const safeLimit = Number.isFinite(rawLimit) ? Math.min(300, Math.max(1, Math.trunc(rawLimit))) : 100;
+      const rawOffset = q.offset !== undefined && String(q.offset).trim() !== '' ? Number(q.offset) : 0;
+      const safeOffset = Number.isFinite(rawOffset) ? Math.min(300, Math.max(0, Math.trunc(rawOffset))) : 0;
       return listSystemLogs({
         category,
         level,
-        q: q.q || '',
+        q: String(q.q || '').slice(0, 100),
         limit: safeLimit,
+        offset: safeOffset,
       });
     }
   );

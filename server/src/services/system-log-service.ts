@@ -71,12 +71,16 @@ export function listSystemLogs(options: {
   level?: 'all' | SystemLogLevel;
   q?: string;
   limit?: number;
+  offset?: number;
 }): {
   logs: UnifiedLogEntry[];
   counts: { push: number; runtime: number; security: number };
 } {
-  const safeLimit = Math.min(300, Math.max(1, Math.round(options.limit || 100)));
-  const kw = String(options.q || '').trim().toLowerCase();
+  const rawLimit = options.limit !== undefined && Number.isFinite(options.limit) ? Math.round(options.limit) : 100;
+  const safeLimit = Math.min(MAX_LOGS_PER_CATEGORY, Math.max(1, rawLimit));
+  const rawOffset = options.offset !== undefined && Number.isFinite(options.offset) ? Math.round(options.offset) : 0;
+  const safeOffset = Math.min(MAX_LOGS_PER_CATEGORY, Math.max(0, rawOffset));
+  const kw = String(options.q || '').trim().slice(0, 100).toLowerCase();
   const levelFilter = options.level || 'all';
 
   const sysCountsRow = dbHelper.get(
@@ -95,7 +99,8 @@ export function listSystemLogs(options: {
   };
 
   if (options.category === 'security') {
-    const raw = listAuditLogs(Math.min(200, safeLimit));
+    const fetchCap = levelFilter === 'all' && !kw ? Math.min(200, safeLimit + safeOffset) : 200;
+    const raw = listAuditLogs(fetchCap);
     let mapped: UnifiedLogEntry[] = raw.map((r) => ({
       id: r.id,
       category: 'security',
@@ -119,17 +124,18 @@ export function listSystemLogs(options: {
           .includes(kw)
       );
     }
-    return { logs: mapped.slice(0, safeLimit), counts };
+    return { logs: mapped.slice(safeOffset, safeOffset + safeLimit), counts };
   }
 
   const cat = options.category === 'push' ? 'push' : 'runtime';
+  const hasFilter = levelFilter !== 'all' || Boolean(kw);
   const rows = dbHelper.all(
     `SELECT id, category, level, action, title, detail, created_at
        FROM system_logs
       WHERE category = ?
       ORDER BY id DESC
-      LIMIT ?`,
-    [cat, MAX_LOGS_PER_CATEGORY]
+      LIMIT ? OFFSET ?`,
+    hasFilter ? [cat, MAX_LOGS_PER_CATEGORY, 0] : [cat, safeLimit, safeOffset]
   ) as Array<{
     id: number;
     category: 'push' | 'runtime';
@@ -159,7 +165,7 @@ export function listSystemLogs(options: {
     );
   }
 
-  return { logs: logs.slice(0, safeLimit), counts };
+  return { logs: hasFilter ? logs.slice(safeOffset, safeOffset + safeLimit) : logs, counts };
 }
 
 export function clearSystemLogs(category: SystemLogCategory): void {

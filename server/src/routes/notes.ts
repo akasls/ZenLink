@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { promisify } from 'util';
 import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
-import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
@@ -91,7 +91,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   fastify.get('/api/note-categories', { preHandler: [authenticate] }, async (request, reply) => {
     const etag = buildWeakEtag('notes', 'note-categories');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const categories = dbHelper.all('SELECT * FROM note_categories ORDER BY sort_order ASC, id ASC');
@@ -189,7 +189,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   fastify.get('/api/notes/tags', { preHandler: [authenticate] }, async (request, reply) => {
     const etag = buildWeakEtag('notes', 'note-tags');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const rows = dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND tags IS NOT NULL AND tags != "" AND tags != "[]"');
@@ -216,19 +216,26 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { tags };
   });
 
-  // 获取所有笔记 (支持根据 tag 筛选、search 检索与 summary 轻量模式)
+  // 获取所有笔记 (支持根据 tag 筛选、search 检索、summary 轻量模式与有界分页 limit/offset)
   fastify.get('/api/notes', { preHandler: [authenticate] }, async (request, reply) => {
-    const { categoryId, tag, search, summary } = request.query as {
+    const { categoryId, tag, search, summary, limit, offset } = request.query as {
       categoryId?: string;
       tag?: string;
       search?: string;
       summary?: string;
+      limit?: string;
+      offset?: string;
     };
 
-    const scope = `${categoryId || ''}:${tag || ''}:${search || ''}:${summary || ''}`;
+    const rawLimit = limit !== undefined && String(limit).trim() !== '' ? Number(limit) : 500;
+    const safeLimit = Number.isFinite(rawLimit) ? Math.min(2000, Math.max(1, Math.trunc(rawLimit))) : 500;
+    const rawOffset = offset !== undefined && String(offset).trim() !== '' ? Number(offset) : 0;
+    const safeOffset = Number.isFinite(rawOffset) ? Math.min(100000, Math.max(0, Math.trunc(rawOffset))) : 0;
+
+    const scope = `${categoryId || ''}:${tag || ''}:${search || ''}:${summary || ''}:${safeLimit}:${safeOffset}`;
     const etag = buildWeakEtag('notes', scope);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -261,7 +268,8 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (conditions.length) {
       sql += ' WHERE ' + conditions.join(' AND ');
     }
-    sql += ' ORDER BY is_pinned DESC, sort_order ASC, updated_at DESC';
+    sql += ' ORDER BY is_pinned DESC, sort_order ASC, updated_at DESC LIMIT ? OFFSET ?';
+    params.push(safeLimit, safeOffset);
 
     const rawNotes = dbHelper.all(sql, params);
     const trimmedTag = tag?.trim() || '';
@@ -322,12 +330,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     purgeExpiredNoteTrash();
     const etag = buildWeakEtag('notes', 'trash');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const raw = dbHelper.all(
       `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
-       FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+       FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500`
     );
     const notes = raw.map((n: any) => {
       let parsedTags: string[] = [];
@@ -415,7 +423,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const etag = buildWeakEtag('notes', `rev:${numId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const existing = dbHelper.get('SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
@@ -467,7 +475,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const etag = buildWeakEtag('notes', `one:${numId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
@@ -710,30 +718,32 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const nextTitle = title ?? existing.title;
     const nextContent = content ?? existing.content;
 
-    // 标题或正文发生实质修改时自动留存历史快照（未加密笔记留存最近 10 版；一旦开启 E2EE 加密则立即销毁明文历史快照与公开分享）
-    if (nextEncrypted === 1 && !existing.is_encrypted) {
-      dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
-      dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
-    } else if (
-      nextEncrypted === 0 &&
-      (nextTitle !== existing.title || nextContent !== existing.content) &&
-      (String(existing.title || '').trim() !== '' || String(existing.content || '').trim() !== '')
-    ) {
-      saveNoteRevisionSnapshot(numId, existing.title, existing.content);
-    }
+    // 标题或正文发生实质修改时自动留存历史快照（事务原子化：确保快照/清理分享/更新笔记一致性）
+    dbHelper.transaction(() => {
+      if (nextEncrypted === 1 && !existing.is_encrypted) {
+        dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
+        dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+      } else if (
+        nextEncrypted === 0 &&
+        (nextTitle !== existing.title || nextContent !== existing.content) &&
+        (String(existing.title || '').trim() !== '' || String(existing.content || '').trim() !== '')
+      ) {
+        saveNoteRevisionSnapshot(numId, existing.title, existing.content);
+      }
 
-    dbHelper.run(
-      `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, is_encrypted = ?, updated_at = datetime('now') WHERE id = ?`,
-      [
-        nextTitle,
-        nextContent,
-        categoryId !== undefined ? categoryId : existing.category_id,
-        pinnedVal,
-        finalTagsStr,
-        nextEncrypted,
-        numId,
-      ]
-    );
+      dbHelper.run(
+        `UPDATE notes SET title = ?, content = ?, category_id = ?, is_pinned = ?, tags = ?, is_encrypted = ?, updated_at = datetime('now') WHERE id = ?`,
+        [
+          nextTitle,
+          nextContent,
+          categoryId !== undefined ? categoryId : existing.category_id,
+          pinnedVal,
+          finalTagsStr,
+          nextEncrypted,
+          numId,
+        ]
+      );
+    });
     saveDatabase();
 
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
@@ -753,9 +763,14 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
-    const delRes = dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);
-    if (delRes.changes === 0) {
+    const delChanges = dbHelper.transaction(() => {
+      const delRes = dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);
+      if (delRes.changes > 0) {
+        dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
+      }
+      return delRes.changes;
+    });
+    if (delChanges === 0) {
       return reply.status(404).send({ error: '笔记不存在或已删除' });
     }
     saveDatabase();
@@ -1117,7 +1132,7 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const etag = `W/"${fileStat.size.toString(16)}-${Math.trunc(fileStat.mtimeMs).toString(16)}"`;
     reply.header('ETag', etag);
     reply.header('Cache-Control', cacheHeader);
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

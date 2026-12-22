@@ -173,7 +173,11 @@ export function getR2Client(customConfig?: Partial<StorageConfig>): S3Client | n
   });
   if (r2ClientCache.size >= MAX_R2_CLIENTS) {
     const oldest = r2ClientCache.keys().next().value;
-    if (oldest) r2ClientCache.delete(oldest);
+    if (oldest) {
+      const oldClient = r2ClientCache.get(oldest);
+      r2ClientCache.delete(oldest);
+      try { oldClient?.destroy(); } catch {}
+    }
   }
   r2ClientCache.set(clientKey, client);
   return client;
@@ -216,7 +220,7 @@ export async function testR2Connection(customConfig?: Partial<StorageConfig>): P
       Bucket: cfg.r2_bucket_name.trim(),
       MaxKeys: 1,
     });
-    await client.send(cmd);
+    await client.send(cmd, { abortSignal: AbortSignal.timeout(10_000) });
     return { success: true, message: 'Cloudflare R2 存储桶连通性测试成功！' };
   } catch (err: any) {
     const errCode = err?.name || err?.Code || err?.$metadata?.httpStatusCode || 'CONNECTION_ERROR';
@@ -255,7 +259,7 @@ export async function uploadFileBuffer(
         ContentType: safeR2Mime,
         ...(!SAFE_R2_INLINE_MIMES.has(mimeType) ? { ContentDisposition: 'attachment' } : {}),
       });
-      await client.send(uploadCmd);
+      await client.send(uploadCmd, { abortSignal: AbortSignal.timeout(30_000) });
 
       let publicUrl = '';
       if (config.r2_public_domain && config.r2_public_domain.trim()) {
@@ -305,7 +309,8 @@ export async function deleteStorageFile(fileKey: string, storage: 'local' | 'r2'
           new DeleteObjectCommand({
             Bucket: config.r2_bucket_name.trim(),
             Key: safeKey,
-          })
+          }),
+          { abortSignal: AbortSignal.timeout(10_000) }
         );
       } catch {}
     }
@@ -339,7 +344,8 @@ export async function saveClipboardAsset(
           Key: `clipboard/${safeKey}`,
           Body: buffer,
           ContentType: mimeType || 'application/octet-stream',
-        })
+        }),
+        { abortSignal: AbortSignal.timeout(30_000) }
       );
       return 'r2';
     }
@@ -413,10 +419,16 @@ export async function openClipboardAssetStream(
           new GetObjectCommand({
             Bucket: config.r2_bucket_name.trim(),
             Key: `clipboard/${safeKey}`,
-          })
+          }),
+          { abortSignal: AbortSignal.timeout(30_000) }
         );
+        if (res.ContentLength && res.ContentLength > 25 * 1024 * 1024) {
+          try { (res.Body as any)?.destroy?.(); } catch {}
+          return null;
+        }
         if (res.Body) {
           const bytes = await (res.Body as any).transformToByteArray();
+          if (bytes.byteLength > 25 * 1024 * 1024) return null;
           const buffer = Buffer.from(bytes);
           return { kind: 'buffer', buffer, size: buffer.length };
         }
@@ -447,10 +459,16 @@ export async function readClipboardAsset(storageKey: string, localDir: string): 
           new GetObjectCommand({
             Bucket: config.r2_bucket_name.trim(),
             Key: `clipboard/${safeKey}`,
-          })
+          }),
+          { abortSignal: AbortSignal.timeout(30_000) }
         );
+        if (res.ContentLength && res.ContentLength > 25 * 1024 * 1024) {
+          try { (res.Body as any)?.destroy?.(); } catch {}
+          return null;
+        }
         if (res.Body) {
           const bytes = await (res.Body as any).transformToByteArray();
+          if (bytes.byteLength > 25 * 1024 * 1024) return null;
           return Buffer.from(bytes);
         }
       } catch {}
@@ -481,7 +499,8 @@ export function deleteClipboardAsset(storageKey: string, localDir: string): void
           new DeleteObjectCommand({
             Bucket: config.r2_bucket_name.trim(),
             Key: `clipboard/${safeKey}`,
-          })
+          }),
+          { abortSignal: AbortSignal.timeout(10_000) }
         )
         .catch(() => {});
     }
@@ -514,7 +533,8 @@ export async function uploadBackupSnapshotToR2(
       Key: key,
       Body: jsonBuffer,
       ContentType: 'application/json; charset=utf-8',
-    })
+    }),
+    { abortSignal: AbortSignal.timeout(45_000) }
   );
 
   let pruned = 0;
@@ -523,7 +543,8 @@ export async function uploadBackupSnapshotToR2(
       new ListObjectsV2Command({
         Bucket: bucket,
         Prefix: 'backups/zenlink-auto-',
-      })
+      }),
+      { abortSignal: AbortSignal.timeout(10_000) }
     );
     const items = (listRes.Contents || [])
       .filter((o) => o.Key && /^backups\/zenlink-auto-[0-9A-Za-z_-]+\.json$/.test(o.Key))
@@ -532,7 +553,10 @@ export async function uploadBackupSnapshotToR2(
     const limit = Math.max(1, Math.min(30, keepCount));
     for (const victim of items.slice(limit)) {
       if (!victim.Key) continue;
-      await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: victim.Key }));
+      await client.send(
+        new DeleteObjectCommand({ Bucket: bucket, Key: victim.Key }),
+        { abortSignal: AbortSignal.timeout(10_000) }
+      );
       pruned++;
     }
   } catch {}

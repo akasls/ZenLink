@@ -8,7 +8,7 @@ import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/i
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
-import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
@@ -1332,7 +1332,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
   fastify.get('/api/imgbed/categories', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('imgbed', 'categories');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const categories = dbHelper.all(
@@ -1767,7 +1767,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
     const etag = buildWeakEtag('imgbed', `items:${q.categoryId || ''}:${q.provider || ''}:${q.search || ''}:${limit}:${offset}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -2023,7 +2023,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
           .header('X-Imgbed-Provider', replica.provider)
           .header('X-Imgbed-Profile', replica.profile_id)
           .header('Cache-Control', 'public, max-age=60, must-revalidate');
-        if (request.headers['if-none-match'] === etag) {
+        if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
           return reply.status(304).send();
         }
         return reply
@@ -2108,7 +2108,7 @@ function isTrashedImgbedStorageKey(filename: string): boolean {
     reply
       .header('ETag', etag)
       .header('Cache-Control', 'public, max-age=31536000, immutable');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
-import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
   createReminderRecord,
@@ -225,7 +225,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
     const scope = `${q.type || ''}:${q.status || ''}:${q.filter || ''}:${q.search || ''}:s${getCacheVersion('settings')}:t${timeBucket}`;
     const etag = buildWeakEtag('reminders', scope);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -838,7 +838,7 @@ function isQuickActionRateLimited(ip: string): boolean {
       .header('Cache-Control', 'private, no-cache')
       .header('X-Content-Type-Options', 'nosniff');
 
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

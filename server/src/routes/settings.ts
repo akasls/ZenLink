@@ -7,7 +7,7 @@ import crypto from 'crypto';
 import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
-import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { fetchCityWeather, fetchWeatherByCoords, fetchWeatherByIp, WeatherServiceError } from '../services/weather-service.js';
 import {
   detectWallpaperImageType,
@@ -122,7 +122,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     const etag = buildWeakEtag('settings', 'public');
     reply.header('ETag', etag);
     reply.header('Cache-Control', 'no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -214,91 +214,93 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       enabled_plugins,
     } = body;
 
+    // 先完成全部字段校验与清洗，再在单一事务内原子落库，杜绝半截失败造成脏配置
+    const updates: Array<[string, string]> = [];
     if (site_name !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_name', String(site_name)]);
+      updates.push(['site_name', String(site_name)]);
     }
     if (site_logo !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_logo', String(site_logo).trim()]);
+      updates.push(['site_logo', String(site_logo).trim()]);
     }
     if (site_desc !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['site_desc', String(site_desc)]);
+      updates.push(['site_desc', String(site_desc)]);
     }
     if (default_engine !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['default_engine', String(default_engine)]);
+      updates.push(['default_engine', String(default_engine)]);
     }
     if (search_engines !== undefined) {
       const cleanEngines = sanitizeSearchEngines(search_engines);
       if (!cleanEngines) {
         return reply.status(400).send({ error: '搜索引擎配置不合法，请确保每项包含名称与有效的 http(s) 地址（1~10 项）' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_engines', cleanEngines]);
+      updates.push(['search_engines', cleanEngines]);
     }
     if (search_bg_mode !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_mode', String(search_bg_mode)]);
+      updates.push(['search_bg_mode', String(search_bg_mode)]);
     }
     if (search_bg_image !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['search_bg_image', String(search_bg_image).trim()]);
+      updates.push(['search_bg_image', String(search_bg_image).trim()]);
     }
     if (theme_primary_color !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['theme_primary_color', String(theme_primary_color)]);
+      updates.push(['theme_primary_color', String(theme_primary_color)]);
     }
     if (enable_ai !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_ai', String(enable_ai)]);
+      updates.push(['enable_ai', String(enable_ai)]);
     }
     if (enable_notes !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_notes', String(enable_notes)]);
+      updates.push(['enable_notes', String(enable_notes)]);
     }
     if (enable_snippets !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_snippets', String(enable_snippets)]);
+      updates.push(['enable_snippets', String(enable_snippets)]);
     }
     if (enable_imgbed !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_imgbed', String(enable_imgbed)]);
+      updates.push(['enable_imgbed', String(enable_imgbed)]);
     }
     if (enable_openlist !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_openlist', String(enable_openlist)]);
+      updates.push(['enable_openlist', String(enable_openlist)]);
     }
     if (enable_reminders !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_reminders', String(enable_reminders)]);
+      updates.push(['enable_reminders', String(enable_reminders)]);
     }
     if (enable_clipboard !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enable_clipboard', String(enable_clipboard)]);
+      updates.push(['enable_clipboard', String(enable_clipboard)]);
     }
     if (ytmusic_public_enabled !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['ytmusic_public_enabled', String(ytmusic_public_enabled)]);
+      updates.push(['ytmusic_public_enabled', String(ytmusic_public_enabled)]);
     }
     if (cinema_public_enabled !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['cinema_public_enabled', String(cinema_public_enabled)]);
+      updates.push(['cinema_public_enabled', String(cinema_public_enabled)]);
     }
     if (sidebar_module_order !== undefined) {
       const cleanOrder = sanitizeSidebarModuleOrder(sidebar_module_order);
       if (!cleanOrder) {
         return reply.status(400).send({ error: '侧边栏模块排序格式不合法' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['sidebar_module_order', cleanOrder]);
+      updates.push(['sidebar_module_order', cleanOrder]);
     }
     if (trash_retention_days !== undefined) {
       const days = Number(trash_retention_days);
       if (!Number.isInteger(days) || days < 1 || days > 365) {
         return reply.status(400).send({ error: '回收站保留天数必须在 1~365 天之间' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['trash_retention_days', String(days)]);
+      updates.push(['trash_retention_days', String(days)]);
     }
     if (bookmark_view_mode !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['bookmark_view_mode', bookmark_view_mode]);
+      updates.push(['bookmark_view_mode', bookmark_view_mode]);
     }
     if (imgbed_webp_enabled !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_enabled', String(imgbed_webp_enabled)]);
+      updates.push(['imgbed_webp_enabled', String(imgbed_webp_enabled)]);
     }
     if (imgbed_webp_quality !== undefined) {
       const q = Number(imgbed_webp_quality);
       if (Number.isFinite(q) && q >= 0.5 && q <= 1) {
-        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_quality', String(Number(q.toFixed(2)))]);
+        updates.push(['imgbed_webp_quality', String(Number(q.toFixed(2)))]);
       }
     }
     if (imgbed_webp_max_dimension !== undefined) {
       const dim = Number(imgbed_webp_max_dimension);
       if (Number.isInteger(dim) && dim >= 0 && dim <= 8192) {
-        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['imgbed_webp_max_dimension', String(dim)]);
+        updates.push(['imgbed_webp_max_dimension', String(dim)]);
       }
     }
     if (wallpaper_config !== undefined) {
@@ -306,25 +308,32 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       if (!cleanWp) {
         return reply.status(400).send({ error: '壁纸配置格式或图片地址不合法' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['wallpaper_config', cleanWp]);
+      updates.push(['wallpaper_config', cleanWp]);
     }
     if (desktop_layout !== undefined) {
       const cleanLayout = sanitizeDesktopLayout(desktop_layout);
       if (!cleanLayout) {
         return reply.status(400).send({ error: '桌面模块布局格式不合法' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['desktop_layout', cleanLayout]);
+      updates.push(['desktop_layout', cleanLayout]);
     }
     if (enabled_plugins !== undefined) {
       const cleanPlugins = sanitizeEnabledPlugins(enabled_plugins);
       if (!cleanPlugins) {
         return reply.status(400).send({ error: '插件启用配置格式不合法' });
       }
-      dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', ['enabled_plugins', cleanPlugins]);
+      updates.push(['enabled_plugins', cleanPlugins]);
     }
 
-    bumpCacheVersion('settings');
-    saveDatabase();
+    if (updates.length > 0) {
+      dbHelper.transaction(() => {
+        for (const [k, v] of updates) {
+          dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [k, v]);
+        }
+      });
+      bumpCacheVersion('settings');
+      saveDatabase();
+    }
     return reply.send({ success: true });
   });
 
@@ -490,7 +499,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
       .header('ETag', etag)
       .header('Cache-Control', 'public, max-age=31536000, immutable')
       .header('X-Content-Type-Options', 'nosniff');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     return reply
@@ -516,7 +525,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
         .header('ETag', etag)
         .header('Cache-Control', 'public, max-age=7200')
         .header('X-Content-Type-Options', 'nosniff');
-      if (request.headers['if-none-match'] === etag) {
+      if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
         return reply.status(304).send();
       }
       return reply
