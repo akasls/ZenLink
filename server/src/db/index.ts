@@ -175,6 +175,12 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_status_remind ON reminders(status, remind_at);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_imgbed_items_del_cat ON image_host_items(deleted_at, category_id, created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted_at ON bookmarks(deleted_at DESC) WHERE deleted_at IS NOT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_deleted_at ON notes(deleted_at DESC) WHERE deleted_at IS NOT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_clipboard_deleted_at ON clipboard_items(deleted_at DESC) WHERE deleted_at IS NOT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_note_shares_created ON note_shares(created_at DESC);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_note_shares_expires ON note_shares(expires_at) WHERE expires_at IS NOT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_pending_due ON reminders(status, due_at ASC, created_at DESC);"); } catch {}
 
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);
@@ -195,6 +201,8 @@ let isSaving = false;
 let hasPendingSave = false;
 let isShuttingDown = false;
 let saveSeq = 0;
+let exportGen = 0;
+let latestWrittenGen = 0;
 
 async function executeSave(): Promise<void> {
   if (isShuttingDown) return;
@@ -206,16 +214,18 @@ async function executeSave(): Promise<void> {
   hasPendingSave = false;
 
   const seq = ++saveSeq;
+  const gen = ++exportGen;
   const tempPath = `${DB_PATH}.${process.pid}.${seq}.tmp`;
   try {
     const data = db.export();
-    if (isShuttingDown) return;
+    if (isShuttingDown || gen < latestWrittenGen) return;
     await fsPromises.writeFile(tempPath, Buffer.from(data), { mode: 0o600 });
-    if (isShuttingDown) {
+    if (isShuttingDown || gen < latestWrittenGen) {
       await fsPromises.unlink(tempPath).catch(() => {});
       return;
     }
     await fsPromises.rename(tempPath, DB_PATH);
+    latestWrittenGen = gen;
     await fsPromises.chmod(DB_PATH, 0o600).catch(() => {});
   } catch (e) {
     await fsPromises.unlink(tempPath).catch(() => {});
@@ -241,11 +251,13 @@ export function saveDatabase(immediate = false): void {
     }
     hasPendingSave = false;
     const seq = ++saveSeq;
+    const gen = ++exportGen;
     const tempPath = `${DB_PATH}.${process.pid}.sync.${seq}.tmp`;
     try {
       const data = db.export();
       writeFileSync(tempPath, Buffer.from(data), { mode: 0o600 });
       renameSync(tempPath, DB_PATH);
+      latestWrittenGen = gen;
       try { chmodSync(DB_PATH, 0o600); } catch {}
     } catch (e) {
       try { unlinkSync(tempPath); } catch {}
@@ -254,7 +266,7 @@ export function saveDatabase(immediate = false): void {
     return;
   }
 
-  if (saveTimer) {
+  if (isShuttingDown || saveTimer) {
     return;
   }
 
@@ -308,6 +320,8 @@ function autoInvalidateCacheForSql(sql: string): void {
   if (/\busers\b/i.test(sql)) bumpCacheVersion('users');
 }
 
+let txDepth = 0;
+
 /**
  * 封装常用操作，模拟 better-sqlite3 的同步 API 风格
  */
@@ -353,8 +367,25 @@ export const dbHelper = {
     return { changes, lastInsertRowid };
   },
 
-  /** 事务包裹批量写操作，大幅提升批量排序/更新速度并确保原子性 */
+  /** 事务包裹批量写操作，支持基于 SAVEPOINT 的嵌套事务并确保原子性 */
   transaction<T>(fn: () => T): T {
+    if (txDepth > 0) {
+      const spName = `sp_${txDepth}`;
+      txDepth++;
+      db.run(`SAVEPOINT ${spName}`);
+      try {
+        const result = fn();
+        db.run(`RELEASE SAVEPOINT ${spName}`);
+        return result;
+      } catch (err) {
+        try { db.run(`ROLLBACK TO SAVEPOINT ${spName}`); } catch {}
+        try { db.run(`RELEASE SAVEPOINT ${spName}`); } catch {}
+        throw err;
+      } finally {
+        txDepth--;
+      }
+    }
+    txDepth++;
     db.run('BEGIN TRANSACTION');
     try {
       const result = fn();
@@ -363,6 +394,8 @@ export const dbHelper = {
     } catch (err) {
       try { db.run('ROLLBACK'); } catch {}
       throw err;
+    } finally {
+      txDepth--;
     }
   },
 

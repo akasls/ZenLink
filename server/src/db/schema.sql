@@ -409,6 +409,12 @@ CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted_status ON bookmarks(deleted_at,
 CREATE INDEX IF NOT EXISTS idx_reminders_status_remind ON reminders(status, remind_at);
 CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
 CREATE INDEX IF NOT EXISTS idx_imgbed_items_del_cat ON image_host_items(deleted_at, category_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookmarks_deleted_at ON bookmarks(deleted_at DESC) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_notes_deleted_at ON notes(deleted_at DESC) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_clipboard_deleted_at ON clipboard_items(deleted_at DESC) WHERE deleted_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_note_shares_created ON note_shares(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_note_shares_expires ON note_shares(expires_at) WHERE expires_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_reminders_pending_due ON reminders(status, due_at ASC, created_at DESC);
 
 
 

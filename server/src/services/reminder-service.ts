@@ -477,51 +477,53 @@ export function completeOrRenewReminderById(
   action: QuickActionKind,
   expectedDueStamp = 0
 ): { reminder: ReminderItem; statusLabel: string } | null {
-  const row = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
-  if (!row) return null;
-  const existing = serializeReminderRow(row);
+  return dbHelper.transaction(() => {
+    const row = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+    if (!row) return null;
+    const existing = serializeReminderRow(row);
 
-  if (action === 'done' || existing.type !== 'subscription' || existing.billing_cycle === 'once') {
+    if (action === 'done' || existing.type !== 'subscription' || existing.billing_cycle === 'once') {
+      dbHelper.run(
+        `UPDATE reminders SET status = 'completed', updated_at = datetime('now') WHERE id = ?`,
+        [id]
+      );
+      saveDatabase();
+      const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
+      const serialized = serializeReminderRow(updated);
+      return {
+        reminder: serialized,
+        statusLabel: existing.type === 'subscription' ? '已完成续费（不再提醒）' : '已完成待办',
+      };
+    }
+
+    // 幂等防重放：若该周期的 due_at 已经顺延，重复刷新确认页不会再次推进周期
+    if (expectedDueStamp > 0) {
+      const curStamp = existing.due_at ? Math.floor(new Date(existing.due_at).getTime() / 1000) : 0;
+      if (curStamp !== expectedDueStamp) {
+        return {
+          reminder: existing,
+          statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(existing.due_at)}`,
+        };
+      }
+    }
+
+    const baseDue = existing.due_at || new Date().toISOString();
+    const nextDue = advanceDateByCycle(baseDue, existing.billing_cycle);
+    const nextRemind = computeRemindAt(nextDue, null, existing.advance_days);
     dbHelper.run(
-      `UPDATE reminders SET status = 'completed', updated_at = datetime('now') WHERE id = ?`,
-      [id]
+      `UPDATE reminders
+       SET status = 'pending', due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
+       WHERE id = ? AND COALESCE(due_at, '') = ?`,
+      [nextDue, nextRemind, id, existing.due_at || '']
     );
     saveDatabase();
     const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
     const serialized = serializeReminderRow(updated);
     return {
       reminder: serialized,
-      statusLabel: existing.type === 'subscription' ? '已完成续费（不再提醒）' : '已完成待办',
+      statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(serialized.due_at)}`,
     };
-  }
-
-  // 幂等防重放：若该周期的 due_at 已经顺延，重复刷新确认页不会再次推进周期
-  if (expectedDueStamp > 0) {
-    const curStamp = existing.due_at ? Math.floor(new Date(existing.due_at).getTime() / 1000) : 0;
-    if (curStamp !== expectedDueStamp) {
-      return {
-        reminder: existing,
-        statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(existing.due_at)}`,
-      };
-    }
-  }
-
-  const baseDue = existing.due_at || new Date().toISOString();
-  const nextDue = advanceDateByCycle(baseDue, existing.billing_cycle);
-  const nextRemind = computeRemindAt(nextDue, null, existing.advance_days);
-  dbHelper.run(
-    `UPDATE reminders
-     SET status = 'pending', due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
-     WHERE id = ?`,
-    [nextDue, nextRemind, id]
-  );
-  saveDatabase();
-  const updated = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [id]);
-  const serialized = serializeReminderRow(updated);
-  return {
-    reminder: serialized,
-    statusLabel: `已完成续费，下期到期：${formatReminderTimeCn(serialized.due_at)}`,
-  };
+  });
 }
 
 export function formatTelegramErrorMessage(rawDesc: string): string {
@@ -1022,37 +1024,54 @@ export async function runReminderScanOnce(): Promise<number> {
       if (!item.last_notified_at && hasAnyPush && item.notify_channels.length > 0) {
         const result = await dispatchReminderPush(item);
         if (result.sent.length > 0) {
-          dbHelper.run(
-            `UPDATE reminders SET last_notified_at = ?, updated_at = datetime('now') WHERE id = ?`,
-            [nowIso, item.id]
+          // 乐观条件更新：若推送期间用户已修改到期时间/完成/删除，不覆盖新状态
+          const upd = dbHelper.run(
+            `UPDATE reminders
+             SET last_notified_at = ?, updated_at = datetime('now')
+             WHERE id = ?
+               AND status = 'pending'
+               AND COALESCE(due_at, '') = ?
+               AND COALESCE(remind_at, '') = ?`,
+            [nowIso, item.id, item.due_at || '', item.remind_at || '']
           );
-          notifiedCount++;
-          mutated = true;
+          if (upd.changes > 0) {
+            notifiedCount++;
+            mutated = true;
+          }
         }
       }
 
-      // 2. 订阅续费：若已过 due_at 且开启了自动续期，自动顺延到下一周期并清零 last_notified_at
-      if (
-        item.type === 'subscription' &&
-        item.auto_renew &&
-        item.billing_cycle !== 'once' &&
-        item.due_at &&
-        new Date(item.due_at).getTime() <= now.getTime()
-      ) {
-        let nextDue = item.due_at;
-        let guard = 0;
-        while (new Date(nextDue).getTime() <= now.getTime() && guard < 24) {
-          nextDue = advanceDateByCycle(nextDue, item.billing_cycle);
-          guard++;
+      // 2. 订阅续费：重新读取当前 DB 行，避免推送 await 期间用户手动续费后发生双重顺延
+      if (item.type === 'subscription' && item.auto_renew && item.billing_cycle !== 'once') {
+        const freshRow = dbHelper.get('SELECT * FROM reminders WHERE id = ?', [item.id]);
+        if (freshRow) {
+          const fresh = serializeReminderRow(freshRow);
+          if (
+            fresh.status === 'pending' &&
+            fresh.type === 'subscription' &&
+            fresh.auto_renew &&
+            fresh.billing_cycle !== 'once' &&
+            fresh.due_at &&
+            new Date(fresh.due_at).getTime() <= now.getTime()
+          ) {
+            let nextDue = fresh.due_at;
+            let guard = 0;
+            while (new Date(nextDue).getTime() <= now.getTime() && guard < 24) {
+              nextDue = advanceDateByCycle(nextDue, fresh.billing_cycle);
+              guard++;
+            }
+            const nextRemind = computeRemindAt(nextDue, null, fresh.advance_days);
+            const renewUpd = dbHelper.run(
+              `UPDATE reminders
+               SET due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
+               WHERE id = ? AND status = 'pending' AND COALESCE(due_at, '') = ?`,
+              [nextDue, nextRemind, fresh.id, fresh.due_at]
+            );
+            if (renewUpd.changes > 0) {
+              mutated = true;
+            }
+          }
         }
-        const nextRemind = computeRemindAt(nextDue, null, item.advance_days);
-        dbHelper.run(
-          `UPDATE reminders
-           SET due_at = ?, remind_at = ?, last_notified_at = NULL, updated_at = datetime('now')
-           WHERE id = ?`,
-          [nextDue, nextRemind, item.id]
-        );
-        mutated = true;
       }
     }
 
@@ -1245,41 +1264,49 @@ export async function dispatchReminderDigest(
   return { summary, sent, warnings };
 }
 
+let isCheckingDigests = false;
+
 async function checkAndDispatchScheduledDigests(): Promise<void> {
-  const cfg = getRawNotifySettings();
-  if (!cfg.tg_enabled && !cfg.bark_enabled) return;
-  if (!cfg.daily_digest_enabled && !cfg.weekly_digest_enabled) return;
+  if (isCheckingDigests) return;
+  isCheckingDigests = true;
+  try {
+    const cfg = getRawNotifySettings();
+    if (!cfg.tg_enabled && !cfg.bark_enabled) return;
+    if (!cfg.daily_digest_enabled && !cfg.weekly_digest_enabled) return;
 
-  const { dateStr, hhmm, dayOfWeek } = getLocalDateParts(new Date());
+    const { dateStr, hhmm, dayOfWeek } = getLocalDateParts(new Date());
 
-  const getInternalVal = (k: string): string => {
-    const r = dbHelper.get('SELECT value FROM reminder_notify_settings WHERE key = ?', [k]) as
-      | { value?: string }
-      | undefined;
-    return String(r?.value || '');
-  };
-  const setInternalVal = (k: string, v: string) => {
-    dbHelper.run(
-      `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))`,
-      [k, v]
-    );
-    saveDatabase();
-  };
+    const getInternalVal = (k: string): string => {
+      const r = dbHelper.get('SELECT value FROM reminder_notify_settings WHERE key = ?', [k]) as
+        | { value?: string }
+        | undefined;
+      return String(r?.value || '');
+    };
+    const setInternalVal = (k: string, v: string) => {
+      dbHelper.run(
+        `INSERT OR REPLACE INTO reminder_notify_settings (key, value, updated_at) VALUES (?, ?, datetime('now'))`,
+        [k, v]
+      );
+      saveDatabase();
+    };
 
-  if (cfg.daily_digest_enabled && hhmm >= cfg.daily_digest_time) {
-    const lastDate = getInternalVal('internal_daily_digest_last_date');
-    if (lastDate !== dateStr) {
-      setInternalVal('internal_daily_digest_last_date', dateStr);
-      await dispatchReminderDigest('daily').catch(() => {});
+    if (cfg.daily_digest_enabled && hhmm >= cfg.daily_digest_time) {
+      const lastDate = getInternalVal('internal_daily_digest_last_date');
+      if (lastDate !== dateStr) {
+        setInternalVal('internal_daily_digest_last_date', dateStr);
+        await dispatchReminderDigest('daily').catch(() => {});
+      }
     }
-  }
 
-  if (cfg.weekly_digest_enabled && dayOfWeek === cfg.weekly_digest_day && hhmm >= cfg.weekly_digest_time) {
-    const lastWeekDate = getInternalVal('internal_weekly_digest_last_date');
-    if (lastWeekDate !== dateStr) {
-      setInternalVal('internal_weekly_digest_last_date', dateStr);
-      await dispatchReminderDigest('weekly').catch(() => {});
+    if (cfg.weekly_digest_enabled && dayOfWeek === cfg.weekly_digest_day && hhmm >= cfg.weekly_digest_time) {
+      const lastWeekDate = getInternalVal('internal_weekly_digest_last_date');
+      if (lastWeekDate !== dateStr) {
+        setInternalVal('internal_weekly_digest_last_date', dateStr);
+        await dispatchReminderDigest('weekly').catch(() => {});
+      }
     }
+  } finally {
+    isCheckingDigests = false;
   }
 }
 

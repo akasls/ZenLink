@@ -14,7 +14,9 @@ import {
   hasExplicitReminderIntent,
   createReminderActionCode,
   handleTelegramCallbackData,
+  completeOrRenewReminderById,
 } from '../services/reminder-service.js';
+import { matchesIfNoneMatch, getCacheVersion } from '../utils/cache.js';
 import {
   handleTelegramLoginCallback,
   resetTgLoginTestState,
@@ -4923,6 +4925,304 @@ async function runTests() {
       });
       if (gdMountId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${gdMountId}`, headers: { authorization: `Bearer ${adminToken}` } });
       if (localMountId) await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${localMountId}`, headers: { authorization: `Bearer ${adminToken}` } });
+      saveDatabase();
+    }
+  });
+
+  // ==========================================
+  // Suite: 后端性能索引、弱 ETag、事务原子性、并发防重放与边界健壮性回归
+  // ==========================================
+  suite('后端性能与逻辑健壮性专项回归');
+
+  await test('数据库新增复合索引应全部生效', async () => {
+    const expectedIndexes = [
+      'idx_bookmarks_deleted_at',
+      'idx_notes_deleted_at',
+      'idx_clipboard_deleted_at',
+      'idx_note_shares_created',
+      'idx_note_shares_expires',
+      'idx_reminders_pending_due',
+    ];
+    const rows = dbHelper.all("SELECT name FROM sqlite_master WHERE type = 'index'") as Array<{ name: string }>;
+    const existing = new Set(rows.map((r) => r.name));
+    for (const idx of expectedIndexes) {
+      assert(existing.has(idx), `缺少性能索引: ${idx}`);
+    }
+  });
+
+  await test('dbHelper.transaction() 嵌套 SAVEPOINT 回滚隔离与外层回滚', async () => {
+    const testKeyA = '__tx_test_outer__';
+    const testKeyB = '__tx_test_inner__';
+    dbHelper.run('DELETE FROM system_settings WHERE key IN (?, ?)', [testKeyA, testKeyB]);
+    try {
+      dbHelper.transaction(() => {
+        dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [testKeyA, 'outer']);
+        try {
+          dbHelper.transaction(() => {
+            dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [testKeyB, 'inner']);
+            throw new Error('force inner rollback');
+          });
+        } catch {}
+        assert(!dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [testKeyB]), '内层回滚应撤销 inner');
+        assertEqual(
+          dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [testKeyA])?.value,
+          'outer',
+          '内层回滚不应破坏外层写入'
+        );
+      });
+      assertEqual(
+        dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [testKeyA])?.value,
+        'outer',
+        '外层提交应保留 outer'
+      );
+      assert(!dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [testKeyB]), 'inner 不应落库');
+    } finally {
+      dbHelper.run('DELETE FROM system_settings WHERE key IN (?, ?)', [testKeyA, testKeyB]);
+    }
+  });
+
+  await test('matchesIfNoneMatch 与多值/通配 If-None-Match 304 协商缓存', async () => {
+    assert(matchesIfNoneMatch('W/"abc", W/"def"', 'W/"def"'), '应匹配逗号分隔弱 ETag');
+    assert(matchesIfNoneMatch('"def"', 'W/"def"'), '应支持弱比较');
+    assert(matchesIfNoneMatch('*', 'W/"xyz"'), '应支持通配符 *');
+    assert(!matchesIfNoneMatch('W/"aaa", W/"bbb"', 'W/"ccc"'), '不匹配应返回 false');
+
+    const r1 = await fastify.inject({ method: 'GET', url: '/api/bootstrap' });
+    assertEqual(r1.statusCode, 200, '首次 bootstrap 应返回 200');
+    const etag = r1.headers.etag as string;
+    assert(Boolean(etag), 'bootstrap 应返回 ETag');
+    const r2 = await fastify.inject({
+      method: 'GET',
+      url: '/api/bootstrap',
+      headers: { 'if-none-match': `"stale", ${etag}` },
+    });
+    assertEqual(r2.statusCode, 304, '多值 If-None-Match 命中 bootstrap 应返回 304');
+
+    const c1 = await fastify.inject({ method: 'GET', url: '/api/categories' });
+    const cEtag = c1.headers.etag as string;
+    const c2 = await fastify.inject({
+      method: 'GET',
+      url: '/api/categories',
+      headers: { 'if-none-match': `"old", ${cEtag}` },
+    });
+    assertEqual(c2.statusCode, 304, '多值 If-None-Match 命中 categories 应返回 304');
+  });
+
+  await test('POST /api/settings 校验失败时应保证事务原子性（不写入半截脏配置）', async () => {
+    const before = dbHelper.get("SELECT value FROM system_settings WHERE key = 'site_name'")?.value || 'ZenLink';
+    const res = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        site_name: '__SHOULD_NOT_PERSIST__',
+        wallpaper_config: '{"mode":"invalid_broken_url","customUrl":"javascript:alert(1)"}',
+      },
+    });
+    assertEqual(res.statusCode, 400, '非法壁纸配置应返回 400');
+    const after = dbHelper.get("SELECT value FROM system_settings WHERE key = 'site_name'")?.value || 'ZenLink';
+    assertEqual(after, before, '部分字段校验失败时不得修改已校验的 site_name');
+  });
+
+  await test('阅后即焚分享并发访问仅允许消费一次，且删除不存在笔记返回 404', async () => {
+    const noteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: 'BurnRaceNote', content: 'secret once content' },
+    });
+    assertEqual(noteRes.statusCode, 200, '创建测试笔记成功');
+    const nid = JSON.parse(noteRes.body).note.id;
+    try {
+      const shareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${nid}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { burn_after_reading: true },
+      });
+      const code = JSON.parse(shareRes.body).share.id;
+      const responses = await Promise.all([
+        fastify.inject({ method: 'GET', url: `/api/shares/${code}` }),
+        fastify.inject({ method: 'GET', url: `/api/shares/${code}` }),
+        fastify.inject({ method: 'GET', url: `/api/shares/${code}` }),
+      ]);
+      const okCount = responses.filter((r) => r.statusCode === 200).length;
+      const notFoundCount = responses.filter((r) => r.statusCode === 404).length;
+      assertEqual(okCount, 1, '并发读取阅后即焚只能有 1 次成功');
+      assertEqual(notFoundCount, 2, '其余并发读取必须返回 404');
+
+      // 带密码阅后即焚并发验证
+      const pwdShareRes = await fastify.inject({
+        method: 'POST',
+        url: `/api/notes/${nid}/share`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { burn_after_reading: true, password: 'burn-password-1' },
+      });
+      const pwdCode = JSON.parse(pwdShareRes.body).share.id;
+      const pwdResponses = await Promise.all([
+        fastify.inject({ method: 'POST', url: `/api/shares/${pwdCode}/verify`, payload: { password: 'burn-password-1' } }),
+        fastify.inject({ method: 'POST', url: `/api/shares/${pwdCode}/verify`, payload: { password: 'burn-password-1' } }),
+      ]);
+      assertEqual(pwdResponses.filter((r) => r.statusCode === 200).length, 1, '带密码阅后即焚并发验证仅能成功 1 次');
+      assertEqual(pwdResponses.filter((r) => r.statusCode === 404).length, 1, '第二次带密码阅后即焚应返回 404');
+    } finally {
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${nid}`, headers: { authorization: `Bearer ${adminToken}` } });
+      await fastify.inject({ method: 'DELETE', url: `/api/notes/${nid}/permanent`, headers: { authorization: `Bearer ${adminToken}` } });
+    }
+
+    const delMissing = await fastify.inject({
+      method: 'DELETE',
+      url: '/api/notes/99999999',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(delMissing.statusCode, 404, '删除不存在笔记应返回 404');
+  });
+
+  await test('system-logs / notes / search 有界分页参数钳制正确', async () => {
+    // 写入至少 3 条 runtime 日志
+    for (let i = 0; i < 3; i++) {
+      dbHelper.run(
+        `INSERT INTO system_logs (category, level, action, title, detail) VALUES ('runtime', 'info', 'test_page', ?, 'd')`,
+        [`page-log-${i}`]
+      );
+    }
+    const logZero = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=runtime&limit=0',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(logZero.statusCode, 200, 'limit=0 应正常返回 200');
+    assertEqual(JSON.parse(logZero.body).logs.length, 1, 'limit=0 应钳制为 1 而非回退到 100');
+
+    const logPage2 = await fastify.inject({
+      method: 'GET',
+      url: '/api/system-logs?category=runtime&limit=1&offset=1',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(logPage2.statusCode, 200, 'offset 分页应返回 200');
+    const p1Id = JSON.parse(logZero.body).logs[0].id;
+    const p2Id = JSON.parse(logPage2.body).logs[0].id;
+    assert(p1Id !== p2Id, 'offset=1 应返回不同于 offset=0 的日志');
+
+    const notesLimit = await fastify.inject({
+      method: 'GET',
+      url: '/api/notes?limit=1&offset=0',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(notesLimit.statusCode, 200, 'GET /api/notes?limit=1 应返回 200');
+    assert(JSON.parse(notesLimit.body).notes.length <= 1, 'notes limit=1 最多返回 1 条');
+  });
+
+  await test('clipboard 重复软删除返回 404 且 SSE 鉴权与 once 正常关闭', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { content: 'atomic delete test', title: 'atom' },
+    });
+    assertEqual(createRes.statusCode, 201, '创建闪传应返回 201');
+    const cid = JSON.parse(createRes.body).item.id;
+
+    const d1 = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/clipboard/${cid}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(d1.statusCode, 200, '首次软删除应返回 200');
+    const d2 = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/clipboard/${cid}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(d2.statusCode, 404, '重复软删除应返回 404');
+
+    const perm = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/clipboard/${cid}/permanent`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(perm.statusCode, 200, '首次彻底删除应返回 200');
+    const perm2 = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/clipboard/${cid}/permanent`,
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(perm2.statusCode, 404, '重复彻底删除应返回 404');
+
+    const sseRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/clipboard/events?once=1',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(sseRes.statusCode, 200, 'SSE once=1 应返回 200');
+    assert(sseRes.body.includes('event: ready'), 'SSE 应输出 ready 事件');
+  });
+
+  await test('completeOrRenewReminderById 过期 stamp 具备幂等防重放保护', async () => {
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/reminders',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        type: 'subscription',
+        title: 'IdempotentSub',
+        due_at: '2026-12-01T09:00:00.000Z',
+        billing_cycle: 'monthly',
+        price: 10,
+      },
+    });
+    assertEqual(createRes.statusCode, 201, '创建测试订阅成功');
+    const rem = JSON.parse(createRes.body).reminder;
+    const dueStamp = Math.floor(new Date(rem.due_at).getTime() / 1000);
+    try {
+      const first = completeOrRenewReminderById(rem.id, 'renew', dueStamp);
+      assert(first && first.reminder.due_at !== rem.due_at, '首次续费应顺延到期时间');
+      const second = completeOrRenewReminderById(rem.id, 'renew', dueStamp);
+      assertEqual(second?.reminder.due_at, first?.reminder.due_at, '相同 stamp 重复续费不得再次顺延');
+    } finally {
+      await fastify.inject({
+        method: 'DELETE',
+        url: `/api/reminders/${rem.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+    }
+  });
+
+  await test('backup/import 缺少 custom_plugins 字段时不误删已安装插件，且刷新全量缓存版本', async () => {
+    const pluginId = 'keep-legacy-plugin';
+    dbHelper.run(
+      `INSERT OR REPLACE INTO custom_plugins (id, name, manifest_json) VALUES (?, 'LegacyKeep', '{}')`,
+      [pluginId]
+    );
+    const snapRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/export',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(snapRes.statusCode, 200, '导出快照成功');
+    const backup = JSON.parse(snapRes.body);
+    delete backup.data.custom_plugins;
+    delete backup.data.custom_plugin_storage;
+
+    const prevNotesVer = getCacheVersion('notes');
+    const prevClipVer = getCacheVersion('clipboard');
+    const prevRemVer = getCacheVersion('reminders');
+
+    try {
+      const impRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/backup/import',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: backup,
+      });
+      assertEqual(impRes.statusCode, 200, '旧版格式备份还原应返回 200');
+      const stillThere = dbHelper.get('SELECT id FROM custom_plugins WHERE id = ?', [pluginId]);
+      assert(Boolean(stillThere), '备份未包含 custom_plugins 时不得清空既有插件');
+      assert(getCacheVersion('notes') > prevNotesVer, '还原后 notes 缓存版本应递增');
+      assert(getCacheVersion('clipboard') > prevClipVer, '还原后 clipboard 缓存版本应递增');
+      assert(getCacheVersion('reminders') > prevRemVer, '还原后 reminders 缓存版本应递增');
+    } finally {
+      dbHelper.run('DELETE FROM custom_plugins WHERE id = ?', [pluginId]);
       saveDatabase();
     }
   });

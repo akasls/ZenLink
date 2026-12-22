@@ -149,6 +149,9 @@ export async function getBingWallpaperImage(
   const now = Date.now();
   const hit = bingImageBufCache.get(cacheKey);
   if (hit && hit.expiresAt > now) {
+    // LRU touch so hot wallpapers aren't evicted before stale ones
+    bingImageBufCache.delete(cacheKey);
+    bingImageBufCache.set(cacheKey, hit);
     return { buf: hit.buf, mime: hit.mime };
   }
   const existing = bingImageInFlight.get(cacheKey);

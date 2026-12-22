@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
-import { buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 
@@ -332,7 +332,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
     const scope = `${category || ''}:${search || ''}:${nextermKind || ''}`;
     const etag = buildWeakEtag('snippets', scope);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const conds: string[] = ['deleted_at IS NULL'];
@@ -586,7 +586,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   fastify.get('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('snippets', `nexterm:s${getCacheVersion('settings')}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const token = getOrCreateNextermSourceToken();

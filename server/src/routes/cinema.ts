@@ -5,6 +5,7 @@ import { z } from 'zod';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { matchesIfNoneMatch } from '../utils/cache.js';
 
 function isCinemaPublicEnabled(): boolean {
   try {
@@ -98,6 +99,7 @@ const POSTER_CACHE_MAX_ITEMS = 120;
 const POSTER_CACHE_MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 let posterCacheBytes = 0;
 const doubanCache = new Map<string, { expiresAt: number; items: DoubanSubjectItem[] }>();
+const doubanInFlight = new Map<string, Promise<DoubanSubjectItem[]>>();
 const posterCache = new Map<string, { expiresAt: number; buf: Buffer; contentType: string }>();
 const posterInFlight = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
 // 按 CDN 域名记忆最优拉流路径（direct 优先避免海外代理被国内视频 CDN 403 拦截，失败自动切 proxy）
@@ -261,6 +263,7 @@ async function fetchHlsSmart(
         signal: controller.signal,
       });
       clearTimeout(timer);
+      if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
       return res;
     } catch (err) {
       clearTimeout(timer);
@@ -433,49 +436,72 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     const cacheKey = `${type}:${tag}:${limit}:${start}`;
     const now = Date.now();
     const cached = doubanCache.get(cacheKey);
+    const sendDouban = (items: DoubanSubjectItem[]) => {
+      const etag = `W/"db-${crypto.createHash('sha1').update(`${cacheKey}:${items.map((i) => i.id).join(',')}`).digest('hex').slice(0, 12)}"`;
+      reply.header('ETag', etag).header('Cache-Control', 'public, max-age=600');
+      if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
+        return reply.status(304).send();
+      }
+      return reply.send({ items });
+    };
     if (cached && cached.expiresAt > now) {
-      return reply.header('Cache-Control', 'public, max-age=600').send({ items: cached.items });
+      return sendDouban(cached.items);
     }
 
     try {
-      const url = `https://movie.douban.com/j/search_subjects?type=${encodeURIComponent(type)}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${limit}&page_start=${start}`;
-      const res = await safeFetch(url, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-          Referer: 'https://movie.douban.com/',
-          Accept: 'application/json, text/plain, */*',
-        },
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!res.ok) {
-        return reply.status(502).send({ error: `豆瓣接口响应异常 (HTTP ${res.status})`, items: [] });
-      }
-      const text = await getBoundedResponseText(res, 512 * 1024);
-      const data = JSON.parse(text);
-      const subjects: any[] = Array.isArray(data?.subjects) ? data.subjects : [];
-      const items: DoubanSubjectItem[] = subjects
-        .filter((s) => s && s.title)
-        .map((s) => {
-          const rawCover = String(s.cover || '').trim().replace(/^http:\/\/(img\d*\.doubanio\.com\/)/i, 'https://$1');
-          const proxiedCover = /^https:\/\/img\d*\.doubanio\.com\//i.test(rawCover)
-            ? `/api/cinema/poster?url=${encodeURIComponent(rawCover)}`
-            : rawCover;
-          return {
-            id: String(s.id || ''),
-            title: String(s.title || '').trim(),
-            rate: String(s.rate || '').trim(),
-            cover: proxiedCover,
-            url: String(s.url || '').trim(),
-            isNew: Boolean(s.is_new),
-          };
+      let pending = doubanInFlight.get(cacheKey);
+      if (!pending) {
+        pending = (async () => {
+          const url = `https://movie.douban.com/j/search_subjects?type=${encodeURIComponent(type)}&tag=${encodeURIComponent(tag)}&sort=recommend&page_limit=${limit}&page_start=${start}`;
+          const res = await safeFetch(url, {
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+              Referer: 'https://movie.douban.com/',
+              Accept: 'application/json, text/plain, */*',
+            },
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!res.ok) {
+            throw new Error(`HTTP ${res.status}`);
+          }
+          const text = await getBoundedResponseText(res, 512 * 1024);
+          const data = JSON.parse(text);
+          const subjects: any[] = Array.isArray(data?.subjects) ? data.subjects : [];
+          const items: DoubanSubjectItem[] = subjects
+            .filter((s) => s && s.title)
+            .map((s) => {
+              const rawCover = String(s.cover || '').trim().replace(/^http:\/\/(img\d*\.doubanio\.com\/)/i, 'https://$1');
+              const proxiedCover = /^https:\/\/img\d*\.doubanio\.com\//i.test(rawCover)
+                ? `/api/cinema/poster?url=${encodeURIComponent(rawCover)}`
+                : rawCover;
+              return {
+                id: String(s.id || ''),
+                title: String(s.title || '').trim(),
+                rate: String(s.rate || '').trim(),
+                cover: proxiedCover,
+                url: String(s.url || '').trim(),
+                isNew: Boolean(s.is_new),
+              };
+            });
+          if (doubanCache.size > 60) {
+            const oldest = doubanCache.keys().next().value;
+            if (oldest) doubanCache.delete(oldest);
+          }
+          doubanCache.set(cacheKey, { expiresAt: Date.now() + DOUBAN_CACHE_TTL_MS, items });
+          return items;
+        })().finally(() => {
+          if (doubanInFlight.get(cacheKey) === pending) {
+            doubanInFlight.delete(cacheKey);
+          }
         });
-      if (doubanCache.size > 60) {
-        const oldest = doubanCache.keys().next().value;
-        if (oldest) doubanCache.delete(oldest);
+        doubanInFlight.set(cacheKey, pending);
       }
-      doubanCache.set(cacheKey, { expiresAt: now + DOUBAN_CACHE_TTL_MS, items });
-      return reply.header('Cache-Control', 'public, max-age=600').send({ items });
+      const items = await pending;
+      return sendDouban(items);
     } catch {
+      if (cached?.items?.length) {
+        return sendDouban(cached.items);
+      }
       return reply.status(502).send({ error: '拉取豆瓣片单失败，请稍后重试', items: [] });
     }
   });

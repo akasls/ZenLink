@@ -2,7 +2,7 @@ import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 
 export default async function categoryRoutes(fastify: FastifyInstance): Promise<void> {
   // 分类列表版本化内存热缓存
@@ -18,7 +18,7 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
     reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 

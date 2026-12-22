@@ -5,7 +5,7 @@ import { posix } from 'path';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
-import { bumpCacheVersion, buildWeakEtag } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import {
   DRIVE_DRIVER_LABELS,
@@ -814,7 +814,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
       .header('ETag', etag)
       .header('Vary', 'Cookie, Authorization')
       .header('Cache-Control', isAdmin ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const mounts = listEnabledMounts(isAdmin);

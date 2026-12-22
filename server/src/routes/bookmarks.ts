@@ -8,7 +8,7 @@ import crypto from 'crypto';
 import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
 import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl, isSafeUrlAsync, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
-import { bumpCacheVersion, buildWeakEtag, getCacheVersion } from '../utils/cache.js';
+import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
@@ -432,7 +432,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
       }
       reply.header('ETag', memHit.etag).header('Cache-Control', cacheCtrl);
-      if (request.headers['if-none-match'] === memHit.etag) {
+      if (matchesIfNoneMatch(request.headers['if-none-match'], memHit.etag)) {
         return reply.status(304).send();
       }
       return reply
@@ -453,7 +453,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         return reply.status(404).header('Cache-Control', 'public, max-age=3600').send({ error: 'No site icon' });
       }
       reply.header('ETag', etag).header('Cache-Control', cacheCtrl);
-      if (request.headers['if-none-match'] === etag) {
+      if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
         return reply.status(304).send();
       }
       return reply
@@ -525,7 +525,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       reply
         .header('ETag', diskCached.etag)
         .header('Cache-Control', isPrivateScope ? 'private, max-age=86400' : 'public, max-age=86400, must-revalidate');
-      if (request.headers['if-none-match'] === diskCached.etag) {
+      if (matchesIfNoneMatch(request.headers['if-none-match'], diskCached.etag)) {
         return reply.status(304).send();
       }
       return reply
@@ -659,7 +659,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
     reply.header('Cache-Control', user ? 'private, no-cache' : 'public, max-age=60, must-revalidate');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
@@ -894,7 +894,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     purgeExpiredBookmarkTrash();
     const etag = buildWeakEtag('bookmarks', 'trash');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const items = dbHelper.all(
@@ -1005,7 +1005,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (!parseResult.success) {
       return reply.status(400).send({ error: parseResult.error.issues[0]?.message || '参数无效' });
     }
-    const { action, ids, categoryId, isPrivate } = parseResult.data;
+    const { action, ids: rawIds, categoryId, isPrivate } = parseResult.data;
+    const ids = Array.from(new Set(rawIds));
     if (!ids.length) {
       return { success: true, count: 0 };
     }

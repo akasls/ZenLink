@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
-import { buildWeakEtag } from '../utils/cache.js';
+import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
   hasExplicitReminderIntent,
@@ -390,6 +390,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     const { api_key, base_url, model, writing_model, bookmark_model, extension_model, system_prompt, available_models, all_models, temperature, top_p, max_tokens, reasoning_mode } = body;
 
     const hasNewPlainKey = api_key !== undefined && !String(api_key).trim().includes('••••');
+    const aiUpdates: Array<[string, string]> = [];
     if (base_url !== undefined) {
       const cleanUrl = String(base_url).trim();
       if (cleanUrl && !isSafeUrl(cleanUrl)) {
@@ -410,59 +411,66 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           }
         }
       }
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['base_url', cleanUrl]);
+      aiUpdates.push(['base_url', cleanUrl]);
     }
     if (hasNewPlainKey) {
       const cleanKey = String(api_key).trim();
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['api_key', encryptAtRest(cleanKey)]);
+      aiUpdates.push(['api_key', encryptAtRest(cleanKey)]);
     }
     if (model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['model', String(model)]);
+      aiUpdates.push(['model', String(model)]);
     }
     if (writing_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['writing_model', String(writing_model)]);
+      aiUpdates.push(['writing_model', String(writing_model)]);
     }
     if (bookmark_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['bookmark_model', String(bookmark_model)]);
+      aiUpdates.push(['bookmark_model', String(bookmark_model)]);
     }
     if (extension_model !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['extension_model', String(extension_model)]);
+      aiUpdates.push(['extension_model', String(extension_model)]);
     }
     if (system_prompt !== undefined) {
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['system_prompt', String(system_prompt)]);
+      aiUpdates.push(['system_prompt', String(system_prompt)]);
     }
     if (all_models !== undefined) {
       const allStr = typeof all_models === 'string' ? all_models : JSON.stringify(all_models);
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['all_models', allStr]);
+      aiUpdates.push(['all_models', allStr]);
     }
     if (available_models !== undefined) {
       const modelsStr = typeof available_models === 'string' ? available_models : JSON.stringify(available_models);
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['available_models', modelsStr]);
+      aiUpdates.push(['available_models', modelsStr]);
     }
     if (temperature !== undefined) {
       const t = Number(temperature);
       if (Number.isFinite(t) && t >= 0 && t <= 2) {
-        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['temperature', String(t)]);
+        aiUpdates.push(['temperature', String(t)]);
       }
     }
     if (top_p !== undefined) {
       const p = Number(top_p);
       if (Number.isFinite(p) && p >= 0 && p <= 1) {
-        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['top_p', String(p)]);
+        aiUpdates.push(['top_p', String(p)]);
       }
     }
     if (max_tokens !== undefined) {
       const m = Math.floor(Number(max_tokens));
       if (Number.isFinite(m) && m >= 1 && m <= 200000) {
-        dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['max_tokens', String(m)]);
+        aiUpdates.push(['max_tokens', String(m)]);
       }
     }
     if (reasoning_mode !== undefined) {
       const enabled = reasoning_mode === true || reasoning_mode === 'true' || reasoning_mode === '1';
-      dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', ['reasoning_mode', String(enabled)]);
+      aiUpdates.push(['reasoning_mode', String(enabled)]);
     }
 
-    saveDatabase();
+    if (aiUpdates.length > 0) {
+      dbHelper.transaction(() => {
+        for (const [k, v] of aiUpdates) {
+          dbHelper.run('INSERT OR REPLACE INTO ai_settings (key, value) VALUES (?, ?)', [k, v]);
+        }
+      });
+      saveDatabase();
+    }
     return reply.send({ success: true });
   });
 
@@ -536,7 +544,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   fastify.get('/api/ai/projects', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('ai', 'projects');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const projects = dbHelper.all('SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY updated_at DESC, created_at DESC');
@@ -604,7 +612,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     const { project_id, is_archived } = (request.query as any) || {};
     const etag = buildWeakEtag('ai', `convs:${project_id || ''}:${is_archived ?? ''}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     let sql = 'SELECT id, title, model, role_id, icon, project_id, is_pinned, is_archived, created_at, updated_at FROM ai_conversations';
@@ -803,7 +811,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     const etag = buildWeakEtag('ai', `messages:${id}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (request.headers['if-none-match'] === etag) {
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
     const messages = dbHelper.all('SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY id ASC', [id]);
