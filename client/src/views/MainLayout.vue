@@ -546,12 +546,12 @@ const panelAuthKey = computed(() => (authStore.isLoggedIn ? 'auth' : 'guest'));
 watch(
   () => authStore.isLoggedIn,
   (isLogged) => {
-    resetUserScopedState();
     if (!isLogged && !canGuestAccessView(currentView.value)) {
       currentView.value = 'home';
-      visitedViews[currentView.value] = false;
       router.push('/');
     }
+    // 须在 currentView 切换后再清理 visitedViews，确保刚退出的受限视图也被卸载
+    resetUserScopedState();
     if (!isLogged && authStore.consumeBootstrapAuthCleared()) {
       return;
     }

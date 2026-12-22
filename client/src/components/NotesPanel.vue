@@ -850,14 +850,18 @@ async function saveNote() {
       let next: typeof pendingResaveSnapshot = snapshot;
       while (next) {
         pendingResaveSnapshot = null;
-        await flushSnapshotSave(next);
+        try {
+          await flushSnapshotSave(next);
+        } catch (err) {
+          if (selectedNote.value?.id === next.targetId) {
+            saveStatus.value = 'unsaved';
+          }
+          console.error('Save note error', err);
+        }
+        // 即使前一篇笔记保存异常，也继续刷写排队的最新快照，防止快速切笔记丢稿
         next = pendingResaveSnapshot;
       }
-    } catch (err) {
-      saveStatus.value = 'unsaved';
-      console.error('Save note error', err);
     } finally {
-      pendingResaveSnapshot = null;
       savePromise = null;
     }
   })();
