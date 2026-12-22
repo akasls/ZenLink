@@ -13,7 +13,7 @@ COPY client/package.json ./client/
 COPY server/package.json ./server/
 
 # 安装所有依赖（启用 BuildKit 缓存加速重复构建）
-RUN --mount=type=cache,target=/root/.npm npm ci
+RUN --mount=type=cache,id=zenlink-npm,target=/root/.npm,sharing=locked npm ci
 
 # 复制源码
 COPY client/ ./client/
@@ -31,9 +31,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json ./server/
 COPY client/package.json ./client/
-RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --workspace=server --ignore-scripts && \
-    mkdir -p /app/server/node_modules && \
-    npm cache clean --force
+RUN --mount=type=cache,id=zenlink-npm,target=/root/.npm,sharing=locked npm ci --omit=dev --workspace=server --ignore-scripts && \
+    mkdir -p /app/server/node_modules
 
 # ==========================================
 # 阶段 3: 生产运行环境 (Production Runner)
