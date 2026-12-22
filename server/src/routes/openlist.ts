@@ -6,6 +6,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { bumpCacheVersion, buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter, evictOldestIfFull, type RateLimiter } from '../utils/rate-limit.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import {
   DRIVE_DRIVER_LABELS,
@@ -265,64 +266,32 @@ const driveSharePreviewTextSchema = z.object({
   subpath: z.string().max(1000).optional().default(''),
 });
 
-const guestRateMap = new Map<string, { count: number; resetAt: number }>();
-const guestUploadRateMap = new Map<string, { count: number; resetAt: number }>();
-const webdavFailRateMap = new Map<string, { count: number; resetAt: number }>();
-const driveShareGetRateMap = new Map<string, { count: number; resetAt: number }>();
-const driveShareVerifyFailMap = new Map<string, { count: number; resetAt: number }>();
+const guestRateMap = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+const guestUploadRateMap = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+const webdavFailRateMap = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+const driveShareGetRateMap = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+const driveShareVerifyFailMap = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const webdavAuthCache = new Map<string, number>();
 
 const WEBDAV_AUTH_CACHE_TTL_MS = 60_000;
 const WEBDAV_FAIL_LIMIT_PER_MIN = 30;
 
-// 定期清理已过期的限流窗口与 WebDAV 鉴权缓存，防止长时运行内存堆积
+// 定期清理已过期的 WebDAV 鉴权缓存，防止长时运行内存堆积
 const openlistCleanupTimer = setInterval(() => {
   const now = Date.now();
-  for (const store of [guestRateMap, guestUploadRateMap, webdavFailRateMap, driveShareGetRateMap, driveShareVerifyFailMap]) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
-  }
   for (const [k, exp] of webdavAuthCache.entries()) {
     if (exp <= now) webdavAuthCache.delete(k);
   }
 }, 60_000);
 openlistCleanupTimer.unref();
 
-function isWindowRateExceeded(
-  store: Map<string, { count: number; resetAt: number }>,
-  key: string,
-  limitPerMin: number
-): boolean {
-  const rec = store.get(key);
-  if (!rec) return false;
-  if (rec.resetAt <= Date.now()) {
-    store.delete(key);
-    return false;
-  }
-  return rec.count >= limitPerMin;
+function isWindowRateExceeded(store: RateLimiter, key: string, limitPerMin: number): boolean {
+  const rec = store.peek(key);
+  return Boolean(rec && rec.count >= limitPerMin);
 }
 
-function checkWindowRate(
-  store: Map<string, { count: number; resetAt: number }>,
-  ip: string,
-  limitPerMin: number
-): boolean {
-  const now = Date.now();
-  if (store.size > 2000) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
-    if (store.size > 2000) store.clear();
-  }
-  const rec = store.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    store.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= limitPerMin) return false;
-  rec.count++;
-  return true;
+function checkWindowRate(store: RateLimiter, ip: string, limitPerMin: number): boolean {
+  return store.consume(ip, limitPerMin, 60_000).allowed;
 }
 
 const scryptAsync = promisify(crypto.scrypt);
@@ -358,11 +327,11 @@ function verifyWebDavPasswordAsync(plain: string, stored: string, accountId: str
         }
         const ok = crypto.timingSafeEqual(expected, actual);
         if (ok) {
-          if (webdavAuthCache.size > 500) {
+          if (webdavAuthCache.size >= 500) {
             for (const [k, exp] of webdavAuthCache.entries()) {
               if (exp <= now) webdavAuthCache.delete(k);
             }
-            if (webdavAuthCache.size > 500) webdavAuthCache.clear();
+            evictOldestIfFull(webdavAuthCache, 500);
           }
           webdavAuthCache.set(cacheKey, now + WEBDAV_AUTH_CACHE_TTL_MS);
         }

@@ -405,4 +405,84 @@ export const dbHelper = {
   },
 };
 
+const DB_STATS_TABLE_ALLOWLIST = [
+  'bookmarks',
+  'categories',
+  'notes',
+  'note_revisions',
+  'note_shares',
+  'snippets',
+  'reminders',
+  'clipboard_items',
+  'image_host_items',
+  'ai_conversations',
+  'ai_messages',
+  'audit_logs',
+  'system_logs',
+  'user_sessions',
+  'custom_plugins',
+] as const;
+
+export interface DatabaseTableStat {
+  table: string;
+  rows: number;
+}
+
+/** 统计核心业务表行数（固定白名单表名，零注入风险，按行数降序） */
+export function getDatabaseTableStats(): DatabaseTableStat[] {
+  const stats: DatabaseTableStat[] = [];
+  for (const table of DB_STATS_TABLE_ALLOWLIST) {
+    try {
+      const row = dbHelper.get(`SELECT COUNT(*) AS cnt FROM ${table}`) as { cnt?: number } | undefined;
+      stats.push({ table, rows: Number(row?.cnt || 0) });
+    } catch {
+      // 旧库尚未迁移该表时跳过
+    }
+  }
+  stats.sort((a, b) => b.rows - a.rows || a.table.localeCompare(b.table));
+  return stats;
+}
+
+/** 清理已过期/已吊销超过 7 天的会话与过期笔记分享外链，控制长期运行膨胀 */
+export function pruneExpiredMaintenanceRecords(): { expiredSessions: number; expiredNoteShares: number } {
+  let expiredSessions = 0;
+  let expiredNoteShares = 0;
+  try {
+    expiredSessions = dbHelper.run(
+      `DELETE FROM user_sessions
+        WHERE (revoked_at IS NOT NULL AND revoked_at < datetime('now', '-7 days'))
+           OR expires_at < datetime('now', '-7 days')`
+    ).changes;
+  } catch {}
+  try {
+    expiredNoteShares = dbHelper.run(
+      `DELETE FROM note_shares
+        WHERE expires_at IS NOT NULL AND expires_at < datetime('now')`
+    ).changes;
+  } catch {}
+  if (expiredSessions > 0 || expiredNoteShares > 0) {
+    saveDatabase(false);
+  }
+  return { expiredSessions, expiredNoteShares };
+}
+
+/** 对 sql.js 内存库执行 VACUUM 碎片整理并原子落盘，返回前后文件字节变化 */
+export function vacuumDatabase(): { beforeBytes: number; afterBytes: number; freedBytes: number } {
+  let beforeBytes = 0;
+  try {
+    if (existsSync(DB_PATH)) beforeBytes = statSync(DB_PATH).size;
+  } catch {}
+  db.run('VACUUM;');
+  saveDatabase(true);
+  let afterBytes = 0;
+  try {
+    if (existsSync(DB_PATH)) afterBytes = statSync(DB_PATH).size;
+  } catch {}
+  return {
+    beforeBytes,
+    afterBytes,
+    freedBytes: Math.max(0, beforeBytes - afterBytes),
+  };
+}
+
 export default dbHelper;

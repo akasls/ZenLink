@@ -623,6 +623,13 @@ function isSafeHttpUrl(url) {
   }
 }
 
+function toSafeHttpUrl(raw) {
+  if (!raw || typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!isSafeHttpUrl(trimmed)) return '';
+  return trimmed;
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -1339,6 +1346,27 @@ async function finishExtLogin(tokenStr, userObj) {
   initAiSettings();
 }
 
+async function ensureOriginPermission(rawUrl) {
+  if (typeof chrome === 'undefined' || !chrome.permissions) return true;
+  let pattern = '';
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    pattern = `${parsed.origin}/*`;
+  } catch {
+    return false;
+  }
+  try {
+    const has = await chrome.permissions.contains({ origins: [pattern] });
+    if (has) return true;
+    const granted = await chrome.permissions.request({ origins: [pattern] });
+    return Boolean(granted);
+  } catch (e) {
+    console.warn('请求服务端域名权限失败:', e);
+    return false;
+  }
+}
+
 async function handleLogin(e) {
   e.preventDefault();
   const serverUrl = normalizeUrl(elements.serverUrlInput.value);
@@ -1353,6 +1381,12 @@ async function handleLogin(e) {
   }
   if (!username) {
     showLoginAlert('请输入用户名', 'error');
+    return;
+  }
+
+  const permOk = await ensureOriginPermission(serverUrl);
+  if (!permOk) {
+    showLoginAlert('未授予该服务端域名的访问权限，无法连接 ZenLink 服务', 'error');
     return;
   }
 
@@ -1714,8 +1748,9 @@ function renderBookmarks() {
     }
     if (!iconSrc) iconSrc = 'icons/icon16.png';
 
+    const safeBmUrl = toSafeHttpUrl(bm.url);
     html += `
-      <div class="bookmark-card" data-url="${escapeHtml(bm.url)}" title="${escapeHtml(bm.title)}\n${escapeHtml(bm.url)}">
+      <div class="bookmark-card" data-url="${escapeHtml(safeBmUrl)}" title="${escapeHtml(bm.title)}\n${escapeHtml(safeBmUrl || bm.url)}">
         <div class="bm-icon-wrapper">
           <img class="bm-icon" src="${escapeHtml(iconSrc)}" loading="lazy" alt="" />
         </div>
@@ -1728,10 +1763,10 @@ function renderBookmarks() {
           <span class="bm-desc">${escapeHtml(bm.description || bm.url)}</span>
         </div>
         <div class="bm-actions">
-          <button class="action-btn btn-edit-bm" title="编辑书签" data-id="${bm.id}">
+          <button class="action-btn btn-edit-bm" title="编辑书签" data-id="${Number(bm.id) || 0}">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a.996.996 0 0 0 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z"/></svg>
           </button>
-          <button class="action-btn btn-copy" title="复制链接" data-copy="${escapeHtml(bm.url)}">
+          <button class="action-btn btn-copy" title="复制链接" data-copy="${escapeHtml(safeBmUrl)}">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
           </button>
           <button class="action-btn btn-open" title="在新标签页打开" data-open="${escapeHtml(bm.url)}">
@@ -3274,8 +3309,8 @@ function renderImgbedItems() {
 
   state.imgbedItems.forEach((item) => {
     const candidates = getImgbedCandidateUrls(item);
-    const firstUrl = candidates[0] || resolveImgbedFullUrl(item.url);
-    const openUrl = resolveImgbedFullUrl(item.failover_url || (item.id ? `/api/imgbed/v/${item.id}` : item.url)) || firstUrl;
+    const firstUrl = toSafeHttpUrl(candidates[0] || resolveImgbedFullUrl(item.url));
+    const openUrl = toSafeHttpUrl(resolveImgbedFullUrl(item.failover_url || (item.id ? `/api/imgbed/v/${item.id}` : item.url)) || firstUrl);
     const isVid = (item.mime_type || '').startsWith('video/');
     const mediaHtml = isVid
       ? `<video class="imgbed-thumb" data-item-id="${escapeHtml(item.id)}" src="${escapeHtml(firstUrl)}" muted preload="metadata"></video>`
@@ -3906,7 +3941,13 @@ async function openSettingsView() {
       elements.stOpenSidepanel.checked = stored.openInSidePanel !== false;
     }
     if (elements.stTranslateEnabled) {
-      elements.stTranslateEnabled.checked = stored.translationEnabled !== false;
+      let hasAllUrlsPermission = true;
+      if (typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.contains) {
+        hasAllUrlsPermission = await chrome.permissions
+          .contains({ origins: ['http://*/*', 'https://*/*'] })
+          .catch(() => false);
+      }
+      elements.stTranslateEnabled.checked = stored.translationEnabled === true && hasAllUrlsPermission;
     }
     const providers = Array.isArray(stored.translationProviders) && stored.translationProviders.length > 0
       ? stored.translationProviders
@@ -4288,8 +4329,19 @@ function bindEvents() {
     });
   }
   if (elements.stTranslateEnabled) {
-    elements.stTranslateEnabled.addEventListener('change', (e) => {
+    elements.stTranslateEnabled.addEventListener('change', async (e) => {
       const enabled = e.target.checked;
+      if (enabled && typeof chrome !== 'undefined' && chrome.permissions && chrome.permissions.request) {
+        const granted = await chrome.permissions
+          .request({ origins: ['http://*/*', 'https://*/*'] })
+          .catch(() => false);
+        if (!granted) {
+          e.target.checked = false;
+          Promise.resolve(chrome.storage.local.set({ translationEnabled: false })).catch(() => {});
+          showToast('未授予网页访问权限，网页划词翻译保持关闭');
+          return;
+        }
+      }
       Promise.resolve(chrome.storage.local.set({ translationEnabled: enabled })).catch(() => {});
       showToast(enabled ? '已开启网页划词翻译' : '已关闭网页划词翻译');
     });

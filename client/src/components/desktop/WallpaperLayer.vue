@@ -124,6 +124,7 @@ function onImageError() {
       alt=""
       crossorigin="anonymous"
       decoding="async"
+      fetchpriority="high"
       class="absolute inset-0 w-full h-full object-cover object-center transition-[filter,transform,opacity] duration-700 ease-out"
       :style="imageStyle"
       @load="onImageLoad"

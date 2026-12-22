@@ -44,12 +44,49 @@ async function initSidePanelPreference() {
 }
 initSidePanelPreference();
 
-// 监听存储中的 openInSidePanel 配置变更，实时生效无需重启插件
+const TRANSLATE_SCRIPT_ID = 'zenlink-floating-translate';
+
+// 按最小权限原则动态注册/注销网页划词翻译脚本（仅在用户主动开启并授予网页访问权限后注册）
+async function syncFloatingTranslationScript() {
+  if (typeof chrome === 'undefined' || !chrome.scripting || !chrome.storage || !chrome.permissions) return;
+  try {
+    const stored = await chrome.storage.local.get(['translationEnabled']);
+    const enabled = stored.translationEnabled === true;
+    const hasOriginPerm = await chrome.permissions.contains({ origins: ['http://*/*', 'https://*/*'] }).catch(() => false);
+    const shouldRegister = enabled && hasOriginPerm;
+
+    const existing = await chrome.scripting
+      .getRegisteredContentScripts({ ids: [TRANSLATE_SCRIPT_ID] })
+      .catch(() => []);
+    const isRegistered = Array.isArray(existing) && existing.length > 0;
+
+    if (shouldRegister && !isRegistered) {
+      await chrome.scripting.registerContentScripts([
+        {
+          id: TRANSLATE_SCRIPT_ID,
+          matches: ['http://*/*', 'https://*/*'],
+          js: ['content.js'],
+          runAt: 'document_idle',
+          persistAcrossSessions: true,
+        },
+      ]);
+    } else if (!shouldRegister && isRegistered) {
+      await chrome.scripting.unregisterContentScripts({ ids: [TRANSLATE_SCRIPT_ID] });
+    }
+  } catch (e) {
+    console.warn('同步网页划词翻译脚本状态失败:', e);
+  }
+}
+
+// 监听存储中的 openInSidePanel 与 translationEnabled 配置变更，实时生效无需重启插件
 if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged) {
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName === 'local' && changes.openInSidePanel !== undefined) {
       const openInSidePanel = changes.openInSidePanel.newValue !== false;
       syncSidePanelBehavior(openInSidePanel);
+    }
+    if (areaName === 'local' && changes.translationEnabled !== undefined) {
+      syncFloatingTranslationScript();
     }
   });
 }
@@ -104,33 +141,18 @@ function setupContextMenus() {
   }
 }
 
-// 重新加载或安装时，为当前所有打开的网页动态注入 content.js，实现免 F5 刷新即刻生效
-async function injectContentScriptToAllTabs() {
-  if (typeof chrome === 'undefined' || !chrome.scripting || !chrome.tabs) return;
-  try {
-    const tabs = await chrome.tabs.query({ url: ['http://*/*', 'https://*/*'] });
-    for (const tab of tabs) {
-      if (tab.id) {
-        chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ['content.js'],
-        }).catch(() => {});
-      }
-    }
-  } catch (e) {}
-}
-
-// 扩展安装、更新或浏览器启动时同步侧边栏偏好与右键菜单
+// 扩展安装、更新或浏览器启动时同步侧边栏偏好、右键菜单与按需划词翻译脚本
 chrome.runtime.onInstalled.addListener(() => {
   initSidePanelPreference();
   setupContextMenus();
-  injectContentScriptToAllTabs();
+  syncFloatingTranslationScript();
 });
 
 if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onStartup) {
   chrome.runtime.onStartup.addListener(() => {
     initSidePanelPreference();
     setupContextMenus();
+    syncFloatingTranslationScript();
   });
 }
 
@@ -165,7 +187,7 @@ if (typeof chrome !== 'undefined' && chrome.action && chrome.action.onClicked) {
     // 兜底方案：在屏幕右侧开启全高贴边工作台 (与网页高度一致)
     try {
       chrome.windows.create({
-        url: chrome.runtime.getURL('sidepanel.html?mode=sidepanel'),
+        url: chrome.runtime.getURL('popup.html?mode=sidepanel'),
         type: 'popup',
         width: 440,
         height: 1000,
@@ -174,7 +196,7 @@ if (typeof chrome !== 'undefined' && chrome.action && chrome.action.onClicked) {
         focused: true,
       });
     } catch (err) {
-      chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?mode=sidepanel') });
+      chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?mode=sidepanel') });
     }
   });
 }
@@ -437,7 +459,16 @@ async function handleContextUploadImage(imageUrl, tab) {
       try {
         const res = await chrome.tabs.sendMessage(tab.id, { action: 'COPY_TEXT_TO_CLIPBOARD', text: fullUrl });
         copied = !!(res && res.success);
-      } catch {}
+      } catch {
+        try {
+          await chrome.scripting.executeScript({
+            target: { tabId: tab.id },
+            files: ['content.js'],
+          });
+          const res = await chrome.tabs.sendMessage(tab.id, { action: 'COPY_TEXT_TO_CLIPBOARD', text: fullUrl });
+          copied = !!(res && res.success);
+        } catch {}
+      }
     }
 
     notify('图床上传成功', copied ? `直链已自动复制：${fullUrl}` : `上传完成：${fullUrl}`);

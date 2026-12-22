@@ -8,6 +8,7 @@ import { resolve, extname } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { saveClipboardAsset, openClipboardAssetStream, deleteClipboardAsset } from '../utils/s3.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
@@ -366,50 +367,17 @@ const shareConfigSchema = z.object({
 });
 
 // 公开闪传读取与分享密码防爆破双维度限流（IP + ShareCode）
-const publicGetAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
-const verifyAttemptsByIp = new Map<string, { count: number; resetAt: number }>();
-const verifyAttemptsByCode = new Map<string, { count: number; resetAt: number }>();
-
-const clipboardRateCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  for (const store of [publicGetAttemptsByIp, verifyAttemptsByIp, verifyAttemptsByCode]) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
-  }
-}, 60_000);
-clipboardRateCleanupTimer.unref();
-
-function checkBoundedRateLimit(
-  store: Map<string, { count: number; resetAt: number }>,
-  key: string,
-  limit: number,
-  windowMs: number
-): boolean {
-  const now = Date.now();
-  if (store.size > 2000) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
-    if (store.size > 2000) store.clear();
-  }
-  const entry = store.get(key);
-  if (!entry || entry.resetAt <= now) {
-    store.set(key, { count: 1, resetAt: now + windowMs });
-    return true;
-  }
-  if (entry.count >= limit) return false;
-  entry.count++;
-  return true;
-}
+const publicGetRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60 * 1000 });
+const verifyIpRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 5 * 60 * 1000 });
+const verifyCodeRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 10 * 60 * 1000 });
 
 function checkPublicGetRateLimit(ip: string): boolean {
-  return checkBoundedRateLimit(publicGetAttemptsByIp, ip, 60, 60 * 1000);
+  return publicGetRateLimiter.consume(ip, 60, 60 * 1000).allowed;
 }
 
 function checkVerifyRateLimit(ip: string, shareCode: string): boolean {
-  const ipOk = checkBoundedRateLimit(verifyAttemptsByIp, ip, 12, 5 * 60 * 1000);
-  const codeOk = checkBoundedRateLimit(verifyAttemptsByCode, shareCode, 25, 10 * 60 * 1000);
+  const ipOk = verifyIpRateLimiter.consume(ip, 12, 5 * 60 * 1000).allowed;
+  const codeOk = verifyCodeRateLimiter.consume(shareCode, 25, 10 * 60 * 1000).allowed;
   return ipOk && codeOk;
 }
 
@@ -456,6 +424,13 @@ function getAuthorizedShareCodeFromCookie(_fastify: FastifyInstance, request: Fa
     return shareCode;
   } catch {}
   return null;
+}
+
+const CLIPBOARD_SELECT_COLS =
+  'id, type, title, content, filename, storage_key, mime_type, size, is_pinned, expires_at, deleted_at, created_at, share_code, share_password, attachments';
+
+function escapeSqlLike(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
 }
 
 export default async function clipboardRoutes(fastify: FastifyInstance): Promise<void> {
@@ -593,48 +568,70 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     }
   });
 
-  // 1. 获取云剪贴板有效列表（自动先清理过期项 + 版本化 ETag 304 协商缓存）
+  // 1. 获取云剪贴板有效列表（自动先清理过期项 + 下推 SQL 过滤与分页 + 版本化 ETag 304 协商缓存）
   fastify.get('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredClipboardItems();
-    const q = (request.query || {}) as { type?: string; search?: string };
+    const q = (request.query || {}) as { type?: string; search?: string; limit?: string; offset?: string };
     const search = String(q.search || '').trim().toLowerCase();
     const typeFilter = q.type === 'text' || q.type === 'image' || q.type === 'file' ? q.type : 'all';
+    const rawLimit = q.limit !== undefined ? Number(q.limit) : 200;
+    const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 200;
+    const rawOffset = q.offset !== undefined ? Number(q.offset) : 0;
+    const offset = Number.isFinite(rawOffset) ? Math.min(5000, Math.max(0, Math.trunc(rawOffset))) : 0;
 
-    const etag = buildWeakEtag('clipboard', `${typeFilter}:${search}`);
+    const etag = buildWeakEtag('clipboard', `${typeFilter}:${search}:${limit}:${offset}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
+    const conditions: string[] = [
+      'deleted_at IS NULL',
+      "(expires_at IS NULL OR datetime(expires_at) > datetime('now'))",
+    ];
+    const params: any[] = [];
+    if (typeFilter === 'text') {
+      conditions.push("type = 'text'");
+    }
+    if (search) {
+      const pat = `%${escapeSqlLike(search)}%`;
+      conditions.push(
+        "(LOWER(title) LIKE ? ESCAPE '\\' OR LOWER(content) LIKE ? ESCAPE '\\' OR LOWER(filename) LIKE ? ESCAPE '\\' OR LOWER(attachments) LIKE ? ESCAPE '\\')"
+      );
+      params.push(pat, pat, pat, pat);
+    }
+
+    if (typeFilter === 'all' || typeFilter === 'text') {
+      params.push(limit, offset);
+      const rows = dbHelper.all(
+        `SELECT ${CLIPBOARD_SELECT_COLS}
+           FROM clipboard_items
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY is_pinned DESC, created_at DESC
+          LIMIT ? OFFSET ?`,
+        params
+      );
+      return { items: rows.map((r) => serializeClipboardRow(r)) };
+    }
+
+    // image / file 需兼顾附件 JSON 内 isImage 语义，先用 SQL 关键词缩小范围后再精确匹配与切片
     const rows = dbHelper.all(
-      `SELECT * FROM clipboard_items
-        WHERE deleted_at IS NULL
-          AND (expires_at IS NULL OR datetime(expires_at) > datetime('now'))
-        ORDER BY is_pinned DESC, created_at DESC`
+      `SELECT ${CLIPBOARD_SELECT_COLS}
+         FROM clipboard_items
+        WHERE ${conditions.join(' AND ')}
+        ORDER BY is_pinned DESC, created_at DESC`,
+      params
     );
 
     const items = rows
       .map((r) => serializeClipboardRow(r))
       .filter((item) => {
-        if (typeFilter !== 'all') {
-          if (typeFilter === 'image') {
-            const hasImg = item.type === 'image' || item.attachments.some((a) => a.isImage);
-            if (!hasImg) return false;
-          } else if (typeFilter === 'file') {
-            const hasFile = item.type === 'file' || item.attachments.some((a) => !a.isImage);
-            if (!hasFile) return false;
-          } else if (item.type !== typeFilter) {
-            return false;
-          }
+        if (typeFilter === 'image') {
+          return item.type === 'image' || item.attachments.some((a) => a.isImage);
         }
-        if (!search) return true;
-        return (
-          item.title.toLowerCase().includes(search) ||
-          item.content.toLowerCase().includes(search) ||
-          item.filename.toLowerCase().includes(search) ||
-          item.attachments.some((a) => a.filename.toLowerCase().includes(search))
-        );
-      });
+        return item.type === 'file' || item.attachments.some((a) => !a.isImage);
+      })
+      .slice(offset, offset + limit);
 
     return { items };
   });
@@ -648,7 +645,11 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       return reply.status(304).send();
     }
     const rows = dbHelper.all(
-      'SELECT * FROM clipboard_items WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC'
+      `SELECT ${CLIPBOARD_SELECT_COLS}
+         FROM clipboard_items
+        WHERE deleted_at IS NOT NULL
+        ORDER BY deleted_at DESC
+        LIMIT 500`
     );
     return { items: rows.map((r) => serializeClipboardRow(r)), retentionDays: getTrashRetentionDays() };
   });

@@ -3,8 +3,13 @@ import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, type ApiKeyScope, type JwtPayload } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
+import { recordSystemLog } from '../services/system-log-service.js';
 import { createReminderRecord, parseReminderFromNaturalText } from '../services/reminder-service.js';
 import { broadcastClipboardEvent } from './clipboard.js';
+
+const mcpCallLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+const mcpWriteLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 
 interface McpToolDef {
   name: string;
@@ -251,6 +256,33 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
         return reply.send(jsonRpcError(id, -32003, `Forbidden: API Key lacks required scope (${def.requiredScope})`));
       }
 
+      const actorKey = user.isApiKey && user.apiKeyId ? `key:${user.apiKeyId}` : `uid:${user.userId}:${request.ip}`;
+      const callLimit = mcpCallLimiter.consume(actorKey, 120, 60_000);
+      if (!callLimit.allowed) {
+        reply.header('Retry-After', String(callLimit.retryAfterSec));
+        return reply.status(429).send(jsonRpcError(id, -32029, `MCP tool call rate limit exceeded; retry after ${callLimit.retryAfterSec}s`));
+      }
+
+      const isWriteTool = def.requiredScope.endsWith(':write');
+      if (isWriteTool) {
+        const writeLimit = mcpWriteLimiter.consume(actorKey, 30, 60_000);
+        if (!writeLimit.allowed) {
+          reply.header('Retry-After', String(writeLimit.retryAfterSec));
+          return reply.status(429).send(jsonRpcError(id, -32029, `MCP write tool rate limit exceeded; retry after ${writeLimit.retryAfterSec}s`));
+        }
+      }
+
+      const logWriteAudit = (failed: boolean) => {
+        if (!isWriteTool) return;
+        recordSystemLog({
+          category: 'runtime',
+          level: failed ? 'warn' : 'info',
+          action: 'mcp_tool_write',
+          title: `MCP 写入调用: ${toolName}`,
+          detail: `actor=${actorKey} ip=${request.ip} scope=${def.requiredScope}`,
+        });
+      };
+
       try {
         switch (toolName) {
           case 'zenlink_search': {
@@ -355,6 +387,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             const created = dbHelper.get('SELECT id, title, url, description, category_id, is_private FROM bookmarks WHERE id = ?', [
               res.lastInsertRowid,
             ]);
+            logWriteAudit(false);
             return reply.send(jsonRpcResult(id, toolTextResult({ created })));
           }
 
@@ -422,6 +455,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             ]);
             saveDatabase();
             const created = dbHelper.get('SELECT id, title, tags, created_at FROM notes WHERE id = ?', [res.lastInsertRowid]);
+            logWriteAudit(false);
             return reply.send(jsonRpcResult(id, toolTextResult({ created })));
           }
 
@@ -459,10 +493,12 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
                   source: 'ai',
                 }
               );
+              logWriteAudit(false);
               return reply.send(jsonRpcResult(id, toolTextResult({ created })));
             }
             const title = String(args.title || '').trim().slice(0, 120);
             if (!title) {
+              logWriteAudit(true);
               return reply.send(jsonRpcResult(id, toolTextResult('请提供 text 或 title', true)));
             }
             const created = createReminderRecord({
@@ -473,6 +509,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
               currency: typeof args.currency === 'string' ? args.currency.slice(0, 8) : 'CNY',
               source: 'ai',
             });
+            logWriteAudit(false);
             return reply.send(jsonRpcResult(id, toolTextResult({ created })));
           }
 
@@ -513,6 +550,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             );
             saveDatabase();
             broadcastClipboardEvent('created', clipId);
+            logWriteAudit(false);
             return reply.send(jsonRpcResult(id, toolTextResult({ id: clipId, title, expiresAt })));
           }
 
@@ -540,6 +578,7 @@ export default async function mcpRoutes(fastify: FastifyInstance): Promise<void>
             return reply.send(jsonRpcError(id, -32601, `Unknown tool: ${toolName}`));
         }
       } catch (err: any) {
+        logWriteAudit(true);
         return reply.send(jsonRpcResult(id, toolTextResult(err?.message || 'Tool execution failed', true)));
       }
     }

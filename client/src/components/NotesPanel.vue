@@ -19,6 +19,15 @@ import {
   encryptTextE2EE,
   decryptTextE2EE,
 } from '@/utils/e2ee';
+import {
+  formatDate,
+  formatExpiryDate,
+  stripMarkdownForExcerpt,
+  buildNoteExportHtml,
+  extractNoteHeadings,
+  extractExternalMarkdownImages,
+  type NoteTocItem,
+} from '@/utils/notes-helpers';
 import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { toast } from '@/components/ui/sonner';
@@ -1670,40 +1679,10 @@ const noteStats = computed(() => {
   return { chars, words, readMinutes };
 });
 
-function formatDate(iso?: string) {
-  if (!iso) return '';
-  const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
-  const now = new Date();
-  const diffMs = now.getTime() - d.getTime();
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  if (diffMins < 1) return '刚刚';
-  if (diffMins < 60) return `${diffMins} 分钟前`;
-  const diffHours = Math.floor(diffMins / 60);
-  if (diffHours < 24) return `${diffHours} 小时前`;
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
-}
-
-function formatExpiryDate(iso?: string | null) {
-  if (!iso) return '永久有效';
-  const d = new Date(iso.endsWith('Z') ? iso : iso + 'Z');
-  if (Number.isNaN(d.getTime())) return String(iso);
-  const diffMs = d.getTime() - Date.now();
-  if (diffMs <= 0) return '已过期';
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const abs = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  const diffHours = Math.ceil(diffMs / (1000 * 60 * 60));
-  if (diffHours <= 24) return `${abs}（约 ${diffHours} 小时后）`;
-  const diffDays = Math.ceil(diffHours / 24);
-  return `${abs}（约 ${diffDays} 天后）`;
-}
-
 function getPreview(content?: string) {
   if (!content) return '无内容';
   if (isE2EECiphertext(content)) return '🔒 端到端加密笔记（点击解锁查看）';
-  return content
-    .replace(/[#*`~_>\-\[\]()|!]/g, '')
-    .slice(0, 140)
-    .trim() || '无内容';
+  return stripMarkdownForExcerpt(content, 140);
 }
 
 function copyNoteContent(content?: string, e?: Event) {
@@ -1785,37 +1764,9 @@ function exportMarkdownFile() {
   toast.success('Markdown 文件导出成功');
 }
 
-function escapeHtmlTitle(str: string): string {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function exportHtmlFile() {
   if (!selectedNote.value) return;
-  const safeTitle = escapeHtmlTitle(editTitle.value || '未命名笔记');
-  const htmlBody = renderMarkdown(editContent.value);
-  const fullHtml = `<!DOCTYPE html>
-<html>
-<head>
-<meta charset="utf-8">
-<title>${safeTitle}</title>
-<style>
-body { max-width: 800px; margin: 40px auto; padding: 0 20px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.7; color: #333; }
-pre { background: #f6f8fa; padding: 12px; border-radius: 6px; overflow-x: auto; }
-blockquote { border-left: 4px solid #18181b; margin: 0; padding-left: 12px; color: #666; }
-table { border-collapse: collapse; width: 100%; }
-th, td { border: 1px solid #ddd; padding: 8px 12px; }
-</style>
-</head>
-<body>
-<h1>${safeTitle}</h1>
-${htmlBody}
-</body>
-</html>`;
+  const fullHtml = buildNoteExportHtml(editTitle.value || '未命名笔记', renderMarkdown(editContent.value));
   const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
@@ -1888,12 +1839,6 @@ async function openWikiLink(targetTitle: string) {
 // ==========================================
 // 长文大纲目录（TOC）与外链图片一键转存自有图床
 // ==========================================
-interface NoteTocItem {
-  index: number;
-  level: 1 | 2 | 3;
-  text: string;
-}
-
 const previewBodyRef = ref<HTMLElement | null>(null);
 const tocOpen = ref(true);
 const mobileTocPopoverOpen = ref(false);
@@ -1927,43 +1872,7 @@ watch(editContent, (val) => {
 });
 const renderedPreviewHtml = computed(() => renderNoteHtml(debouncedPreviewContent.value));
 
-const tocItems = computed<NoteTocItem[]>(() => {
-  const md = debouncedPreviewContent.value || '';
-  if (!md.trim()) return [];
-  const lines = md.split(/\r?\n/);
-  const list: NoteTocItem[] = [];
-  let inFence = false;
-  let fenceChar = '';
-  for (const rawLine of lines) {
-    const trimmed = rawLine.trim();
-    const fenceMatch = trimmed.match(/^(`{3,}|~{3,})/);
-    if (fenceMatch) {
-      const ch = fenceMatch[1][0];
-      if (!inFence) {
-        inFence = true;
-        fenceChar = ch;
-      } else if (ch === fenceChar) {
-        inFence = false;
-        fenceChar = '';
-      }
-      continue;
-    }
-    if (inFence) continue;
-    const hMatch = rawLine.match(/^(#{1,3})\s+(.+?)\s*#*\s*$/);
-    if (hMatch) {
-      const level = hMatch[1].length as 1 | 2 | 3;
-      const cleanText = hMatch[2]
-        .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-        .replace(/[`*_~]/g, '')
-        .trim();
-      if (cleanText) {
-        list.push({ index: list.length, level, text: cleanText });
-      }
-    }
-  }
-  return list;
-});
+const tocItems = computed<NoteTocItem[]>(() => extractNoteHeadings(debouncedPreviewContent.value || ''));
 
 function scrollToHeading(index: number) {
   activeTocIndex.value = index;
@@ -1977,35 +1886,10 @@ function scrollToHeading(index: number) {
   }
 }
 
-function extractExternalMarkdownImages(md: string): string[] {
-  if (!md) return [];
-  const origin = typeof window !== 'undefined' ? window.location.origin.toLowerCase() : '';
-  const re = /!\[[^\]]*\]\((https?:\/\/[^)\s]+)(?:\s+"[^"]*")?\)/gi;
-  const seen = new Set<string>();
-  const out: string[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(md)) !== null) {
-    const rawUrl = m[1];
-    if (!rawUrl || seen.has(rawUrl)) continue;
-    try {
-      const parsed = new URL(rawUrl);
-      if (
-        origin &&
-        parsed.origin.toLowerCase() === origin &&
-        (parsed.pathname.startsWith('/api/imgbed/') || parsed.pathname.startsWith('/api/notes/raw/'))
-      ) {
-        continue;
-      }
-      seen.add(rawUrl);
-      out.push(rawUrl);
-    } catch {}
-  }
-  return out.slice(0, 20);
-}
-
 async function handleTransferNoteImages() {
   if (transferringImages.value) return;
-  const urls = extractExternalMarkdownImages(editContent.value || '');
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const urls = extractExternalMarkdownImages(editContent.value || '', origin);
   if (urls.length === 0) {
     toast.info('当前笔记中没有需要转存的外链图片');
     return;

@@ -9,6 +9,7 @@ import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { getStorageSettings, getR2Client, validateR2Settings, StorageConfig } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter, evictOldestIfFull } from '../utils/rate-limit.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
@@ -124,24 +125,10 @@ const publicImgbedSettingsSchema = z.object({
   ratePerHour: z.number().int().min(1).max(200).default(20),
 });
 
-const publicUploadRateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const publicUploadRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 3600_000 });
 
 function checkPublicUploadRateLimit(ipKey: string, maxPerHour: number): boolean {
-  const now = Date.now();
-  if (publicUploadRateLimitMap.size > 2000) {
-    for (const [k, v] of publicUploadRateLimitMap.entries()) {
-      if (v.resetAt <= now) publicUploadRateLimitMap.delete(k);
-    }
-    if (publicUploadRateLimitMap.size > 2000) publicUploadRateLimitMap.clear();
-  }
-  const rec = publicUploadRateLimitMap.get(ipKey);
-  if (!rec || rec.resetAt <= now) {
-    publicUploadRateLimitMap.set(ipKey, { count: 1, resetAt: now + 3600_000 });
-    return true;
-  }
-  if (rec.count >= maxPerHour) return false;
-  rec.count++;
-  return true;
+  return publicUploadRateLimiter.consume(ipKey, maxPerHour, 3600_000).allowed;
 }
 
 function getSystemSettingRaw(key: string): string {
@@ -250,24 +237,10 @@ const MAX_TRANSFER_IMAGE_BYTES = 10 * 1024 * 1024;
 const TRANSFER_FETCH_TIMEOUT_MS = 12_000;
 
 // 外链图片转存频控（每分钟最多 20 次请求，防止出站带宽滥用）
-const transferRateMap = new Map<string, { count: number; resetAt: number }>();
+const transferRateLimiter = createRateLimiter({ maxEntries: 1000, defaultWindowMs: 60_000 });
 
 function checkTransferRateLimit(actorKey: string, limit = 20): boolean {
-  const now = Date.now();
-  if (transferRateMap.size > 1000) {
-    for (const [k, v] of transferRateMap.entries()) {
-      if (v.resetAt <= now) transferRateMap.delete(k);
-    }
-    if (transferRateMap.size > 1000) transferRateMap.clear();
-  }
-  const rec = transferRateMap.get(actorKey);
-  if (!rec || rec.resetAt <= now) {
-    transferRateMap.set(actorKey, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= limit) return false;
-  rec.count++;
-  return true;
+  return transferRateLimiter.consume(actorKey, limit, 60_000).allowed;
 }
 
 // 外部渠道可达性短 TTL 健康缓存 + 并发去重（健康 60s / 失败 15s，避免每张图重复发 HEAD 探测）
@@ -291,11 +264,6 @@ const imgbedCleanupTimer = setInterval(() => {
     const oldest = reachabilityCache.keys().next().value;
     if (!oldest) break;
     reachabilityCache.delete(oldest);
-  }
-  for (const store of [publicUploadRateLimitMap, transferRateMap]) {
-    for (const [k, v] of store.entries()) {
-      if (v.resetAt <= now) store.delete(k);
-    }
   }
 }, 60_000);
 imgbedCleanupTimer.unref();
@@ -1068,11 +1036,11 @@ async function isExternalUrlReachable(targetUrl: string): Promise<boolean> {
 
   const task = probeExternalUrlReachable(targetUrl)
     .then((alive) => {
-      if (reachabilityCache.size > 1000) {
+      if (reachabilityCache.size >= 1000) {
         for (const [k, v] of reachabilityCache.entries()) {
           if (v.expiresAt <= Date.now()) reachabilityCache.delete(k);
         }
-        if (reachabilityCache.size > 1000) reachabilityCache.clear();
+        evictOldestIfFull(reachabilityCache, 1000);
       }
       reachabilityCache.set(targetUrl, {
         alive,

@@ -16,6 +16,7 @@ import {
   BingWallpaperError,
 } from '../services/bing-wallpaper-service.js';
 import { safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { createRateLimiter, createCooldownMap } from '../utils/rate-limit.js';
 import {
   isSafeImageSettingUrl,
   DEFAULT_SIDEBAR_ORDER,
@@ -539,43 +540,21 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
   });
 
-  const weatherRateMap = new Map<string, { count: number; resetAt: number }>();
-  const weatherForceCooldownMap = new Map<string, number>();
-  const weatherRateCleanup = setInterval(() => {
-    const now = Date.now();
-    for (const [k, v] of weatherRateMap.entries()) {
-      if (v.resetAt <= now) weatherRateMap.delete(k);
-    }
-    for (const [k, exp] of weatherForceCooldownMap.entries()) {
-      if (exp <= now) weatherForceCooldownMap.delete(k);
-    }
-  }, 60_000);
-  weatherRateCleanup.unref();
+  const weatherRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
+  const weatherForceCooldown = createCooldownMap({ maxEntries: 2000 });
 
   // 2.6 天气数据安全代理（Open-Meteo 免费公开源，已抽离至 services/weather-service.ts）
   fastify.get('/api/settings/weather', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
-    const now = Date.now();
-    if (weatherRateMap.size > 2000) weatherRateMap.clear();
-    const rateRec = weatherRateMap.get(ip);
-    if (!rateRec || rateRec.resetAt <= now) {
-      weatherRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    } else if (rateRec.count >= 30) {
-      return reply.status(429).header('Retry-After', '60').send({ error: '天气查询过于频繁，请稍后再试' });
-    } else {
-      rateRec.count++;
+    const rate = weatherRateLimiter.consume(ip, 30, 60_000);
+    if (!rate.allowed) {
+      return reply.status(429).header('Retry-After', String(rate.retryAfterSec)).send({ error: '天气查询过于频繁，请稍后再试' });
     }
 
     const q = (request.query || {}) as { city?: string; lat?: string; lon?: string; auto?: string; force?: string };
     let force = q.force === '1' || q.force === 'true';
     if (force && !request.user) {
-      const nextAllowed = weatherForceCooldownMap.get(ip) || 0;
-      if (nextAllowed > now) {
-        force = false;
-      } else {
-        if (weatherForceCooldownMap.size > 2000) weatherForceCooldownMap.clear();
-        weatherForceCooldownMap.set(ip, now + 60_000);
-      }
+      force = weatherForceCooldown.checkAndMark(ip, 60_000).allowed;
     }
     try {
       if (q.auto === '1' || q.auto === 'true') {

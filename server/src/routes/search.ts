@@ -2,33 +2,12 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
-const searchRateByIp = new Map<string, { count: number; resetAt: number }>();
-
-const searchRateCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of searchRateByIp.entries()) {
-    if (v.resetAt <= now) searchRateByIp.delete(k);
-  }
-}, 60_000);
-searchRateCleanupTimer.unref();
+const searchRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 
 function checkSearchRateLimit(key: string, limit: number): boolean {
-  const now = Date.now();
-  if (searchRateByIp.size > 2000) {
-    for (const [k, v] of searchRateByIp.entries()) {
-      if (v.resetAt <= now) searchRateByIp.delete(k);
-    }
-    if (searchRateByIp.size > 2000) searchRateByIp.clear();
-  }
-  const rec = searchRateByIp.get(key);
-  if (!rec || rec.resetAt <= now) {
-    searchRateByIp.set(key, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= limit) return false;
-  rec.count++;
-  return true;
+  return searchRateLimiter.consume(key, limit).allowed;
 }
 
 function escapeLike(raw: string): string {

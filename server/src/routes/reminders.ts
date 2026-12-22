@@ -4,6 +4,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
   createReminderRecord,
@@ -650,28 +651,10 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
 
 const QUICK_ACTION_WINDOW_MS = 60_000;
 const QUICK_ACTION_MAX_PER_MIN = 30;
-const quickActionRateMap = new Map<string, number[]>();
+const quickActionRateLimiter = createRateLimiter({ maxEntries: 1000, defaultWindowMs: QUICK_ACTION_WINDOW_MS });
 
 function isQuickActionRateLimited(ip: string): boolean {
-  const now = Date.now();
-  if (quickActionRateMap.size > 500) {
-    for (const [k, tsList] of quickActionRateMap.entries()) {
-      if (!tsList.length || now - tsList[tsList.length - 1] > QUICK_ACTION_WINDOW_MS) {
-        quickActionRateMap.delete(k);
-      }
-    }
-    if (quickActionRateMap.size > 1000) {
-      quickActionRateMap.clear();
-    }
-  }
-  const list = (quickActionRateMap.get(ip) || []).filter((ts) => now - ts < QUICK_ACTION_WINDOW_MS);
-  if (list.length >= QUICK_ACTION_MAX_PER_MIN) {
-    quickActionRateMap.set(ip, list);
-    return true;
-  }
-  list.push(now);
-  quickActionRateMap.set(ip, list);
-  return false;
+  return !quickActionRateLimiter.consume(ip, QUICK_ACTION_MAX_PER_MIN, QUICK_ACTION_WINDOW_MS).allowed;
 }
 
   // 5.5 通知快捷确认接口（供 Bark 推送点击直达：签名短链自动标记已完成待办 / 已完成续费）
@@ -792,38 +775,13 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 11. 公开只读 iCalendar (.ics) 订阅源（通过高熵私密 Token 鉴权 + 有界频控 + ETag 304，适配 Apple 日历 / Google Calendar）
-  const icsRateMap = new Map<string, number[]>();
-  const reminderRateCleanupTimer = setInterval(() => {
-    const now = Date.now();
-    for (const store of [quickActionRateMap, icsRateMap]) {
-      for (const [k, tsList] of store.entries()) {
-        if (!tsList.length || now - tsList[tsList.length - 1] >= QUICK_ACTION_WINDOW_MS) {
-          store.delete(k);
-        }
-      }
-    }
-  }, 60_000);
-  reminderRateCleanupTimer.unref();
+  const icsRateLimiter = createRateLimiter({ maxEntries: 1000, defaultWindowMs: 60_000 });
   fastify.get('/api/reminders/calendar/:token', async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = request.ip || 'unknown';
-    const now = Date.now();
-    if (icsRateMap.size > 500) {
-      for (const [k, tsList] of icsRateMap.entries()) {
-        if (!tsList.length || now - tsList[tsList.length - 1] >= 60_000) {
-          icsRateMap.delete(k);
-        }
-      }
-      if (icsRateMap.size > 1000) {
-        icsRateMap.clear();
-      }
+    const icsRate = icsRateLimiter.consume(ip, 30, 60_000);
+    if (!icsRate.allowed) {
+      return reply.status(429).header('Retry-After', String(icsRate.retryAfterSec)).send({ error: '日历订阅请求过于频繁，请稍后再试' });
     }
-    const list = (icsRateMap.get(ip) || []).filter((ts) => now - ts < 60_000);
-    if (list.length >= 30) {
-      icsRateMap.set(ip, list);
-      return reply.status(429).send({ error: '日历订阅请求过于频繁，请稍后再试' });
-    }
-    list.push(now);
-    icsRateMap.set(ip, list);
 
     const { token } = request.params as { token: string };
     if (!verifyIcsToken(token)) {

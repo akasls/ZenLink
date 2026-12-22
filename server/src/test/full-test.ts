@@ -5227,6 +5227,119 @@ async function runTests() {
     }
   });
 
+  await test('GET /api/backup/storage-stats 应返回 dbTables 且 POST /api/backup/cleanup 支持 vacuumDb 维护', async () => {
+    const statsRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/backup/storage-stats',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(statsRes.statusCode, 200, 'storage-stats 应返回 200');
+    const statsBody = JSON.parse(statsRes.body);
+    assert(Array.isArray(statsBody.stats?.dbTables), '应包含 dbTables 数组');
+    assert(statsBody.stats.dbTables.some((t: any) => t.table === 'bookmarks'), 'dbTables 应包含 bookmarks 表');
+
+    const cleanupRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/backup/cleanup',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { cleanTmp: false, cleanOrphans: false, cleanFavicons: false, vacuumDb: true },
+    });
+    assertEqual(cleanupRes.statusCode, 200, 'vacuumDb cleanup 应返回 200');
+    const cleanupBody = JSON.parse(cleanupRes.body);
+    assertEqual(cleanupBody.success, true, 'cleanup success 应为 true');
+    assert(typeof cleanupBody.detail?.dbFreedBytes === 'number', 'detail.dbFreedBytes 应为数字');
+    assert(typeof cleanupBody.detail?.prunedSessions === 'number', 'detail.prunedSessions 应为数字');
+    assert(typeof cleanupBody.detail?.prunedNoteShares === 'number', 'detail.prunedNoteShares 应为数字');
+  });
+
+  await test('闪传列表下推过滤与分页 & AI 消息游标分页 (limit/offset/beforeId)', async () => {
+    const clipIds: string[] = [];
+    let convId = '';
+    try {
+      for (const idx of [1, 2]) {
+        const res = await fastify.inject({
+          method: 'POST',
+          url: '/api/clipboard',
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: { title: `PAGE_TEST_${idx}`, content: `pagination-token-${idx}` },
+        });
+        assertEqual(res.statusCode, 201, `创建分页测试闪传 #${idx} 应返回 201`);
+        clipIds.push(JSON.parse(res.body).item.id);
+      }
+
+      const page1 = await fastify.inject({
+        method: 'GET',
+        url: '/api/clipboard?search=PAGE_TEST_&limit=1&offset=0',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(page1.statusCode, 200, '闪传分页第 1 页应返回 200');
+      const items1 = JSON.parse(page1.body).items;
+      assertEqual(items1.length, 1, 'limit=1 应仅返回 1 条');
+
+      const page2 = await fastify.inject({
+        method: 'GET',
+        url: '/api/clipboard?search=PAGE_TEST_&limit=1&offset=1',
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(page2.statusCode, 200, '闪传分页第 2 页应返回 200');
+      const items2 = JSON.parse(page2.body).items;
+      assertEqual(items2.length, 1, 'offset=1&limit=1 应返回第 2 条');
+      assert(items1[0].id !== items2[0].id, '分页两页返回条目不应重复');
+
+      const convRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/ai/conversations',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { title: '分页测试会话' },
+      });
+      assertEqual(convRes.statusCode, 201, '创建 AI 会话应返回 201');
+      const convBody = JSON.parse(convRes.body);
+      convId = convBody.conversation?.id || convBody.id;
+      dbHelper.run('INSERT INTO ai_messages (conversation_id, role, content) VALUES (?, ?, ?)', [convId, 'user', 'msg-1']);
+      dbHelper.run('INSERT INTO ai_messages (conversation_id, role, content) VALUES (?, ?, ?)', [convId, 'assistant', 'msg-2']);
+      saveDatabase();
+
+      const msgPage1 = await fastify.inject({
+        method: 'GET',
+        url: `/api/ai/conversations/${convId}/messages?limit=1`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(msgPage1.statusCode, 200, 'AI 消息分页第 1 次查询应返回 200');
+      const body1 = JSON.parse(msgPage1.body);
+      assertEqual(body1.messages.length, 1, 'limit=1 应仅返回 1 条消息');
+      assertEqual(body1.messages[0].content, 'msg-2', '应优先返回最新消息');
+      assertEqual(body1.hasMore, true, '仍有更早消息时 hasMore 应为 true');
+
+      const msgPage2 = await fastify.inject({
+        method: 'GET',
+        url: `/api/ai/conversations/${convId}/messages?limit=1&beforeId=${body1.messages[0].id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(msgPage2.statusCode, 200, 'AI 消息游标翻页应返回 200');
+      const body2 = JSON.parse(msgPage2.body);
+      assertEqual(body2.messages.length, 1, 'beforeId 翻页应返回较早的 1 条消息');
+      assertEqual(body2.messages[0].content, 'msg-1', '应返回 msg-1');
+      assertEqual(body2.hasMore, false, '无更早消息时 hasMore 应为 false');
+
+      const msgAll = await fastify.inject({
+        method: 'GET',
+        url: `/api/ai/conversations/${convId}/messages`,
+        headers: { authorization: `Bearer ${adminToken}` },
+      });
+      assertEqual(msgAll.statusCode, 200, '不带分页参数查询应保持向后兼容');
+      assertEqual(JSON.parse(msgAll.body).messages.length, 2, '全量查询应返回 2 条消息');
+    } finally {
+      for (const cid of clipIds) {
+        dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [cid]);
+      }
+      if (convId) {
+        dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ?', [convId]);
+        dbHelper.run('DELETE FROM ai_conversations WHERE id = ?', [convId]);
+      }
+      saveDatabase();
+    }
+  });
+
   // ==========================================
   // 打印全量测试报告
   // ==========================================

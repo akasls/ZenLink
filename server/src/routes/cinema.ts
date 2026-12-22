@@ -6,6 +6,7 @@ import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { matchesIfNoneMatch } from '../utils/cache.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 function isCinemaPublicEnabled(): boolean {
   try {
@@ -104,11 +105,11 @@ const posterCache = new Map<string, { expiresAt: number; buf: Buffer; contentTyp
 const posterInFlight = new Map<string, Promise<{ buf: Buffer; contentType: string } | null>>();
 // 按 CDN 域名记忆最优拉流路径（direct 优先避免海外代理被国内视频 CDN 403 拦截，失败自动切 proxy）
 const hlsHostRouteCache = new Map<string, { mode: 'direct' | 'proxy'; expiresAt: number }>();
-const cinemaFanoutRateMap = new Map<string, { count: number; resetAt: number }>();
+const cinemaFanoutRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const CINEMA_FANOUT_LIMIT_PER_MIN = 30;
-const cinemaReadRateMap = new Map<string, { count: number; resetAt: number }>();
+const cinemaReadRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const CINEMA_READ_LIMIT_PER_MIN = 180;
-const cinemaHlsRateMap = new Map<string, { count: number; resetAt: number }>();
+const cinemaHlsRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const CINEMA_HLS_LIMIT_PER_MIN = 240;
 
 const GUEST_ALLOWED_CMS_ORIGINS = new Set([
@@ -134,21 +135,7 @@ function isAllowedGuestCmsUrl(apiUrl: string): boolean {
 }
 
 function checkCinemaHlsRate(ip: string): boolean {
-  const now = Date.now();
-  if (cinemaHlsRateMap.size > 2000) {
-    for (const [k, v] of cinemaHlsRateMap.entries()) {
-      if (v.resetAt <= now) cinemaHlsRateMap.delete(k);
-    }
-    if (cinemaHlsRateMap.size > 2000) cinemaHlsRateMap.clear();
-  }
-  const rec = cinemaHlsRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    cinemaHlsRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= CINEMA_HLS_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return cinemaHlsRateLimiter.consume(ip, CINEMA_HLS_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 function deletePosterCacheEntry(key: string) {
@@ -175,39 +162,11 @@ function setPosterCacheEntry(key: string, entry: { expiresAt: number; buf: Buffe
 }
 
 function checkCinemaReadRate(ip: string): boolean {
-  const now = Date.now();
-  if (cinemaReadRateMap.size > 2000) {
-    for (const [k, v] of cinemaReadRateMap.entries()) {
-      if (v.resetAt <= now) cinemaReadRateMap.delete(k);
-    }
-    if (cinemaReadRateMap.size > 2000) cinemaReadRateMap.clear();
-  }
-  const rec = cinemaReadRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    cinemaReadRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= CINEMA_READ_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return cinemaReadRateLimiter.consume(ip, CINEMA_READ_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 function checkCinemaFanoutRate(ip: string): boolean {
-  const now = Date.now();
-  if (cinemaFanoutRateMap.size > 2000) {
-    for (const [k, v] of cinemaFanoutRateMap.entries()) {
-      if (v.resetAt <= now) cinemaFanoutRateMap.delete(k);
-    }
-    if (cinemaFanoutRateMap.size > 2000) cinemaFanoutRateMap.clear();
-  }
-  const rec = cinemaFanoutRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    cinemaFanoutRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= CINEMA_FANOUT_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return cinemaFanoutRateLimiter.consume(ip, CINEMA_FANOUT_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 const cinemaCacheCleanupTimer = setInterval(() => {
@@ -220,15 +179,6 @@ const cinemaCacheCleanupTimer = setInterval(() => {
   }
   for (const [k, v] of hlsHostRouteCache.entries()) {
     if (v.expiresAt <= now) hlsHostRouteCache.delete(k);
-  }
-  for (const [k, v] of cinemaFanoutRateMap.entries()) {
-    if (v.resetAt <= now) cinemaFanoutRateMap.delete(k);
-  }
-  for (const [k, v] of cinemaReadRateMap.entries()) {
-    if (v.resetAt <= now) cinemaReadRateMap.delete(k);
-  }
-  for (const [k, v] of cinemaHlsRateMap.entries()) {
-    if (v.resetAt <= now) cinemaHlsRateMap.delete(k);
   }
 }, 60_000);
 cinemaCacheCleanupTimer.unref();

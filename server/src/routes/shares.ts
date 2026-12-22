@@ -1,4 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import { createRateLimiter } from '../utils/rate-limit.js';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import crypto from 'crypto';
 import { promisify } from 'util';
@@ -42,7 +43,7 @@ interface ShareAttempt {
 }
 const shareVerifyAttempts = new Map<string, ShareAttempt>();
 const shareCodeAttempts = new Map<string, ShareAttempt>();
-const shareGetRateLimits = new Map<string, { count: number; resetAt: number }>();
+const shareGetRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const SHARE_ATTEMPT_MAP_MAX = 5000;
 
 function recordShareAttempt(store: Map<string, ShareAttempt>, key: string, nowTime: number, maxFails: number) {
@@ -65,21 +66,7 @@ function recordShareAttempt(store: Map<string, ShareAttempt>, key: string, nowTi
 }
 
 function checkShareGetRateLimit(ip: string, limit = 60, windowMs = 60_000): boolean {
-  const now = Date.now();
-  if (shareGetRateLimits.size > 2000) {
-    for (const [k, v] of shareGetRateLimits.entries()) {
-      if (v.resetAt <= now) shareGetRateLimits.delete(k);
-    }
-    if (shareGetRateLimits.size > 2000) shareGetRateLimits.clear();
-  }
-  const rec = shareGetRateLimits.get(ip);
-  if (rec && rec.resetAt > now) {
-    if (rec.count >= limit) return false;
-    rec.count += 1;
-    return true;
-  }
-  shareGetRateLimits.set(ip, { count: 1, resetAt: now + windowMs });
-  return true;
+  return shareGetRateLimiter.consume(ip, limit, windowMs).allowed;
 }
 
 // 定期清理过期的频控记录，防止内存泄漏
@@ -93,11 +80,6 @@ const shareCleanupTimer = setInterval(() => {
   for (const [key, val] of shareCodeAttempts.entries()) {
     if (val.lockedUntil < now && now - val.lastAttempt > 15 * 60 * 1000) {
       shareCodeAttempts.delete(key);
-    }
-  }
-  for (const [ip, rec] of shareGetRateLimits.entries()) {
-    if (rec.resetAt < now) {
-      shareGetRateLimits.delete(ip);
     }
   }
 }, 60000);

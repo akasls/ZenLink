@@ -35,6 +35,6 @@
     "@types/qrcode": "^1.5.5",
     "@types/sql.js": "^1.4.11",
     "tsx": "^4.7.1",
-    "typescript": "^5.3.3"
+    "typescript": "~5.9.3"
   }
 }

@@ -11,6 +11,22 @@ import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
+import {
+  VIDEO_ID_RE,
+  PLAYLIST_ID_RE,
+  normalizeYouTubeCookies,
+  buildYouTubeAuthHeaders,
+  decodeBasicHtmlEntities,
+  parseLrcTimestamped,
+  mergeLyricsWithTranslation,
+  formatDuration,
+  parseDurationText,
+  extractVideoIdFromUrl,
+  extractPlaylistIdFromUrl,
+  type LyricLine,
+  type LyricsResult,
+} from '../services/ytmusic-helpers.js';
 
 const execFileAsync = promisify(execFile);
 const YTMUSIC_COOKIE_SETTING_KEY = 'internal_ytmusic_cookies';
@@ -27,55 +43,6 @@ async function checkYtDlpAvailable(): Promise<boolean> {
   return ytDlpAvailableCache;
 }
 
-/**
- * 将 Netscape cookies.txt 或浏览器 Cookie 请求头统一标准化为 Netscape cookies.txt，同时提取 Cookie 请求头与有效条数
- */
-function normalizeYouTubeCookies(rawInput: string): { netscape: string; header: string; count: number } {
-  const raw = rawInput.trim();
-  if (!raw) return { netscape: '', header: '', count: 0 };
-
-  const lines = raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-  const netscapeLines: string[] = ['# Netscape HTTP Cookie File'];
-  const pairs: string[] = [];
-
-  // 判断是否为 Netscape 制表符格式（每行至少 7 列）
-  const looksNetscape = lines.some((l) => !l.startsWith('#') && l.split('\t').length >= 7);
-  if (looksNetscape) {
-    for (const line of lines) {
-      if (line.startsWith('#')) continue;
-      const parts = line.split('\t');
-      if (parts.length < 7) continue;
-      const domain = parts[0].trim();
-      const name = parts[5].trim();
-      const value = parts.slice(6).join('\t').trim();
-      if (!name || !value) continue;
-      if (!/(youtube\.com|google\.com|youtu\.be)$/i.test(domain.replace(/^\./, ''))) continue;
-      netscapeLines.push(`${domain}\t${parts[1]}\t${parts[2]}\t${parts[3]}\t${parts[4]}\t${name}\t${value}`);
-      pairs.push(`${name}=${value}`);
-    }
-  } else {
-    // 浏览器 DevTools 复制的 Cookie 请求头：SAPISID=xxx; __Secure-3PSID=yyy; ...
-    const cleaned = raw.replace(/^cookie\s*:\s*/i, '');
-    const segs = cleaned.split(';').map((s) => s.trim()).filter(Boolean);
-    const expiry = String(Math.floor(Date.now() / 1000) + 365 * 86400);
-    for (const seg of segs) {
-      const eq = seg.indexOf('=');
-      if (eq <= 0) continue;
-      const name = seg.slice(0, eq).trim();
-      const value = seg.slice(eq + 1).trim();
-      if (!name || !value || /[\r\n\t]/.test(name) || /[\r\n\t]/.test(value)) continue;
-      netscapeLines.push(`.youtube.com\tTRUE\t/\tTRUE\t${expiry}\t${name}\t${value}`);
-      pairs.push(`${name}=${value}`);
-    }
-  }
-
-  return {
-    netscape: pairs.length > 0 ? netscapeLines.join('\n') + '\n' : '',
-    header: pairs.join('; '),
-    count: pairs.length,
-  };
-}
-
 function loadStoredYouTubeCookies(): { netscape: string; header: string; count: number } {
   try {
     const row = dbHelper.get('SELECT value FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]) as
@@ -87,43 +54,6 @@ function loadStoredYouTubeCookies(): { netscape: string; header: string; count: 
   } catch {
     return { netscape: '', header: '', count: 0 };
   }
-}
-
-function extractCookieValue(cookieHeader: string, name: string): string {
-  if (!cookieHeader) return '';
-  for (const seg of cookieHeader.split(';')) {
-    const eq = seg.indexOf('=');
-    if (eq <= 0) continue;
-    if (seg.slice(0, eq).trim() === name) {
-      return seg.slice(eq + 1).trim();
-    }
-  }
-  return '';
-}
-
-function buildYouTubeAuthHeaders(
-  cookieHeader: string,
-  origin = 'https://music.youtube.com'
-): Record<string, string> {
-  if (!cookieHeader) return {};
-  const headers: Record<string, string> = {
-    Cookie: cookieHeader,
-    'X-Origin': origin,
-    'X-Goog-AuthUser': '0',
-  };
-  const sapisid =
-    extractCookieValue(cookieHeader, 'SAPISID') ||
-    extractCookieValue(cookieHeader, '__Secure-3PAPISID') ||
-    extractCookieValue(cookieHeader, '__Secure-1PAPISID');
-  if (sapisid) {
-    const ts = Math.floor(Date.now() / 1000);
-    const hash = crypto
-      .createHash('sha1')
-      .update(`${ts} ${sapisid} ${origin}`)
-      .digest('hex');
-    headers.Authorization = `SAPISIDHASH ${ts}_${hash}`;
-  }
-  return headers;
 }
 
 const MAX_YTDLP_CONCURRENCY = 3;
@@ -199,9 +129,7 @@ const DEFAULT_INVIDIOUS_INSTANCES = [
   'https://invidious.nerdvpn.de',
 ];
 
-const VIDEO_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const BILI_VIDEO_ID_RE = /^bv_(BV[a-zA-Z0-9]{10})$/;
-const PLAYLIST_ID_RE = /^(?:LM|LL|VL(?:LM|LL|[a-zA-Z0-9_-]{10,64})|[a-zA-Z0-9_-]{10,64})$/;
 const PRIVATE_ONLY_PLAYLIST_RE = /^(?:LM|LL|VLLM|VLLL)$/;
 const COVER_HOST_RE =
   /^((?:i\d*|img)\.ytimg\.com|yt\d*\.ggpht\.com|(?:lh|yt)\d+\.googleusercontent\.com|music\.youtube\.com|i\d+\.hdslb\.com|archive\.biliimg\.com)$/i;
@@ -226,18 +154,6 @@ function toProxiedCoverUrl(rawUrl?: string): string {
     }
   } catch {}
   return '';
-}
-
-function decodeBasicHtmlEntities(raw: string): string {
-  return String(raw || '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 function isYtMusicPublicEnabled(): boolean {
@@ -503,11 +419,11 @@ async function resolveAudioViaBilibili(
 // 节点短时熔断冷却（5 分钟），避免失效公共节点拖慢每次搜索与切歌
 const NODE_COOLDOWN_MS = 5 * 60 * 1000;
 const nodeCooldownMap = new Map<string, number>();
-const ytmRateMap = new Map<string, { count: number; resetAt: number }>();
+const ytmRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const YTM_RATE_LIMIT_PER_MIN = 40;
-const ytmStreamRateMap = new Map<string, { count: number; resetAt: number }>();
+const ytmStreamRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const YTM_STREAM_RATE_LIMIT_PER_MIN = 180;
-const ytmCoverRateMap = new Map<string, { count: number; resetAt: number }>();
+const ytmCoverRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 const YTM_COVER_RATE_LIMIT_PER_MIN = 260;
 const MAX_AUDIO_STREAM_BYTES = 50 * 1024 * 1024;
 const RECOMMENDATIONS_CACHE_TTL_MS = 15 * 60 * 1000;
@@ -538,19 +454,6 @@ const SEARCH_CACHE_TTL_MS = 5 * 60 * 1000;
 const SEARCH_CACHE_MAX_ITEMS = 100;
 const searchCache = new Map<string, { items: YtTrackItem[]; expiresAt: number }>();
 const searchInFlight = new Map<string, Promise<YtTrackItem[]>>();
-
-interface LyricLine {
-  time: number;
-  text: string;
-  trans?: string;
-}
-
-interface LyricsResult {
-  synced: boolean;
-  lines: LyricLine[];
-  plain: string;
-  source: string;
-}
 
 const LYRICS_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const LYRICS_CACHE_MAX_ITEMS = 200;
@@ -584,52 +487,6 @@ const CURATED_DIRECT_THEMES: CuratedDirectTheme[] = [
 const CURATED_DIRECT_THEME_MAP = new Map<string, CuratedDirectTheme>(
   CURATED_DIRECT_THEMES.map((t) => [t.id, t])
 );
-
-function parseLrcTimestamped(raw: string): Array<{ time: number; text: string }> {
-  const out: Array<{ time: number; text: string }> = [];
-  if (!raw) return out;
-  const lineRe = /^((?:\[\d{1,3}:\d{2}(?:[.:]\d{1,3})?\])+)(.*)$/;
-  const tagRe = /\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]/g;
-  for (const rawLine of raw.split(/\r?\n/)) {
-    const trimmed = rawLine.trim();
-    if (!trimmed) continue;
-    const m = lineRe.exec(trimmed);
-    if (!m) continue;
-    const text = m[2].trim();
-    if (!text) continue;
-    let tm: RegExpExecArray | null;
-    tagRe.lastIndex = 0;
-    while ((tm = tagRe.exec(m[1])) !== null) {
-      const mins = Number(tm[1]) || 0;
-      const secs = Number(tm[2]) || 0;
-      const fracRaw = tm[3] || '';
-      const frac = fracRaw
-        ? Number(fracRaw) / (fracRaw.length === 1 ? 10 : fracRaw.length === 2 ? 100 : 1000)
-        : 0;
-      out.push({ time: Math.round((mins * 60 + secs + frac) * 100) / 100, text });
-    }
-  }
-  out.sort((a, b) => a.time - b.time);
-  return out;
-}
-
-function mergeLyricsWithTranslation(rawLrc: string, rawTrans?: string): LyricLine[] {
-  const mainLines = parseLrcTimestamped(rawLrc);
-  if (mainLines.length === 0) return [];
-  const transLines = rawTrans ? parseLrcTimestamped(rawTrans) : [];
-  if (transLines.length === 0) return mainLines;
-  let ti = 0;
-  return mainLines.map((line) => {
-    while (ti + 1 < transLines.length && transLines[ti + 1].time <= line.time + 0.5) {
-      ti++;
-    }
-    const candidate = transLines[ti];
-    if (candidate && Math.abs(candidate.time - line.time) <= 0.6 && candidate.text !== line.text) {
-      return { ...line, trans: candidate.text };
-    }
-    return line;
-  });
-}
 
 async function fetchLyricsViaNetEase(title: string, artist?: string): Promise<LyricsResult | null> {
   const cleanT = cleanMusicSearchText(title);
@@ -728,57 +585,15 @@ async function fetchLyricsViaLrclib(title: string, artist?: string): Promise<Lyr
 }
 
 function checkYtmStreamRate(ip: string): boolean {
-  const now = Date.now();
-  if (ytmStreamRateMap.size > 2000) {
-    for (const [k, v] of ytmStreamRateMap.entries()) {
-      if (v.resetAt <= now) ytmStreamRateMap.delete(k);
-    }
-    if (ytmStreamRateMap.size > 2000) ytmStreamRateMap.clear();
-  }
-  const rec = ytmStreamRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    ytmStreamRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= YTM_STREAM_RATE_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return ytmStreamRateLimiter.consume(ip, YTM_STREAM_RATE_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 function checkYtmCoverRate(ip: string): boolean {
-  const now = Date.now();
-  if (ytmCoverRateMap.size > 2000) {
-    for (const [k, v] of ytmCoverRateMap.entries()) {
-      if (v.resetAt <= now) ytmCoverRateMap.delete(k);
-    }
-    if (ytmCoverRateMap.size > 2000) ytmCoverRateMap.clear();
-  }
-  const rec = ytmCoverRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    ytmCoverRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= YTM_COVER_RATE_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return ytmCoverRateLimiter.consume(ip, YTM_COVER_RATE_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 function checkYtmRate(ip: string): boolean {
-  const now = Date.now();
-  if (ytmRateMap.size > 2000) {
-    for (const [k, v] of ytmRateMap.entries()) {
-      if (v.resetAt <= now) ytmRateMap.delete(k);
-    }
-    if (ytmRateMap.size > 2000) ytmRateMap.clear();
-  }
-  const rec = ytmRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    ytmRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return true;
-  }
-  if (rec.count >= YTM_RATE_LIMIT_PER_MIN) return false;
-  rec.count++;
-  return true;
+  return ytmRateLimiter.consume(ip, YTM_RATE_LIMIT_PER_MIN, 60_000).allowed;
 }
 
 const ytmCacheCleanupTimer = setInterval(() => {
@@ -791,15 +606,6 @@ const ytmCacheCleanupTimer = setInterval(() => {
   }
   for (const [k, exp] of nodeCooldownMap.entries()) {
     if (exp <= now) nodeCooldownMap.delete(k);
-  }
-  for (const [k, v] of ytmRateMap.entries()) {
-    if (v.resetAt <= now) ytmRateMap.delete(k);
-  }
-  for (const [k, v] of ytmStreamRateMap.entries()) {
-    if (v.resetAt <= now) ytmStreamRateMap.delete(k);
-  }
-  for (const [k, v] of ytmCoverRateMap.entries()) {
-    if (v.resetAt <= now) ytmCoverRateMap.delete(k);
   }
   if (recommendationsCache && recommendationsCache.expiresAt <= now) {
     recommendationsCache = null;
@@ -831,54 +637,6 @@ function markNodeFailed(base: string) {
 
 function markNodeHealthy(base: string) {
   nodeCooldownMap.delete(base);
-}
-
-function formatDuration(sec: number): string {
-  const s = Math.max(0, Math.floor(Number(sec) || 0));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const rem = s % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
-  return `${m}:${String(rem).padStart(2, '0')}`;
-}
-
-function parseDurationText(raw?: string): number {
-  if (!raw) return 0;
-  const parts = raw.trim().split(':').map((n) => Number(n));
-  if (parts.some((n) => !Number.isFinite(n))) return 0;
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  return parts[0] || 0;
-}
-
-function extractVideoIdFromUrl(raw: string): string | null {
-  if (VIDEO_ID_RE.test(raw)) return raw;
-  try {
-    const u = new URL(raw);
-    const v = u.searchParams.get('v');
-    if (v && VIDEO_ID_RE.test(v)) return v;
-    const seg = u.pathname.split('/').filter(Boolean);
-    if (u.hostname.includes('youtu.be') && seg[0] && VIDEO_ID_RE.test(seg[0])) return seg[0];
-    if ((seg[0] === 'shorts' || seg[0] === 'embed' || seg[0] === 'watch') && seg[1] && VIDEO_ID_RE.test(seg[1])) {
-      return seg[1];
-    }
-  } catch {}
-  return null;
-}
-
-function extractPlaylistIdFromUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (PLAYLIST_ID_RE.test(trimmed) && !trimmed.includes('http')) {
-    return trimmed.startsWith('VL') ? trimmed.slice(2) : trimmed;
-  }
-  try {
-    const u = new URL(trimmed);
-    const list = u.searchParams.get('list');
-    if (list && PLAYLIST_ID_RE.test(list)) {
-      return list.startsWith('VL') ? list.slice(2) : list;
-    }
-  } catch {}
-  return null;
 }
 
 function extractYtInitialData(html: string): any | null {

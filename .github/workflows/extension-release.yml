@@ -23,7 +23,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Validate extension scripts and extract version
         id: ext
@@ -34,7 +34,7 @@ jobs:
           node --check extension/content.js
           node -e '
             const fs = require("fs");
-            for (const f of ["extension/popup.html", "extension/sidepanel.html"]) {
+            for (const f of ["extension/popup.html"]) {
               const html = fs.readFileSync(f, "utf8");
               if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) {
                 console.error("MV3 CSP violation: inline <script> found in", f);
@@ -55,7 +55,6 @@ jobs:
             zip -r "../dist-ext/zenlink-extension-v${{ steps.ext.outputs.version }}.zip" \
               manifest.json \
               popup.html \
-              sidepanel.html \
               popup.css \
               init-mode.js \
               popup.js \

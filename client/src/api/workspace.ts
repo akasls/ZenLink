@@ -346,6 +346,7 @@ export interface StorageStats {
   clipboardOrphanBytes: number;
   reclaimableOrphanCount: number;
   reclaimableOrphanBytes: number;
+  dbTables?: Array<{ table: string; rows: number }>;
 }
 
 export type SystemLogCategory = 'push' | 'runtime' | 'security';
@@ -465,7 +466,7 @@ export const backupApi = {
   getStorageStats() {
     return api.get<{ stats: StorageStats }>('/backup/storage-stats');
   },
-  cleanup(payload: { cleanTmp?: boolean; cleanOrphans?: boolean; cleanFavicons?: boolean }) {
+  cleanup(payload: { cleanTmp?: boolean; cleanOrphans?: boolean; cleanFavicons?: boolean; vacuumDb?: boolean }) {
     return api.post<{
       success: boolean;
       removedCount: number;
@@ -476,6 +477,9 @@ export const backupApi = {
         imgbedOrphansRemoved: number;
         clipboardOrphansRemoved: number;
         faviconsRemoved: number;
+        prunedSessions?: number;
+        prunedNoteShares?: number;
+        dbFreedBytes?: number;
       };
     }>('/backup/cleanup', payload);
   },

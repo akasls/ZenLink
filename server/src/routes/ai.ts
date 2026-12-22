@@ -806,15 +806,52 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     return reply.send({ success: true });
   });
 
-  // 7. 获取某会话的消息历史（版本化 ETag 304 协商缓存）
+  // 7. 获取某会话的消息历史（版本化 ETag 304 协商缓存 + 可选游标分页）
   fastify.get('/api/ai/conversations/:id/messages', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
-    const etag = buildWeakEtag('ai', `messages:${id}`);
+    const q = (request.query || {}) as { limit?: string; beforeId?: string };
+    const hasPagination = q.limit !== undefined || q.beforeId !== undefined;
+    const rawLimit = q.limit !== undefined ? Number(q.limit) : NaN;
+    const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, Math.trunc(rawLimit))) : 100;
+    const rawBefore = q.beforeId !== undefined ? Number(q.beforeId) : NaN;
+    const beforeId = Number.isInteger(rawBefore) && rawBefore > 0 ? rawBefore : null;
+
+    const etagKey = hasPagination ? `messages:${id}:${limit}:${beforeId ?? ''}` : `messages:${id}`;
+    const etag = buildWeakEtag('ai', etagKey);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const messages = dbHelper.all('SELECT * FROM ai_messages WHERE conversation_id = ? ORDER BY id ASC', [id]);
+
+    if (hasPagination) {
+      const conditions = ['conversation_id = ?'];
+      const params: any[] = [id];
+      if (beforeId !== null) {
+        conditions.push('id < ?');
+        params.push(beforeId);
+      }
+      params.push(limit + 1);
+      const rows = dbHelper.all(
+        `SELECT id, conversation_id, role, content, created_at
+           FROM ai_messages
+          WHERE ${conditions.join(' AND ')}
+          ORDER BY id DESC
+          LIMIT ?`,
+        params
+      );
+      const hasMore = rows.length > limit;
+      const messages = (hasMore ? rows.slice(0, limit) : rows).reverse();
+      return reply.send({ messages, hasMore });
+    }
+
+    const messages = dbHelper.all(
+      `SELECT id, conversation_id, role, content, created_at
+         FROM ai_messages
+        WHERE conversation_id = ?
+        ORDER BY id ASC
+        LIMIT 1000`,
+      [id]
+    );
     return reply.send({ messages });
   });
 

@@ -5,7 +5,7 @@ import {
   useSiteStore,
   type SidebarModuleKey,
 } from '@/stores/site';
-import { authApi, bookmarkApi, categoryApi, storageApi, noteApi, backupApi } from '@/api';
+import { authApi, bookmarkApi, categoryApi, noteApi, backupApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -27,7 +27,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -55,9 +55,6 @@ import {
   RotateCw,
   Key,
   Upload,
-  FolderOpen,
-  Cloud,
-  Network,
   Download,
   Sparkles,
   Unlock,
@@ -78,6 +75,7 @@ const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTa
 const AdminApiTab = defineAsyncComponent(() => import('@/components/AdminApiTab.vue'));
 const AdminAiTab = defineAsyncComponent(() => import('@/components/AdminAiTab.vue'));
 const AdminAutoBackupCard = defineAsyncComponent(() => import('@/components/AdminAutoBackupCard.vue'));
+const AdminStorageCard = defineAsyncComponent(() => import('@/components/AdminStorageCard.vue'));
 const AdminBookmarkToolsDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkToolsDialog.vue'));
 const AdminBookmarkTrashDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkTrashDialog.vue'));
 
@@ -753,79 +751,9 @@ function topCategories() { return props.categories.filter(c => !c.parent_id); }
 // ==========================================
 // 3.1 传输助手 (Cloudflare R2 对象存储 / 本地存储)
 // ==========================================
-const storageSettings = ref({
-  storage_type: 'local',
-  r2_account_id: '',
-  r2_access_key_id: '',
-  r2_secret_access_key: '',
-  r2_bucket_name: '',
-  r2_public_domain: '',
-  r2_secret_access_key_masked: '',
-});
-const savingStorage = ref(false);
-const testingR2 = ref(false);
-
-async function loadStorageSettings() {
-  try {
-    const { data } = await storageApi.getSettings();
-    const cfg = data?.settings || data;
-    if (cfg && typeof cfg === 'object') {
-      const isMasked = cfg.r2_secret_access_key === '••••••••••••••••' || String(cfg.r2_secret_access_key || '').includes('••••');
-      storageSettings.value = {
-        ...storageSettings.value,
-        storage_type: cfg.storage_type || 'local',
-        r2_account_id: cfg.r2_account_id || '',
-        r2_access_key_id: cfg.r2_access_key_id || '',
-        r2_bucket_name: cfg.r2_bucket_name || '',
-        r2_public_domain: cfg.r2_public_domain || '',
-        r2_secret_access_key: '',
-        r2_secret_access_key_masked: isMasked ? '••••••••••••••••' : '',
-      };
-    }
-  } catch (e) {
-    console.error('加载存储配置失败', e);
-  }
-}
-
-async function testR2() {
-  testingR2.value = true;
-  try {
-    const { data } = await storageApi.testConnection({
-      r2_account_id: storageSettings.value.r2_account_id,
-      r2_access_key_id: storageSettings.value.r2_access_key_id,
-      r2_secret_access_key: storageSettings.value.r2_secret_access_key || undefined,
-      r2_bucket_name: storageSettings.value.r2_bucket_name,
-    });
-    if (data?.success === false) {
-      toast.error(data.message || '连接 Cloudflare R2 失败，请检查配置');
-    } else {
-      toast.success(data.message || 'Cloudflare R2 存储桶连通成功！');
-    }
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '连接 Cloudflare R2 失败，请检查配置');
-  } finally {
-    testingR2.value = false;
-  }
-}
-
-async function saveStorage() {
-  savingStorage.value = true;
-  try {
-    await storageApi.saveSettings({
-      storage_type: storageSettings.value.storage_type,
-      r2_account_id: storageSettings.value.r2_account_id,
-      r2_access_key_id: storageSettings.value.r2_access_key_id,
-      r2_secret_access_key: storageSettings.value.r2_secret_access_key || undefined,
-      r2_bucket_name: storageSettings.value.r2_bucket_name,
-      r2_public_domain: storageSettings.value.r2_public_domain,
-    });
-    toast.success('附件存储配置已保存');
-    loadStorageSettings();
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '保存存储配置失败');
-  } finally {
-    savingStorage.value = false;
-  }
+const storageCardRef = ref<{ reload?: () => Promise<void> } | null>(null);
+function loadStorageSettings() {
+  return storageCardRef.value?.reload?.();
 }
 
 // 4. 安全中心 (合并修改用户名与密码弹窗 + 统一2FA卡片)
@@ -2272,100 +2200,8 @@ onMounted(() => {
 
           <div class="border-t border-border/60" />
 
-          <!-- 4. 附件存储驱动 -->
-          <div class="space-y-4">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div class="space-y-0.5 min-w-0">
-                <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5 m-0">
-                  <Cloud class="size-3.5 text-primary shrink-0" />
-                  <span>附件存储驱动</span>
-                </h3>
-                <p class="text-[0.6875rem] text-muted-foreground m-0">
-                  {{ storageSettings.storage_type === 'r2' ? '使用 Cloudflare R2 对象存储（支持 CDN 加速）' : '保存在本机 data/uploads 与 data/clipboard 目录' }}
-                </p>
-              </div>
-
-              <Tabs
-                :model-value="storageSettings.storage_type"
-                class="w-full sm:w-64 shrink-0"
-                @update:model-value="(val) => (storageSettings.storage_type = val === 'r2' ? 'r2' : 'local')"
-              >
-                <TabsList class="h-8 w-full grid grid-cols-2">
-                  <TabsTrigger value="local" class="text-xs px-2 gap-1 cursor-pointer">
-                    <FolderOpen class="size-3 shrink-0" />
-                    <span>本地存储</span>
-                  </TabsTrigger>
-                  <TabsTrigger value="r2" class="text-xs px-2 gap-1 cursor-pointer">
-                    <Cloud class="size-3 shrink-0" />
-                    <span>Cloudflare R2</span>
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-            </div>
-
-            <!-- R2 参数 -->
-            <div v-if="storageSettings.storage_type === 'r2'" class="space-y-3.5 p-3.5 rounded-lg border border-border/70 bg-background">
-              <div class="flex items-center justify-between pb-2 border-b border-border/60">
-                <span class="text-xs font-medium text-foreground">Cloudflare R2 凭据</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-7 px-2 text-xs font-medium gap-1 cursor-pointer"
-                  :disabled="testingR2"
-                  @click="testR2"
-                >
-                  <Loader2 v-if="testingR2" class="h-3 w-3 animate-spin text-primary" />
-                  <Network v-else class="h-3 w-3 text-muted-foreground" />
-                  <span>{{ testingR2 ? '测试中...' : '测试连接' }}</span>
-                </Button>
-              </div>
-
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <div class="space-y-1.5">
-                  <label class="block text-xs font-medium text-foreground">Account ID</label>
-                  <Input v-model="storageSettings.r2_account_id" placeholder="例如：a1b2c3d4e5f6..." class="text-xs h-8 bg-background" />
-                </div>
-
-                <div class="space-y-1.5">
-                  <label class="block text-xs font-medium text-foreground">Bucket Name</label>
-                  <Input v-model="storageSettings.r2_bucket_name" placeholder="例如：zenlink-notes" class="text-xs h-8 bg-background" />
-                </div>
-
-                <div class="space-y-1.5">
-                  <label class="block text-xs font-medium text-foreground">Access Key ID</label>
-                  <Input v-model="storageSettings.r2_access_key_id" placeholder="R2 Access Key ID" class="text-xs h-8 bg-background" />
-                </div>
-
-                <div class="space-y-1.5">
-                  <label class="block text-xs font-medium text-foreground">Secret Access Key</label>
-                  <Input
-                    v-model="storageSettings.r2_secret_access_key"
-                    type="password"
-                    class="text-xs h-8 bg-background"
-                    :placeholder="storageSettings.r2_secret_access_key_masked ? `已配置 (${storageSettings.r2_secret_access_key_masked})，留空不变` : 'R2 Secret Access Key'"
-                  />
-                </div>
-
-                <div class="space-y-1.5 md:col-span-2">
-                  <label class="block text-xs font-medium text-foreground">公开访问域名 / 自定义 CDN（可选）</label>
-                  <Input v-model="storageSettings.r2_public_domain" placeholder="https://pub-xxxx.r2.dev 或 https://cdn.yourdomain.com" class="text-xs h-8 bg-background" />
-                </div>
-              </div>
-            </div>
-
-            <div class="flex items-center justify-between">
-              <span class="text-xs text-muted-foreground">当前驱动：<strong class="text-foreground font-semibold">{{ storageSettings.storage_type === 'r2' ? 'Cloudflare R2' : '本地服务器' }}</strong></span>
-              <Button
-                size="sm"
-                class="cursor-pointer"
-                :disabled="savingStorage"
-                @click="saveStorage"
-              >
-                <Loader2 v-if="savingStorage" class="h-3.5 w-3.5 animate-spin mr-1.5" />
-                <span>{{ savingStorage ? '保存中...' : '保存存储设置' }}</span>
-              </Button>
-            </div>
-          </div>
+          <!-- 4. 附件存储驱动与数据库健康 -->
+          <AdminStorageCard ref="storageCardRef" />
 
           <div class="border-t border-border/60" />
 

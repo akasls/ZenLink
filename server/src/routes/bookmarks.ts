@@ -12,6 +12,7 @@ import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } 
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FAVICON_DIR = process.env.ZENLINK_DATA_DIR
@@ -392,14 +393,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   }
 
   const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-  const faviconRateLimitMap = new Map<string, { count: number; resetAt: number }>();
-  const faviconRateCleanupTimer = setInterval(() => {
-    const now = Date.now();
-    for (const [k, v] of faviconRateLimitMap.entries()) {
-      if (v.resetAt < now) faviconRateLimitMap.delete(k);
-    }
-  }, 60000);
-  faviconRateCleanupTimer.unref();
+  const faviconRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 
   // 静态直读本地公开图标缓存文件（严格校验仅属于当前有效公开书签，已删除或私有书签立即 404）
   fastify.get('/api/favicon/:filename', async (request, reply) => {
@@ -534,23 +528,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         .send(diskCached.buffer);
     }
 
-    // 4. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次，带容量保护防内存增长）
+    // 4. 应用 IP 频控（每分钟限制未命中外网抓取最多 60 次，防清空绕过与内存增长）
     const clientIp = request.ip || 'unknown';
-    const now = Date.now();
-    if (faviconRateLimitMap.size > 2000) {
-      for (const [k, v] of faviconRateLimitMap.entries()) {
-        if (v.resetAt <= now) faviconRateLimitMap.delete(k);
-      }
-      if (faviconRateLimitMap.size > 2000) faviconRateLimitMap.clear();
-    }
-    const rate = faviconRateLimitMap.get(clientIp);
-    if (rate && rate.resetAt > now) {
-      if (rate.count >= 60) {
-        return reply.status(429).send({ error: 'Favicon 请求过于频繁，请稍后再试' });
-      }
-      rate.count++;
-    } else {
-      faviconRateLimitMap.set(clientIp, { count: 1, resetAt: now + 60000 });
+    const rate = faviconRateLimiter.consume(clientIp, 60, 60_000);
+    if (!rate.allowed) {
+      return reply.status(429).header('Retry-After', String(rate.retryAfterSec)).send({ error: 'Favicon 请求过于频繁，请稍后再试' });
     }
 
     // 5. 拉取并落盘到对应隔离域
@@ -898,7 +880,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       return reply.status(304).send();
     }
     const items = dbHelper.all(
-      `SELECT * FROM bookmarks WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC`
+      `SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, deleted_at, created_at, updated_at
+         FROM bookmarks
+        WHERE deleted_at IS NOT NULL
+        ORDER BY deleted_at DESC
+        LIMIT 500`
     );
     return { bookmarks: items };
   });

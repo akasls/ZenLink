@@ -2,7 +2,21 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { createReadStream, promises as fsPromises } from 'fs';
 import { resolve, sep } from 'path';
-import dbHelper, { saveDatabase, DATA_DIR, DB_PATH, cleanupStaleDbTmpFiles } from '../db/index.js';
+import dbHelper, { saveDatabase, DATA_DIR, getDatabaseTableStats } from '../db/index.js';
+import {
+  scanStorageUsage,
+  executeStorageCleanup,
+  runScheduledStorageCleanup,
+  startStorageCleanupScheduler,
+  stopStorageCleanupScheduler,
+} from '../services/storage-maintenance.js';
+
+export {
+  executeStorageCleanup,
+  runScheduledStorageCleanup,
+  startStorageCleanupScheduler,
+  stopStorageCleanupScheduler,
+};
 import { requireAuth } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -22,8 +36,6 @@ const UPLOADS_DIR = resolve(DATA_DIR, 'uploads');
 const IMGBED_DIR = resolve(DATA_DIR, 'imgbed');
 const CLIPBOARD_DIR = resolve(DATA_DIR, 'clipboard');
 const BACKUPS_DIR = resolve(DATA_DIR, 'backups');
-const FAVICONS_DIR = resolve(DATA_DIR, 'favicons');
-const FAVICONS_PRIVATE_DIR = resolve(DATA_DIR, 'favicons_private');
 const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,180}$/;
 const AUTO_SNAPSHOT_FILENAME_RE = /^zenlink-auto-\d{8}-\d{6}(?:-[0-9a-f]{4})?\.json$/;
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
@@ -1894,6 +1906,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
         clipboardOrphanBytes: s.clipboard.orphanBytes,
         reclaimableOrphanCount,
         reclaimableOrphanBytes,
+        dbTables: getDatabaseTableStats(),
       },
     };
   });
@@ -1902,6 +1915,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     cleanTmp: z.boolean().optional().default(true),
     cleanOrphans: z.boolean().optional().default(true),
     cleanFavicons: z.boolean().optional().default(false),
+    vacuumDb: z.boolean().optional().default(false),
   });
 
   fastify.post(
@@ -1912,11 +1926,12 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       if (!parsed.success) {
         return reply.status(400).send({ error: '参数验证失败' });
       }
-      const { cleanTmp, cleanOrphans, cleanFavicons } = parsed.data;
+      const { cleanTmp, cleanOrphans, cleanFavicons, vacuumDb } = parsed.data;
       const result = await executeStorageCleanup({
         cleanTmp,
         cleanOrphans,
         cleanFavicons,
+        vacuumDb,
         orphanMinAgeMs: process.env.NODE_ENV === 'test' ? 0 : 60_000,
         tmpMinAgeMs: process.env.NODE_ENV === 'test' ? 0 : 5000,
         actor: (request.user as any)?.username || 'admin',
@@ -1930,340 +1945,6 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       };
     }
   );
-}
-
-// ==========================================
-// 磁盘存储空间扫描 & 自动定时孤儿文件/临时文件清理调度
-// ==========================================
-async function scanStorageUsage(orphanMinAgeMs = 60_000) {
-  const now = Date.now();
-  let dbBytes = 0;
-  try {
-    dbBytes = (await fsPromises.stat(DB_PATH)).size;
-  } catch {}
-
-  // 1. 统计遗留的 zenlink.db.*.tmp
-  const staleTmpPaths: Array<{ path: string; size: number }> = [];
-  try {
-    const entries = await fsPromises.readdir(DATA_DIR);
-    for (const name of entries) {
-      if (!name.startsWith('zenlink.db.') || !name.endsWith('.tmp')) continue;
-      const full = resolve(DATA_DIR, name);
-      try {
-        const st = await fsPromises.stat(full);
-        if (st.isFile() && now - st.mtimeMs >= 5000) {
-          staleTmpPaths.push({ path: full, size: st.size });
-        }
-      } catch {}
-    }
-  } catch {}
-
-  // 2. 统计图标缓存 (favicons + favicons_private)
-  const faviconFiles: Array<{ path: string; size: number }> = [];
-  for (const dir of [FAVICONS_DIR, FAVICONS_PRIVATE_DIR]) {
-    try {
-      const entries = await fsPromises.readdir(dir);
-      for (const name of entries) {
-        if (!name || name === '.gitkeep') continue;
-        const full = resolve(dir, name);
-        if (!full.startsWith(dir + sep)) continue;
-        try {
-          const st = await fsPromises.stat(full);
-          if (st.isFile()) faviconFiles.push({ path: full, size: st.size });
-        } catch {}
-      }
-    } catch {}
-  }
-
-  // 3. 收集所有仍被引用的文件名（单次正则扫描提取 Set<string>，覆盖 /api/notes/raw、/uploads 等任意路径前缀）
-  const referencedUploadNames = new Set<string>();
-  const uploadRefRe = /\/([a-zA-Z0-9._%+-]{3,240}\.[a-zA-Z0-9]{1,16})/g;
-  const collectUploadRefs = (text: string) => {
-    if (!text) return;
-    let m: RegExpExecArray | null;
-    uploadRefRe.lastIndex = 0;
-    while ((m = uploadRefRe.exec(text)) !== null) {
-      const raw = m[1];
-      referencedUploadNames.add(raw);
-      try {
-        referencedUploadNames.add(decodeURIComponent(raw));
-      } catch {}
-    }
-  };
-  for (const r of dbHelper.all(
-    "SELECT content FROM notes WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
-  ) as Array<{ content?: string }>) {
-    collectUploadRefs(String(r.content || ''));
-  }
-  for (const r of dbHelper.all(
-    "SELECT content FROM note_revisions WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
-  ) as Array<{ content?: string }>) {
-    collectUploadRefs(String(r.content || ''));
-  }
-  for (const r of dbHelper.all(
-    "SELECT content FROM ai_messages WHERE content LIKE '%/api/notes/%' OR content LIKE '%/uploads/%'"
-  ) as Array<{ content?: string }>) {
-    collectUploadRefs(String(r.content || ''));
-  }
-  for (const r of dbHelper.all("SELECT value FROM system_settings WHERE key IN ('site_logo', 'search_bg_image')") as Array<{
-    value?: string;
-  }>) {
-    const v = String(r.value || '').trim();
-    if (!v) continue;
-    collectUploadRefs(v);
-    const tail = v.split('/').pop()?.split('?')[0];
-    if (tail) {
-      referencedUploadNames.add(tail);
-      try { referencedUploadNames.add(decodeURIComponent(tail)); } catch {}
-    }
-  }
-
-  const activeImgbedKeys = new Set<string>(
-    (dbHelper.all('SELECT storage_key FROM image_host_items') as Array<{ storage_key?: string }>)
-      .map((r) => String(r.storage_key || '').trim())
-      .filter(Boolean)
-  );
-  const activeClipboardKeys = new Set<string>();
-  for (const r of dbHelper.all('SELECT storage_key, attachments FROM clipboard_items') as Array<{
-    storage_key?: string;
-    attachments?: string;
-  }>) {
-    const sk = String(r.storage_key || '').trim();
-    if (sk) activeClipboardKeys.add(sk);
-    if (r.attachments) {
-      try {
-        const arr = JSON.parse(r.attachments);
-        if (Array.isArray(arr)) {
-          for (const a of arr) {
-            const ask = String(a?.storageKey || '').trim();
-            if (ask) activeClipboardKeys.add(ask);
-          }
-        }
-      } catch {}
-    }
-  }
-  const scanBucket = async (
-    dir: string,
-    isReferenced: (filename: string) => boolean
-  ): Promise<{
-    totalCount: number;
-    totalBytes: number;
-    orphans: Array<{ path: string; size: number }>;
-  }> => {
-    let totalCount = 0;
-    let totalBytes = 0;
-    const orphans: Array<{ path: string; size: number }> = [];
-    let entries: string[];
-    try {
-      entries = await fsPromises.readdir(dir);
-    } catch {
-      return { totalCount, totalBytes, orphans };
-    }
-    for (const name of entries) {
-      if (!name || name === '.gitkeep') continue;
-      const full = resolve(dir, name);
-      if (!full.startsWith(dir + sep)) continue;
-      try {
-        const st = await fsPromises.stat(full);
-        if (!st.isFile()) continue;
-        totalCount++;
-        totalBytes += st.size;
-        if (!isReferenced(name) && now - st.mtimeMs >= orphanMinAgeMs) {
-          orphans.push({ path: full, size: st.size });
-        }
-      } catch {}
-    }
-    return { totalCount, totalBytes, orphans };
-  };
-
-  const [uploads, imgbed, clipboard] = await Promise.all([
-    scanBucket(
-      UPLOADS_DIR,
-      (name) => referencedUploadNames.has(name) || referencedUploadNames.has(encodeURIComponent(name))
-    ),
-    scanBucket(IMGBED_DIR, (name) => activeImgbedKeys.has(name)),
-    scanBucket(CLIPBOARD_DIR, (name) => activeClipboardKeys.has(name)),
-  ]);
-
-  const sumBytes = (arr: Array<{ size: number }>) => arr.reduce((acc, x) => acc + x.size, 0);
-
-  return {
-    dbBytes,
-    staleTmp: { count: staleTmpPaths.length, bytes: sumBytes(staleTmpPaths), files: staleTmpPaths },
-    favicons: { count: faviconFiles.length, bytes: sumBytes(faviconFiles), files: faviconFiles },
-    uploads: {
-      totalCount: uploads.totalCount,
-      totalBytes: uploads.totalBytes,
-      orphanCount: uploads.orphans.length,
-      orphanBytes: sumBytes(uploads.orphans),
-      orphans: uploads.orphans,
-    },
-    imgbed: {
-      totalCount: imgbed.totalCount,
-      totalBytes: imgbed.totalBytes,
-      orphanCount: imgbed.orphans.length,
-      orphanBytes: sumBytes(imgbed.orphans),
-      orphans: imgbed.orphans,
-    },
-    clipboard: {
-      totalCount: clipboard.totalCount,
-      totalBytes: clipboard.totalBytes,
-      orphanCount: clipboard.orphans.length,
-      orphanBytes: sumBytes(clipboard.orphans),
-      orphans: clipboard.orphans,
-    },
-  };
-}
-
-export async function executeStorageCleanup(opts: {
-  cleanTmp?: boolean;
-  cleanOrphans?: boolean;
-  cleanFavicons?: boolean;
-  orphanMinAgeMs?: number;
-  tmpMinAgeMs?: number;
-  actor?: string;
-  ip?: string;
-  onlyLogIfRemoved?: boolean;
-}) {
-  const {
-    cleanTmp = true,
-    cleanOrphans = true,
-    cleanFavicons = false,
-    orphanMinAgeMs = 60 * 60 * 1000,
-    tmpMinAgeMs = 5 * 60 * 1000,
-    actor = 'system',
-    ip = 'local',
-    onlyLogIfRemoved = false,
-  } = opts;
-
-  const s = await scanStorageUsage(orphanMinAgeMs);
-
-  let removedCount = 0;
-  let freedBytes = 0;
-
-  const safeUnlinkList = async (list: Array<{ path: string; size: number }>) => {
-    let count = 0;
-    let bytes = 0;
-    for (const item of list) {
-      try {
-        await fsPromises.unlink(item.path);
-        count++;
-        bytes += item.size;
-      } catch {}
-    }
-    return { count, bytes };
-  };
-
-  const detail = {
-    tmpRemoved: 0,
-    uploadsOrphansRemoved: 0,
-    imgbedOrphansRemoved: 0,
-    clipboardOrphansRemoved: 0,
-    faviconsRemoved: 0,
-  };
-
-  if (cleanTmp) {
-    const res = cleanupStaleDbTmpFiles(tmpMinAgeMs);
-    detail.tmpRemoved = res.removedCount;
-    removedCount += res.removedCount;
-    freedBytes += res.freedBytes;
-  }
-
-  if (cleanOrphans) {
-    const u = await safeUnlinkList(s.uploads.orphans);
-    const im = await safeUnlinkList(s.imgbed.orphans);
-    const cl = await safeUnlinkList(s.clipboard.orphans);
-    detail.uploadsOrphansRemoved = u.count;
-    detail.imgbedOrphansRemoved = im.count;
-    detail.clipboardOrphansRemoved = cl.count;
-    removedCount += u.count + im.count + cl.count;
-    freedBytes += u.bytes + im.bytes + cl.bytes;
-  }
-
-  if (cleanFavicons) {
-    const fav = await safeUnlinkList(s.favicons.files);
-    detail.faviconsRemoved = fav.count;
-    removedCount += fav.count;
-    freedBytes += fav.bytes;
-  }
-
-  if (!onlyLogIfRemoved || removedCount > 0) {
-    recordAuditLog({
-      action: 'storage_cleanup',
-      status: 'success',
-      actor,
-      ip,
-      detail: `清理磁盘文件 ${removedCount} 个，释放 ${(freedBytes / 1024).toFixed(1)} KB`,
-    });
-  }
-
-  return { removedCount, freedBytes, detail };
-}
-
-let storageCleanupInitTimer: ReturnType<typeof setTimeout> | null = null;
-let storageCleanupInterval: ReturnType<typeof setInterval> | null = null;
-
-export async function runScheduledStorageCleanup() {
-  try {
-    const res = await executeStorageCleanup({
-      cleanTmp: true,
-      cleanOrphans: true,
-      cleanFavicons: false,
-      orphanMinAgeMs: 60 * 60 * 1000, // 仅清理超过 1 小时且无数据库引用的孤儿文件，避免误删正在编辑/上传中的临时文件
-      tmpMinAgeMs: 5 * 60 * 1000,
-      actor: 'scheduler',
-      ip: '127.0.0.1',
-      onlyLogIfRemoved: true,
-    });
-    if (res.removedCount > 0) {
-      const msg = `已回收 ${res.removedCount} 个临时/孤儿文件（释放 ${(res.freedBytes / 1024).toFixed(1)} KB）`;
-      console.log(`🧹 [自动调度清理] ${msg}`);
-      recordSystemLog({
-        category: 'runtime',
-        level: 'info',
-        action: 'storage_cleanup',
-        title: '后台自动磁盘清理完成',
-        detail: msg,
-      });
-    }
-    return res;
-  } catch (err: any) {
-    console.error('[自动调度清理] 执行异常:', err);
-    recordSystemLog({
-      category: 'runtime',
-      level: 'error',
-      action: 'storage_cleanup',
-      title: '后台自动磁盘清理异常',
-      detail: err?.message || String(err),
-    });
-    return null;
-  }
-}
-
-export function startStorageCleanupScheduler(): void {
-  stopStorageCleanupScheduler();
-  // 启动 2 分钟后执行首次自动扫描，之后每 6 小时自动巡检一次
-  storageCleanupInitTimer = setTimeout(() => {
-    storageCleanupInitTimer = null;
-    void runScheduledStorageCleanup();
-  }, 2 * 60 * 1000);
-  if (storageCleanupInitTimer.unref) storageCleanupInitTimer.unref();
-
-  storageCleanupInterval = setInterval(() => {
-    void runScheduledStorageCleanup();
-  }, 6 * 60 * 60 * 1000);
-  if (storageCleanupInterval.unref) storageCleanupInterval.unref();
-}
-
-export function stopStorageCleanupScheduler(): void {
-  if (storageCleanupInitTimer) {
-    clearTimeout(storageCleanupInitTimer);
-    storageCleanupInitTimer = null;
-  }
-  if (storageCleanupInterval) {
-    clearInterval(storageCleanupInterval);
-    storageCleanupInterval = null;
-  }
 }
 
 let autoBackupInitTimer: ReturnType<typeof setTimeout> | null = null;

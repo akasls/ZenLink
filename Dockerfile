@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 # ==========================================
 # 阶段 1: 构建前端和后端 (Build Stage)
 # 使用宿主机原生 CPU 架构进行编译 (零 QEMU 开销，秒级极速构建)
@@ -7,12 +8,12 @@ FROM --platform=$BUILDPLATFORM node:22-alpine AS builder
 WORKDIR /app
 
 # 复制依赖定义
-COPY package.json package-lock.json* ./
+COPY package.json package-lock.json ./
 COPY client/package.json ./client/
 COPY server/package.json ./server/
 
-# 安装所有依赖
-RUN npm install
+# 安装所有依赖（启用 BuildKit 缓存加速重复构建）
+RUN --mount=type=cache,target=/root/.npm npm ci
 
 # 复制源码
 COPY client/ ./client/
@@ -28,7 +29,7 @@ FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
 
 WORKDIR /app/server
 COPY server/package.json ./
-RUN npm install --omit=dev && npm cache clean --force
+RUN --mount=type=cache,target=/root/.npm npm install --omit=dev && npm cache clean --force
 
 # ==========================================
 # 阶段 3: 生产运行环境 (Production Runner)

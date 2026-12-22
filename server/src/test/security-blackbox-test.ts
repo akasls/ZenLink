@@ -5182,6 +5182,109 @@ async function runSecurityAudit() {
     assertEqual(r2.statusCode, 401, '非整数 userId JWT 必须返回 401');
   });
 
+  await runSecTest('[RATE-LIMIT-EVICT-SEC] 统一限流器与冷却表防大量唯一键 .clear() 绕过，按过期优先 + 最旧键淘汰', async () => {
+    const { createRateLimiter, createCooldownMap } = await import('../utils/rate-limit.js');
+    const limiter = createRateLimiter({ maxEntries: 64, defaultWindowMs: 60_000, cleanupIntervalMs: 60_000 });
+    // 先将 attacker 之前的 63 个占位键填满，再触发 attacker 达到限流上限（置于较新位置）
+    for (let i = 0; i < 60; i++) {
+      limiter.consume(`old-${i}`, 5);
+    }
+    assert(limiter.consume('attacker-ip', 2).allowed, 'attacker 第 1 次应放行');
+    assert(limiter.consume('attacker-ip', 2).allowed, 'attacker 第 2 次应放行');
+    assert(!limiter.consume('attacker-ip', 2).allowed, 'attacker 第 3 次应被拒绝');
+
+    // 灌入超过容量上限的 50 个新键，若使用 .clear() 则 attacker 会被清空绕过；使用最旧键淘汰则仍保持拒绝
+    for (let i = 0; i < 50; i++) {
+      limiter.consume(`flood-${i}`, 5);
+    }
+    assertEqual(limiter.size(), 64, '限流表大小必须严格收敛在 maxEntries 上限');
+    const blockedAfterFlood = limiter.consume('attacker-ip', 2);
+    assert(!blockedAfterFlood.allowed, '大量唯一键灌入不得清空仍在窗口内的限流记录');
+    assert(blockedAfterFlood.retryAfterSec >= 1, '拒绝响应应给出有效 retryAfterSec');
+
+    const cd = createCooldownMap({ maxEntries: 64, cleanupIntervalMs: 60_000 });
+    for (let i = 0; i < 60; i++) cd.checkAndMark(`cd-old-${i}`, 60_000);
+    assert(cd.checkAndMark('cd-target', 60_000).allowed, '冷却键首次应放行');
+    for (let i = 0; i < 50; i++) cd.checkAndMark(`cd-flood-${i}`, 60_000);
+    assertEqual(cd.size(), 64, '冷却表大小必须严格收敛在 maxEntries 上限');
+    assert(!cd.checkAndMark('cd-target', 60_000).allowed, '冷却键不得被洪水键全量清空');
+  });
+
+  await runSecTest('[MCP-RATE-LIMIT-AUDIT] MCP 写工具独立限流 (30/min) 与审计日志脱敏落库', async () => {
+    const testIp = '198.51.100.89';
+    const listRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/mcp',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+    });
+    assertEqual(listRes.statusCode, 200, 'MCP tools/list 应返回 200');
+    const listBody = JSON.parse(listRes.body);
+    assert(Array.isArray(listBody?.result?.tools) && listBody.result.tools.length > 0, 'MCP tools/list 应返回可用工具');
+
+    const secretMarker = 'MCP_SECRET_BODY_DO_NOT_LOG_98765';
+    const createdIds: string[] = [];
+    try {
+      for (let i = 0; i < 30; i++) {
+        const res = await fastify.inject({
+          method: 'POST',
+          url: '/api/mcp',
+          remoteAddress: testIp,
+          headers: { authorization: `Bearer ${adminToken}` },
+          payload: {
+            jsonrpc: '2.0',
+            id: i + 10,
+            method: 'tools/call',
+            params: {
+              name: 'zenlink_create_clipboard',
+              arguments: { title: `mcp-rl-${i}`, content: `${secretMarker}-${i}` },
+            },
+          },
+        });
+        assertEqual(res.statusCode, 200, `第 ${i + 1} 次 MCP 写调用应返回 200`);
+        const body = JSON.parse(res.body);
+        const text = body?.result?.content?.[0]?.text || '{}';
+        const parsed = JSON.parse(text);
+        if (parsed?.id) createdIds.push(String(parsed.id));
+      }
+
+      const blockedRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/mcp',
+        remoteAddress: testIp,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: {
+          jsonrpc: '2.0',
+          id: 999,
+          method: 'tools/call',
+          params: {
+            name: 'zenlink_create_clipboard',
+            arguments: { title: 'mcp-rl-overflow', content: secretMarker },
+          },
+        },
+      });
+      assertEqual(blockedRes.statusCode, 429, '第 31 次 MCP 写调用必须被 429 限流拦截');
+      assert(Boolean(blockedRes.headers['retry-after']), '429 响应必须携带 Retry-After 响应头');
+      const blockedBody = JSON.parse(blockedRes.body);
+      assertEqual(blockedBody?.error?.code, -32029, '超限 JSON-RPC 错误码应为 -32029');
+
+      const logRows = dbHelper.all(
+        `SELECT action, title, detail FROM system_logs WHERE action = 'mcp_tool_write' ORDER BY id DESC LIMIT 5`
+      ) as Array<{ action: string; title: string; detail: string }>;
+      assert(logRows.length > 0, 'system_logs 必须记录 mcp_tool_write 审计日志');
+      assert(
+        logRows.every((r) => !String(r.detail || '').includes(secretMarker) && !String(r.title || '').includes(secretMarker)),
+        'MCP 审计日志不得泄露写入参数原文内容'
+      );
+    } finally {
+      for (const cid of createdIds) {
+        dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [cid]);
+      }
+      saveDatabase();
+    }
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

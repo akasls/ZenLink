@@ -6,45 +6,21 @@ import { requireAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHELL_LANGUAGES = new Set(['bash', 'sh', 'shell', 'zsh', 'fish', 'powershell', 'ps1']);
 const NEXTERM_FAIL_LIMIT_PER_MIN = 30;
-const nextermFailRateMap = new Map<string, { count: number; resetAt: number }>();
-
-const nextermRateCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of nextermFailRateMap.entries()) {
-    if (v.resetAt <= now) nextermFailRateMap.delete(k);
-  }
-}, 5 * 60_000);
-nextermRateCleanupTimer.unref();
+const nextermFailRateLimiter = createRateLimiter({ maxEntries: 2000, defaultWindowMs: 60_000 });
 
 function isNextermRateLimited(ip: string): boolean {
-  const rec = nextermFailRateMap.get(ip);
-  if (!rec) return false;
-  if (rec.resetAt <= Date.now()) {
-    nextermFailRateMap.delete(ip);
-    return false;
-  }
-  return rec.count >= NEXTERM_FAIL_LIMIT_PER_MIN;
+  const rec = nextermFailRateLimiter.peek(ip);
+  return Boolean(rec && rec.count >= NEXTERM_FAIL_LIMIT_PER_MIN);
 }
 
 function recordNextermAuthFail(ip: string): boolean {
-  const now = Date.now();
-  if (nextermFailRateMap.size > 2000) {
-    for (const [k, v] of nextermFailRateMap.entries()) {
-      if (v.resetAt <= now) nextermFailRateMap.delete(k);
-    }
-    if (nextermFailRateMap.size > 2000) nextermFailRateMap.clear();
-  }
-  const rec = nextermFailRateMap.get(ip);
-  if (!rec || rec.resetAt <= now) {
-    nextermFailRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-    return false;
-  }
-  rec.count++;
-  return rec.count >= NEXTERM_FAIL_LIMIT_PER_MIN;
+  const res = nextermFailRateLimiter.consume(ip, NEXTERM_FAIL_LIMIT_PER_MIN, 60_000);
+  return !res.allowed || res.remaining === 0;
 }
 
 const snippetCreateSchema = z.object({
