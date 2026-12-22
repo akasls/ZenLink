@@ -8,7 +8,8 @@ export default defineConfig({
     vue(),
     VitePWA({
       registerType: 'prompt',
-      includeAssets: ['theme-init.js', 'favicon.svg', 'pwa-192x192.svg', 'pwa-512x512.svg', 'pwa-192x192.png', 'pwa-512x512.png', 'apple-touch-icon.png'],
+      // globPatterns 已覆盖 public/ 下全部图标与 theme-init.js，避免 includeAssets 重复写入 precache 清单
+      includeAssets: [],
       manifest: {
         name: 'ZenLink 网址导航',
         short_name: 'ZenLink',
@@ -68,30 +69,88 @@ export default defineConfig({
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         globIgnores: [
           '**/mod-*.js',
+          '**/lazy-*.js',
           '**/vendor-hls-*.js',
           '**/vendor-webauthn-*.js',
           '**/vendor-sortable-*.js',
           '**/vendor-markdown-*.js',
           '**/Admin*.js',
           '**/NotesPanel-*.js',
+          '**/NotesTrashDialog-*.js',
+          '**/NotesRevisionsDialog-*.js',
+          '**/NotesTemplatesDialog-*.js',
+          '**/NotesGraphDialog-*.js',
+          '**/NotesAllSharesView-*.js',
+          '**/NotesCategoryManageDialog-*.js',
           '**/AIChatPanel-*.js',
           '**/ClipboardPanel-*.js',
+          '**/ClipboardTrashDialog-*.js',
+          '**/ClipboardShareView-*.js',
           '**/RemindersPanel-*.js',
           '**/SnippetsPanel-*.js',
           '**/OpenListPanel-*.js',
           '**/ImageHostPanel-*.js',
+          '**/PublicImgbedPanel-*.js',
           '**/WallpaperCenterApp-*.js',
           '**/PluginCenterApp-*.js',
-          '**/NotesGraphDialog-*.js',
+          '**/PluginAppWindow-*.js',
+          '**/PluginPlaygroundView-*.js',
+          '**/CommandPalette-*.js',
+          '**/IosControlCenter-*.js',
+          '**/IosShortcutsOverlay-*.js',
+          '**/WidgetConfigDialog-*.js',
+          '**/AddBookmarkDialog-*.js',
+          '**/EditBookmarkDialog-*.js',
+          '**/BookmarkIconPicker*.js',
+          '**/IconPicker-*.js',
+          '**/DateTimePicker*.js',
+          '**/LoginDialog-*.js',
+          '**/LoginView-*.js',
+          '**/TelegramLoginForm*.js',
           '**/DriveShareView-*.js',
+          '**/ShareView-*.js',
+          '**/ShareTargetView-*.js',
+          '**/App-*.js',
+          '**/Widget-*.js',
+          '**/drive-*.js',
+          '**/imgbed-*.js',
+          '**/markdown-*.js',
+          '**/useLazyMarkdown-*.js',
+          '**/image-compress-*.js',
+          '**/ledger-*.js',
+          '**/habits-*.js',
+          '**/countdown-*.js',
+          '**/memos-*.js',
+          '**/Button.vue_*.js',
+          '**/Badge.vue_*.js',
+          '**/Card.vue_*.js',
+          '**/CardContent.vue_*.js',
+          '**/Checkbox.vue_*.js',
+          '**/DialogFooter.vue_*.js',
+          '**/DropdownMenuSeparator.vue_*.js',
+          '**/DropdownMenuTrigger.vue_*.js',
+          '**/Input.vue_*.js',
+          '**/PluginSubViewHeader.vue_*.js',
+          '**/PopoverTrigger.vue_*.js',
+          '**/ScrollArea.vue_*.js',
+          '**/SelectValue.vue_*.js',
+          '**/Slider.vue_*.js',
+          '**/Switch.vue_*.js',
+          '**/TabsTrigger.vue_*.js',
+          '**/Textarea.vue_*.js',
+          '**/TooltipTrigger.vue_*.js',
+          '**/safe-url-*.js',
+          '**/icon-map-*.js',
+          '**/useWindowCloseRefresh-*.js',
         ],
         runtimeCaching: [
           {
-            urlPattern: /\/assets\/(?:mod-|vendor-(?:hls|webauthn|sortable|markdown)-|Admin|NotesPanel-|AIChatPanel-|ClipboardPanel-|RemindersPanel-|SnippetsPanel-|OpenListPanel-|ImageHostPanel-|WallpaperCenterApp-|PluginCenterApp-|NotesGraphDialog-|DriveShareView-).*\.js$/i,
+            urlPattern: /\/assets\/(?:mod-|lazy-|vendor-(?:hls|webauthn|sortable|markdown)-|Admin|Notes(?:Panel|TrashDialog|RevisionsDialog|TemplatesDialog|GraphDialog|AllSharesView|CategoryManageDialog)-|AIChatPanel-|Clipboard(?:Panel|TrashDialog|ShareView)-|RemindersPanel-|SnippetsPanel-|OpenListPanel-|ImageHostPanel-|PublicImgbedPanel-|WallpaperCenterApp-|Plugin(?:CenterApp|AppWindow|PlaygroundView)-|CommandPalette-|Ios(?:ControlCenter|ShortcutsOverlay)-|WidgetConfigDialog-|AddBookmarkDialog-|EditBookmarkDialog-|BookmarkIconPicker|IconPicker-|DateTimePicker|Login(?:Dialog|View)-|TelegramLoginForm|DriveShareView-|Share(?:View|TargetView)-|App-|Widget-|drive-|imgbed-|markdown-|useLazyMarkdown-|image-compress-|ledger-|habits-|countdown-|memos-|(?:Button|Badge|Card|CardContent|Checkbox|DialogFooter|DropdownMenuSeparator|DropdownMenuTrigger|Input|PluginSubViewHeader|PopoverTrigger|ScrollArea|SelectValue|Slider|Switch|TabsTrigger|Textarea|TooltipTrigger)\.vue_|safe-url-|icon-map-|useWindowCloseRefresh-).*\.js$/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'zenlink-lazy-chunks',
-              expiration: { maxEntries: 120, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+              expiration: { maxEntries: 240, maxAgeSeconds: 60 * 60 * 24 * 30 },
             },
           },
           {
@@ -141,8 +200,15 @@ export default defineConfig({
     rollupOptions: {
       output: {
         chunkFileNames(chunkInfo) {
-          if (chunkInfo.facadeModuleId && /[\\/]plugins[\\/]modules[\\/]/.test(chunkInfo.facadeModuleId)) {
+          const facade = chunkInfo.facadeModuleId || '';
+          if (/[\\/]plugins[\\/]modules[\\/]/.test(facade)) {
             return 'assets/mod-[name]-[hash].js';
+          }
+          const builtinMatch = facade.match(/[\\/]plugins[\\/]builtin[\\/]([^\\/]+)[\\/]([^\\/]+)\.vue$/);
+          if (builtinMatch && !(builtinMatch[1] === 'desktop-clock' && builtinMatch[2] === 'Widget')) {
+            const [, pluginName, compName] = builtinMatch;
+            const kind = compName === 'Widget' ? 'widget' : 'app';
+            return `assets/lazy-${kind}-${pluginName}-${compName}-[hash].js`;
           }
           return 'assets/[name]-[hash].js';
         },

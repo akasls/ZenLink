@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed } from 'vue';
 import { authApi, bootstrapApi } from '@/api';
+import { clearInFlightGets } from '@/api/client';
 import { lockVault } from '@/utils/e2ee';
 
 export interface User {
@@ -70,6 +71,7 @@ export const useAuthStore = defineStore('auth', () => {
 
     token.value = data.token;
     user.value = data.user;
+    clearInFlightGets();
     safeStorageSet('zenlink_token', data.token);
     persistUserIfChanged(data.user);
     bootstrapApi.invalidateInitialShared();
@@ -79,6 +81,7 @@ export const useAuthStore = defineStore('auth', () => {
   function completeTokenLogin(newToken: string, newUser: User) {
     token.value = newToken;
     user.value = newUser;
+    clearInFlightGets();
     safeStorageSet('zenlink_token', newToken);
     persistUserIfChanged(newUser);
     bootstrapApi.invalidateInitialShared();
@@ -89,6 +92,7 @@ export const useAuthStore = defineStore('auth', () => {
     token.value = null;
     lastSerializedUser = '';
     lockVault();
+    clearInFlightGets();
     safeStorageRemove('zenlink_token');
     safeStorageRemove('zenlink_user');
     bootstrapApi.invalidateInitialShared();
@@ -98,6 +102,7 @@ export const useAuthStore = defineStore('auth', () => {
     const { data } = await authApi.verifyWebAuthnLogin(credential);
     token.value = data.token;
     user.value = data.user;
+    clearInFlightGets();
     safeStorageSet('zenlink_token', data.token);
     persistUserIfChanged(data.user);
     bootstrapApi.invalidateInitialShared();

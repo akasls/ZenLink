@@ -481,13 +481,17 @@ async function loadTags() {
   }
 }
 
+let notesReqSeq = 0;
+
 async function loadNotes() {
+  const seq = ++notesReqSeq;
   loading.value = true;
   try {
     const params: any = {};
     if (selectedTag.value) params.tag = selectedTag.value;
     if (searchQuery.value.trim()) params.search = searchQuery.value.trim();
     const { data } = await noteApi.getAll(params);
+    if (seq !== notesReqSeq) return;
     notes.value = data.notes || [];
 
     if (selectedNote.value) {
@@ -497,9 +501,9 @@ async function loadNotes() {
       }
     }
   } catch (e) {
-    console.error('loadNotes error', e);
+    if (seq === notesReqSeq) console.error('loadNotes error', e);
   } finally {
-    loading.value = false;
+    if (seq === notesReqSeq) loading.value = false;
   }
 }
 
@@ -518,26 +522,40 @@ const showGraphDialog = ref(false);
 let pendingEncryptAfterUnlock = false;
 const NOTE_LOCAL_E2EE_SALT = 'WmVuTGlua05vdGVFMkVFU2FsdFYx';
 
+let isHydratingNote = false;
+let decryptNoteReqSeq = 0;
+
 async function decryptSelectedNoteIfNeeded(note: Note) {
+  const seq = ++decryptNoteReqSeq;
   const isEnc = Boolean(note.is_encrypted) || isE2EECiphertext(note.content);
   if (!isEnc) {
     noteLockedWaitingVault.value = false;
     editContent.value = note.content || '';
+    await nextTick();
+    if (seq === decryptNoteReqSeq) isHydratingNote = false;
     return;
   }
   const key = getUnlockedVaultKey();
   if (!key) {
     noteLockedWaitingVault.value = true;
     editContent.value = '';
+    await nextTick();
+    if (seq === decryptNoteReqSeq) isHydratingNote = false;
     return;
   }
   try {
-    editContent.value = note.content ? await decryptTextE2EE(note.content, key) : '';
+    const decrypted = note.content ? await decryptTextE2EE(note.content, key) : '';
+    if (seq !== decryptNoteReqSeq) return;
+    editContent.value = decrypted;
     noteLockedWaitingVault.value = false;
   } catch {
+    if (seq !== decryptNoteReqSeq) return;
     noteLockedWaitingVault.value = true;
     editContent.value = '';
     toast.error('当前保险箱密钥无法解密此笔记');
+  } finally {
+    await nextTick();
+    if (seq === decryptNoteReqSeq) isHydratingNote = false;
   }
 }
 
@@ -654,8 +672,10 @@ function selectNote(note: Note) {
   clearNoteSubViews();
   if (selectedNote.value && autoSaveTimer.value) {
     clearTimeout(autoSaveTimer.value);
-    saveNote();
+    autoSaveTimer.value = null;
+    void saveNote();
   }
+  isHydratingNote = true;
   selectedNote.value = note;
   editTitle.value = note.title || '';
   selectedNoteCategoryId.value = note.category_id || null;
@@ -663,7 +683,7 @@ function selectNote(note: Note) {
   isTagInputVisible.value = false;
   newTagInput.value = '';
   saveStatus.value = 'saved';
-  decryptSelectedNoteIfNeeded(note);
+  void decryptSelectedNoteIfNeeded(note);
 
   if (note.updated_at) {
     const d = new Date(note.updated_at.endsWith('Z') ? note.updated_at : note.updated_at + 'Z');
@@ -729,74 +749,118 @@ async function createNote() {
 }
 
 let savePromise: Promise<void> | null = null;
+let pendingResaveSnapshot: {
+  targetId: number;
+  title: string;
+  content: string;
+  categoryId: number | null;
+  tags: string[];
+  isEnc: boolean;
+} | null = null;
+
+function captureNoteSnapshot() {
+  const currentNote = selectedNote.value;
+  if (!currentNote || noteLockedWaitingVault.value) return null;
+  return {
+    targetId: currentNote.id,
+    title: editTitle.value || '未命名笔记',
+    content: editContent.value,
+    categoryId: selectedNoteCategoryId.value,
+    tags: [...editTags.value],
+    isEnc: Boolean(currentNote.is_encrypted),
+  };
+}
+
+async function flushSnapshotSave(snapshot: {
+  targetId: number;
+  title: string;
+  content: string;
+  categoryId: number | null;
+  tags: string[];
+  isEnc: boolean;
+}) {
+  let payloadContent = snapshot.content;
+  if (snapshot.isEnc) {
+    const key = getUnlockedVaultKey();
+    if (!key) {
+      noteLockedWaitingVault.value = true;
+      toast.warning('保险箱已自动上锁，请解锁后继续保存加密笔记');
+      return;
+    }
+    payloadContent = await encryptTextE2EE(snapshot.content || '', key);
+  }
+
+  await noteApi.update(snapshot.targetId, {
+    title: snapshot.title,
+    content: payloadContent,
+    categoryId: snapshot.categoryId,
+    tags: snapshot.tags,
+    ...(snapshot.isEnc ? { isEncrypted: true } : {}),
+  });
+
+  const nowIso = new Date().toISOString();
+  const idx = notes.value.findIndex(n => n.id === snapshot.targetId);
+  if (idx >= 0) {
+    notes.value[idx].title = snapshot.title;
+    notes.value[idx].content = payloadContent;
+    notes.value[idx].category_id = snapshot.categoryId;
+    notes.value[idx].tags = snapshot.tags;
+    notes.value[idx].updated_at = nowIso;
+  }
+
+  // 如果当前选中的仍然是该笔记，安全同步内存对象及保存时间
+  if (selectedNote.value && selectedNote.value.id === snapshot.targetId) {
+    selectedNote.value.title = snapshot.title;
+    selectedNote.value.content = payloadContent;
+    selectedNote.value.category_id = snapshot.categoryId;
+    selectedNote.value.tags = snapshot.tags;
+    selectedNote.value.updated_at = nowIso;
+
+    if (!pendingResaveSnapshot) {
+      saveStatus.value = 'saved';
+    }
+    const now = new Date();
+    const h = now.getHours().toString().padStart(2, '0');
+    const m = now.getMinutes().toString().padStart(2, '0');
+    const s = now.getSeconds().toString().padStart(2, '0');
+    lastSavedTime.value = `${h}:${m}:${s}`;
+  }
+}
 
 async function saveNote() {
-  if (savePromise) return savePromise;
-  const currentNote = selectedNote.value;
-  if (!currentNote) return;
-  const targetId = currentNote.id;
-
   if (autoSaveTimer.value) {
     clearTimeout(autoSaveTimer.value);
     autoSaveTimer.value = null;
+  }
+
+  const snapshot = captureNoteSnapshot();
+  if (!snapshot) return;
+
+  if (savePromise) {
+    // 已有保存请求在途中：排队保留最新快照，防止静默丢稿
+    pendingResaveSnapshot = snapshot;
+    saveStatus.value = 'saving';
+    return savePromise;
   }
 
   saveStatus.value = 'saving';
 
   savePromise = (async () => {
     try {
-      if (noteLockedWaitingVault.value) return;
-      const updatedTitle = editTitle.value || '未命名笔记';
-      let payloadContent = editContent.value;
-      const isEnc = Boolean(currentNote.is_encrypted);
-      if (isEnc) {
-        const key = getUnlockedVaultKey();
-        if (!key) {
-          noteLockedWaitingVault.value = true;
-          toast.warning('保险箱已自动上锁，请解锁后继续保存加密笔记');
-          return;
+      let next: typeof pendingResaveSnapshot = snapshot;
+      while (next) {
+        pendingResaveSnapshot = null;
+        try {
+          await flushSnapshotSave(next);
+        } catch (err) {
+          if (selectedNote.value?.id === next.targetId) {
+            saveStatus.value = 'unsaved';
+          }
+          console.error('Save note error', err);
         }
-        payloadContent = await encryptTextE2EE(editContent.value || '', key);
+        // 即使前一篇笔记保存异常，也继续刷写排队的最新快照，防止快速切笔记丢稿
+        next = pendingResaveSnapshot;
       }
-      const updatedTags = [...editTags.value];
-      const updatedCategoryId = selectedNoteCategoryId.value;
-
-      await noteApi.update(targetId, {
-        title: updatedTitle,
-        content: payloadContent,
-        categoryId: updatedCategoryId,
-        tags: updatedTags,
-        ...(isEnc ? { isEncrypted: true } : {}),
-      });
-
-      const nowIso = new Date().toISOString();
-      const idx = notes.value.findIndex(n => n.id === targetId);
-      if (idx >= 0) {
-        notes.value[idx].title = updatedTitle;
-        notes.value[idx].content = payloadContent;
-        notes.value[idx].category_id = updatedCategoryId;
-        notes.value[idx].tags = updatedTags;
-        notes.value[idx].updated_at = nowIso;
-      }
-
-      // 如果当前选中的仍然是该笔记，安全同步内存对象及保存时间
-      if (selectedNote.value && selectedNote.value.id === targetId) {
-        selectedNote.value.title = updatedTitle;
-        selectedNote.value.content = payloadContent;
-        selectedNote.value.category_id = updatedCategoryId;
-        selectedNote.value.tags = updatedTags;
-        selectedNote.value.updated_at = nowIso;
-
-        saveStatus.value = 'saved';
-        const now = new Date();
-        const h = now.getHours().toString().padStart(2, '0');
-        const m = now.getMinutes().toString().padStart(2, '0');
-        const s = now.getSeconds().toString().padStart(2, '0');
-        lastSavedTime.value = `${h}:${m}:${s}`;
-      }
-    } catch (err) {
-      saveStatus.value = 'unsaved';
-      console.error('Save note error', err);
     } finally {
       savePromise = null;
     }
@@ -807,8 +871,12 @@ async function saveNote() {
 
 // 自动保存防抖 (500ms)
 watch([editTitle, editContent], () => {
-  if (!selectedNote.value) return;
-  if (editTitle.value === selectedNote.value.title && editContent.value === selectedNote.value.content) {
+  if (!selectedNote.value || isHydratingNote) return;
+  if (
+    !selectedNote.value.is_encrypted &&
+    editTitle.value === selectedNote.value.title &&
+    editContent.value === selectedNote.value.content
+  ) {
     return;
   }
   saveStatus.value = 'unsaved';

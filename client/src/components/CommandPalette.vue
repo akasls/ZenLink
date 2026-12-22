@@ -127,6 +127,7 @@ const remoteResults = ref<GlobalSearchResult>({
 });
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
+let openNoteTimer: ReturnType<typeof setTimeout> | null = null;
 let searchAbortController: AbortController | null = null;
 let searchSeq = 0;
 
@@ -198,6 +199,10 @@ watch(query, (val) => {
 
 onUnmounted(() => {
   cancelPendingSearch();
+  if (openNoteTimer) {
+    clearTimeout(openNoteTimer);
+    openNoteTimer = null;
+  }
 });
 
 function buildMatchSnippet(rawText: string, keyword: string, maxLen = 78): string {
@@ -499,9 +504,17 @@ const results = computed<CommandItem[]>(() => {
             try {
               const { data } = await noteApi.getOne(n.id);
               const fullNote = data?.note || n;
-              setTimeout(() => emit('openNote', fullNote), 80);
+              if (openNoteTimer) clearTimeout(openNoteTimer);
+              openNoteTimer = setTimeout(() => {
+                openNoteTimer = null;
+                emit('openNote', fullNote);
+              }, 80);
             } catch {
-              setTimeout(() => emit('openNote', n), 80);
+              if (openNoteTimer) clearTimeout(openNoteTimer);
+              openNoteTimer = setTimeout(() => {
+                openNoteTimer = null;
+                emit('openNote', n);
+              }, 80);
             }
             close();
           },

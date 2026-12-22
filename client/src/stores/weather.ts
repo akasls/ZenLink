@@ -116,6 +116,8 @@ export const useWeatherStore = defineStore('weather', () => {
 
   async function fetchWeatherByCoords(lat: number, lon: number): Promise<WeatherData | null> {
     const seq = ++reqSeq;
+    inFlightPromise = null;
+    inFlightKey = '';
     loading.value = true;
     error.value = '';
     try {

@@ -103,45 +103,59 @@ function normalizeSidebarOrder(raw: unknown): SidebarModuleKey[] {
   return out;
 }
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageSet(key: string, val: string): void {
+  try {
+    localStorage.setItem(key, val);
+  } catch {}
+}
+
 export const useSiteStore = defineStore('site', () => {
-  const siteName = ref(localStorage.getItem('zl_site_name') || 'ZenLink');
-  const siteDesc = ref(localStorage.getItem('zl_site_desc') || '简洁高效的个人网址导航与知识工作台');
-  const siteLogo = ref(localStorage.getItem('zl_site_logo') || '');
-  const defaultEngine = ref(localStorage.getItem('zl_default_engine') || 'google');
-  const searchEngines = ref<SearchEngineItem[]>(normalizeSearchEngines(localStorage.getItem('zl_search_engines')));
-  const searchBgMode = ref<'dynamic' | 'custom_image'>((localStorage.getItem('zl_search_bg_mode') as any) || 'dynamic');
-  const searchBgImage = ref(localStorage.getItem('zl_search_bg_image') || '');
-  const enableAi = ref(localStorage.getItem('zl_enable_ai') !== 'false');
-  const enableNotes = ref(localStorage.getItem('zl_enable_notes') !== 'false');
-  const enableSnippets = ref(localStorage.getItem('zl_enable_snippets') !== 'false');
-  const enableImgbed = ref(localStorage.getItem('zl_enable_imgbed') !== 'false');
-  const enableOpenlist = ref(localStorage.getItem('zl_enable_openlist') !== 'false');
-  const enableReminders = ref(localStorage.getItem('zl_enable_reminders') !== 'false');
-  const enableClipboard = ref(localStorage.getItem('zl_enable_clipboard') !== 'false');
-  const publicImgbedEnabled = ref(localStorage.getItem('zl_public_imgbed_enabled') === 'true');
-  const openlistPublicEnabled = ref(localStorage.getItem('zl_openlist_public_enabled') === 'true');
-  const ytmusicPublicEnabled = ref(localStorage.getItem('zl_ytmusic_public_enabled') !== 'false');
-  const cinemaPublicEnabled = ref(localStorage.getItem('zl_cinema_public_enabled') !== 'false');
+  const siteName = ref(safeStorageGet('zl_site_name') || 'ZenLink');
+  const siteDesc = ref(safeStorageGet('zl_site_desc') || '简洁高效的个人网址导航与知识工作台');
+  const siteLogo = ref(safeStorageGet('zl_site_logo') || '');
+  const defaultEngine = ref(safeStorageGet('zl_default_engine') || 'google');
+  const searchEngines = ref<SearchEngineItem[]>(normalizeSearchEngines(safeStorageGet('zl_search_engines')));
+  const searchBgMode = ref<'dynamic' | 'custom_image'>((safeStorageGet('zl_search_bg_mode') as any) || 'dynamic');
+  const searchBgImage = ref(safeStorageGet('zl_search_bg_image') || '');
+  const enableAi = ref(safeStorageGet('zl_enable_ai') !== 'false');
+  const enableNotes = ref(safeStorageGet('zl_enable_notes') !== 'false');
+  const enableSnippets = ref(safeStorageGet('zl_enable_snippets') !== 'false');
+  const enableImgbed = ref(safeStorageGet('zl_enable_imgbed') !== 'false');
+  const enableOpenlist = ref(safeStorageGet('zl_enable_openlist') !== 'false');
+  const enableReminders = ref(safeStorageGet('zl_enable_reminders') !== 'false');
+  const enableClipboard = ref(safeStorageGet('zl_enable_clipboard') !== 'false');
+  const publicImgbedEnabled = ref(safeStorageGet('zl_public_imgbed_enabled') === 'true');
+  const openlistPublicEnabled = ref(safeStorageGet('zl_openlist_public_enabled') === 'true');
+  const ytmusicPublicEnabled = ref(safeStorageGet('zl_ytmusic_public_enabled') !== 'false');
+  const cinemaPublicEnabled = ref(safeStorageGet('zl_cinema_public_enabled') !== 'false');
   const sidebarModuleOrder = ref<SidebarModuleKey[]>(
-    normalizeSidebarOrder(localStorage.getItem('zl_sidebar_module_order'))
+    normalizeSidebarOrder(safeStorageGet('zl_sidebar_module_order'))
   );
   const trashRetentionDays = ref<number>(
-    Math.min(365, Math.max(1, Number(localStorage.getItem('zl_trash_retention_days')) || 30))
+    Math.min(365, Math.max(1, Number(safeStorageGet('zl_trash_retention_days')) || 30))
   );
-  const rawViewMode = localStorage.getItem('zl_bookmark_view_mode') || localStorage.getItem('zenlink_bm_density');
+  const rawViewMode = safeStorageGet('zl_bookmark_view_mode') || safeStorageGet('zenlink_bm_density');
   const bookmarkViewMode = ref<'comfortable' | 'compact' | 'list'>(
     rawViewMode === 'compact' || rawViewMode === 'list' ? rawViewMode : 'comfortable'
   );
-  const imgbedWebpEnabled = ref<boolean>(localStorage.getItem('zl_imgbed_webp_enabled') !== 'false');
-  const rawWebpQuality = Number(localStorage.getItem('zl_imgbed_webp_quality'));
+  const imgbedWebpEnabled = ref<boolean>(safeStorageGet('zl_imgbed_webp_enabled') !== 'false');
+  const rawWebpQuality = Number(safeStorageGet('zl_imgbed_webp_quality'));
   const imgbedWebpQuality = ref<number>(
     [0.75, 0.85, 0.92].includes(rawWebpQuality) ? rawWebpQuality : 0.85
   );
-  const rawWebpDim = localStorage.getItem('zl_imgbed_webp_max_dimension');
+  const rawWebpDim = safeStorageGet('zl_imgbed_webp_max_dimension');
   const imgbedWebpMaxDimension = ref<number>(
     rawWebpDim !== null && [0, 1280, 1600, 2048].includes(Number(rawWebpDim)) ? Number(rawWebpDim) : 2048
   );
-  const rawPreferred = localStorage.getItem('zl_preferred_login_method');
+  const rawPreferred = safeStorageGet('zl_preferred_login_method');
   const preferredLoginMethod = ref<PreferredLoginMethod>(
     rawPreferred === 'passkey' || rawPreferred === 'telegram' ? rawPreferred : 'password'
   );
@@ -149,7 +163,7 @@ export const useSiteStore = defineStore('site', () => {
   function setPreferredLoginMethod(method: PreferredLoginMethod) {
     const clean: PreferredLoginMethod = method === 'passkey' || method === 'telegram' ? method : 'password';
     preferredLoginMethod.value = clean;
-    localStorage.setItem('zl_preferred_login_method', clean);
+    safeStorageSet('zl_preferred_login_method', clean);
   }
 
   let lastAppliedTitleKey = '';
@@ -229,7 +243,7 @@ export const useSiteStore = defineStore('site', () => {
 
   function setSiteLogo(logoUrl: string) {
     siteLogo.value = logoUrl;
-    localStorage.setItem('zl_site_logo', logoUrl);
+    safeStorageSet('zl_site_logo', logoUrl);
     updateFavicon();
   }
 
@@ -239,107 +253,107 @@ export const useSiteStore = defineStore('site', () => {
     if (data && data.settings) {
         if (data.settings.site_name) {
           siteName.value = data.settings.site_name;
-          localStorage.setItem('zl_site_name', data.settings.site_name);
+          safeStorageSet('zl_site_name', data.settings.site_name);
         }
         if (data.settings.site_desc) {
           siteDesc.value = data.settings.site_desc;
-          localStorage.setItem('zl_site_desc', data.settings.site_desc);
+          safeStorageSet('zl_site_desc', data.settings.site_desc);
         }
         if (data.settings.site_logo !== undefined) {
           setSiteLogo(data.settings.site_logo);
         }
         if (data.settings.default_engine) {
           defaultEngine.value = data.settings.default_engine;
-          localStorage.setItem('zl_default_engine', data.settings.default_engine);
+          safeStorageSet('zl_default_engine', data.settings.default_engine);
         }
         if (data.settings.search_engines !== undefined) {
           searchEngines.value = normalizeSearchEngines(data.settings.search_engines);
-          localStorage.setItem('zl_search_engines', JSON.stringify(searchEngines.value));
+          safeStorageSet('zl_search_engines', JSON.stringify(searchEngines.value));
         }
         if (data.settings.search_bg_mode) {
           searchBgMode.value = data.settings.search_bg_mode as any;
-          localStorage.setItem('zl_search_bg_mode', data.settings.search_bg_mode);
+          safeStorageSet('zl_search_bg_mode', data.settings.search_bg_mode);
         }
         if (data.settings.search_bg_image !== undefined) {
           searchBgImage.value = data.settings.search_bg_image;
-          localStorage.setItem('zl_search_bg_image', data.settings.search_bg_image);
+          safeStorageSet('zl_search_bg_image', data.settings.search_bg_image);
         }
         if (data.settings.enable_ai !== undefined) {
           enableAi.value = String(data.settings.enable_ai) !== 'false';
-          localStorage.setItem('zl_enable_ai', String(enableAi.value));
+          safeStorageSet('zl_enable_ai', String(enableAi.value));
         }
         if (data.settings.enable_notes !== undefined) {
           enableNotes.value = String(data.settings.enable_notes) !== 'false';
-          localStorage.setItem('zl_enable_notes', String(enableNotes.value));
+          safeStorageSet('zl_enable_notes', String(enableNotes.value));
         }
         if (data.settings.enable_snippets !== undefined) {
           enableSnippets.value = String(data.settings.enable_snippets) !== 'false';
-          localStorage.setItem('zl_enable_snippets', String(enableSnippets.value));
+          safeStorageSet('zl_enable_snippets', String(enableSnippets.value));
         }
         if (data.settings.enable_imgbed !== undefined) {
           enableImgbed.value = String(data.settings.enable_imgbed) !== 'false';
-          localStorage.setItem('zl_enable_imgbed', String(enableImgbed.value));
+          safeStorageSet('zl_enable_imgbed', String(enableImgbed.value));
         }
         if (data.settings.enable_openlist !== undefined) {
           enableOpenlist.value = String(data.settings.enable_openlist) !== 'false';
-          localStorage.setItem('zl_enable_openlist', String(enableOpenlist.value));
+          safeStorageSet('zl_enable_openlist', String(enableOpenlist.value));
         }
         if (data.settings.enable_reminders !== undefined) {
           enableReminders.value = String(data.settings.enable_reminders) !== 'false';
-          localStorage.setItem('zl_enable_reminders', String(enableReminders.value));
+          safeStorageSet('zl_enable_reminders', String(enableReminders.value));
         }
         if (data.settings.enable_clipboard !== undefined) {
           enableClipboard.value = String(data.settings.enable_clipboard) !== 'false';
-          localStorage.setItem('zl_enable_clipboard', String(enableClipboard.value));
+          safeStorageSet('zl_enable_clipboard', String(enableClipboard.value));
         }
         if (data.settings.public_imgbed_enabled !== undefined) {
           publicImgbedEnabled.value = String(data.settings.public_imgbed_enabled) === 'true';
-          localStorage.setItem('zl_public_imgbed_enabled', String(publicImgbedEnabled.value));
+          safeStorageSet('zl_public_imgbed_enabled', String(publicImgbedEnabled.value));
         }
         if (data.settings.openlist_public_enabled !== undefined) {
           openlistPublicEnabled.value = String(data.settings.openlist_public_enabled) === 'true';
-          localStorage.setItem('zl_openlist_public_enabled', String(openlistPublicEnabled.value));
+          safeStorageSet('zl_openlist_public_enabled', String(openlistPublicEnabled.value));
         }
         if (data.settings.ytmusic_public_enabled !== undefined) {
           ytmusicPublicEnabled.value = String(data.settings.ytmusic_public_enabled) !== 'false';
-          localStorage.setItem('zl_ytmusic_public_enabled', String(ytmusicPublicEnabled.value));
+          safeStorageSet('zl_ytmusic_public_enabled', String(ytmusicPublicEnabled.value));
         }
         if (data.settings.cinema_public_enabled !== undefined) {
           cinemaPublicEnabled.value = String(data.settings.cinema_public_enabled) !== 'false';
-          localStorage.setItem('zl_cinema_public_enabled', String(cinemaPublicEnabled.value));
+          safeStorageSet('zl_cinema_public_enabled', String(cinemaPublicEnabled.value));
         }
         if (data.settings.sidebar_module_order !== undefined) {
           sidebarModuleOrder.value = normalizeSidebarOrder(data.settings.sidebar_module_order);
-          localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
+          safeStorageSet('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
         }
         if (data.settings.trash_retention_days !== undefined) {
           const days = Number(data.settings.trash_retention_days);
           if (Number.isInteger(days) && days >= 1 && days <= 365) {
             trashRetentionDays.value = days;
-            localStorage.setItem('zl_trash_retention_days', String(days));
+            safeStorageSet('zl_trash_retention_days', String(days));
           }
         }
         if (data.settings.bookmark_view_mode !== undefined) {
           const vm = data.settings.bookmark_view_mode;
           const cleanVm = vm === 'compact' || vm === 'list' ? vm : 'comfortable';
           bookmarkViewMode.value = cleanVm;
-          localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+          safeStorageSet('zl_bookmark_view_mode', cleanVm);
         }
         if (data.settings.imgbed_webp_enabled !== undefined) {
           imgbedWebpEnabled.value = String(data.settings.imgbed_webp_enabled) !== 'false';
-          localStorage.setItem('zl_imgbed_webp_enabled', String(imgbedWebpEnabled.value));
+          safeStorageSet('zl_imgbed_webp_enabled', String(imgbedWebpEnabled.value));
         }
         if (data.settings.imgbed_webp_quality !== undefined) {
           const q = Number(data.settings.imgbed_webp_quality);
           const cleanQ = [0.75, 0.85, 0.92].includes(q) ? q : 0.85;
           imgbedWebpQuality.value = cleanQ;
-          localStorage.setItem('zl_imgbed_webp_quality', String(cleanQ));
+          safeStorageSet('zl_imgbed_webp_quality', String(cleanQ));
         }
         if (data.settings.imgbed_webp_max_dimension !== undefined) {
           const d = Number(data.settings.imgbed_webp_max_dimension);
           const cleanD = [0, 1280, 1600, 2048].includes(d) ? d : 2048;
           imgbedWebpMaxDimension.value = cleanD;
-          localStorage.setItem('zl_imgbed_webp_max_dimension', String(cleanD));
+          safeStorageSet('zl_imgbed_webp_max_dimension', String(cleanD));
         }
         if (data.settings.preferred_login_method !== undefined) {
           const m = data.settings.preferred_login_method;
@@ -386,66 +400,66 @@ export const useSiteStore = defineStore('site', () => {
     siteName.value = data.site_name;
     siteDesc.value = data.site_desc;
     defaultEngine.value = engine;
-    localStorage.setItem('zl_site_name', data.site_name);
-    localStorage.setItem('zl_site_desc', data.site_desc);
-    localStorage.setItem('zl_default_engine', engine);
+    safeStorageSet('zl_site_name', data.site_name);
+    safeStorageSet('zl_site_desc', data.site_desc);
+    safeStorageSet('zl_default_engine', engine);
 
     if (data.site_logo !== undefined) {
       setSiteLogo(data.site_logo);
     }
     if (data.search_engines !== undefined) {
       searchEngines.value = normalizeSearchEngines(data.search_engines);
-      localStorage.setItem('zl_search_engines', JSON.stringify(searchEngines.value));
+      safeStorageSet('zl_search_engines', JSON.stringify(searchEngines.value));
     }
     if (data.search_bg_mode) {
       searchBgMode.value = data.search_bg_mode as any;
-      localStorage.setItem('zl_search_bg_mode', data.search_bg_mode);
+      safeStorageSet('zl_search_bg_mode', data.search_bg_mode);
     }
     if (data.search_bg_image !== undefined) {
       searchBgImage.value = data.search_bg_image;
-      localStorage.setItem('zl_search_bg_image', data.search_bg_image);
+      safeStorageSet('zl_search_bg_image', data.search_bg_image);
     }
     if (data.enable_ai !== undefined) {
       enableAi.value = data.enable_ai;
-      localStorage.setItem('zl_enable_ai', String(data.enable_ai));
+      safeStorageSet('zl_enable_ai', String(data.enable_ai));
     }
     if (data.enable_notes !== undefined) {
       enableNotes.value = data.enable_notes;
-      localStorage.setItem('zl_enable_notes', String(data.enable_notes));
+      safeStorageSet('zl_enable_notes', String(data.enable_notes));
     }
     if (data.enable_snippets !== undefined) {
       enableSnippets.value = data.enable_snippets;
-      localStorage.setItem('zl_enable_snippets', String(data.enable_snippets));
+      safeStorageSet('zl_enable_snippets', String(data.enable_snippets));
     }
     if (data.enable_imgbed !== undefined) {
       enableImgbed.value = data.enable_imgbed;
-      localStorage.setItem('zl_enable_imgbed', String(data.enable_imgbed));
+      safeStorageSet('zl_enable_imgbed', String(data.enable_imgbed));
     }
     if (data.enable_openlist !== undefined) {
       enableOpenlist.value = data.enable_openlist;
-      localStorage.setItem('zl_enable_openlist', String(data.enable_openlist));
+      safeStorageSet('zl_enable_openlist', String(data.enable_openlist));
     }
     if (data.enable_reminders !== undefined) {
       enableReminders.value = data.enable_reminders;
-      localStorage.setItem('zl_enable_reminders', String(data.enable_reminders));
+      safeStorageSet('zl_enable_reminders', String(data.enable_reminders));
     }
     if (data.enable_clipboard !== undefined) {
       enableClipboard.value = data.enable_clipboard;
-      localStorage.setItem('zl_enable_clipboard', String(data.enable_clipboard));
+      safeStorageSet('zl_enable_clipboard', String(data.enable_clipboard));
     }
     if (data.sidebar_module_order !== undefined) {
       sidebarModuleOrder.value = normalizeSidebarOrder(data.sidebar_module_order);
-      localStorage.setItem('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
+      safeStorageSet('zl_sidebar_module_order', JSON.stringify(sidebarModuleOrder.value));
     }
     if (data.trash_retention_days !== undefined) {
       const days = Math.min(365, Math.max(1, Math.round(data.trash_retention_days)));
       trashRetentionDays.value = days;
-      localStorage.setItem('zl_trash_retention_days', String(days));
+      safeStorageSet('zl_trash_retention_days', String(days));
     }
     if (data.bookmark_view_mode !== undefined) {
       const cleanVm = data.bookmark_view_mode === 'compact' || data.bookmark_view_mode === 'list' ? data.bookmark_view_mode : 'comfortable';
       bookmarkViewMode.value = cleanVm;
-      localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+      safeStorageSet('zl_bookmark_view_mode', cleanVm);
     }
 
     updateDocumentTitle();
@@ -463,9 +477,9 @@ export const useSiteStore = defineStore('site', () => {
     imgbedWebpEnabled.value = cleanEnabled;
     imgbedWebpQuality.value = cleanQuality;
     imgbedWebpMaxDimension.value = cleanDim;
-    localStorage.setItem('zl_imgbed_webp_enabled', String(cleanEnabled));
-    localStorage.setItem('zl_imgbed_webp_quality', String(cleanQuality));
-    localStorage.setItem('zl_imgbed_webp_max_dimension', String(cleanDim));
+    safeStorageSet('zl_imgbed_webp_enabled', String(cleanEnabled));
+    safeStorageSet('zl_imgbed_webp_quality', String(cleanQuality));
+    safeStorageSet('zl_imgbed_webp_max_dimension', String(cleanDim));
   }
 
   async function saveSearchEngineSettings(
@@ -484,8 +498,8 @@ export const useSiteStore = defineStore('site', () => {
     }
     searchEngines.value = cleanEngines;
     defaultEngine.value = effectiveDefault;
-    localStorage.setItem('zl_search_engines', JSON.stringify(cleanEngines));
-    localStorage.setItem('zl_default_engine', effectiveDefault);
+    safeStorageSet('zl_search_engines', JSON.stringify(cleanEngines));
+    safeStorageSet('zl_default_engine', effectiveDefault);
   }
 
   async function saveBookmarkViewMode(
@@ -498,21 +512,21 @@ export const useSiteStore = defineStore('site', () => {
       await settingsApi.save({ bookmark_view_mode: cleanVm });
     }
     bookmarkViewMode.value = cleanVm;
-    localStorage.setItem('zl_bookmark_view_mode', cleanVm);
+    safeStorageSet('zl_bookmark_view_mode', cleanVm);
   }
 
   async function saveYtMusicPublicEnabled(enabled: boolean) {
     const val = Boolean(enabled);
     await settingsApi.save({ ytmusic_public_enabled: val });
     ytmusicPublicEnabled.value = val;
-    localStorage.setItem('zl_ytmusic_public_enabled', String(val));
+    safeStorageSet('zl_ytmusic_public_enabled', String(val));
   }
 
   async function saveCinemaPublicEnabled(enabled: boolean) {
     const val = Boolean(enabled);
     await settingsApi.save({ cinema_public_enabled: val });
     cinemaPublicEnabled.value = val;
-    localStorage.setItem('zl_cinema_public_enabled', String(val));
+    safeStorageSet('zl_cinema_public_enabled', String(val));
   }
 
   return {

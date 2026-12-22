@@ -241,7 +241,10 @@ const remindersByDay = computed(() => {
 
 const calYear = computed(() => calCursor.value.getFullYear());
 const calMonth = computed(() => calCursor.value.getMonth() + 1);
-const todayLunarInfo = computed(() => getLunarInfo(new Date()));
+const todayLunarInfo = computed(() => {
+  const [y, m, d] = todayYmdKey.value.split('-').map(Number);
+  return getLunarInfo(new Date(y, (m || 1) - 1, d || 1));
+});
 
 const calCells = computed(() => {
   const y = calCursor.value.getFullYear();
@@ -497,7 +500,10 @@ function emitState() {
   });
 }
 
+let loadRemindersReqSeq = 0;
+
 async function loadReminders() {
+  const seq = ++loadRemindersReqSeq;
   loading.value = true;
   try {
     const params: { filter?: string; search?: string } = {};
@@ -508,13 +514,14 @@ async function loadReminders() {
       params.search = searchQuery.value.trim();
     }
     const { data } = await remindersApi.getAll(params);
+    if (seq !== loadRemindersReqSeq) return;
     reminders.value = data.reminders || [];
     if (data.stats) stats.value = data.stats;
     emitState();
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载待办提醒失败');
+    if (seq === loadRemindersReqSeq) toast.error(err?.response?.data?.error || '加载待办提醒失败');
   } finally {
-    loading.value = false;
+    if (seq === loadRemindersReqSeq) loading.value = false;
   }
 }
 

@@ -281,20 +281,25 @@ function resetDefaultSources() {
   toast.success('已恢复默认苹果 CMS 资源站');
 }
 
+let doubanReqSeq = 0;
+
 async function fetchDouban(force = false) {
   const type = activeTab.value === 'tv' ? 'tv' : 'movie';
+  const tag = activeTag.value;
   if (loadingDouban.value && !force) return;
+  const seq = ++doubanReqSeq;
   loadingDouban.value = true;
   try {
     const { data } = await api.get<{ items: DoubanItem[] }>('/cinema/douban', {
-      params: { type, tag: activeTag.value, page_limit: 24 },
+      params: { type, tag, page_limit: 24 },
       timeout: 15000,
     });
+    if (seq !== doubanReqSeq) return;
     doubanItems.value = Array.isArray(data?.items) ? data.items : [];
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载豆瓣片单失败');
+    if (seq === doubanReqSeq) toast.error(err?.response?.data?.error || '加载豆瓣片单失败');
   } finally {
-    loadingDouban.value = false;
+    if (seq === doubanReqSeq) loadingDouban.value = false;
   }
 }
 
@@ -314,9 +319,12 @@ function getSortedEnabledSources() {
     });
 }
 
+let vodSearchReqSeq = 0;
+let altSourcesReqSeq = 0;
+
 async function searchCmsVod(keyword?: string) {
   const kw = (keyword ?? searchQuery.value).trim();
-  if (!kw || searchingVod.value) return;
+  if (!kw) return;
   const enabledSources = getSortedEnabledSources();
   if (enabledSources.length === 0) {
     toast.warning('请先在「资源站管理」中至少启用一个苹果 CMS 资源站');
@@ -326,6 +334,7 @@ async function searchCmsVod(keyword?: string) {
   if (activeTab.value === 'movie' || activeTab.value === 'tv' || activeTab.value === 'history') {
     lastBrowseTab.value = activeTab.value;
   }
+  const seq = ++vodSearchReqSeq;
   searchQuery.value = kw;
   lastSearchKeyword.value = kw;
   selectedSourceFilter.value = '全部';
@@ -341,40 +350,44 @@ async function searchCmsVod(keyword?: string) {
       },
       { timeout: 25000 }
     );
+    if (seq !== vodSearchReqSeq) return;
     vodResults.value = Array.isArray(data?.results) ? data.results : [];
     if (vodResults.value.length === 0) {
       toast.info(`未在已启用资源站找到「${kw}」`);
     }
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '聚合搜索资源站失败');
+    if (seq === vodSearchReqSeq) toast.error(err?.response?.data?.error || '聚合搜索资源站失败');
   } finally {
-    searchingVod.value = false;
+    if (seq === vodSearchReqSeq) searchingVod.value = false;
   }
 }
 
 async function loadSwitchableSourcesForActiveVod() {
   const cur = activeVod.value;
-  if (!cur || loadingAltSources.value) return;
+  if (!cur) return;
   const enabledSources = getSortedEnabledSources();
   if (enabledSources.length === 0) return;
+  const seq = ++altSourcesReqSeq;
+  const targetTitle = cur.title;
   loadingAltSources.value = true;
   try {
     const { data } = await api.post<{ results: CinemaVodItem[] }>(
       '/cinema/search',
       {
-        keyword: cur.title,
+        keyword: targetTitle,
         sources: enabledSources.map((s) => ({ name: s.name, apiUrl: s.apiUrl })),
       },
       { timeout: 20000 }
     );
+    if (seq !== altSourcesReqSeq || activeVod.value?.vodId !== cur.vodId) return;
     if (Array.isArray(data?.results) && data.results.length > 0) {
       vodResults.value = data.results;
-      lastSearchKeyword.value = cur.title;
+      lastSearchKeyword.value = targetTitle;
     }
   } catch {
-    toast.error('获取其他播放源失败');
+    if (seq === altSourcesReqSeq) toast.error('获取其他播放源失败');
   } finally {
-    loadingAltSources.value = false;
+    if (seq === altSourcesReqSeq) loadingAltSources.value = false;
   }
 }
 

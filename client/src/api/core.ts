@@ -43,10 +43,19 @@ export const bootstrapApi = {
     ) {
       initialBootstrapStartedAt = now;
       initialBootstrapAuthKey = authKey;
-      initialBootstrapPromise = api
+      const current = api
         .get<BootstrapPayload>('/bootstrap')
         .then((res) => res.data || null)
-        .catch(() => null);
+        .catch(() => {
+          // 瞬时失败不缓存 null，允许后续调用立即重试
+          if (initialBootstrapPromise === current) {
+            initialBootstrapPromise = null;
+            initialBootstrapStartedAt = 0;
+            initialBootstrapAuthKey = '';
+          }
+          return null;
+        });
+      initialBootstrapPromise = current;
     }
     return initialBootstrapPromise;
   },

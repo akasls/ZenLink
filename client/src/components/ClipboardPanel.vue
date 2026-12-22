@@ -191,13 +191,21 @@ function emitState() {
 }
 
 let loadItemsInFlight = false;
+let pendingSilentReload = false;
+let loadItemsReqSeq = 0;
 
 async function loadItems(silent = false) {
-  if (loadItemsInFlight) return;
+  if (loadItemsInFlight) {
+    // 记录待补拉标记，避免 SSE/写操作触发的刷新被静默丢弃
+    pendingSilentReload = true;
+    return;
+  }
   loadItemsInFlight = true;
+  const seq = ++loadItemsReqSeq;
   if (!silent) loading.value = true;
   try {
     const { data } = await clipboardApi.getAll();
+    if (seq !== loadItemsReqSeq) return;
     items.value = data.items || [];
     if (previewItem.value) {
       const updated = items.value.find((i) => i.id === previewItem.value?.id);
@@ -209,6 +217,10 @@ async function loadItems(silent = false) {
   } finally {
     loadItemsInFlight = false;
     if (!silent) loading.value = false;
+    if (pendingSilentReload) {
+      pendingSilentReload = false;
+      void loadItems(true);
+    }
   }
 }
 

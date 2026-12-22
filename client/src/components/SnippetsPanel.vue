@@ -331,28 +331,36 @@ function emitState() {
   });
 }
 
+let loadSnippetsReqSeq = 0;
+
 async function loadSnippets() {
+  const seq = ++loadSnippetsReqSeq;
   loading.value = true;
   try {
     const { data } = await snippetsApi.getAll();
+    if (seq !== loadSnippetsReqSeq) return;
     snippets.value = data.snippets || [];
     if (typeof data.trashCount === 'number') {
       trashCount.value = data.trashCount;
     }
     emitState();
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载代码片段库失败');
+    if (seq === loadSnippetsReqSeq) toast.error(err?.response?.data?.error || '加载代码片段库失败');
   } finally {
-    loading.value = false;
+    if (seq === loadSnippetsReqSeq) loading.value = false;
   }
 }
+
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
 
 async function copyText(text: string, label = '内容', key = '') {
   try {
     await navigator.clipboard.writeText(text);
     if (key) {
       copiedId.value = key;
-      setTimeout(() => {
+      if (copyResetTimer) clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copyResetTimer = null;
         if (copiedId.value === key) copiedId.value = '';
       }, 1500);
     }
@@ -361,6 +369,13 @@ async function copyText(text: string, label = '内容', key = '') {
     toast.error('复制失败，请检查剪贴板权限');
   }
 }
+
+onUnmounted(() => {
+  if (copyResetTimer) {
+    clearTimeout(copyResetTimer);
+    copyResetTimer = null;
+  }
+});
 
 function openCreate(starter?: (typeof STARTER_TEMPLATES)[number]) {
   editingId.value = null;

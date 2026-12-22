@@ -625,9 +625,14 @@ async function loadAiSettings() {
     if (data && data.settings) {
       let models: string[] = [];
       if (data.settings.available_models) {
-        models = Array.isArray(data.settings.available_models)
-          ? data.settings.available_models
-          : JSON.parse(data.settings.available_models);
+        if (Array.isArray(data.settings.available_models)) {
+          models = data.settings.available_models;
+        } else {
+          try {
+            const parsed = JSON.parse(data.settings.available_models);
+            if (Array.isArray(parsed)) models = parsed;
+          } catch {}
+        }
       }
       modelOptions.value = models || [];
       if (!selectedModel.value || !models.includes(selectedModel.value)) {
@@ -652,15 +657,20 @@ async function loadAiSettings() {
   }
 }
 
+let conversationsReqSeq = 0;
+let messagesReqSeq = 0;
+
 async function loadConversations(autoSelect = false) {
+  const seq = ++conversationsReqSeq;
   try {
     const { data } = await aiApi.getConversations(selectedProjectId.value || undefined);
+    if (seq !== conversationsReqSeq) return;
     conversations.value = data.conversations || [];
     if (autoSelect && conversations.value.length > 0 && !activeConversationId.value && !isStreaming.value) {
       selectConversation(conversations.value[0].id);
     }
   } catch (e) {
-    console.error('加载会话失败', e);
+    if (seq === conversationsReqSeq) console.error('加载会话失败', e);
   }
 }
 
@@ -669,6 +679,7 @@ async function selectConversation(id: string) {
     stopGenerating();
   }
   cancelEditingMsg();
+  const seq = ++messagesReqSeq;
   activeConversationId.value = id;
 
   // 记忆并恢复该会话绑定的专属角色
@@ -682,12 +693,13 @@ async function selectConversation(id: string) {
   loadingHistory.value = true;
   try {
     const { data } = await aiApi.getMessages(id);
+    if (seq !== messagesReqSeq || activeConversationId.value !== id) return;
     messages.value = data.messages || [];
     scrollToBottom(true);
   } catch (e) {
-    console.error('加载消息历史失败', e);
+    if (seq === messagesReqSeq) console.error('加载消息历史失败', e);
   } finally {
-    loadingHistory.value = false;
+    if (seq === messagesReqSeq) loadingHistory.value = false;
   }
 }
 
@@ -1154,6 +1166,10 @@ onUnmounted(() => {
   if (resizeRafId) {
     cancelAnimationFrame(resizeRafId);
     resizeRafId = 0;
+  }
+  if (copiedMsgTimer) {
+    clearTimeout(copiedMsgTimer);
+    copiedMsgTimer = null;
   }
   window.removeEventListener('resize', handleResize);
   stopGenerating();

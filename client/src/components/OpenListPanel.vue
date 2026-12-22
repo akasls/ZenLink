@@ -443,7 +443,10 @@ function getEffectivePassword(path: string): string {
   return '';
 }
 
+let loadDirReqSeq = 0;
+
 async function loadDirectory(targetPath = currentPath.value, targetPage = 1, forceRefresh = false) {
+  const seq = ++loadDirReqSeq;
   loading.value = true;
   loadError.value = '';
   activeSearchKeyword.value = '';
@@ -456,6 +459,7 @@ async function loadDirectory(targetPath = currentPath.value, targetPage = 1, for
       per_page: perPage,
       refresh: forceRefresh,
     });
+    if (seq !== loadDirReqSeq) return;
     configured.value = data.configured;
     currentPath.value = data.path || '/';
     entries.value = data.content || [];
@@ -470,6 +474,7 @@ async function loadDirectory(targetPath = currentPath.value, targetPage = 1, for
     }
     emitSidebarState();
   } catch (err: any) {
+    if (seq !== loadDirReqSeq) return;
     const respData = err?.response?.data;
     if (err?.response?.status === 403 && respData?.need_password) {
       passwordTargetPath.value = targetPath;
@@ -479,7 +484,7 @@ async function loadDirectory(targetPath = currentPath.value, targetPage = 1, for
       loadError.value = respData?.error || err?.message || '读取目录失败';
     }
   } finally {
-    loading.value = false;
+    if (seq === loadDirReqSeq) loading.value = false;
   }
 }
 
@@ -502,12 +507,16 @@ function navigateTo(path: string) {
   loadDirectory(path, 1, leavingSettings);
 }
 
+let searchDirReqSeq = 0;
+
 async function handleSearch() {
   const kw = searchInput.value.trim();
   if (!kw) {
+    searchDirReqSeq++;
     clearSearch();
     return;
   }
+  const seq = ++searchDirReqSeq;
   searching.value = true;
   activeSearchKeyword.value = kw;
   loadError.value = '';
@@ -519,11 +528,14 @@ async function handleSearch() {
       per_page: 80,
       password: getEffectivePassword(currentPath.value),
     });
+    if (seq !== searchDirReqSeq) return;
     searchHits.value = data.content || [];
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '搜索失败（请确认 OpenList 已建立索引）');
+    if (seq === searchDirReqSeq) {
+      toast.error(err?.response?.data?.error || '搜索失败（请确认 OpenList 已建立索引）');
+    }
   } finally {
-    searching.value = false;
+    if (seq === searchDirReqSeq) searching.value = false;
   }
 }
 
