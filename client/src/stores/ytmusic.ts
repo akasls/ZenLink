@@ -770,6 +770,10 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {}
   }
 
+  let accountReqSeq = 0;
+  let cookieStatusReqSeq = 0;
+  let channelReqSeq = 0;
+
   async function fetchAccountPlaylists(force = false): Promise<YtChannelPlaylistSummary[]> {
     if (!authStore.isLoggedIn || !cookieConfigured.value) {
       clearAccountPlaylistsState();
@@ -784,7 +788,8 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     ) {
       return accountPlaylists.value;
     }
-    if (loadingAccountPlaylists.value) return accountPlaylists.value;
+    if (loadingAccountPlaylists.value && !force) return accountPlaylists.value;
+    const seq = ++accountReqSeq;
     loadingAccountPlaylists.value = true;
     accountError.value = '';
     try {
@@ -797,6 +802,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         params: force ? { force: '1' } : undefined,
         timeout: 22000,
       });
+      if (seq !== accountReqSeq || !authStore.isLoggedIn) return accountPlaylists.value;
       if (!data?.configured) {
         cookieConfigured.value = false;
         clearAccountPlaylistsState();
@@ -812,18 +818,25 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       persistAccountCache();
       return list;
     } catch (err: any) {
-      accountError.value = err?.response?.data?.error || '获取谷歌账号歌单失败，请检查 Cookie 或网络连通性';
+      if (seq === accountReqSeq && authStore.isLoggedIn) {
+        accountError.value = err?.response?.data?.error || '获取谷歌账号歌单失败，请检查 Cookie 或网络连通性';
+      }
       return accountPlaylists.value;
     } finally {
-      loadingAccountPlaylists.value = false;
+      if (seq === accountReqSeq) {
+        loadingAccountPlaylists.value = false;
+      }
     }
   }
 
   async function fetchCookieStatus() {
+    const seq = ++cookieStatusReqSeq;
+    const requestedAuth = authStore.isLoggedIn;
     try {
       const { data } = await api.get<{ configured: boolean; cookieCount: number; hasYtDlp: boolean }>(
         '/ytmusic/cookie-status'
       );
+      if (seq !== cookieStatusReqSeq || authStore.isLoggedIn !== requestedAuth) return;
       cookieConfigured.value = Boolean(data?.configured);
       cookieCount.value = Number(data?.cookieCount) || 0;
       hasYtDlp.value = Boolean(data?.hasYtDlp);
@@ -863,6 +876,9 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   watch(
     () => authStore.isLoggedIn,
     (logged) => {
+      accountReqSeq += 1;
+      cookieStatusReqSeq += 1;
+      loadingAccountPlaylists.value = false;
       playlists.value = loadJson<YtPlaylist[]>(logged ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []).map((pl) => ({
         ...pl,
         tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
@@ -873,6 +889,8 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       if (logged) {
         void fetchCookieStatus();
       } else {
+        cookieConfigured.value = false;
+        cookieCount.value = 0;
         clearAccountPlaylistsState();
       }
     }
@@ -1224,6 +1242,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
   }> {
     const cleaned = channel.trim();
     setSavedChannel(cleaned);
+    const seq = ++channelReqSeq;
     loadingChannel.value = true;
     try {
       const { data } = await api.post<{
@@ -1234,13 +1253,18 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       const list = Array.isArray(data?.playlists)
         ? data.playlists.map((item) => ({ ...item, thumbnail: normalizeYtCover(item.thumbnail) }))
         : [];
+      if (seq !== channelReqSeq) {
+        return { channelTitle: channelTitle.value, playlists: channelPlaylists.value };
+      }
       channelTitle.value = title;
       channelPlaylists.value = list;
       channelFetchedAt.value = Date.now();
       persistChannelCache();
       return { channelTitle: title, playlists: list };
     } finally {
-      loadingChannel.value = false;
+      if (seq === channelReqSeq) {
+        loadingChannel.value = false;
+      }
     }
   }
 

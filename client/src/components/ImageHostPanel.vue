@@ -365,7 +365,10 @@ async function loadCategories() {
   } catch {}
 }
 
+let loadItemsReqSeq = 0;
+
 async function loadItems() {
+  const seq = ++loadItemsReqSeq;
   loading.value = true;
   try {
     const params: { categoryId?: string | number; search?: string; limit: number } = { limit: 120 };
@@ -376,6 +379,7 @@ async function loadItems() {
       params.search = searchQuery.value.trim();
     }
     const { data } = await imgbedApi.getItems(params);
+    if (seq !== loadItemsReqSeq) return;
     items.value = data.items || [];
     replicaAttemptMap.value = {};
     // 清理不在当前可见列表中的选中项，避免误操作隐藏图片
@@ -388,9 +392,9 @@ async function loadItems() {
       }
     }
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载图片列表失败');
+    if (seq === loadItemsReqSeq) toast.error(err?.response?.data?.error || '加载图片列表失败');
   } finally {
-    loading.value = false;
+    if (seq === loadItemsReqSeq) loading.value = false;
   }
 }
 

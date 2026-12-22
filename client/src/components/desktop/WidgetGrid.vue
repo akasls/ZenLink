@@ -335,7 +335,7 @@ function removePluginFromFolder(pluginId: string) {
       }
     : null;
 
-  const list = [...pluginStore.activeWidgets];
+  const list = [...pluginStore.widgets];
   const idx = list.findIndex((w) => w.id === folder.id);
   if (remaining.length === 0) {
     if (idx >= 0) {
@@ -347,7 +347,7 @@ function removePluginFromFolder(pluginId: string) {
   } else {
     pluginStore.updateWidgetConfig(folder.id, { items: remaining });
     if (restoredWidget) {
-      const updated = [...pluginStore.activeWidgets];
+      const updated = [...pluginStore.widgets];
       const fIdx = updated.findIndex((w) => w.id === folder.id);
       if (fIdx >= 0) updated.splice(fIdx + 1, 0, restoredWidget);
       else updated.push(restoredWidget);
@@ -605,7 +605,7 @@ function handleCtxDissolveFolder() {
       config: { ...(p.capabilities.widget?.defaultConfig || {}) },
     });
   }
-  const list = [...pluginStore.activeWidgets];
+  const list = [...pluginStore.widgets];
   const idx = list.findIndex((w) => w.id === target.id);
   if (idx >= 0) {
     list.splice(idx, 1, ...restored);
@@ -764,7 +764,7 @@ function onEditDragTouchMove(ev: TouchEvent) {
 }
 
 function mergeWidgetsIntoFolder(srcId: string, targetId: string) {
-  const list = [...pluginStore.activeWidgets];
+  const list = [...pluginStore.widgets];
   const src = list.find((w) => w.id === srcId);
   const target = list.find((w) => w.id === targetId);
   if (!src || !target || NON_FOLDERABLE_PLUGINS.has(src.pluginId)) return false;
@@ -885,7 +885,7 @@ async function initSortable() {
       const moved = visible[evt.oldIndex];
       const targetAtNew = visible[evt.newIndex];
       if (!moved || !targetAtNew) return;
-      const fullList = [...pluginStore.activeWidgets];
+      const fullList = [...pluginStore.widgets];
       const fromIdx = fullList.findIndex((w) => w.id === moved.id);
       if (fromIdx < 0) return;
       fullList.splice(fromIdx, 1);

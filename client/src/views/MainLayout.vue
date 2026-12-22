@@ -464,38 +464,98 @@ const editingBookmark = ref<Bookmark | null>(null);
 
 const topCategories = computed(() => categories.value.filter((c) => !c.parent_id));
 
+let categoriesReqSeq = 0;
+let bookmarksReqSeq = 0;
+
 async function loadCategories() {
+  const seq = ++categoriesReqSeq;
   try {
     const { data } = await categoryApi.getAll();
+    if (seq !== categoriesReqSeq) return;
     categories.value = data.categories || [];
   } catch (e) {
-    console.error(e);
+    if (seq === categoriesReqSeq) console.error(e);
   }
 }
 
 async function loadBookmarks(showSpinner = false) {
+  const seq = ++bookmarksReqSeq;
   if (showSpinner || bookmarks.value.length === 0) loading.value = true;
   try {
     const { data } = await bookmarkApi.getAll();
+    if (seq !== bookmarksReqSeq) return;
     bookmarks.value = data.bookmarks || [];
   } catch (e) {
-    console.error(e);
+    if (seq === bookmarksReqSeq) console.error(e);
   } finally {
-    loading.value = false;
+    if (seq === bookmarksReqSeq) loading.value = false;
   }
 }
+
+function resetUserScopedState() {
+  notesData.value = {
+    notes: [],
+    tags: [],
+    categories: [],
+    selectedTag: null,
+    selectedCategoryId: null,
+    selectedNoteId: null,
+  };
+  aiData.value = {
+    conversations: [],
+    activeConversationId: null,
+    projects: [],
+    selectedProjectId: null,
+    isPrivateMode: false,
+  };
+  imgbedData.value = {
+    categories: [],
+    total: 0,
+    uncategorized: 0,
+    selectedCategoryId: 'all',
+  };
+  reminderData.value = {
+    stats: {},
+    activeFilter: 'calendar',
+  };
+  clipboardData.value = {
+    total: 0,
+    textCount: 0,
+    imageCount: 0,
+    fileCount: 0,
+    activeType: 'all',
+  };
+  driveData.value = {
+    drives: [],
+    activeMountPath: '',
+    canUpload: false,
+  };
+  snippetData.value = {
+    categoryFilter: 'all',
+    categoryCounts: {},
+  };
+  for (const key of Object.keys(visitedViews)) {
+    if (key !== currentView.value) {
+      visitedViews[key] = false;
+    }
+  }
+}
+
+const panelAuthKey = computed(() => (authStore.isLoggedIn ? 'auth' : 'guest'));
 
 watch(
   () => authStore.isLoggedIn,
   (isLogged) => {
+    resetUserScopedState();
     if (!isLogged && !canGuestAccessView(currentView.value)) {
       currentView.value = 'home';
+      visitedViews[currentView.value] = false;
       router.push('/');
     }
     if (!isLogged && authStore.consumeBootstrapAuthCleared()) {
       return;
     }
-    Promise.all([loadCategories(), loadBookmarks(false), siteStore.fetchSettings()]);
+    void Promise.all([loadCategories(), loadBookmarks(false), siteStore.fetchSettings()]);
   }
 );
 
@@ -719,6 +779,7 @@ onUnmounted(() => {
     />
     <NotesPanel
       v-if="visitedViews.notes"
+      :key="`notes-${panelAuthKey}`"
       ref="notesPanelRef"
       v-show="currentView === 'notes'"
       :active="currentView === 'notes'"
@@ -726,13 +787,14 @@ onUnmounted(() => {
     />
     <SnippetsPanel
       v-if="visitedViews.snippets"
+      :key="`snippets-${panelAuthKey}`"
       ref="snippetsPanelRef"
       v-show="currentView === 'snippets'"
       :active="currentView === 'snippets'"
       @state-change="(s) => (snippetData = s)"
     />
     <AIChatPanel
-      v-if="visitedViews.ai"
+      v-if="visitedViews.ai && authStore.isLoggedIn"
       ref="aiChatPanelRef"
       v-show="currentView === 'ai'"
       :active="currentView === 'ai'"
@@ -753,6 +815,7 @@ onUnmounted(() => {
     />
     <OpenListPanel
       v-if="visitedViews.openlist"
+      :key="`openlist-${panelAuthKey}`"
       ref="openListPanelRef"
       v-show="currentView === 'openlist'"
       :active="currentView === 'openlist'"
@@ -760,13 +823,14 @@ onUnmounted(() => {
     />
     <RemindersPanel
       v-if="visitedViews.reminders"
+      :key="`reminders-${panelAuthKey}`"
       ref="remindersPanelRef"
       v-show="currentView === 'reminders'"
       :active="currentView === 'reminders'"
       @state-change="(s) => (reminderData = s)"
     />
     <ClipboardPanel
-      v-if="visitedViews.clipboard"
+      v-if="visitedViews.clipboard && authStore.isLoggedIn"
       ref="clipboardPanelRef"
       v-show="currentView === 'clipboard'"
       :active="currentView === 'clipboard'"

@@ -1,6 +1,52 @@
+<script lang="ts">
+import { defineComponent, h } from 'vue';
+import { useClockTick } from '@/composables/useClockTick';
+
+const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+let nextIconUid = 0;
+
+// 仅日历图标挂载时钟订阅，其余 20+ 静态 SVG 图标零响应式开销（置于模块级避免每实例重建组件定义）
+const LiveCalendarFace = defineComponent({
+  name: 'LiveCalendarFace',
+  props: {
+    size: { type: String, default: 'lg' },
+  },
+  setup(faceProps) {
+    const { now } = useClockTick(false);
+    return () => {
+      const sz = faceProps.size;
+      const dayNum = now.value.getDate();
+      const weekday = WEEKDAYS[now.value.getDay()];
+      return h('span', { class: 'size-full bg-white flex flex-col overflow-hidden' }, [
+        h(
+          'span',
+          {
+            class: [
+              'w-full flex items-center justify-center text-white font-bold leading-none shrink-0',
+              sz === 'sm' ? 'h-2 text-[6px]' : sz === 'md' ? 'h-3 text-[7px]' : 'h-[30%] text-[10px] tracking-wide',
+            ],
+            style: 'background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)',
+          },
+          sz === 'sm' ? '' : weekday
+        ),
+        h(
+          'span',
+          {
+            class: [
+              'flex-1 flex items-center justify-center font-bold tabular-nums text-zinc-900 leading-none',
+              sz === 'sm' ? 'text-[10px]' : sz === 'md' ? 'text-sm' : 'text-[1.65rem]',
+            ],
+          },
+          String(dayNum)
+        ),
+      ]);
+    };
+  },
+});
+</script>
+
 <script setup lang="ts">
 import { computed } from 'vue';
-import { useClockTick } from '@/composables/useClockTick';
 import { getPluginById } from '@/plugins/registry';
 
 const props = withDefaults(
@@ -13,10 +59,6 @@ const props = withDefaults(
   }
 );
 
-const { now } = useClockTick(false);
-const todayNum = computed(() => now.value.getDate());
-const todayWeekday = computed(() => ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][now.value.getDay()]);
-
 const normalizedId = computed(() => {
   const map: Record<string, string> = {
     memo: 'quick-memo',
@@ -27,7 +69,7 @@ const normalizedId = computed(() => {
   return map[props.pluginId] || props.pluginId;
 });
 const customPluginMeta = computed(() => getPluginById(props.pluginId));
-const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
+const iconUid = `ic${++nextIconUid}`;
 </script>
 
 <template>
@@ -237,24 +279,7 @@ const iconUid = `ic${Math.random().toString(36).slice(2, 7)}`;
     </svg>
 
     <!-- 10. 日历待办: Authentic Live iOS Calendar (Coral-Red Header + Live Date Number) -->
-    <span
-      v-else-if="normalizedId === 'clock-calendar'"
-      class="size-full bg-white flex flex-col overflow-hidden"
-    >
-      <span
-        class="w-full flex items-center justify-center text-white font-bold leading-none shrink-0"
-        :class="size === 'sm' ? 'h-2 text-[6px]' : size === 'md' ? 'h-3 text-[7px]' : 'h-[30%] text-[10px] tracking-wide'"
-        style="background: linear-gradient(135deg, #f43f5e 0%, #ef4444 100%)"
-      >
-        {{ size === 'sm' ? '' : todayWeekday }}
-      </span>
-      <span
-        class="flex-1 flex items-center justify-center font-bold tabular-nums text-zinc-900 leading-none"
-        :class="size === 'sm' ? 'text-[10px]' : size === 'md' ? 'text-sm' : 'text-[1.65rem]'"
-      >
-        {{ todayNum }}
-      </span>
-    </span>
+    <LiveCalendarFace v-else-if="normalizedId === 'clock-calendar'" :size="size" />
 
     <!-- 11. 倒数日: Royal Starry Blue + Sleek Countdown Calendar Badge -->
     <svg v-else-if="normalizedId === 'countdown'" viewBox="0 0 64 64" class="size-full block" fill="none">

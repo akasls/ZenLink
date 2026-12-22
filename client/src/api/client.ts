@@ -17,9 +17,23 @@ const api = axios.create({
   timeout: 15000,
 });
 
+function safeStorageGet(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeStorageRemove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
 // 请求拦截器：自动附加 JWT Token
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('zenlink_token');
+  const token = safeStorageGet('zenlink_token');
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -50,8 +64,9 @@ api.interceptors.response.use(
       error.config?.headers?.Authorization &&
       !isNonSession401(error.config?.url)
     ) {
-      localStorage.removeItem('zenlink_token');
-      localStorage.removeItem('zenlink_user');
+      safeStorageRemove('zenlink_token');
+      safeStorageRemove('zenlink_user');
+      clearInFlightGets();
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('zenlink:unauthorized'));
       }
@@ -63,12 +78,19 @@ api.interceptors.response.use(
 // 全局 GET 并发去重：同一时刻对相同 URL+参数 的并发 GET 请求共享 1 次网络 RTT
 const inFlightGets = new Map<string, Promise<any>>();
 const rawApiGet = api.get.bind(api);
+let authEpoch = 0;
+
+export function clearInFlightGets(): void {
+  authEpoch += 1;
+  inFlightGets.clear();
+}
 
 function buildGetDedupeKey(url: string, config?: any): string | null {
   if (config?.signal || config?.responseType || config?.headers?.['X-No-Dedupe']) {
     return null;
   }
-  const hasAuth = Boolean(localStorage.getItem('zenlink_token'));
+  const token = safeStorageGet('zenlink_token') || '';
+  const authSig = token ? `1:${token.slice(-12)}` : '0';
   let paramsKey = '';
   if (config?.params) {
     try {
@@ -80,7 +102,7 @@ function buildGetDedupeKey(url: string, config?: any): string | null {
       return null;
     }
   }
-  return `${hasAuth ? '1' : '0'}:${url}:${paramsKey}`;
+  return `${authEpoch}:${authSig}:${url}:${paramsKey}`;
 }
 
 api.get = ((url: string, config?: any) => {

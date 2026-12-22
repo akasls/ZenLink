@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { ref, watch, onUnmounted } from 'vue';
 import { Braces, KeyRound, Clock, Binary, Copy, Regex, Palette, Wrench } from 'lucide-vue-next';
-import { useClockTick } from '@/composables/useClockTick';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
 
-defineProps<{
+const props = defineProps<{
   size: WidgetSize;
   config?: Record<string, any>;
 }>();
@@ -14,8 +13,47 @@ const emit = defineEmits<{
   openApp: [viewId: string];
 }>();
 
-const { now } = useClockTick(true);
-const unixSec = computed(() => Math.floor(now.value.getTime() / 1000));
+// 仅 2x1 模式需要每秒实时刷新 Unix 时间戳；2x2/4x2 在点击时实时读取，避免无意义的 1Hz 定时器订阅
+const unixSec = ref(Math.floor(Date.now() / 1000));
+let unixTimer: ReturnType<typeof setInterval> | null = null;
+let shortcutTimer: ReturnType<typeof setTimeout> | null = null;
+
+function stopUnixTimer() {
+  if (unixTimer) {
+    clearInterval(unixTimer);
+    unixTimer = null;
+  }
+}
+
+function startUnixTimer() {
+  stopUnixTimer();
+  unixSec.value = Math.floor(Date.now() / 1000);
+  unixTimer = setInterval(() => {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    unixSec.value = Math.floor(Date.now() / 1000);
+  }, 1000);
+}
+
+watch(
+  () => props.size === '2x1',
+  (needsLiveTick) => {
+    if (needsLiveTick) startUnixTimer();
+    else stopUnixTimer();
+  },
+  { immediate: true }
+);
+
+function currentUnixSec(): number {
+  return props.size === '2x1' ? unixSec.value : Math.floor(Date.now() / 1000);
+}
+
+onUnmounted(() => {
+  stopUnixTimer();
+  if (shortcutTimer) {
+    clearTimeout(shortcutTimer);
+    shortcutTimer = null;
+  }
+});
 
 function generateUuid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -63,7 +101,9 @@ function openShortcutTool(coreTabId: string) {
     sessionStorage.setItem('zl_devtools_core_tab', coreTabId);
   } catch {}
   emit('openApp', 'devtools');
-  setTimeout(() => {
+  if (shortcutTimer) clearTimeout(shortcutTimer);
+  shortcutTimer = setTimeout(() => {
+    shortcutTimer = null;
     window.dispatchEvent(new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'devtools', toolId: 'core' } }));
     window.dispatchEvent(new CustomEvent('zenlink:devtools-core-tab', { detail: { tab: coreTabId } }));
   }, 60);
@@ -114,8 +154,8 @@ function openShortcutTool(coreTabId: string) {
       <button
         type="button"
         class="px-2 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10px] font-medium text-foreground shrink-0 whitespace-nowrap transition-colors cursor-pointer"
-        :title="`点击复制当前 Unix 秒级时间戳：${unixSec}`"
-        @click.stop="quickCopy(String(unixSec), `Unix 时间戳 ${unixSec}`)"
+        :title="`点击复制当前 Unix 秒级时间戳`"
+        @click.stop="() => { const ts = currentUnixSec(); quickCopy(String(ts), `Unix 时间戳 ${ts}`); }"
       >
         时间戳
       </button>
