@@ -1317,7 +1317,8 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           typeof rawBody === 'object' &&
           rawBody.data &&
           typeof rawBody.data === 'object' &&
-          Object.prototype.hasOwnProperty.call(rawBody.data, 'custom_plugins')
+          Object.prototype.hasOwnProperty.call(rawBody.data, 'custom_plugins') &&
+          Array.isArray(rawBody.data.custom_plugins)
       );
 
       dbHelper.transaction(() => {

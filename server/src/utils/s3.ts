@@ -423,6 +423,7 @@ export async function openClipboardAssetStream(
           { abortSignal: AbortSignal.timeout(30_000) }
         );
         if (res.ContentLength && res.ContentLength > 25 * 1024 * 1024) {
+          try { (res.Body as any)?.destroy?.(); } catch {}
           return null;
         }
         if (res.Body) {
@@ -462,6 +463,7 @@ export async function readClipboardAsset(storageKey: string, localDir: string): 
           { abortSignal: AbortSignal.timeout(30_000) }
         );
         if (res.ContentLength && res.ContentLength > 25 * 1024 * 1024) {
+          try { (res.Body as any)?.destroy?.(); } catch {}
           return null;
         }
         if (res.Body) {

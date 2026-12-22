@@ -535,6 +535,10 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
       expMs: typeof reqUser.exp === 'number' ? reqUser.exp * 1000 : undefined,
     };
 
+    if (request.raw.destroyed || reply.raw.destroyed || reply.raw.writableEnded) {
+      return;
+    }
+
     clipboardSseClients.add(sseClient);
     let cleaned = false;
     const pingTimer = setInterval(() => {

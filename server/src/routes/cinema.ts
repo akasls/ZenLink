@@ -436,9 +436,9 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     const cacheKey = `${type}:${tag}:${limit}:${start}`;
     const now = Date.now();
     const cached = doubanCache.get(cacheKey);
-    const sendDouban = (items: DoubanSubjectItem[]) => {
+    const sendDouban = (items: DoubanSubjectItem[], isStale = false) => {
       const etag = `W/"db-${crypto.createHash('sha1').update(`${cacheKey}:${items.map((i) => i.id).join(',')}`).digest('hex').slice(0, 12)}"`;
-      reply.header('ETag', etag).header('Cache-Control', 'public, max-age=600');
+      reply.header('ETag', etag).header('Cache-Control', isStale ? 'public, max-age=30' : 'public, max-age=600');
       if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
         return reply.status(304).send();
       }
@@ -500,7 +500,7 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       return sendDouban(items);
     } catch {
       if (cached?.items?.length) {
-        return sendDouban(cached.items);
+        return sendDouban(cached.items, true);
       }
       return reply.status(502).send({ error: '拉取豆瓣片单失败，请稍后重试', items: [] });
     }

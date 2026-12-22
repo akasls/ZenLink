@@ -106,7 +106,8 @@ shareCleanupTimer.unref();
 export default async function shareRoutes(fastify: FastifyInstance) {
   function consumeNoteShareAtomically(
     code: string,
-    expectedBurn?: boolean
+    expectedBurn?: boolean,
+    expectedPassword?: string | null
   ):
     | { ok: true; note: any; isBurned: boolean }
     | { ok: false; status: 404 | 410; error: string } {
@@ -117,6 +118,9 @@ export default async function shareRoutes(fastify: FastifyInstance) {
       }
       if (isShareExpired(share.expires_at)) {
         return { ok: false as const, status: 410 as const, error: '该分享链接已过期失效' };
+      }
+      if (expectedPassword !== undefined && (share.password ?? null) !== expectedPassword) {
+        return { ok: false as const, status: 404 as const, error: '分享密码已变更，请重试' };
       }
       const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [share.note_id]);
       if (!note) {
@@ -271,8 +275,8 @@ export default async function shareRoutes(fastify: FastifyInstance) {
     shareVerifyAttempts.delete(rateLimitKey);
     shareCodeAttempts.delete(code);
 
-    // 验证通过后在事务内重新校验分享未过期、未撤销、原笔记未删，并原子消费阅后即焚或递增计数
-    const consumed = consumeNoteShareAtomically(code, !!noteShare.burn_after_reading);
+    // 验证通过后在事务内重新校验分享未过期、未撤销、密码未变更、原笔记未删，并原子消费阅后即焚或递增计数
+    const consumed = consumeNoteShareAtomically(code, !!noteShare.burn_after_reading, noteShare.password ?? null);
     if (!consumed.ok) {
       return reply.status(consumed.status).send({ error: consumed.error });
     }

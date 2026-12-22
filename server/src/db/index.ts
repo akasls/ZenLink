@@ -371,8 +371,8 @@ export const dbHelper = {
   transaction<T>(fn: () => T): T {
     if (txDepth > 0) {
       const spName = `sp_${txDepth}`;
-      txDepth++;
       db.run(`SAVEPOINT ${spName}`);
+      txDepth++;
       try {
         const result = fn();
         db.run(`RELEASE SAVEPOINT ${spName}`);
@@ -385,8 +385,8 @@ export const dbHelper = {
         txDepth--;
       }
     }
-    txDepth++;
     db.run('BEGIN TRANSACTION');
+    txDepth++;
     try {
       const result = fn();
       db.run('COMMIT');
