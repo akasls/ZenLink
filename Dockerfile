@@ -27,9 +27,13 @@ RUN npm run build
 # ==========================================
 FROM --platform=$BUILDPLATFORM node:22-alpine AS prod-deps
 
-WORKDIR /app/server
-COPY server/package.json ./
-RUN --mount=type=cache,target=/root/.npm npm install --omit=dev && npm cache clean --force
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY server/package.json ./server/
+COPY client/package.json ./client/
+RUN --mount=type=cache,target=/root/.npm npm ci --omit=dev --workspace=server --ignore-scripts && \
+    mkdir -p /app/server/node_modules && \
+    npm cache clean --force
 
 # ==========================================
 # 阶段 3: 生产运行环境 (Production Runner)
@@ -48,7 +52,9 @@ ENV PORT=3000
 ENV HOST=0.0.0.0
 
 # 复制后端生产依赖与 package.json（零原生二进制，跨 amd64 / arm64 通用）
+COPY package.json ./
 COPY server/package.json ./server/
+COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=prod-deps /app/server/node_modules ./server/node_modules
 
 # 复制编译产物和数据库 Schema

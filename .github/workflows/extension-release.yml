@@ -30,7 +30,10 @@ jobs:
         run: |
           node --check extension/init-mode.js
           node --check extension/background.js
-          node --check extension/popup.js
+          node --check extension/popup/core.js
+          node --check extension/popup/nav-notes-ai.js
+          node --check extension/popup/media-reminders.js
+          node --check extension/popup/workspace-events.js
           node --check extension/content.js
           node -e '
             const fs = require("fs");
@@ -57,7 +60,7 @@ jobs:
               popup.html \
               popup.css \
               init-mode.js \
-              popup.js \
+              popup/ \
               background.js \
               content.js \
               icons/

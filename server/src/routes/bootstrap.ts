@@ -3,115 +3,7 @@ import dbHelper from '../db/index.js';
 import { optionalAuth } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { listCustomPluginMetas } from './plugins.js';
-
-const ALLOWED_SIDEBAR_MODULES = ['home', 'ai', 'notes', 'snippets', 'imgbed', 'openlist', 'reminders', 'clipboard'] as const;
-const DEFAULT_SIDEBAR_ORDER = JSON.stringify(ALLOWED_SIDEBAR_MODULES);
-const DEFAULT_SEARCH_ENGINES_JSON = JSON.stringify([
-  { id: 'google', name: '谷歌', url: 'https://www.google.com/search?q=' },
-  { id: 'bing', name: '必应', url: 'https://cn.bing.com/search?q=' },
-  { id: 'github', name: 'GitHub', url: 'https://github.com/search?q=' },
-]);
-
-const PUBLIC_SETTING_KEYS = new Set([
-  'site_name',
-  'site_desc',
-  'site_logo',
-  'default_engine',
-  'search_engines',
-  'search_bg_mode',
-  'search_bg_image',
-  'theme_primary_color',
-  'enable_ai',
-  'enable_notes',
-  'enable_snippets',
-  'enable_imgbed',
-  'enable_openlist',
-  'enable_reminders',
-  'enable_clipboard',
-  'public_imgbed_enabled',
-  'openlist_public_enabled',
-  'ytmusic_public_enabled',
-  'cinema_public_enabled',
-  'sidebar_module_order',
-  'trash_retention_days',
-  'bookmark_view_mode',
-  'imgbed_webp_enabled',
-  'imgbed_webp_quality',
-  'imgbed_webp_max_dimension',
-  'preferred_login_method',
-  'wallpaper_config',
-  'desktop_layout',
-  'enabled_plugins',
-]);
-
-function sanitizeSidebarOrder(raw: unknown): string {
-  let list: unknown[] = [];
-  if (Array.isArray(raw)) list = raw;
-  else if (typeof raw === 'string') {
-    try {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) list = parsed;
-    } catch {}
-  }
-  const allowed = new Set<string>(ALLOWED_SIDEBAR_MODULES);
-  const out: string[] = [];
-  for (const item of list) {
-    if (typeof item === 'string' && allowed.has(item) && !out.includes(item)) out.push(item);
-  }
-  for (const m of ALLOWED_SIDEBAR_MODULES) {
-    if (!out.includes(m)) out.push(m);
-  }
-  return JSON.stringify(out);
-}
-
-function loadPublicSettings(): Record<string, string> {
-  const rows = dbHelper.all('SELECT key, value FROM system_settings');
-  const settings: Record<string, string> = {
-    site_name: 'ZenLink',
-    site_desc: '简洁高效的个人网址导航与知识工作台',
-    site_logo: '',
-    default_engine: 'google',
-    search_engines: DEFAULT_SEARCH_ENGINES_JSON,
-    search_bg_mode: 'dynamic',
-    search_bg_image: '',
-    theme_primary_color: '#18181b',
-    enable_ai: 'true',
-    enable_notes: 'true',
-    enable_snippets: 'true',
-    enable_imgbed: 'true',
-    enable_openlist: 'true',
-    enable_reminders: 'true',
-    enable_clipboard: 'true',
-    public_imgbed_enabled: 'false',
-    openlist_public_enabled: 'false',
-    ytmusic_public_enabled: 'true',
-    cinema_public_enabled: 'true',
-    sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
-    trash_retention_days: '30',
-    bookmark_view_mode: 'comfortable',
-    imgbed_webp_enabled: 'true',
-    imgbed_webp_quality: '0.85',
-    imgbed_webp_max_dimension: '2048',
-    preferred_login_method: 'password',
-    wallpaper_config: '',
-    desktop_layout: '',
-    enabled_plugins: '{}',
-  };
-  let tgLoginEnabled = false;
-  for (const row of rows) {
-    if (row.key === 'tg_login_enabled' && row.value === 'true') {
-      tgLoginEnabled = true;
-    }
-    if (PUBLIC_SETTING_KEYS.has(row.key)) {
-      settings[row.key] = row.value;
-    }
-  }
-  settings.sidebar_module_order = sanitizeSidebarOrder(settings.sidebar_module_order);
-  if (settings.preferred_login_method === 'telegram' && !tgLoginEnabled) {
-    settings.preferred_login_method = 'password';
-  }
-  return settings;
-}
+import { buildPublicSettingsMap } from '../services/settings-sanitizers.js';
 
 export default async function bootstrapRoutes(fastify: FastifyInstance): Promise<void> {
   let cachedBootstrapVer = '';
@@ -158,7 +50,8 @@ export default async function bootstrapRoutes(fastify: FastifyInstance): Promise
       }
     }
 
-    const settings = loadPublicSettings();
+    const settingsRows = dbHelper.all('SELECT key, value FROM system_settings') as Array<{ key: string; value: string }>;
+    const settings = buildPublicSettingsMap(settingsRows);
 
     const catSql = isLoggedIn
       ? 'SELECT c.id, c.name, c.icon, c.sort_order, c.is_private, c.parent_id FROM categories c ORDER BY c.sort_order ASC, c.created_at ASC'

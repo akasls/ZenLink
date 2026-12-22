@@ -16,7 +16,7 @@ import {
   handleTelegramCallbackData,
   completeOrRenewReminderById,
 } from '../services/reminder-service.js';
-import { matchesIfNoneMatch, getCacheVersion } from '../utils/cache.js';
+import { matchesIfNoneMatch, getCacheVersion, bumpCacheVersion } from '../utils/cache.js';
 import {
   handleTelegramLoginCallback,
   resetTgLoginTestState,
@@ -5336,6 +5336,51 @@ async function runTests() {
         dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ?', [convId]);
         dbHelper.run('DELETE FROM ai_conversations WHERE id = ?', [convId]);
       }
+      saveDatabase();
+    }
+  });
+
+  await test('首页 HTML 动态壁纸 preload 匹配与移除 (GET /)', async () => {
+    const prevRow = dbHelper.get("SELECT value FROM system_settings WHERE key = 'wallpaper_config'") as
+      | { value?: string }
+      | undefined;
+    try {
+      // 1. 切换为 aurora-fjord 预设
+      const setPreset = await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { wallpaper_config: { mode: 'preset', presetId: 'aurora-fjord' } },
+      });
+      assertEqual(setPreset.statusCode, 200, '保存 aurora-fjord 壁纸配置应成功');
+      const htmlPreset = await fastify.inject({ method: 'GET', url: '/' });
+      assertEqual(htmlPreset.statusCode, 200, 'GET / 应返回 200');
+      assert(
+        htmlPreset.body.includes('/wallpapers/aurora-fjord.webp') && !htmlPreset.body.includes('/wallpapers/alpine-dawn.webp'),
+        'aurora-fjord 预设下 preload 应精准替换为 aurora-fjord.webp'
+      );
+
+      // 2. 切换为纯色模式，应移除壁纸 preload 标签
+      const setSolid = await fastify.inject({
+        method: 'POST',
+        url: '/api/settings',
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { wallpaper_config: { mode: 'solid', solidColor: '#111827' } },
+      });
+      assertEqual(setSolid.statusCode, 200, '保存纯色壁纸配置应成功');
+      const htmlSolid = await fastify.inject({ method: 'GET', url: '/' });
+      assertEqual(htmlSolid.statusCode, 200, '纯色模式下 GET / 应返回 200');
+      assert(
+        !htmlSolid.body.includes('rel="preload"') && !htmlSolid.body.includes('/wallpapers/'),
+        '纯色模式下应移除本地壁纸 preload 标签'
+      );
+    } finally {
+      if (prevRow && prevRow.value !== undefined) {
+        dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('wallpaper_config', ?)", [prevRow.value]);
+      } else {
+        dbHelper.run("DELETE FROM system_settings WHERE key = 'wallpaper_config'");
+      }
+      bumpCacheVersion('settings');
       saveDatabase();
     }
   });

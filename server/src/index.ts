@@ -35,7 +35,7 @@ import backupRoutes, {
   startAutoBackupScheduler,
   stopAutoBackupScheduler,
 } from './routes/backup.js';
-import clipboardRoutes from './routes/clipboard.js';
+import clipboardRoutes, { closeAllClipboardSseConnections } from './routes/clipboard.js';
 import logsRoutes from './routes/logs.js';
 import apiKeysRoutes from './routes/api-keys.js';
 import searchRoutes from './routes/search.js';
@@ -50,6 +50,7 @@ import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
 import { isSafeSvgDataUrl } from './services/settings-sanitizers.js';
+import { createRateLimiter } from './utils/rate-limit.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -75,14 +76,10 @@ const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const GLOBAL_API_RATE_LIMIT = Math.max(120, Number(process.env.GLOBAL_API_RATE_LIMIT || 600));
 const GLOBAL_API_RATE_MAX_ENTRIES = 5000;
 const ENCODED_TRAVERSAL_RE = /%(?:2e|2f|5c|00)/i;
-const globalApiRateMap = new Map<string, { count: number; resetAt: number }>();
-const globalApiRateCleanupTimer = setInterval(() => {
-  const now = Date.now();
-  for (const [k, v] of globalApiRateMap.entries()) {
-    if (v.resetAt <= now) globalApiRateMap.delete(k);
-  }
-}, 60_000);
-globalApiRateCleanupTimer.unref();
+const globalApiRateLimiter = createRateLimiter({
+  maxEntries: GLOBAL_API_RATE_MAX_ENTRIES,
+  defaultWindowMs: 60_000,
+});
 
 function hasSuspiciousDotSegments(pathStr: string): boolean {
   return (
@@ -158,34 +155,15 @@ fastify.addHook('onRequest', async (request, reply) => {
   // 全局 API & WebDAV 兜底限流（每 IP 每分钟默认 600 次，防止未覆盖路由遭受扫库/慢速耗尽；健康检查与静态资源除外）
   if ((pathname.startsWith('/api/') && pathname !== '/api/health') || pathname === '/dav' || pathname.startsWith('/dav/')) {
     const ip = String(request.ip || 'unknown').slice(0, 64);
-    const now = Date.now();
-    if (globalApiRateMap.size >= GLOBAL_API_RATE_MAX_ENTRIES && !globalApiRateMap.has(ip)) {
-      for (const [k, v] of globalApiRateMap.entries()) {
-        if (v.resetAt <= now) globalApiRateMap.delete(k);
-      }
-      while (globalApiRateMap.size >= GLOBAL_API_RATE_MAX_ENTRIES) {
-        const oldestKey = globalApiRateMap.keys().next().value;
-        if (oldestKey === undefined) break;
-        globalApiRateMap.delete(oldestKey);
-      }
-    }
-    const rec = globalApiRateMap.get(ip);
-    if (!rec || rec.resetAt <= now) {
-      globalApiRateMap.set(ip, { count: 1, resetAt: now + 60_000 });
-      reply.header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT));
-      reply.header('X-RateLimit-Remaining', String(GLOBAL_API_RATE_LIMIT - 1));
-    } else if (rec.count >= GLOBAL_API_RATE_LIMIT) {
-      const retryAfter = Math.max(1, Math.ceil((rec.resetAt - now) / 1000));
+    const decision = globalApiRateLimiter.consume(ip, GLOBAL_API_RATE_LIMIT, 60_000);
+    reply.header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT));
+    reply.header('X-RateLimit-Remaining', String(decision.remaining));
+    reply.header('X-RateLimit-Reset', String(Math.ceil(decision.resetAt / 1000)));
+    if (!decision.allowed) {
       return reply
         .status(429)
-        .header('Retry-After', String(retryAfter))
-        .header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT))
-        .header('X-RateLimit-Remaining', '0')
+        .header('Retry-After', String(decision.retryAfterSec))
         .send({ error: '请求过于频繁，请稍后再试' });
-    } else {
-      rec.count++;
-      reply.header('X-RateLimit-Limit', String(GLOBAL_API_RATE_LIMIT));
-      reply.header('X-RateLimit-Remaining', String(Math.max(0, GLOBAL_API_RATE_LIMIT - rec.count)));
     }
   }
 
@@ -520,6 +498,40 @@ if (existsSync(clientDist)) {
           html = html.replace(/type=["']image\/svg\+xml["']/gi, '');
         }
       }
+
+      // 动态匹配首屏壁纸 preload，避免切换为 Bing/纯色/其他预设时浪费 117KB 请求并触发 unused preload 警告
+      const LOCAL_WEBP_PRESETS = new Set([
+        'alpine-dawn',
+        'ghibli-forest',
+        'aurora-fjord',
+        'twilight-bay',
+        'golden-dunes',
+        'morning-mist',
+      ]);
+      let preloadPresetId: string | null = 'alpine-dawn';
+      if (settings.wallpaper_config) {
+        try {
+          const wp = JSON.parse(settings.wallpaper_config) as { mode?: unknown; presetId?: unknown };
+          if (wp && typeof wp === 'object') {
+            if (wp.mode === 'preset' && typeof wp.presetId === 'string' && LOCAL_WEBP_PRESETS.has(wp.presetId)) {
+              preloadPresetId = wp.presetId;
+            } else {
+              preloadPresetId = null;
+            }
+          }
+        } catch {
+          preloadPresetId = null;
+        }
+      }
+      const preloadTagRe = /[ \t]*<link\s+[^>]*rel=["']preload["'][^>]*href=["']\/wallpapers\/alpine-dawn\.webp["'][^>]*\/?>\r?\n?/i;
+      if (preloadPresetId) {
+        html = html.replace(
+          preloadTagRe,
+          (match) => match.replace('/wallpapers/alpine-dawn.webp', `/wallpapers/${preloadPresetId}.webp`)
+        );
+      } else {
+        html = html.replace(preloadTagRe, '');
+      }
     } catch {}
 
     setCachedIndexHtml(html);
@@ -596,17 +608,33 @@ if (existsSync(clientDist)) {
   });
 }
 
-// 优雅停机保证数据完整落盘
-const handleShutdown = () => {
-  console.log('\n🛑 正在安全持久化数据库并关闭服务...');
+// 优雅停机：防重入、关闭 SSE 与排空在途请求（5 秒强退兜底），确保数据库完整落盘
+let isShuttingDownProcess = false;
+const handleShutdown = async () => {
+  if (isShuttingDownProcess) return;
+  isShuttingDownProcess = true;
+  console.log('\n🛑 正在排空请求、持久化数据库并优雅关闭服务...');
+  const forceTimer = setTimeout(() => {
+    try {
+      flushAndCloseDatabase();
+    } catch {}
+    process.exit(0);
+  }, 5000);
+  forceTimer.unref();
+
   stopReminderScheduler();
   stopStorageCleanupScheduler();
   stopAutoBackupScheduler();
+  closeAllClipboardSseConnections();
+  try {
+    await fastify.close();
+  } catch {}
+  clearTimeout(forceTimer);
   flushAndCloseDatabase();
   process.exit(0);
 };
-process.on('SIGINT', handleShutdown);
-process.on('SIGTERM', handleShutdown);
+process.on('SIGINT', () => { void handleShutdown(); });
+process.on('SIGTERM', () => { void handleShutdown(); });
 
 process.on('uncaughtException', (err) => {
   console.error('🚨 [uncaughtException]', err);

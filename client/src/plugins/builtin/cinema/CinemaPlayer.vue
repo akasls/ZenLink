@@ -549,7 +549,7 @@ async function playCurrentEpisode() {
 
   if (ep.isM3u8) {
     const proxiedUrl = ep.proxyUrl || ep.url;
-    const { default: Hls } = await import('hls.js');
+    const { default: Hls } = await import('hls.js/light');
     if (activeEpisode.value?.url !== ep.url || !videoRef.value) return;
     if (Hls.isSupported()) {
       const hls = new Hls({ maxBufferLength: 30, enableWorker: true });
@@ -565,7 +565,7 @@ async function playCurrentEpisode() {
         video.muted = isMuted.value;
         video.play().catch(() => {});
       });
-      hls.on(Hls.Events.ERROR, (_evt, data) => {
+      hls.on(Hls.Events.ERROR, (_evt: any, data: { fatal?: boolean; type?: string }) => {
         if (!data.fatal) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries += 1;

@@ -130,6 +130,15 @@ export function revokeClipboardSseConnections(opts: {
   return closed;
 }
 
+export function closeAllClipboardSseConnections(): number {
+  let closed = 0;
+  for (const client of Array.from(clipboardSseClients)) {
+    closeSseClient(client);
+    closed++;
+  }
+  return closed;
+}
+
 export function broadcastClipboardEvent(action: string, itemId?: string): void {
   if (clipboardSseClients.size === 0) return;
   const payload = `event: change\ndata: ${JSON.stringify({ action, itemId: itemId || null, ts: Date.now() })}\n\n`;

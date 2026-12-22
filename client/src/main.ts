@@ -27,8 +27,34 @@ const updateSW = registerSW({
   },
 });
 
+const CHUNK_RELOAD_KEY = 'zl_chunk_reload_at';
+
+function isChunkLoadError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.name}: ${err.message}` : String(err ?? '');
+  return (
+    msg.includes('Failed to fetch dynamically imported module') ||
+    msg.includes('Importing a module script failed') ||
+    msg.includes('ChunkLoadError')
+  );
+}
+
+function triggerSafeChunkReload(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const last = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || 0);
+    const now = Date.now();
+    if (Number.isFinite(last) && now - last < 30_000) return;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+  } catch {}
+  window.location.reload();
+}
+
 // 禁止触控板 Ctrl+滚轮缩放桌面布局，保留移动端原生顺滑滚动与辅助缩放能力
 if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    triggerSafeChunkReload();
+  });
   window.addEventListener(
     'wheel',
     (e: WheelEvent) => {
@@ -42,6 +68,14 @@ if (typeof window !== 'undefined') {
 
 const app = createApp(App);
 const pinia = createPinia();
+
+app.config.errorHandler = (err, _instance, info) => {
+  if (isChunkLoadError(err)) {
+    triggerSafeChunkReload();
+    return;
+  }
+  console.error(`[ZenLink UI Error] (${info})`, err);
+};
 
 app.use(pinia);
 app.use(router);

@@ -352,3 +352,88 @@ export function sanitizeEnabledPlugins(raw: unknown): string | null {
   }
   return JSON.stringify(clean);
 }
+
+/** 公开下发给前端（/api/settings 与 /api/bootstrap 共用）的系统配置白名单 */
+export const PUBLIC_SETTING_KEYS = new Set([
+  'site_name',
+  'site_desc',
+  'site_logo',
+  'default_engine',
+  'search_engines',
+  'search_bg_mode',
+  'search_bg_image',
+  'theme_primary_color',
+  'enable_ai',
+  'enable_notes',
+  'enable_snippets',
+  'enable_imgbed',
+  'enable_openlist',
+  'enable_reminders',
+  'enable_clipboard',
+  'public_imgbed_enabled',
+  'openlist_public_enabled',
+  'ytmusic_public_enabled',
+  'cinema_public_enabled',
+  'sidebar_module_order',
+  'trash_retention_days',
+  'bookmark_view_mode',
+  'imgbed_webp_enabled',
+  'imgbed_webp_quality',
+  'imgbed_webp_max_dimension',
+  'preferred_login_method',
+  'wallpaper_config',
+  'desktop_layout',
+  'enabled_plugins',
+]);
+
+/** 统一组装公开配置对象，确保 /api/settings 与 /api/bootstrap 零漂移 */
+export function buildPublicSettingsMap(
+  rows: Array<{ key: string; value: string }>
+): Record<string, string> {
+  const settings: Record<string, string> = {
+    site_name: 'ZenLink',
+    site_desc: '简洁高效的个人网址导航与知识工作台',
+    site_logo: '',
+    default_engine: 'google',
+    search_engines: DEFAULT_SEARCH_ENGINES_JSON,
+    search_bg_mode: 'dynamic',
+    search_bg_image: '',
+    theme_primary_color: '#18181b',
+    enable_ai: 'true',
+    enable_notes: 'true',
+    enable_snippets: 'true',
+    enable_imgbed: 'true',
+    enable_openlist: 'true',
+    enable_reminders: 'true',
+    enable_clipboard: 'true',
+    public_imgbed_enabled: 'false',
+    openlist_public_enabled: 'false',
+    ytmusic_public_enabled: 'true',
+    cinema_public_enabled: 'true',
+    sidebar_module_order: DEFAULT_SIDEBAR_ORDER,
+    trash_retention_days: '30',
+    bookmark_view_mode: 'comfortable',
+    imgbed_webp_enabled: 'true',
+    imgbed_webp_quality: '0.85',
+    imgbed_webp_max_dimension: '2048',
+    preferred_login_method: 'password',
+    wallpaper_config: DEFAULT_WALLPAPER_CONFIG_JSON,
+    desktop_layout: '',
+    enabled_plugins: '{}',
+  };
+  let tgLoginEnabled = false;
+  for (const row of rows) {
+    if (row.key === 'tg_login_enabled' && row.value === 'true') {
+      tgLoginEnabled = true;
+    }
+    if (PUBLIC_SETTING_KEYS.has(row.key)) {
+      settings[row.key] = row.value;
+    }
+  }
+  settings.sidebar_module_order =
+    sanitizeSidebarModuleOrder(settings.sidebar_module_order) || DEFAULT_SIDEBAR_ORDER;
+  if (settings.preferred_login_method === 'telegram' && !tgLoginEnabled) {
+    settings.preferred_login_method = 'password';
+  }
+  return settings;
+}
