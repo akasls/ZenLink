@@ -5356,8 +5356,10 @@ async function runTests() {
       const htmlPreset = await fastify.inject({ method: 'GET', url: '/' });
       assertEqual(htmlPreset.statusCode, 200, 'GET / 应返回 200');
       assert(
-        htmlPreset.body.includes('/wallpapers/aurora-fjord.webp') && !htmlPreset.body.includes('/wallpapers/alpine-dawn.webp'),
-        'aurora-fjord 预设下 preload 应精准替换为 aurora-fjord.webp'
+        htmlPreset.body.includes('/wallpapers/aurora-fjord.webp') &&
+          htmlPreset.body.includes('crossorigin="anonymous"') &&
+          !htmlPreset.body.includes('/wallpapers/alpine-dawn.webp'),
+        'aurora-fjord 预设下 preload 应精准替换为 aurora-fjord.webp 并保留 crossorigin="anonymous"'
       );
 
       // 2. 切换为纯色模式，应移除壁纸 preload 标签

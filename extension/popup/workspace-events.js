@@ -73,7 +73,7 @@ function bindEvents() {
         }
 
         await chrome.windows.create({
-          url: chrome.runtime.getURL('sidepanel.html?mode=window'),
+          url: chrome.runtime.getURL('popup.html?mode=window'),
           type: 'popup',
           width: sideWidth,
           height: height,
@@ -84,7 +84,7 @@ function bindEvents() {
 
         window.close();
       } catch (err) {
-        chrome.tabs.create({ url: chrome.runtime.getURL('sidepanel.html?mode=window') });
+        chrome.tabs.create({ url: chrome.runtime.getURL('popup.html?mode=window') });
       }
     });
   }

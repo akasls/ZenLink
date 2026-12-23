@@ -1019,14 +1019,14 @@
     let lastSelectionRect = null;
     let lastResults = [];
 
-    // 本地内存持久化缓存配置，确保划词响应 0 延迟
-    let isEnabled = true;
+    // 本地内存持久化缓存配置，确保划词响应 0 延迟（默认关闭，仅在用户主动开启划词翻译后激活）
+    let isEnabled = false;
     let activeProviders = ['google'];
 
     try {
       chrome.storage.local.get(['translationEnabled', 'translationProviders', 'translationProvider'], (stored) => {
         if (chrome.runtime.lastError || !stored) return;
-        if (stored.translationEnabled !== undefined) isEnabled = stored.translationEnabled !== false;
+        isEnabled = stored.translationEnabled === true;
         if (Array.isArray(stored.translationProviders) && stored.translationProviders.length > 0) {
           activeProviders = stored.translationProviders;
         } else if (stored.translationProvider) {
@@ -1034,14 +1034,14 @@
         }
       });
     } catch (e) {
-      isEnabled = true;
+      isEnabled = false;
     }
 
     try {
       chrome.storage.onChanged.addListener((changes, area) => {
         if (area === 'local') {
           if (changes.translationEnabled !== undefined) {
-            isEnabled = changes.translationEnabled.newValue !== false;
+            isEnabled = changes.translationEnabled.newValue === true;
             if (!isEnabled) {
               floatBtn.style.display = 'none';
               card.style.display = 'none';
