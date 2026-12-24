@@ -56,7 +56,13 @@ function quickDrink250() {
   try {
     const key = waterKey();
     const raw = localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : {};
+    let parsed: Record<string, any> = {};
+    if (raw) {
+      try {
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p;
+      } catch {}
+    }
     const isToday = parsed?.date === getTodayKey();
     const nextIntake = (isToday ? Number(parsed?.intake) || 0 : 0) + 250;
     const goal = Math.max(500, Math.min(8000, Number(parsed?.goal) || 2000));

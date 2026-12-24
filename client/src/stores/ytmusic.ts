@@ -128,18 +128,29 @@ function loadJson<T>(key: string, fallback: T): T {
   }
 }
 
+function loadArray<T>(key: string): T[] {
+  const raw = loadJson<unknown>(key, []);
+  return Array.isArray(raw) ? (raw as T[]) : [];
+}
+
 export const useYtMusicStore = defineStore('ytmusic', () => {
   const authStore = useAuthStore();
   const siteStore = useSiteStore();
 
   const playlists = ref<YtPlaylist[]>(
-    loadJson<YtPlaylist[]>(authStore.isLoggedIn ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []).map((pl) => ({
-      ...pl,
-      tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
-    }))
+    loadArray<YtPlaylist>(authStore.isLoggedIn ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY)
+      .filter((pl): pl is YtPlaylist => Boolean(pl && typeof pl === 'object' && typeof pl.id === 'string'))
+      .map((pl) => ({
+        ...pl,
+        tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
+      }))
   );
   const favorites = ref<YtTrack[]>(
-    normalizeTrackList(loadJson<YtTrack[]>(authStore.isLoggedIn ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, []))
+    normalizeTrackList(
+      loadArray<YtTrack>(authStore.isLoggedIn ? AUTH_FAVS_KEY : GUEST_FAVS_KEY).filter(
+        (t): t is YtTrack => Boolean(t && typeof t === 'object' && typeof t.videoId === 'string')
+      )
+    )
   );
   const pipedApi = ref<string>(loadJson(PIPED_API_KEY, ''));
   const savedChannel = ref<string>(loadJson(CHANNEL_SOURCE_KEY, ''));
@@ -683,6 +694,8 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     persistChannelCache();
   }
 
+  let recsReqSeq = 0;
+
   async function fetchRecommendations(force = false): Promise<YtTrack[]> {
     if (!authStore.isLoggedIn && !siteStore.ytmusicPublicEnabled) return recommendedTracks.value;
     const now = Date.now();
@@ -695,7 +708,8 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     ) {
       return recommendedTracks.value;
     }
-    if (loadingRecs.value) return recommendedTracks.value;
+    if (loadingRecs.value && !force) return recommendedTracks.value;
+    const seq = ++recsReqSeq;
     loadingRecs.value = true;
     try {
       const { data } = await api.get<{
@@ -706,6 +720,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
         params: force ? { force: '1' } : undefined,
         timeout: 20000,
       });
+      if (seq !== recsReqSeq) return recommendedTracks.value;
       const items = Array.isArray(data?.items)
         ? normalizeTrackList(data.items.filter((t) => Boolean(t && t.videoId && t.title)))
         : [];
@@ -739,7 +754,9 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     } catch {
       return recommendedTracks.value;
     } finally {
-      loadingRecs.value = false;
+      if (seq === recsReqSeq) {
+        loadingRecs.value = false;
+      }
     }
   }
 
@@ -879,12 +896,16 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       accountReqSeq += 1;
       cookieStatusReqSeq += 1;
       loadingAccountPlaylists.value = false;
-      playlists.value = loadJson<YtPlaylist[]>(logged ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY, []).map((pl) => ({
-        ...pl,
-        tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
-      }));
+      playlists.value = loadArray<YtPlaylist>(logged ? AUTH_PLAYLISTS_KEY : GUEST_PLAYLISTS_KEY)
+        .filter((pl): pl is YtPlaylist => Boolean(pl && typeof pl === 'object' && typeof pl.id === 'string'))
+        .map((pl) => ({
+          ...pl,
+          tracks: Array.isArray(pl.tracks) ? normalizeTrackList(pl.tracks) : [],
+        }));
       favorites.value = normalizeTrackList(
-        loadJson<YtTrack[]>(logged ? AUTH_FAVS_KEY : GUEST_FAVS_KEY, [])
+        loadArray<YtTrack>(logged ? AUTH_FAVS_KEY : GUEST_FAVS_KEY).filter(
+          (t): t is YtTrack => Boolean(t && typeof t === 'object' && typeof t.videoId === 'string')
+        )
       );
       if (logged) {
         void fetchCookieStatus();
@@ -966,12 +987,15 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
 
     try {
       await el.play();
+      if (loadedVideoId !== track.videoId) return;
       if (el.readyState < 3) {
         armStallWatchdog(el);
       }
     } catch {
-      loadingTrack.value = false;
-      clearStallWatchdog();
+      if (loadedVideoId === track.videoId) {
+        loadingTrack.value = false;
+        clearStallWatchdog();
+      }
     }
   }
 
@@ -1210,7 +1234,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       params: { q, ...(pipedApi.value ? { pipedApi: pipedApi.value } : {}) },
       timeout: 20000,
     });
-    return Array.isArray(data?.items) ? data.items : [];
+    return Array.isArray(data?.items) ? normalizeTrackList(data.items) : [];
   }
 
   async function importPlaylistByUrl(url: string): Promise<YtPlaylist> {
@@ -1219,7 +1243,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       { url, ...(pipedApi.value ? { pipedApi: pipedApi.value } : {}) },
       { timeout: 25000 }
     );
-    const tracks = Array.isArray(data?.tracks) ? data.tracks : [];
+    const tracks = Array.isArray(data?.tracks) ? normalizeTrackList(data.tracks) : [];
     if (tracks.length === 0) {
       throw new Error('该歌单未包含可播放曲目');
     }
@@ -1295,11 +1319,14 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     }
   }
 
+  let channelPlaylistTrackReqSeq = 0;
+
   async function loadChannelPlaylistTracks(item: YtChannelPlaylistSummary, force = false): Promise<YtTrack[]> {
     const cached = channelTracksMap.value[item.playlistId];
     if (!force && Array.isArray(cached) && cached.length > 0) {
       return cached;
     }
+    const seq = ++channelPlaylistTrackReqSeq;
     loadingChannelPlaylistId.value = item.playlistId;
     try {
       const { data } = await api.post<{ playlistId: string; title: string; tracks: YtTrack[] }>(
@@ -1314,7 +1341,7 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
       };
       return tracks;
     } finally {
-      if (loadingChannelPlaylistId.value === item.playlistId) {
+      if (seq === channelPlaylistTrackReqSeq && loadingChannelPlaylistId.value === item.playlistId) {
         loadingChannelPlaylistId.value = null;
       }
     }

@@ -58,25 +58,25 @@ function extractItemDateKey(item: any): string | null {
   return m ? m[1] : null;
 }
 
-let inFlight = false;
+let loadSeq = 0;
 
 async function loadReminders(force = false) {
   if (props.size === '1x1') return;
   if (!props.isLoggedIn) {
+    loadSeq += 1;
     reminders.value = [];
     hasLoaded.value = false;
     return;
   }
-  if ((!force && hasLoaded.value) || inFlight) return;
-  inFlight = true;
+  if (!force && hasLoaded.value) return;
+  const seq = ++loadSeq;
   try {
     const { data } = await remindersApi.getAll({ status: 'pending' });
+    if (seq !== loadSeq || !props.isLoggedIn) return;
     reminders.value = Array.isArray(data?.reminders) ? data.reminders : [];
     hasLoaded.value = true;
   } catch {
     // Keep last loaded reminders on transient error
-  } finally {
-    inFlight = false;
   }
 }
 

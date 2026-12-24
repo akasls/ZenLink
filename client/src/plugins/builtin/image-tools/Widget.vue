@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue';
+import { ref, computed, onUnmounted } from 'vue';
 import { ImageDown, Palette, Shapes, Monitor, Shuffle, Check } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -31,6 +31,8 @@ const STUDIOS = [
 
 const paletteIdx = ref(0);
 const copiedHex = ref('');
+let copiedHexTimer: ReturnType<typeof setTimeout> | null = null;
+let openToolTimer: ReturnType<typeof setTimeout> | null = null;
 const activePalette = computed(() => CURATED_PALETTES[paletteIdx.value % CURATED_PALETTES.length]);
 
 function nextPalette() {
@@ -41,7 +43,9 @@ async function copySwatch(hex: string) {
   try {
     await navigator.clipboard.writeText(hex);
     copiedHex.value = hex;
-    setTimeout(() => {
+    if (copiedHexTimer) clearTimeout(copiedHexTimer);
+    copiedHexTimer = setTimeout(() => {
+      copiedHexTimer = null;
       if (copiedHex.value === hex) copiedHex.value = '';
     }, 1200);
     toast.success(`已复制色值 ${hex}`);
@@ -55,12 +59,25 @@ function openStudioTool(toolId: string) {
     localStorage.setItem('zl_suite_tool_image-tools', toolId);
   } catch {}
   emit('openApp', 'image-tools');
-  setTimeout(() => {
+  if (openToolTimer) clearTimeout(openToolTimer);
+  openToolTimer = setTimeout(() => {
+    openToolTimer = null;
     window.dispatchEvent(
       new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'image-tools', toolId } })
     );
   }, 50);
 }
+
+onUnmounted(() => {
+  if (copiedHexTimer) {
+    clearTimeout(copiedHexTimer);
+    copiedHexTimer = null;
+  }
+  if (openToolTimer) {
+    clearTimeout(openToolTimer);
+    openToolTimer = null;
+  }
+});
 </script>
 
 <template>

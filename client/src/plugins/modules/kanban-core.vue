@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { Plus, ChevronLeft, ChevronRight, Trash2, Pencil, Check, GripVertical } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
@@ -75,6 +75,17 @@ watch(
     cards.value = loadCards();
   }
 );
+
+function onKanbanExternalUpdate() {
+  cards.value = loadCards();
+}
+
+onMounted(() => {
+  window.addEventListener('zenlink:kanban-updated', onKanbanExternalUpdate);
+});
+onUnmounted(() => {
+  window.removeEventListener('zenlink:kanban-updated', onKanbanExternalUpdate);
+});
 
 function startEditCard(card: KanbanCard) {
   editingCardId.value = card.id;

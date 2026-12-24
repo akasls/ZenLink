@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { Droplets, Activity, Plus, RotateCcw, Undo2, Check } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
@@ -21,10 +21,14 @@ const intake = ref(0);
 const goal = ref(2000);
 const logs = ref<Array<{ time: string; ml: number }>>([]);
 
-function loadWater() {
+const loadWater = () => {
   try {
     const raw = localStorage.getItem(getKey());
-    if (!raw) return;
+    if (!raw) {
+      intake.value = 0;
+      logs.value = [];
+      return;
+    }
     const parsed = JSON.parse(raw);
     goal.value = Math.max(500, Math.min(8000, Number(parsed?.goal) || 2000));
     if (parsed?.date === getTodayKey()) {
@@ -34,8 +38,11 @@ function loadWater() {
       intake.value = 0;
       logs.value = [];
     }
-  } catch {}
-}
+  } catch {
+    intake.value = 0;
+    logs.value = [];
+  }
+};
 
 function persistWater() {
   try {
@@ -54,6 +61,13 @@ function persistWater() {
 
 loadWater();
 watch(() => authStore.isLoggedIn, loadWater);
+
+onMounted(() => {
+  window.addEventListener('zenlink:water-updated', loadWater);
+});
+onUnmounted(() => {
+  window.removeEventListener('zenlink:water-updated', loadWater);
+});
 
 function drink(ml: number) {
   intake.value += ml;

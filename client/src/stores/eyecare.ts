@@ -131,10 +131,22 @@ export const useEyeCareStore = defineStore('eyecare', () => {
     timerHandle = setInterval(tickEyeCare, 250);
   }
 
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && reminderActive.value) tickEyeCare();
-    });
+  let visibilityBound = false;
+  function onVisibilityChange() {
+    if (!document.hidden && reminderActive.value) tickEyeCare();
+  }
+
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  function dispose() {
+    clearTimer();
+    if (typeof document !== 'undefined' && visibilityBound) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      visibilityBound = false;
+    }
   }
 
   function toggleReminder() {
@@ -175,5 +187,6 @@ export const useEyeCareStore = defineStore('eyecare', () => {
     toggleReminder,
     startRestNow,
     setIntervalMinutes,
+    dispose,
   };
 });

@@ -118,7 +118,13 @@ function flushMindfulStats() {
   try {
     const key = getStorageKey();
     const raw = localStorage.getItem(key);
-    const parsed = raw ? JSON.parse(raw) : {};
+    let parsed: Record<string, any> = {};
+    if (raw) {
+      try {
+        const p = JSON.parse(raw);
+        if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p;
+      } catch {}
+    }
     parsed[getTodayKey()] = todayTotalSeconds.value;
     localStorage.setItem(key, JSON.stringify(parsed));
   } catch {}
@@ -189,6 +195,9 @@ watch(selectedPatternId, () => {
 
 onDeactivated(() => {
   stopSession();
+  if (audioCtx && audioCtx.state === 'running') {
+    audioCtx.suspend().catch(() => {});
+  }
 });
 
 onUnmounted(() => {

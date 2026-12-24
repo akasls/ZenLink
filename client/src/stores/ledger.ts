@@ -97,8 +97,18 @@ export const useLedgerStore = defineStore('ledger', () => {
     }
   );
 
-  const currentMonth = computed(() => getLocalMonthKey());
-  const todayKey = computed(() => getLocalDateKey());
+  const todayStamp = ref(getLocalDateKey());
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        const cur = getLocalDateKey();
+        if (cur !== todayStamp.value) todayStamp.value = cur;
+      }
+    });
+  }
+
+  const currentMonth = computed(() => todayStamp.value.slice(0, 7));
+  const todayKey = computed(() => todayStamp.value);
 
   const monthEntries = computed(() =>
     entries.value

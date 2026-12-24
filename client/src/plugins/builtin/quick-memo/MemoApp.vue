@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, inject, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, nextTick, inject, onMounted, onDeactivated, onUnmounted } from 'vue';
 import { Search, Plus, Trash2, Recycle, RotateCcw, X, Copy, Check, Download, ListChecks, Mic, Square, Play, Pause } from 'lucide-vue-next';
 import { useMemoStore, type MemoVoiceClip } from '@/stores/memos';
 import { toast } from '@/components/ui/sonner';
@@ -168,8 +168,17 @@ async function startVoiceRecording() {
               createdAt: new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }),
             };
             const nextClips = [...(memo.voiceClips || []), clip].slice(-8);
-            memoStore.updateMemo(targetMemoId, { voiceClips: nextClips });
+            const saved = memoStore.updateMemo(targetMemoId, { voiceClips: nextClips }, true);
+            if (!saved) {
+              // Storage quota exceeded: roll back the newly attached voice clip so UI stays consistent
+              memoStore.updateMemo(targetMemoId, { voiceClips: memo.voiceClips?.filter((c) => c.id !== clip.id) || [] }, true);
+              if (!isComponentUnmounted) toast.error('本地存储空间不足，语音片段未能保存（已保留文字）');
+              return;
+            }
             if (!isComponentUnmounted) toast.success('语音备忘已保存至当前备忘录');
+          };
+          reader.onerror = () => {
+            if (!isComponentUnmounted) toast.error('读取语音片段失败');
           };
           reader.readAsDataURL(blob);
         }
@@ -340,6 +349,15 @@ watch(
   },
   { immediate: true }
 );
+
+onDeactivated(() => {
+  mobileListOpen.value = false;
+  stopVoiceRecording(true);
+  if (clipAudioEl) {
+    clipAudioEl.pause();
+    playingClipId.value = null;
+  }
+});
 
 onMounted(() => {
   window.addEventListener('keydown', handleMemoKeydown);

@@ -40,11 +40,17 @@ const waitingNext = ref(false);
 const copied = ref(false);
 
 let hydratingAuth = false;
-watch(() => authStore.isLoggedIn, () => {
-  hydratingAuth = true;
-  history.value = loadHistory();
-  hydratingAuth = false;
-});
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    hydratingAuth = true;
+    history.value = loadHistory();
+    queueMicrotask(() => {
+      hydratingAuth = false;
+    });
+  },
+  { flush: 'sync' }
+);
 
 watch(history, (list) => {
   if (hydratingAuth) return;
@@ -193,11 +199,17 @@ function applyUnary(fn: string) {
   waitingNext.value = true;
 }
 
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+
 async function copyDisplay() {
   try {
     await navigator.clipboard.writeText(display.value);
     copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copied.value = false;
+      copiedTimer = null;
+    }, 1400);
     toast.success(`已复制 ${display.value}`);
   } catch {
     toast.error('复制失败');
@@ -230,7 +242,13 @@ function handleKeydown(e: KeyboardEvent) {
 onActivated(() => { isKeptActive.value = true; });
 onDeactivated(() => { isKeptActive.value = false; });
 onMounted(() => { window.addEventListener('keydown', handleKeydown); });
-onUnmounted(() => { window.removeEventListener('keydown', handleKeydown); });
+onUnmounted(() => {
+  window.removeEventListener('keydown', handleKeydown);
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
+});
 </script>
 
 <template>

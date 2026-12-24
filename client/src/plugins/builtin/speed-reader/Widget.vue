@@ -42,12 +42,16 @@ function loadCardCount() {
   }
 }
 
+let openToolTimer: ReturnType<typeof setTimeout> | null = null;
+
 function openStudyTool(toolId: string) {
   try {
     localStorage.setItem('zl_suite_tool_speed-reader', toolId);
   } catch {}
   emit('openApp', 'speed-reader');
-  setTimeout(() => {
+  if (openToolTimer) clearTimeout(openToolTimer);
+  openToolTimer = setTimeout(() => {
+    openToolTimer = null;
     window.dispatchEvent(
       new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'speed-reader', toolId } })
     );
@@ -66,6 +70,10 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('storage', loadCardCount);
   window.removeEventListener('zenlink:flashcards-updated', loadCardCount);
+  if (openToolTimer) {
+    clearTimeout(openToolTimer);
+    openToolTimer = null;
+  }
 });
 </script>
 

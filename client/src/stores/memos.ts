@@ -90,17 +90,20 @@ export const useMemoStore = defineStore('memos', () => {
     () => memos.value.find((m) => m.id === activeMemoId.value) || memos.value[0] || null
   );
 
-  function flushPersist(scope = currentAuthScope) {
+  function flushPersist(scope = currentAuthScope): boolean {
     if (persistTimer) {
       clearTimeout(persistTimer);
       persistTimer = null;
     }
-    if (!dirty) return;
+    if (!dirty) return true;
     dirty = false;
     try {
       localStorage.setItem(scope ? AUTH_STORAGE_KEY : GUEST_STORAGE_KEY, JSON.stringify(memos.value));
       localStorage.setItem(scope ? AUTH_TRASH_KEY : GUEST_TRASH_KEY, JSON.stringify(trashedMemos.value));
-    } catch {}
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   watch(
@@ -114,14 +117,16 @@ export const useMemoStore = defineStore('memos', () => {
     }
   );
 
-  function persist(immediate = false) {
+  function persist(immediate = false): boolean {
     dirty = true;
     if (immediate) {
-      flushPersist();
-      return;
+      return flushPersist();
     }
     if (persistTimer) clearTimeout(persistTimer);
-    persistTimer = setTimeout(flushPersist, 300);
+    persistTimer = setTimeout(() => {
+      flushPersist();
+    }, 300);
+    return true;
   }
 
   if (typeof window !== 'undefined') {
@@ -168,14 +173,18 @@ export const useMemoStore = defineStore('memos', () => {
     return item;
   }
 
-  function updateMemo(id: string, patch: { title?: string; content?: string; voiceClips?: MemoVoiceClip[] }) {
+  function updateMemo(
+    id: string,
+    patch: { title?: string; content?: string; voiceClips?: MemoVoiceClip[] },
+    immediate = false
+  ): boolean {
     const target = memos.value.find((m) => m.id === id);
-    if (!target) return;
+    if (!target) return false;
     if (patch.title !== undefined) target.title = patch.title;
     if (patch.content !== undefined) target.content = patch.content;
     if (patch.voiceClips !== undefined) target.voiceClips = patch.voiceClips;
     target.updatedAt = formatNow();
-    persist(false);
+    return persist(immediate);
   }
 
   function deleteMemo(id: string) {

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { Plus, Trash2, Users, ArrowRight, Copy, Check, RotateCcw } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 const authStore = useAuthStore();
@@ -53,17 +54,24 @@ const newMember = ref('');
 const newTitle = ref('');
 const newAmount = ref<number | ''>('');
 const newPayer = ref(members.value[0] || '');
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 let hydratingAuth = false;
-watch(() => authStore.isLoggedIn, () => {
-  hydratingAuth = true;
-  const s = loadState();
-  members.value = s.members;
-  expenses.value = s.expenses;
-  newPayer.value = s.members[0] || '';
-  hydratingAuth = false;
-});
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    hydratingAuth = true;
+    const s = loadState();
+    members.value = s.members;
+    expenses.value = s.expenses;
+    newPayer.value = s.members[0] || '';
+    queueMicrotask(() => {
+      hydratingAuth = false;
+    });
+  },
+  { flush: 'sync' }
+);
 
 watch([members, expenses], () => {
   if (hydratingAuth) return;
@@ -166,20 +174,13 @@ function resetDemo() {
   newPayer.value = d.members[0];
 }
 
-async function copySettlement() {
+function copySettlement() {
   const lines = [
     `AA 分账明细（总计 ¥${totalSpend.value.toFixed(2)}，人均 ¥${perPerson.value.toFixed(2)}）`,
     ...transfers.value.map((t) => `- ${t.from} → ${t.to}：¥${t.amount.toFixed(2)}`),
   ];
   if (transfers.value.length === 0) lines.push('- 账目已平，无需转账');
-  try {
-    await navigator.clipboard.writeText(lines.join('\n'));
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success('已复制结算方案');
-  } catch {
-    toast.error('复制失败');
-  }
+  void copyWithFeedback(lines.join('\n'), { successMessage: '已复制结算方案' });
 }
 </script>
 

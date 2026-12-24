@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { ArrowLeftRight, Copy, Check, AlertCircle } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -25,7 +25,8 @@ const inputText = ref(`{
     "standby": "oled-red"
   }
 }`);
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 function parseScalar(raw: string): unknown {
   const s = raw.trim();
@@ -187,16 +188,9 @@ function swapFormats() {
   }
 }
 
-async function copyOutput() {
+function copyOutput() {
   if (!conversion.value.output) return;
-  try {
-    await navigator.clipboard.writeText(conversion.value.output);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success('已复制转换结果');
-  } catch {
-    toast.error('复制失败');
-  }
+  void copyWithFeedback(conversion.value.output, { successMessage: '已复制转换结果' });
 }
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Maximize2, X, Copy, Check } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
@@ -75,8 +75,11 @@ function closeOverlay() {
   activeIndex.value = null;
 }
 
+const isKeptActive = ref(true);
+let copiedClampTimer: ReturnType<typeof setTimeout> | null = null;
+
 function onKeydown(e: KeyboardEvent) {
-  if (activeIndex.value === null) return;
+  if (props.active === false || !isKeptActive.value || activeIndex.value === null) return;
   if (e.key === 'Escape') {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -201,15 +204,39 @@ async function copyClamp() {
   try {
     await navigator.clipboard.writeText(clampExpr.value);
     copiedClamp.value = true;
-    setTimeout(() => { copiedClamp.value = false; }, 1400);
+    if (copiedClampTimer) clearTimeout(copiedClampTimer);
+    copiedClampTimer = setTimeout(() => {
+      copiedClamp.value = false;
+      copiedClampTimer = null;
+    }, 1400);
     toast.success('已复制 CSS clamp()');
   } catch {
     toast.error('复制失败');
   }
 }
 
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive === false) closeOverlay();
+  }
+);
+
+onActivated(() => {
+  isKeptActive.value = true;
+});
+onDeactivated(() => {
+  isKeptActive.value = false;
+  closeOverlay();
+});
 onMounted(() => window.addEventListener('keydown', onKeydown, true));
-onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
+onUnmounted(() => {
+  window.removeEventListener('keydown', onKeydown, true);
+  if (copiedClampTimer) {
+    clearTimeout(copiedClampTimer);
+    copiedClampTimer = null;
+  }
+});
 </script>
 
 <template>

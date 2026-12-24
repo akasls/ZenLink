@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue';
+import { ref, computed, nextTick, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import {
   Play,
   Pause,
@@ -101,8 +101,10 @@ const phaseAccent = computed(() => {
   };
 });
 
+const isKeptActive = ref(true);
+
 function onPomoKeydown(e: KeyboardEvent) {
-  if (props.active === false || editingRingTime.value) return;
+  if (props.active === false || !isKeptActive.value || editingRingTime.value) return;
   if (!rootEl.value || rootEl.value.offsetParent === null) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const target = e.target as HTMLElement | null;
@@ -118,6 +120,12 @@ function onPomoKeydown(e: KeyboardEvent) {
   }
 }
 
+onActivated(() => {
+  isKeptActive.value = true;
+});
+onDeactivated(() => {
+  isKeptActive.value = false;
+});
 onMounted(() => {
   window.addEventListener('keydown', onPomoKeydown);
 });

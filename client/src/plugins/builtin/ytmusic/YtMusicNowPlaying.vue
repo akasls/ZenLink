@@ -49,22 +49,29 @@ const activeLineIndex = computed(() => {
   return idx;
 });
 
+let lyricsReqSeq = 0;
+
 async function loadTrackLyrics(force = false, customTitle?: string, customArtist?: string) {
   const track = music.currentTrack;
   const title = (customTitle ?? track?.title ?? '').trim();
   const artist = (customArtist ?? track?.artist ?? '').trim();
+  const seq = ++lyricsReqSeq;
   if (!title) {
     lyrics.value = { synced: false, lines: [], plain: '', source: '' };
+    loadingLyrics.value = false;
     return;
   }
   loadingLyrics.value = true;
   try {
     const res = await music.fetchLyrics(title, artist, force);
-    if (!customTitle && music.currentTrack?.title !== track?.title) return;
+    if (seq !== lyricsReqSeq) return;
+    if (!customTitle && music.currentTrack?.videoId !== track?.videoId) return;
     lyrics.value = res;
     lineRefs.value = [];
   } finally {
-    loadingLyrics.value = false;
+    if (seq === lyricsReqSeq) {
+      loadingLyrics.value = false;
+    }
   }
 }
 

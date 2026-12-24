@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onDeactivated, onUnmounted } from 'vue';
 import {
   Plus,
   X,
@@ -15,7 +15,7 @@ import {
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
 
-defineProps<{ active?: boolean }>();
+const props = defineProps<{ active?: boolean }>();
 
 type ToolMode = 'wheel' | 'coin' | 'dice';
 
@@ -147,8 +147,11 @@ watch(
     coinTailsLabel.value = next.coinTailsLabel;
     winner.value = '';
     winnerIndex.value = null;
-    hydratingAuthSwitch = false;
-  }
+    queueMicrotask(() => {
+      hydratingAuthSwitch = false;
+    });
+  },
+  { flush: 'sync' }
 );
 
 watch(
@@ -402,6 +405,39 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+function stopAllAnimations() {
+  if (spinTimer) {
+    clearTimeout(spinTimer);
+    spinTimer = null;
+  }
+  if (coinTimer) {
+    clearTimeout(coinTimer);
+    coinTimer = null;
+  }
+  if (diceInterval) {
+    clearInterval(diceInterval);
+    diceInterval = null;
+  }
+  if (diceTimer) {
+    clearTimeout(diceTimer);
+    diceTimer = null;
+  }
+  spinning.value = false;
+  coinFlipping.value = false;
+  diceRolling.value = false;
+}
+
+watch(
+  () => props.active,
+  (isActive) => {
+    if (isActive === false) stopAllAnimations();
+  }
+);
+
+onDeactivated(() => {
+  stopAllAnimations();
+});
+
 onMounted(() => {
   window.addEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.addEventListener('keydown', onKeydown, true);
@@ -410,10 +446,7 @@ onMounted(() => {
 onUnmounted(() => {
   window.removeEventListener('zenlink:plugin-settings-toggle', onPluginSettingsToggle);
   window.removeEventListener('keydown', onKeydown, true);
-  if (spinTimer) clearTimeout(spinTimer);
-  if (coinTimer) clearTimeout(coinTimer);
-  if (diceInterval) clearInterval(diceInterval);
-  if (diceTimer) clearTimeout(diceTimer);
+  stopAllAnimations();
 });
 </script>
 

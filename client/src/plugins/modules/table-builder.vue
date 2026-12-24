@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Plus, Trash2, Copy, Check, AlignLeft, AlignCenter, AlignRight } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -16,7 +16,8 @@ const rows = ref<string[][]>([
   ['iOS 待机夜间红', '是', '已上线'],
 ]);
 const exportFmt = ref<ExportFmt>('markdown');
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 function addCol() {
   headers.value.push(`列 ${headers.value.length + 1}`);
@@ -81,15 +82,8 @@ const outputCode = computed(() => {
   return JSON.stringify(arr, null, 2);
 });
 
-async function copyOutput() {
-  try {
-    await navigator.clipboard.writeText(outputCode.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success(`已复制 ${exportFmt.value.toUpperCase()} 表格`);
-  } catch {
-    toast.error('复制失败');
-  }
+function copyOutput() {
+  void copyWithFeedback(outputCode.value, { successMessage: `已复制 ${exportFmt.value.toUpperCase()} 表格` });
 }
 </script>
 

@@ -493,10 +493,15 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
   }
 
   const preloadedUrls = new Set<string>();
+  const MAX_PRELOADED_URLS = 64;
 
   function preloadImageUrl(url?: string) {
     if (!url || typeof Image === 'undefined' || preloadedUrls.has(url)) return;
     if (url.startsWith('data:')) return;
+    if (preloadedUrls.size >= MAX_PRELOADED_URLS) {
+      const oldest = preloadedUrls.values().next().value;
+      if (oldest) preloadedUrls.delete(oldest);
+    }
     preloadedUrls.add(url);
     const img = new Image();
     img.decoding = 'async';
@@ -540,8 +545,10 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
           : null;
     if (!payload) return item;
 
+    const requestedAuth = authStore.isLoggedIn;
     try {
       const { data } = await settingsApi.cacheWallpaper(payload);
+      if (authStore.isLoggedIn !== requestedAuth) return item;
       if (data?.url) {
         preloadImageUrl(data.url);
         const updated: MyWallpaperItem = {

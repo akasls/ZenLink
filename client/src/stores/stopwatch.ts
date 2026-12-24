@@ -19,14 +19,21 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
   let swBaseMs = 0;
   let swRaf: number | null = null;
 
+  let swHidden = typeof document !== 'undefined' ? document.hidden : false;
+
   function swTick() {
     if (!swRunning.value) return;
     swElapsedMs.value = swBaseMs + (performance.now() - swStartMs);
-    swRaf = requestAnimationFrame(swTick);
+    if (!swHidden) {
+      swRaf = requestAnimationFrame(swTick);
+    } else {
+      swRaf = null;
+    }
   }
 
   function toggleStopwatch() {
     if (swRunning.value) {
+      swElapsedMs.value = swBaseMs + (performance.now() - swStartMs);
       swRunning.value = false;
       swBaseMs = swElapsedMs.value;
       if (swRaf) cancelAnimationFrame(swRaf);
@@ -34,7 +41,10 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
     } else {
       swRunning.value = true;
       swStartMs = performance.now();
-      swRaf = requestAnimationFrame(swTick);
+      swHidden = typeof document !== 'undefined' ? document.hidden : false;
+      if (!swHidden) {
+        swRaf = requestAnimationFrame(swTick);
+      }
     }
   }
 
@@ -129,10 +139,40 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
     }
   }
 
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && multiInterval) tickMultiTimers();
-    });
+  let visibilityBound = false;
+  function onVisibilityChange() {
+    swHidden = document.hidden;
+    if (swHidden) {
+      if (swRaf) {
+        cancelAnimationFrame(swRaf);
+        swRaf = null;
+      }
+      return;
+    }
+    if (swRunning.value && !swRaf) {
+      swRaf = requestAnimationFrame(swTick);
+    }
+    if (multiInterval) tickMultiTimers();
+  }
+
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  function dispose() {
+    if (swRaf) {
+      cancelAnimationFrame(swRaf);
+      swRaf = null;
+    }
+    if (multiInterval) {
+      clearInterval(multiInterval);
+      multiInterval = null;
+    }
+    if (typeof document !== 'undefined' && visibilityBound) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      visibilityBound = false;
+    }
   }
 
   function addTimer(label: string, totalSec: number) {
@@ -194,6 +234,7 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
     toggleTimer,
     resetTimer,
     deleteTimer,
+    dispose,
   };
 });
 

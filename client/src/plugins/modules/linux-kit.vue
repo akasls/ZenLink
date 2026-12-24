@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Shield, Terminal, Copy, Check, Search, X } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -16,7 +16,7 @@ const bits = ref<[boolean[], boolean[], boolean[]]>([
 ]);
 const targetPath = ref('/var/www/app');
 const recursive = ref(false);
-const copiedCmd = ref('');
+const { copiedKey: copiedCmd, copy: copyWithFeedback } = useCopyFeedback();
 
 const ROLES = ['所有者 (Owner)', '用户组 (Group)', '其他用户 (Public)'];
 const PERMS = [
@@ -78,17 +78,8 @@ const filteredCheats = computed(() => {
   );
 });
 
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    copiedCmd.value = text;
-    setTimeout(() => {
-      if (copiedCmd.value === text) copiedCmd.value = '';
-    }, 1400);
-    toast.success('已复制命令');
-  } catch {
-    toast.error('复制失败');
-  }
+function copyText(text: string) {
+  void copyWithFeedback(text, { key: text, successMessage: '已复制命令' });
 }
 </script>
 

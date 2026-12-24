@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue';
 import { RefreshCw, Copy, Check, Download } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -29,7 +30,8 @@ const selectedFields = ref<FieldKey[]>(['id', 'name', 'email', 'city', 'role']);
 const rowCount = ref(8);
 const outputFmt = ref<OutputFmt>('json');
 const seed = ref(1);
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 function pick<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
@@ -93,15 +95,10 @@ function toggleField(k: FieldKey) {
   }
 }
 
-async function copyOutput() {
-  try {
-    await navigator.clipboard.writeText(outputText.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success(`已复制 ${rows.value.length} 条 ${outputFmt.value.toUpperCase()} 测试数据`);
-  } catch {
-    toast.error('复制失败');
-  }
+function copyOutput() {
+  void copyWithFeedback(outputText.value, {
+    successMessage: `已复制 ${rows.value.length} 条 ${outputFmt.value.toUpperCase()} 测试数据`,
+  });
 }
 
 function downloadOutput() {

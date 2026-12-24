@@ -83,11 +83,18 @@ function quickPick() {
     try {
       const key = getStorageKey();
       const raw = localStorage.getItem(key);
-      const parsed = raw ? JSON.parse(raw) : {};
+      let parsed: Record<string, any> = {};
+      if (raw) {
+        try {
+          const p = JSON.parse(raw);
+          if (p && typeof p === 'object' && !Array.isArray(p)) parsed = p;
+        } catch {}
+      }
       const prevHist = Array.isArray(parsed?.history) ? parsed.history : [];
       localStorage.setItem(
         key,
         JSON.stringify({
+          ...parsed,
           activePresetId: activePresetId.value,
           options: options.value,
           history: [finalPick, ...prevHist].slice(0, 10),

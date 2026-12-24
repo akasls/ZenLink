@@ -64,11 +64,17 @@ const draggingId = ref<string | null>(null);
 const dragOverQuad = ref<QuadId | null>(null);
 
 let hydratingAuth = false;
-watch(() => authStore.isLoggedIn, () => {
-  hydratingAuth = true;
-  tasks.value = loadTasks();
-  hydratingAuth = false;
-});
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    hydratingAuth = true;
+    tasks.value = loadTasks();
+    queueMicrotask(() => {
+      hydratingAuth = false;
+    });
+  },
+  { flush: 'sync' }
+);
 
 watch(tasks, (list) => {
   if (hydratingAuth) return;
@@ -104,8 +110,13 @@ function removeTask(id: string) {
 function sendToKanban(task: MatrixTask) {
   try {
     const raw = localStorage.getItem(kanbanKey());
-    const list = raw ? JSON.parse(raw) : [];
-    const arr = Array.isArray(list) ? list : [];
+    let arr: any[] = [];
+    if (raw) {
+      try {
+        const list = JSON.parse(raw);
+        if (Array.isArray(list)) arr = list;
+      } catch {}
+    }
     const priority = task.quad === 'q1' ? 'high' : task.quad === 'q2' || task.quad === 'q3' ? 'mid' : 'low';
     const col = task.done ? 'done' : task.quad === 'q1' ? 'doing' : 'todo';
     arr.unshift({

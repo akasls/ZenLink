@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Copy, Check, Minimize2, Sparkles } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -10,7 +10,8 @@ const SAMPLE_SQL = `select u.id, u.username, count(b.id) as bookmark_count from 
 const rawSql = ref(SAMPLE_SQL);
 const uppercaseKw = ref(true);
 const minified = ref(false);
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 const KEYWORDS = [
   'SELECT', 'FROM', 'WHERE', 'INNER JOIN', 'LEFT JOIN', 'RIGHT JOIN', 'FULL JOIN', 'JOIN',
@@ -65,16 +66,9 @@ function formatSql(input: string, upper: boolean, compact: boolean): string {
 
 const formattedSql = computed(() => formatSql(rawSql.value, uppercaseKw.value, minified.value));
 
-async function copyResult() {
+function copyResult() {
   if (!formattedSql.value) return;
-  try {
-    await navigator.clipboard.writeText(formattedSql.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success('已复制格式化 SQL');
-  } catch {
-    toast.error('复制失败');
-  }
+  void copyWithFeedback(formattedSql.value, { successMessage: '已复制格式化 SQL' });
 }
 </script>
 

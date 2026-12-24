@@ -14,7 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -22,7 +22,7 @@ const activeCatId = ref<ConverterCategoryId>('currency');
 const inputValue = ref('100');
 const fromUnitId = ref('USD');
 const toUnitId = ref('CNY');
-const copiedId = ref<string | null>(null);
+const { copiedKey: copiedId, copy } = useCopyFeedback();
 
 const activeCategory = computed(
   () => CONVERTER_CATEGORIES.find((c) => c.id === activeCatId.value) || CONVERTER_CATEGORIES[0]
@@ -55,17 +55,8 @@ function swapUnits() {
   toUnitId.value = tmp;
 }
 
-async function copyResult(val: string, key: string) {
-  try {
-    await navigator.clipboard.writeText(val);
-    copiedId.value = key;
-    toast.success(`已复制 ${val}`);
-    setTimeout(() => {
-      if (copiedId.value === key) copiedId.value = null;
-    }, 1400);
-  } catch {
-    toast.error('复制失败');
-  }
+function copyResult(val: string, key: string) {
+  void copy(val, { key, successMessage: `已复制 ${val}` });
 }
 </script>
 

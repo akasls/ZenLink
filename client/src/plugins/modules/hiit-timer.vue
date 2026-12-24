@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onDeactivated, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onActivated, onDeactivated, onUnmounted } from 'vue';
 import { Play, Pause, RotateCcw, Flame, Coffee, Minus, Plus, SlidersHorizontal } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 
@@ -124,8 +124,10 @@ function toggleRun() {
   timer = setInterval(tickWorkout, 250);
 }
 
+const isKeptActive = ref(true);
+
 function onHiitKeydown(e: KeyboardEvent) {
-  if (props.active === false) return;
+  if (props.active === false || !isKeptActive.value) return;
   if (!rootEl.value || rootEl.value.offsetParent === null) return;
   if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   const target = e.target as HTMLElement | null;
@@ -175,8 +177,16 @@ watch(
   }
 );
 
+onActivated(() => {
+  isKeptActive.value = true;
+});
+
 onDeactivated(() => {
+  isKeptActive.value = false;
   stopLoop();
+  if (audioCtx && audioCtx.state === 'running') {
+    audioCtx.suspend().catch(() => {});
+  }
 });
 
 onMounted(() => {

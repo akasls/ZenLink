@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Copy, Check, RefreshCw } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -24,7 +24,8 @@ const EN_PARAGRAPHS = [
 const lang = ref<'zh' | 'en'>('zh');
 const paragraphs = ref(3);
 const offset = ref(0);
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 const generated = computed(() => {
   const pool = lang.value === 'zh' ? CN_PARAGRAPHS : EN_PARAGRAPHS;
@@ -36,15 +37,8 @@ const generated = computed(() => {
   return out.join('\n\n');
 });
 
-async function copyText() {
-  try {
-    await navigator.clipboard.writeText(generated.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success(`已复制 ${paragraphs.value} 段占位文本`);
-  } catch {
-    toast.error('复制失败');
-  }
+function copyText() {
+  void copyWithFeedback(generated.value, { successMessage: `已复制 ${paragraphs.value} 段占位文本` });
 }
 </script>
 
