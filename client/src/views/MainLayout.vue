@@ -409,9 +409,11 @@ function handleGlobalShortcuts(e: KeyboardEvent) {
 
 // 路由同步（刷新或直链访问 /notes /ai /drive /admin 等自动打开对应插件窗口）
 let settingsResolvedForGuest = false;
+let routeSyncSeq = 0;
 watch(
   [() => route.meta.view, () => route.params.tab, () => route.query.sub],
   async ([newView, rawTab, rawSub]) => {
+    const syncSeq = ++routeSyncSeq;
     const viewName = (newView as string) || 'home';
     if (viewName === 'home' && skipNextHomeRouteSync) {
       skipNextHomeRouteSync = false;
@@ -429,12 +431,14 @@ watch(
       if ((viewName === 'imgbed' || viewName === 'openlist' || viewName === 'ytmusic' || viewName === 'cinema') && !settingsResolvedForGuest) {
         settingsResolvedForGuest = true;
         await siteStore.fetchSettings();
+        if (syncSeq !== routeSyncSeq) return;
         if (canGuestAccessView(viewName)) {
           markViewVisited(viewName);
           currentView.value = viewName as AppViewId;
           return;
         }
       }
+      if (syncSeq !== routeSyncSeq) return;
       currentView.value = 'home';
       if (route.path !== '/') router.replace('/');
       onOpenLogin(viewName);
@@ -682,6 +686,9 @@ onMounted(async () => {
 });
 
 onUnmounted(() => {
+  routeSyncSeq++;
+  categoriesReqSeq++;
+  bookmarksReqSeq++;
   cancelPendingPayloadDispatch();
   window.removeEventListener('keydown', handleGlobalShortcuts);
 });

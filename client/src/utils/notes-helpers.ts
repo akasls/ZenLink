@@ -132,3 +132,138 @@ export function extractExternalMarkdownImages(md: string, currentOrigin = ''): s
   }
   return out.slice(0, 20);
 }
+
+export function computeNoteStats(content: string): { chars: number; words: number; readMinutes: number } {
+  const c = content || '';
+  const chars = c.length;
+  const words = c.trim() ? (c.match(/[\w\d]+|[\u4e00-\u9fa5]/g) || []).length : 0;
+  const readMinutes = Math.max(1, Math.ceil(words / 320));
+  return { chars, words, readMinutes };
+}
+
+export function renderWikiLinksInHtml(html: string): string {
+  if (!html) return '';
+  // 仅替换非 <pre>/<code>/HTML 标签外的纯文本片段中的 [[笔记标题]]，防止破坏代码或属性
+  const parts = html.split(/(<pre\b[\s\S]*?<\/pre>|<code\b[\s\S]*?<\/code>|<[^>]+>)/gi);
+  for (let i = 0; i < parts.length; i += 2) {
+    parts[i] = parts[i].replace(/\[\[([^\]\n<>]{1,120})\]\]/g, (_match, rawTitle: string) => {
+      const cleanTitle = rawTitle.trim();
+      if (!cleanTitle) return _match;
+      const safeAttr = cleanTitle.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+      return `<button type="button" class="zenlink-wikilink inline-flex items-center gap-0.5 px-1.5 py-0.5 mx-0.5 rounded bg-primary/10 text-primary hover:bg-primary/20 text-[0.9em] font-medium cursor-pointer border-0 align-baseline transition-colors" data-wikilink="${safeAttr}">[[${cleanTitle}]]</button>`;
+    });
+  }
+  return parts.join('');
+}
+
+export interface TextEditResult {
+  value: string;
+  selectionStart: number;
+  selectionEnd: number;
+}
+
+export function applyMarkdownWrap(
+  text: string,
+  start: number,
+  end: number,
+  prefix: string,
+  suffix: string,
+  defaultText = '文本'
+): TextEditResult {
+  const selected = text.substring(start, end);
+  const replacement = selected ? `${prefix}${selected}${suffix}` : `${prefix}${defaultText}${suffix}`;
+  const value = text.substring(0, start) + replacement + text.substring(end);
+  if (!selected) {
+    return {
+      value,
+      selectionStart: start + prefix.length,
+      selectionEnd: start + prefix.length + defaultText.length,
+    };
+  }
+  return {
+    value,
+    selectionStart: start + prefix.length,
+    selectionEnd: end + prefix.length,
+  };
+}
+
+export function applyHeadingTransform(
+  text: string,
+  start: number,
+  end: number,
+  level: number
+): TextEditResult {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const lineEndIdx = text.indexOf('\n', end);
+  const lineEnd = lineEndIdx === -1 ? text.length : lineEndIdx;
+
+  const block = text.substring(lineStart, lineEnd);
+  const lines = block.split('\n');
+  const lvl = Number.isFinite(level) && level > 0 ? Math.min(6, Math.floor(level)) : 0;
+  const prefix = lvl > 0 ? '#'.repeat(lvl) + ' ' : '';
+
+  let hasEmptyLine = false;
+  const newLines = lines.map((l) => {
+    const clean = l.replace(/^#+\s*/, '');
+    if (!clean && lvl > 0) {
+      hasEmptyLine = true;
+      return `${prefix}标题`;
+    }
+    return prefix + clean;
+  });
+
+  const replacement = newLines.join('\n');
+  const value = text.substring(0, lineStart) + replacement + text.substring(lineEnd);
+
+  if (hasEmptyLine && lines.length === 1) {
+    const selectStart = lineStart + prefix.length;
+    return { value, selectionStart: selectStart, selectionEnd: selectStart + 2 };
+  }
+  if (start === end) {
+    const delta = replacement.length - block.length;
+    const targetPos = Math.max(lineStart, start + delta);
+    return { value, selectionStart: targetPos, selectionEnd: targetPos };
+  }
+  return { value, selectionStart: lineStart, selectionEnd: lineStart + replacement.length };
+}
+
+export function applyBlockPrefixTransform(
+  text: string,
+  start: number,
+  end: number,
+  prefix: string
+): TextEditResult {
+  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
+  const lineEndIdx = text.indexOf('\n', end);
+  const lineEnd = lineEndIdx === -1 ? text.length : lineEndIdx;
+
+  const block = text.substring(lineStart, lineEnd);
+  const lines = block.split('\n');
+
+  const allPrefixed = lines.every((l) => l.startsWith(prefix));
+  let newLines: string[];
+  if (allPrefixed) {
+    newLines = lines.map((l) => l.slice(prefix.length));
+  } else {
+    newLines = lines.map((l, idx) => {
+      if (prefix.startsWith('#')) {
+        return `${prefix}${l.replace(/^#+\s*/, '')}`;
+      }
+      if (prefix === '1. ') {
+        return `${idx + 1}. ${l.replace(/^(\d+\.|\-|\*)\s*/, '')}`;
+      }
+      return `${prefix}${l.replace(/^(\-|\*|\d+\.)\s*/, '')}`;
+    });
+  }
+
+  const replacement = newLines.join('\n');
+  const value = text.substring(0, lineStart) + replacement + text.substring(lineEnd);
+
+  if (start === end) {
+    const delta = replacement.length - block.length;
+    const targetPos = Math.max(lineStart, start + delta);
+    return { value, selectionStart: targetPos, selectionEnd: targetPos };
+  }
+  return { value, selectionStart: lineStart, selectionEnd: lineStart + replacement.length };
+}
+

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { toSafeExternalUrl } from '@/utils/safe-url';
 import { ref, computed, watch, onMounted, onUnmounted, defineAsyncComponent } from 'vue';
 import {
   openlistApi,
@@ -9,8 +8,28 @@ import {
   type DriveSummaryItem,
   type DriveShareItem,
 } from '@/api';
+import {
+  IMAGE_EXTS,
+  VIDEO_EXTS,
+  AUDIO_EXTS,
+  ARCHIVE_EXTS,
+  CODE_EXTS,
+  getFileExt,
+  classifyDriveEntry,
+  isPreviewableText,
+  isMarkdownFile,
+  formatDriveSize,
+  formatDriveDate,
+  joinDrivePath,
+  buildDriveBreadcrumbs,
+  sortDriveEntries,
+  isValidEntryName,
+  resolveSafeDriveUrl,
+  type DriveTypeFilter,
+} from '@/utils/openlist-helpers';
 
 const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
+const OpenListShareDialog = defineAsyncComponent(() => import('@/components/OpenListShareDialog.vue'));
 import { useAuthStore } from '@/stores/auth';
 import { useLazyMarkdown } from '@/composables/useLazyMarkdown';
 import { toast } from '@/components/ui/sonner';
@@ -72,7 +91,7 @@ import {
   Code,
 } from 'lucide-vue-next';
 
-export type DriveTypeFilter = 'all' | 'folder' | 'image' | 'video' | 'audio' | 'doc';
+export type { DriveTypeFilter };
 
 const props = withDefaults(
   defineProps<{
@@ -179,34 +198,30 @@ const previewTextTruncated = ref(false);
 const previewTextError = ref('');
 const previewMarkdownRaw = ref(false);
 
-// 文件 / 文件夹分享弹窗（创建单文件分享用弹窗；侧边栏分享管理在右侧内嵌展示）
+// 文件 / 文件夹分享弹窗（创建单文件分享委托异步组件 OpenListShareDialog；侧边栏分享管理在右侧内嵌展示）
 const showShareDialog = ref(false);
 const showShareManagerView = ref(false);
 const shareTarget = ref<{ path: string; name: string; isDir: boolean } | null>(null);
-const sharePassword = ref('');
-const shareExpiresHours = ref<number>(0);
-const creatingShare = ref(false);
-const createdShare = ref<DriveShareItem | null>(null);
 const driveShares = ref<DriveShareItem[]>([]);
 const loadingShares = ref(false);
+let driveSharesReqSeq = 0;
 
 async function loadDriveShares() {
   if (!authStore.isLoggedIn) return;
+  const seq = ++driveSharesReqSeq;
   loadingShares.value = true;
   try {
     const { data } = await openlistApi.listShares();
+    if (seq !== driveSharesReqSeq) return;
     driveShares.value = data.shares || [];
   } catch {
   } finally {
-    loadingShares.value = false;
+    if (seq === driveSharesReqSeq) loadingShares.value = false;
   }
 }
 
 function openShareDialogFor(target: { path: string; name: string; isDir: boolean } | null) {
   shareTarget.value = target;
-  sharePassword.value = '';
-  shareExpiresHours.value = 0;
-  createdShare.value = null;
   if (!target) {
     showShareDialog.value = false;
     showShareManagerView.value = true;
@@ -230,30 +245,14 @@ function openShareCurrentFolder() {
   });
 }
 
-async function handleCreateShare() {
-  if (!shareTarget.value) return;
-  creatingShare.value = true;
-  try {
-    const { data } = await openlistApi.createShare({
-      path: shareTarget.value.path,
-      password: sharePassword.value.trim(),
-      expires_in_hours: shareExpiresHours.value,
-    });
-    createdShare.value = data.share;
-    driveShares.value = [data.share, ...driveShares.value.filter((s) => s.id !== data.share.id)];
-    toast.success('分享链接已创建');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '创建分享失败');
-  } finally {
-    creatingShare.value = false;
-  }
+function handleShareCreated(share: DriveShareItem) {
+  driveShares.value = [share, ...driveShares.value.filter((s) => s.id !== share.id)];
 }
 
 async function handleDeleteShare(item: DriveShareItem) {
   try {
     await openlistApi.deleteShare(item.id);
     driveShares.value = driveShares.value.filter((s) => s.id !== item.id);
-    if (createdShare.value?.id === item.id) createdShare.value = null;
     toast.success('已取消分享');
   } catch (err: any) {
     toast.error(err?.response?.data?.error || '取消分享失败');
@@ -265,44 +264,10 @@ function toFullShareUrl(path: string): string {
   return `${window.location.origin}${path}`;
 }
 
-const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'avif', 'bmp', 'ico', 'svg']);
-const VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v', 'mkv', 'ogv']);
-const AUDIO_EXTS = new Set(['mp3', 'wav', 'flac', 'aac', 'm4a', 'ogg', 'opus']);
-const ARCHIVE_EXTS = new Set(['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'xz']);
-const CODE_EXTS = new Set([
-  'js', 'ts', 'tsx', 'jsx', 'vue', 'py', 'go', 'rs', 'java', 'c', 'cpp', 'h', 'cs', 'php', 'rb', 'sh', 'bash', 'zsh',
-  'ps1', 'sql', 'json', 'yaml', 'yml', 'toml', 'ini', 'conf', 'env', 'xml', 'html', 'css', 'scss', 'dockerfile',
-]);
-const TEXT_EXTS = new Set(['txt', 'log', 'csv', 'md', 'markdown', 'mdx', ...CODE_EXTS]);
-
-function getFileExt(name: string): string {
-  const idx = name.lastIndexOf('.');
-  if (idx <= 0 || idx === name.length - 1) return '';
-  return name.slice(idx + 1).toLowerCase();
-}
-
-function classifyEntry(entry: { name: string; is_dir: boolean; type?: number }): DriveTypeFilter {
-  if (entry.is_dir) return 'folder';
-  const ext = getFileExt(entry.name);
-  if (IMAGE_EXTS.has(ext) || entry.type === 5) return 'image';
-  if (VIDEO_EXTS.has(ext) || entry.type === 2) return 'video';
-  if (AUDIO_EXTS.has(ext) || entry.type === 3) return 'audio';
-  if (TEXT_EXTS.has(ext) || ext === 'pdf' || ext === 'doc' || ext === 'docx' || ext === 'xls' || ext === 'xlsx' || ext === 'ppt' || ext === 'pptx' || entry.type === 4) {
-    return 'doc';
-  }
-  return 'all';
-}
-
-function isPreviewableText(name: string): boolean {
-  const ext = getFileExt(name);
-  const lower = name.toLowerCase();
-  return TEXT_EXTS.has(ext) || lower === 'dockerfile' || lower === 'makefile' || lower === 'license' || lower === 'readme';
-}
-
-function isMarkdownFile(name: string): boolean {
-  const ext = getFileExt(name);
-  return ext === 'md' || ext === 'markdown' || ext === 'mdx';
-}
+const classifyEntry = classifyDriveEntry;
+const formatSize = formatDriveSize;
+const formatDate = formatDriveDate;
+const joinPath = joinDrivePath;
 
 function getFileIcon(entry: { name: string; is_dir: boolean; type?: number }) {
   if (entry.is_dir) return Folder;
@@ -328,31 +293,6 @@ function getFileIconColor(entry: { name: string; is_dir: boolean; type?: number 
   return 'text-muted-foreground';
 }
 
-function formatSize(bytes: number): string {
-  if (!bytes || bytes <= 0) return '-';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let v = bytes;
-  let idx = 0;
-  while (v >= 1024 && idx < units.length - 1) {
-    v /= 1024;
-    idx++;
-  }
-  return `${v >= 100 || idx === 0 ? Math.round(v) : v.toFixed(1)} ${units[idx]}`;
-}
-
-function formatDate(raw: string): string {
-  if (!raw) return '-';
-  const d = new Date(raw);
-  if (Number.isNaN(d.getTime())) return raw;
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-function joinPath(dir: string, name: string): string {
-  const base = dir === '/' ? '' : dir.replace(/\/+$/, '');
-  return `${base}/${name}`;
-}
-
 const activeMountPath = computed(() => {
   const segs = currentPath.value.split('/').filter(Boolean);
   return segs.length > 0 ? `/${segs[0]}` : '';
@@ -369,42 +309,14 @@ function getEntryThumbUrl(entry: OpenListEntry): string {
   return '';
 }
 
-const breadcrumbs = computed(() => {
-  const parts = currentPath.value.split('/').filter(Boolean);
-  const crumbs: Array<{ label: string; path: string }> = [];
-  if (parts.length === 0) {
-    return [{ label: '全部网盘', path: '/' }];
-  }
-  let acc = '';
-  for (let i = 0; i < parts.length; i++) {
-    acc += '/' + parts[i];
-    if (i === 0) {
-      const matched = drives.value.find((d) => d.mount_path === acc);
-      crumbs.push({ label: matched?.name || parts[i], path: acc });
-    } else {
-      crumbs.push({ label: parts[i], path: acc });
-    }
-  }
-  return crumbs;
-});
+const breadcrumbs = computed(() => buildDriveBreadcrumbs(currentPath.value, drives.value));
 
 const displayEntries = computed(() => {
   const filtered =
     typeFilter.value === 'all'
       ? entries.value
       : entries.value.filter((item) => classifyEntry(item) === typeFilter.value);
-
-  const dirFactor = sortAsc.value ? 1 : -1;
-  return [...filtered].sort((a, b) => {
-    if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
-    if (sortBy.value === 'size') {
-      return (a.size - b.size) * dirFactor;
-    }
-    if (sortBy.value === 'modified') {
-      return a.modified.localeCompare(b.modified) * dirFactor;
-    }
-    return a.name.localeCompare(b.name, 'zh-Hans-CN', { numeric: true }) * dirFactor;
-  });
+  return sortDriveEntries(filtered, sortBy.value, sortAsc.value);
 });
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / perPage)));
@@ -641,16 +553,8 @@ function handleSearchHitClick(hit: OpenListSearchHit) {
 }
 
 function resolveAbsoluteFileUrl(rawUrl: string, forceDownload = false): string {
-  const safe = toSafeExternalUrl(rawUrl, true);
-  if (!safe) return '';
-  let full = safe;
-  if (safe.startsWith('/') && typeof window !== 'undefined') {
-    full = `${window.location.origin}${safe}`;
-  }
-  if (forceDownload && full.includes('/api/openlist/stream')) {
-    return full.includes('?') ? `${full}&dl=1` : `${full}?dl=1`;
-  }
-  return full;
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return resolveSafeDriveUrl(rawUrl, forceDownload, origin);
 }
 
 async function copyDirectLinkForEntry(fullPath: string) {
@@ -711,7 +615,7 @@ function openMkdir() {
 
 async function handleCreateDir() {
   const name = mkdirName.value.trim();
-  if (!name || /[\\/]/.test(name) || name === '.' || name === '..') {
+  if (!isValidEntryName(name)) {
     toast.warning('请输入合法的文件夹名称');
     return;
   }
@@ -737,7 +641,7 @@ function openRename(entry: OpenListEntry) {
 async function handleRename() {
   if (!renameTarget.value) return;
   const newName = renameInput.value.trim();
-  if (!newName || /[\\/]/.test(newName) || newName === '.' || newName === '..') {
+  if (!isValidEntryName(newName)) {
     toast.warning('请输入合法的新名称');
     return;
   }
@@ -1009,7 +913,14 @@ onMounted(async () => {
 
 onUnmounted(() => {
   panelUnmounted = true;
-  if (driveSearchTimer) clearTimeout(driveSearchTimer);
+  loadDirReqSeq++;
+  searchDirReqSeq++;
+  previewReqSeq++;
+  driveSharesReqSeq++;
+  if (driveSearchTimer) {
+    clearTimeout(driveSearchTimer);
+    driveSearchTimer = null;
+  }
   if (typeof document !== 'undefined') {
     document.removeEventListener('visibilitychange', onWindowFocusRefresh);
   }
@@ -1980,164 +1891,17 @@ onUnmounted(() => {
       </DialogContent>
     </Dialog>
 
-    <!-- 文件 / 文件夹分享与直链管理弹窗 -->
-    <Dialog :open="showShareDialog" @update:open="showShareDialog = $event">
-      <DialogContent class="w-[calc(100%-1.5rem)] max-w-md max-h-[88dvh] flex flex-col">
-        <DialogHeader class="shrink-0">
-          <DialogTitle class="text-sm flex items-center gap-1.5">
-            <Share2 class="size-4 text-primary shrink-0" />
-            <span>{{ shareTarget ? `分享${shareTarget.isDir ? '文件夹' : '文件'}` : '分享管理' }}</span>
-          </DialogTitle>
-          <DialogDescription class="sr-only">创建或管理网盘文件与文件夹分享链接</DialogDescription>
-        </DialogHeader>
-
-        <div class="flex-1 min-h-0 overflow-y-auto space-y-4 py-1 text-xs">
-          <!-- 创建分享表单 -->
-          <div v-if="shareTarget" class="space-y-3">
-            <div class="flex items-center gap-2 px-2.5 py-2 rounded-lg bg-muted/50 border border-border/60 min-w-0">
-              <Folder v-if="shareTarget.isDir" class="size-4 text-amber-500 shrink-0" />
-              <File v-else class="size-4 text-primary shrink-0" />
-              <span class="font-medium text-foreground truncate">{{ shareTarget.name }}</span>
-            </div>
-
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div class="space-y-1">
-                <label class="text-[0.6875rem] font-medium text-muted-foreground">提取密码（留空公开）</label>
-                <Input
-                  v-model="sharePassword"
-                  type="text"
-                  maxlength="32"
-                  placeholder="可选，设密保护"
-                  class="h-8 text-xs bg-background"
-                />
-              </div>
-              <div class="space-y-1">
-                <label class="text-[0.6875rem] font-medium text-muted-foreground">有效期</label>
-                <div class="grid grid-cols-4 gap-1">
-                  <button
-                    v-for="opt in ([
-                      { h: 0, label: '永久' },
-                      { h: 24, label: '1天' },
-                      { h: 168, label: '7天' },
-                      { h: 720, label: '30天' },
-                    ] as const)"
-                    :key="opt.h"
-                    type="button"
-                    class="h-8 rounded-md border text-[0.6875rem] font-medium transition-colors cursor-pointer"
-                    :class="
-                      shareExpiresHours === opt.h
-                        ? 'border-foreground bg-foreground text-background'
-                        : 'border-border bg-background text-muted-foreground hover:text-foreground'
-                    "
-                    @click="shareExpiresHours = opt.h"
-                  >
-                    {{ opt.label }}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <Button size="sm" class="w-full h-8 text-xs gap-1.5 cursor-pointer" :disabled="creatingShare" @click="handleCreateShare">
-              <Loader2 v-if="creatingShare" class="size-3.5 animate-spin" />
-              <Link2 v-else class="size-3.5" />
-              <span>{{ creatingShare ? '生成中...' : '生成分享链接' }}</span>
-            </Button>
-
-            <!-- 新生成的链接结果 -->
-            <div v-if="createdShare" class="rounded-lg border border-primary/40 bg-primary/5 p-3 space-y-2">
-              <div class="flex items-center gap-1.5">
-                <span class="text-[0.6875rem] text-muted-foreground shrink-0">分享页</span>
-                <code class="flex-1 truncate text-[0.6875rem] font-mono text-foreground">{{ toFullShareUrl(createdShare.share_path) }}</code>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  class="size-7 shrink-0 cursor-pointer"
-                  title="复制分享页链接"
-                  @click="copyText(toFullShareUrl(createdShare.share_path), '分享链接')"
-                >
-                  <Copy class="size-3.5" />
-                </Button>
-              </div>
-              <div v-if="createdShare.direct_path" class="flex items-center gap-1.5 pt-1.5 border-t border-border/50">
-                <span class="text-[0.6875rem] text-muted-foreground shrink-0">直链</span>
-                <code class="flex-1 truncate text-[0.6875rem] font-mono text-foreground">{{ toFullShareUrl(createdShare.direct_path) }}</code>
-                <Button
-                  size="icon-xs"
-                  variant="ghost"
-                  class="size-7 shrink-0 cursor-pointer"
-                  title="复制文件直链"
-                  @click="copyText(toFullShareUrl(createdShare.direct_path), '文件直链')"
-                >
-                  <Copy class="size-3.5" />
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <!-- 已有分享列表 -->
-          <div class="space-y-2" :class="shareTarget ? 'pt-3 border-t border-border/60' : ''">
-            <div class="flex items-center justify-between">
-              <span class="text-[0.6875rem] font-medium text-muted-foreground">已创建分享 ({{ driveShares.length }})</span>
-              <Loader2 v-if="loadingShares" class="size-3 animate-spin text-muted-foreground" />
-            </div>
-
-            <div v-if="!loadingShares && driveShares.length === 0" class="py-6 text-center text-[0.6875rem] text-muted-foreground">
-              暂无分享记录
-            </div>
-
-            <div v-else class="space-y-1.5 max-h-56 overflow-y-auto">
-              <div
-                v-for="s in driveShares"
-                :key="s.id"
-                class="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border border-border/70 bg-background"
-              >
-                <div class="flex items-center gap-2 min-w-0 flex-1">
-                  <Folder v-if="s.is_dir" class="size-3.5 text-amber-500 shrink-0" />
-                  <File v-else class="size-3.5 text-muted-foreground shrink-0" />
-                  <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-1">
-                      <span class="text-xs font-medium text-foreground truncate">{{ s.target_name }}</span>
-                      <Lock v-if="s.has_password" class="size-3 text-amber-500 shrink-0" title="已设密码" />
-                    </div>
-                    <div class="text-[0.625rem] font-mono text-muted-foreground truncate">{{ s.share_path }}</div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-0.5 shrink-0">
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="复制分享页"
-                    @click="copyText(toFullShareUrl(s.share_path), '分享链接')"
-                  >
-                    <Share2 class="size-3.5" />
-                  </Button>
-                  <Button
-                    v-if="s.direct_path"
-                    size="icon-xs"
-                    variant="ghost"
-                    class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
-                    title="复制文件直链"
-                    @click="copyText(toFullShareUrl(s.direct_path), '文件直链')"
-                  >
-                    <Link2 class="size-3.5" />
-                  </Button>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    class="size-7 text-muted-foreground hover:text-destructive cursor-pointer"
-                    title="取消分享"
-                    @click="handleDeleteShare(s)"
-                  >
-                    <Trash2 class="size-3.5" />
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <!-- 文件 / 文件夹分享与直链管理弹窗（按需异步挂载） -->
+    <OpenListShareDialog
+      v-if="showShareDialog"
+      v-model:open="showShareDialog"
+      :target="shareTarget"
+      :shares="driveShares"
+      :loading-shares="loadingShares"
+      @created="handleShareCreated"
+      @delete-share="handleDeleteShare"
+      @copy="copyText"
+    />
 
     <!-- 网盘右键菜单（iOS 毛玻璃浮层，支持文件/文件夹项及空白处右键） -->
     <Teleport to="body">

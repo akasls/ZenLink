@@ -25,6 +25,12 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog';
 import {
+  normalizeSnippetCategory,
+  extractSnippetParams,
+  renderSnippetWithParams,
+  parseSnippetTags,
+} from '@/utils/snippet-helpers';
+import {
   Terminal,
   Copy,
   Check,
@@ -105,10 +111,9 @@ const STARTER_TEMPLATES: Array<{
   },
 ];
 
-function normalizeDisplayCategory(cat: SnippetItem['category']): 'command' | 'code' | 'prompt' {
-  if (cat === 'command' || cat === 'prompt') return cat;
-  return 'code';
-}
+const normalizeDisplayCategory = normalizeSnippetCategory;
+const extractParams = extractSnippetParams;
+const renderWithParams = renderSnippetWithParams;
 
 const LANGUAGE_OPTIONS = ['bash', 'sh', 'zsh', 'powershell', 'cmd', 'python', 'javascript', 'typescript', 'sql', 'yaml', 'json', 'dockerfile', 'nginx', 'markdown', 'text'];
 
@@ -195,42 +200,12 @@ function getLangDotClass(lang: string): string {
   return 'bg-slate-400';
 }
 
-interface ParsedParam {
-  key: string;
-  defaultVal: string;
-}
-
-const SNIPPET_PARAM_RE = /\{\{\s*([a-zA-Z0-9_\u4e00-\u9fa5.-]+)(?::([^}]*))?\s*\}\}/g;
 const SNIPPET_DATE_FMT = new Intl.DateTimeFormat('zh-CN', {
   month: '2-digit',
   day: '2-digit',
   hour: '2-digit',
   minute: '2-digit',
 });
-
-function extractParams(content: string): ParsedParam[] {
-  SNIPPET_PARAM_RE.lastIndex = 0;
-  const seen = new Set<string>();
-  const out: ParsedParam[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = SNIPPET_PARAM_RE.exec(content)) !== null) {
-    const key = m[1];
-    if (!seen.has(key)) {
-      seen.add(key);
-      out.push({ key, defaultVal: (m[2] ?? '').trim() });
-    }
-  }
-  return out;
-}
-
-function renderWithParams(content: string, vals: Record<string, string>): string {
-  SNIPPET_PARAM_RE.lastIndex = 0;
-  return content.replace(SNIPPET_PARAM_RE, (_all, key, defVal) => {
-    const v = vals[key];
-    if (v !== undefined && v !== '') return v;
-    return (defVal ?? '').trim() || `{{${key}}}`;
-  });
-}
 
 function formatDateTime(iso?: string | null): string {
   if (!iso) return '';
@@ -499,11 +474,7 @@ async function handleSaveSnippet() {
     toast.warning('请输入片段或脚本内容');
     return;
   }
-  const tags = editorForm.tagsText
-    .split(/[,，\s]+/)
-    .map((t) => t.trim())
-    .filter(Boolean)
-    .slice(0, 20);
+  const tags = parseSnippetTags(editorForm.tagsText, 20);
   saving.value = true;
   try {
     const payload = {
@@ -565,19 +536,23 @@ async function handleDelete(snip: SnippetItem) {
   }
 }
 
+let trashReqSeq = 0;
+
 async function openTrashModal() {
   showEditor.value = false;
   showTrashDialog.value = true;
+  const seq = ++trashReqSeq;
   loadingTrash.value = true;
   try {
     const { data } = await snippetsApi.getTrash();
+    if (seq !== trashReqSeq) return;
     trashItems.value = data.snippets || [];
     trashCount.value = trashItems.value.length;
     if (data.retentionDays) trashRetentionDays.value = data.retentionDays;
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载回收站失败');
+    if (seq === trashReqSeq) toast.error(err?.response?.data?.error || '加载回收站失败');
   } finally {
-    loadingTrash.value = false;
+    if (seq === trashReqSeq) loadingTrash.value = false;
   }
 }
 
@@ -630,16 +605,20 @@ async function handleEmptyTrash() {
   }
 }
 
+let nextermReqSeq = 0;
+
 async function openNextermModal() {
   showNextermDialog.value = true;
+  const seq = ++nextermReqSeq;
   loadingNexterm.value = true;
   try {
     const { data } = await snippetsApi.getNextermSettings();
+    if (seq !== nextermReqSeq) return;
     nextermCfg.value = data;
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '加载 Nexterm 配置失败');
+    if (seq === nextermReqSeq) toast.error(err?.response?.data?.error || '加载 Nexterm 配置失败');
   } finally {
-    loadingNexterm.value = false;
+    if (seq === nextermReqSeq) loadingNexterm.value = false;
   }
 }
 
@@ -730,6 +709,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  loadSnippetsReqSeq++;
+  trashReqSeq++;
+  nextermReqSeq++;
   window.removeEventListener('zenlink:plugin-settings-toggle', handleSettingsToggle);
 });
 </script>

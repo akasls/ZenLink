@@ -19,6 +19,13 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
 import { normalizeSameOriginUrl } from '@/utils/safe-url';
@@ -864,16 +871,24 @@ onUnmounted(() => {
         <!-- 风格筛选条（Unsplash / Pexels / Picsum）：移动端折叠为紧凑下拉，杜绝三层横排胶囊 -->
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <p class="text-xs text-muted-foreground m-0">{{ activeSourceMeta.desc }}</p>
-          <select
-            v-if="activeSource !== 'bing'"
-            v-model="styleFilter"
-            aria-label="筛选壁纸风格"
-            class="sm:hidden h-7 px-2.5 rounded-lg bg-foreground/[0.06] text-xs font-medium text-foreground outline-none cursor-pointer"
-          >
-            <option v-for="sf in STYLE_FILTERS" :key="sf.id" :value="sf.id">
-              风格：{{ sf.label }}
-            </option>
-          </select>
+          <div v-if="activeSource !== 'bing'" class="sm:hidden">
+            <Select
+              :model-value="styleFilter"
+              @update:model-value="(v) => { styleFilter = (v as WallpaperStyleTag) || 'all'; }"
+            >
+              <SelectTrigger
+                aria-label="筛选壁纸风格"
+                class="h-7 w-auto min-w-[6.5rem] px-2.5 rounded-lg border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-xs font-medium text-foreground focus:ring-0"
+              >
+                <SelectValue placeholder="筛选风格" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="sf in STYLE_FILTERS" :key="sf.id" :value="sf.id" class="text-xs">
+                  风格：{{ sf.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
           <div
             v-if="activeSource !== 'bing'"
             class="hidden sm:inline-flex items-center gap-1 flex-wrap"

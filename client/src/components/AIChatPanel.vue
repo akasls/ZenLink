@@ -7,6 +7,15 @@ import { confirmBox } from '@/utils/confirm';
 import { renderMarkdown, handleCodeCopyClick } from '@/utils/markdown';
 import { toSafeExternalUrl } from '@/utils/safe-url';
 import {
+  DEFAULT_AI_ROLES,
+  deduplicateRoles,
+  parseAvailableModels,
+  looksLikeReminderCommand,
+  extractNoteTitleFromReply as extractNoteTitleFromReplyHelper,
+  buildConversationMarkdown,
+  type RolePreset,
+} from '@/utils/ai-chat-helpers';
+import {
   Dialog,
   DialogContent,
   DialogHeader,
@@ -165,14 +174,6 @@ interface Attachment {
   isImage: boolean;
 }
 
-interface RolePreset {
-  id: string;
-  name: string;
-  icon: string;
-  prompt: string;
-  isCustom?: boolean;
-}
-
 // 私密模式、知识库自动检索与项目管理状态
 const isPrivateMode = ref(false);
 const autoKnowledgeSearch = ref((() => {
@@ -199,16 +200,7 @@ function toggleAutoKnowledgeSearch() {
 }
 
 function extractNoteTitleFromReply(replyText: string, index: number): string {
-  const headingMatch = replyText.match(/^#{1,3}\s+(.{2,60})/m);
-  if (headingMatch && headingMatch[1]) {
-    return headingMatch[1].replace(/[*`[\]]/g, '').trim().slice(0, 60);
-  }
-  for (let i = index - 1; i >= 0; i--) {
-    if (messages.value[i]?.role === 'user' && messages.value[i].content.trim()) {
-      return messages.value[i].content.trim().replace(/\s+/g, ' ').slice(0, 50);
-    }
-  }
-  return `AI 归档笔记 ${new Date().toLocaleDateString('zh-CN')}`;
+  return extractNoteTitleFromReplyHelper(replyText, messages.value, index);
 }
 
 async function saveReplyToNote(index: number) {
@@ -240,23 +232,16 @@ function exportConversationMarkdown() {
   }
   const activeConv = conversations.value.find((c) => c.id === activeConversationId.value);
   const convTitle = (activeConv?.title || 'AI 对话记录').trim();
-  const lines: string[] = [
-    `# ${convTitle}`,
-    '',
-    `> 导出时间：${new Date().toLocaleString('zh-CN')} · 模型：${selectedModel.value || activeConv?.model || '默认'}`,
-    '',
-  ];
-  for (const m of messages.value) {
-    if (!m.content?.trim()) continue;
-    const roleLabel = m.role === 'user' ? '## 提问' : '## AI 回复';
-    lines.push(roleLabel, '', m.content.trim(), '');
-  }
-  const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' });
+  const { filename, markdown } = buildConversationMarkdown(
+    convTitle,
+    selectedModel.value || activeConv?.model || '默认',
+    messages.value
+  );
+  const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const safeFile = convTitle.replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'ai-chat';
   a.href = url;
-  a.download = `${safeFile}.md`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -294,13 +279,7 @@ function selectProject(projId: string | null) {
 }
 
 // 预设角色列表
-const defaultRoles: RolePreset[] = [
-  { id: 'default', name: '默认助手', icon: '🤖', prompt: '你是一个知识渊博、高效简洁的智能全能助理。逻辑清晰、答复专业。' },
-  { id: 'coder', name: '代码专家', icon: '💻', prompt: '你是一个资深全栈工程师与架构师。擅长编写优雅健壮的代码、解答技术难题、重构代码并给出清晰的实现与解释。' },
-  { id: 'writer', name: '文案大师', icon: '✍️', prompt: '你是一位精通文字排版与修辞的资深文案作家。擅长润色文章、创作引人入胜的标题、撰写结构清晰的文案。' },
-  { id: 'translator', name: '专业翻译', icon: '🌐', prompt: '你是一个精通多语言的专业翻译官。翻译地道自然，符合目标语言文化习惯，精准保留专业术语。' },
-  { id: 'analyst', name: '深度推理', icon: '🧠', prompt: '你是一个严谨的逻辑分析专家。请分步推理、条理分明地拆解问题，深入剖析核心逻辑并给出结构化结论。' },
-];
+const defaultRoles = DEFAULT_AI_ROLES;
 
 const roles = ref<RolePreset[]>([...defaultRoles]);
 const selectedRoleId = ref<string>('default');
@@ -320,21 +299,6 @@ function selectRole(r: RolePreset) {
     if (cur) cur.role_id = r.id;
   }
   toast.success('已应用角色「' + r.name + '」');
-}
-
-function deduplicateRoles(list: RolePreset[]): RolePreset[] {
-  const seenIds = new Set<string>();
-  const seenNames = new Set<string>();
-  const res: RolePreset[] = [];
-  for (const r of list) {
-    if (!r || !r.id || !r.name) continue;
-    const nameKey = r.name.trim().toLowerCase();
-    if (seenIds.has(r.id) || seenNames.has(nameKey)) continue;
-    seenIds.add(r.id);
-    seenNames.add(nameKey);
-    res.push(r);
-  }
-  return res;
 }
 
 function loadCustomRoles() {
@@ -619,22 +583,16 @@ function updateActiveChapterOnScroll() {
   activeChapterMsgIndex.value = closestIndex;
 }
 
+let aiSettingsReqSeq = 0;
+
 async function loadAiSettings() {
+  const seq = ++aiSettingsReqSeq;
   try {
     const { data } = await aiApi.getSettings();
+    if (seq !== aiSettingsReqSeq) return;
     if (data && data.settings) {
-      let models: string[] = [];
-      if (data.settings.available_models) {
-        if (Array.isArray(data.settings.available_models)) {
-          models = data.settings.available_models;
-        } else {
-          try {
-            const parsed = JSON.parse(data.settings.available_models);
-            if (Array.isArray(parsed)) models = parsed;
-          } catch {}
-        }
-      }
-      modelOptions.value = models || [];
+      const models = parseAvailableModels(data.settings.available_models);
+      modelOptions.value = models;
       if (!selectedModel.value || !models.includes(selectedModel.value)) {
         selectedModel.value = data.settings.model || (models.length > 0 ? models[0] : '');
       }
@@ -649,11 +607,12 @@ async function loadAiSettings() {
       selectedModel.value = '';
     }
   } catch (e) {
+    if (seq !== aiSettingsReqSeq) return;
     console.error('加载 AI 设置失败', e);
     modelOptions.value = [];
     selectedModel.value = '';
   } finally {
-    aiSettingsLoaded.value = true;
+    if (seq === aiSettingsReqSeq) aiSettingsLoaded.value = true;
   }
 }
 
@@ -707,6 +666,8 @@ async function createNewConversation() {
   if (isStreaming.value) {
     stopGenerating();
   }
+  messagesReqSeq++;
+  loadingHistory.value = false;
   cancelEditingMsg();
   activeConversationId.value = '';
   messages.value = [];
@@ -846,11 +807,8 @@ async function sendMessage(customText?: string) {
   let userDisplayText = (customText || inputPrompt.value).trim();
   if ((!userDisplayText && attachments.value.length === 0) || isStreaming.value) return;
 
-  const looksLikeReminderCommand =
-    /^(?:\/(?:todo|remind|reminder|sub)\s+|(?:请|帮我|给我|麻烦)?(?:设置|添加|新建|创建|记一下|记个|定个|定一个|加个|加一个)(?:[^？?\n]{0,80}?(?:待办|提醒|日程|任务|订阅|续费提醒|续费))|(?:请|帮我)?提醒我|(?:待办|提醒|续费提醒|订阅提醒)[:：\s])/i.test(
-      userDisplayText
-    );
-  if (!selectedModel.value && modelOptions.value.length === 0 && !looksLikeReminderCommand) {
+  const isReminderCmd = looksLikeReminderCommand(userDisplayText);
+  if (!selectedModel.value && modelOptions.value.length === 0 && !isReminderCmd) {
     toast.warning('暂无可用模型，请前往系统设置添加并启用模型');
     return;
   }
@@ -910,6 +868,7 @@ async function sendMessage(customText?: string) {
   scrollToBottom(true);
 
   const isNewConversation = !activeConversationId.value && !isPrivateMode.value;
+  const streamSessionSeq = ++messagesReqSeq;
   currentAbortController = new AbortController();
 
   try {
@@ -1031,18 +990,22 @@ async function sendMessage(customText?: string) {
   } finally {
     isStreaming.value = false;
     currentAbortController = null;
-    scrollToBottom();
+    const stillSameStream = streamSessionSeq === messagesReqSeq;
+    if (stillSameStream) {
+      scrollToBottom();
+    }
     if (!isPrivateMode.value) {
       loadConversations(false);
-      if (activeConversationId.value) {
+      const targetConvId = activeConversationId.value;
+      if (stillSameStream && targetConvId) {
         if (isNewConversation) {
-          aiApi.generateConversationTitle(activeConversationId.value)
+          aiApi.generateConversationTitle(targetConvId)
             .then(() => loadConversations(false))
             .catch(() => {});
         }
         try {
-          const { data } = await aiApi.getMessages(activeConversationId.value);
-          if (data?.messages) {
+          const { data } = await aiApi.getMessages(targetConvId);
+          if (streamSessionSeq === messagesReqSeq && activeConversationId.value === targetConvId && data?.messages) {
             messages.value = data.messages;
           }
         } catch {}
@@ -1159,6 +1122,9 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  aiSettingsReqSeq++;
+  conversationsReqSeq++;
+  messagesReqSeq++;
   if (scrollRafId !== null) {
     cancelAnimationFrame(scrollRafId);
     scrollRafId = null;

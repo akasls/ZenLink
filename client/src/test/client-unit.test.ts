@@ -23,7 +23,44 @@ import {
   buildNoteExportHtml,
   extractNoteHeadings,
   extractExternalMarkdownImages,
+  computeNoteStats,
+  renderWikiLinksInHtml,
+  applyMarkdownWrap,
+  applyHeadingTransform,
+  applyBlockPrefixTransform,
 } from '../utils/notes-helpers.js';
+import {
+  DEFAULT_AI_ROLES,
+  deduplicateRoles,
+  parseAvailableModels,
+  looksLikeReminderCommand,
+  extractNoteTitleFromReply,
+  buildConversationMarkdown,
+} from '../utils/ai-chat-helpers.js';
+import {
+  normalizeBookmarkUrl,
+  buildPaginationItems,
+  buildCategoryTree,
+  flattenCategoryOptions,
+} from '../utils/admin-helpers.js';
+import {
+  getFileExt,
+  classifyDriveEntry,
+  isPreviewableText,
+  isMarkdownFile,
+  formatDriveSize,
+  joinDrivePath,
+  buildDriveBreadcrumbs,
+  sortDriveEntries,
+  isValidEntryName,
+  resolveSafeDriveUrl,
+} from '../utils/openlist-helpers.js';
+import {
+  normalizeSnippetCategory,
+  extractSnippetParams,
+  renderSnippetWithParams,
+  parseSnippetTags,
+} from '../utils/snippet-helpers.js';
 
 describe('safe-url', () => {
   it('allows http/https URLs and optionally safe relative paths', () => {
@@ -189,5 +226,169 @@ describe('guest-storage resilience', () => {
     } finally {
       (globalThis as any).localStorage = orig;
     }
+  });
+});
+
+describe('notes-helpers editor & wikilinks', () => {
+  it('computes note stats and transforms wikilinks without touching code blocks', () => {
+    const stats = computeNoteStats('Hello world 你好世界');
+    assert.equal(stats.chars, 16);
+    assert.equal(stats.words, 6);
+    assert.equal(stats.readMinutes, 1);
+
+    const html = '<p>See [[Alpha "Note"]] and <code>[[NotALink]]</code></p><pre>[[AlsoCode]]</pre>';
+    const out = renderWikiLinksInHtml(html);
+    assert.ok(out.includes('data-wikilink="Alpha &quot;Note&quot;"'));
+    assert.ok(out.includes('<code>[[NotALink]]</code>'));
+    assert.ok(out.includes('<pre>[[AlsoCode]]</pre>'));
+  });
+
+  it('applies markdown wrap, headings, and block prefix toggles cleanly', () => {
+    const wrapped = applyMarkdownWrap('hello world', 6, 11, '**', '**');
+    assert.equal(wrapped.value, 'hello **world**');
+    assert.equal(wrapped.selectionStart, 8);
+    assert.equal(wrapped.selectionEnd, 13);
+
+    const h2 = applyHeadingTransform('Title line\nBody', 2, 2, 2);
+    assert.equal(h2.value, '## Title line\nBody');
+
+    const addedList = applyBlockPrefixTransform('one\ntwo', 0, 7, '- ');
+    assert.equal(addedList.value, '- one\n- two');
+    const removedList = applyBlockPrefixTransform(addedList.value, 0, addedList.value.length, '- ');
+    assert.equal(removedList.value, 'one\ntwo');
+  });
+});
+
+describe('ai-chat-helpers', () => {
+  it('deduplicates roles by id and case-insensitive name and parses model lists', () => {
+    const res = deduplicateRoles([
+      ...DEFAULT_AI_ROLES.slice(0, 2),
+      { id: 'default', name: 'Duplicate ID', icon: 'x', prompt: 'p' },
+      { id: 'custom-1', name: ' 默认助手 ', icon: 'x', prompt: 'p' },
+      { id: 'custom-2', name: 'SQL 专家', icon: '⚡', prompt: 'write sql' },
+    ]);
+    assert.equal(res.length, 3);
+    assert.equal(res[2].id, 'custom-2');
+
+    assert.deepEqual(parseAvailableModels(['gpt-4o', ' ', 'claude-3']), ['gpt-4o', 'claude-3']);
+    assert.deepEqual(parseAvailableModels('["deepseek-chat","qwen"]'), ['deepseek-chat', 'qwen']);
+    assert.deepEqual(parseAvailableModels('{bad-json'), []);
+  });
+
+  it('detects reminder commands, extracts note titles, and exports markdown safely', () => {
+    assert.equal(looksLikeReminderCommand('/remind 明天 9 点开会'), true);
+    assert.equal(looksLikeReminderCommand('帮我添加一个待办交房租'), true);
+    assert.equal(looksLikeReminderCommand('什么是反向代理'), false);
+
+    const msgs = [
+      { role: 'user' as const, content: '请总结 Nginx 配置要点' },
+      { role: 'assistant' as const, content: '## **Nginx** 核心配置\n- 反向代理' },
+    ];
+    assert.equal(extractNoteTitleFromReply(msgs[1].content, msgs, 1), 'Nginx 核心配置');
+    assert.equal(extractNoteTitleFromReply('无标题纯正文内容', msgs, 1), '请总结 Nginx 配置要点');
+
+    const exported = buildConversationMarkdown('API:设计/方案?', 'gpt-4o', msgs, '2026-12-24 10:00');
+    assert.equal(exported.filename, 'API_设计_方案_.md');
+    assert.ok(exported.markdown.includes('# API:设计/方案?'));
+    assert.ok(exported.markdown.includes('## 提问'));
+    assert.ok(exported.markdown.includes('## AI 回复'));
+  });
+});
+
+describe('admin-helpers', () => {
+  it('normalizes bookmark URLs and rejects unsafe schemes', () => {
+    assert.deepEqual(normalizeBookmarkUrl('github.com/akasls'), { ok: true, url: 'https://github.com/akasls' });
+    assert.deepEqual(normalizeBookmarkUrl('http://localhost:3000'), { ok: true, url: 'http://localhost:3000' });
+    assert.deepEqual(normalizeBookmarkUrl('javascript:alert(1)'), { ok: false, reason: 'invalid_scheme' });
+    assert.deepEqual(normalizeBookmarkUrl(''), { ok: false, reason: 'invalid_url' });
+  });
+
+  it('builds compact pagination ranges and category tree options', () => {
+    assert.deepEqual(buildPaginationItems(1, 5), [1, 2, 3, 4, 5]);
+    assert.deepEqual(buildPaginationItems(5, 10), [1, '...', 4, 5, 6, '...', 10]);
+    assert.deepEqual(buildPaginationItems(1, 10), [1, 2, '...', 10]);
+
+    const cats = [
+      { id: 2, name: '工具', parent_id: null, sort_order: 2 },
+      { id: 1, name: '开发', parent_id: null, sort_order: 1 },
+      { id: 3, name: '前端', parent_id: 1, sort_order: 1 },
+      { id: 9, name: '孤儿分类', parent_id: 999, sort_order: 1 },
+    ];
+    const tree = buildCategoryTree(cats);
+    assert.deepEqual(tree.map((c) => c.id), [1, 2]);
+    assert.deepEqual(tree[0].children.map((c) => c.id), [3]);
+
+    const opts = flattenCategoryOptions(cats, { includeAll: true, includeOrphans: true });
+    assert.deepEqual(opts, [
+      { id: 0, name: '全部分类' },
+      { id: 1, name: '开发' },
+      { id: 3, name: '└ 前端' },
+      { id: 2, name: '工具' },
+      { id: 9, name: '孤儿分类' },
+    ]);
+  });
+});
+
+describe('openlist-helpers', () => {
+  it('classifies files, validates names, formats sizes, and builds breadcrumbs', () => {
+    assert.equal(getFileExt('archive.tar.gz'), 'gz');
+    assert.equal(getFileExt('.env'), '');
+    assert.equal(classifyDriveEntry({ name: 'photo.WEBP', is_dir: false }), 'image');
+    assert.equal(classifyDriveEntry({ name: 'folder', is_dir: true }), 'folder');
+    assert.equal(isPreviewableText('Dockerfile'), true);
+    assert.equal(isMarkdownFile('README.md'), true);
+    assert.equal(formatDriveSize(1536), '1.5 KB');
+    assert.equal(joinDrivePath('/drive/', 'notes.md'), '/drive/notes.md');
+    assert.equal(isValidEntryName('valid-folder'), true);
+    assert.equal(isValidEntryName('../etc'), false);
+    assert.equal(isValidEntryName('..'), false);
+
+    assert.deepEqual(
+      buildDriveBreadcrumbs('/nas/photos/2026', [{ mount_path: '/nas', name: '家庭 NAS' }]),
+      [
+        { label: '家庭 NAS', path: '/nas' },
+        { label: 'photos', path: '/nas/photos' },
+        { label: '2026', path: '/nas/photos/2026' },
+      ]
+    );
+
+    const sorted = sortDriveEntries(
+      [
+        { name: 'item10.txt', is_dir: false, size: 10, modified: '2026-01-02' },
+        { name: 'item2.txt', is_dir: false, size: 20, modified: '2026-01-01' },
+        { name: 'docs', is_dir: true, size: 0, modified: '2026-01-03' },
+      ],
+      'name',
+      true
+    );
+    assert.deepEqual(sorted.map((x) => x.name), ['docs', 'item2.txt', 'item10.txt']);
+
+    assert.equal(
+      resolveSafeDriveUrl('/api/openlist/stream?path=/a.png', true, 'https://zen.example'),
+      'https://zen.example/api/openlist/stream?path=/a.png&dl=1'
+    );
+    assert.equal(resolveSafeDriveUrl('javascript:alert(1)', false, 'https://zen.example'), '');
+  });
+});
+
+describe('snippet-helpers', () => {
+  it('extracts unique template params, renders overrides, and parses tags', () => {
+    assert.equal(normalizeSnippetCategory('sql'), 'code');
+    assert.equal(normalizeSnippetCategory('command'), 'command');
+    const tpl = 'ssh {{user:root}}@{{host}} -p {{port:22}} # {{user:ignored}}';
+    assert.deepEqual(extractSnippetParams(tpl), [
+      { key: 'user', defaultVal: 'root' },
+      { key: 'host', defaultVal: '' },
+      { key: 'port', defaultVal: '22' },
+    ]);
+    assert.equal(
+      renderSnippetWithParams(tpl, { host: '10.0.0.1', port: '2222' }),
+      'ssh root@10.0.0.1 -p 2222 # ignored'
+    );
+    assert.equal(
+      renderSnippetWithParams(tpl, { user: 'admin', host: '10.0.0.1', port: '2222' }),
+      'ssh admin@10.0.0.1 -p 2222 # admin'
+    );
+    assert.deepEqual(parseSnippetTags('docker，linux,  ops  '), ['docker', 'linux', 'ops']);
   });
 });

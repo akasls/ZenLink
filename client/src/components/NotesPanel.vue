@@ -8,6 +8,7 @@ const NotesTemplatesDialog = defineAsyncComponent(() => import('@/components/Not
 const NotesGraphDialog = defineAsyncComponent(() => import('@/components/NotesGraphDialog.vue'));
 const NotesAllSharesView = defineAsyncComponent(() => import('@/components/NotesAllSharesView.vue'));
 const NotesCategoryManageDialog = defineAsyncComponent(() => import('@/components/NotesCategoryManageDialog.vue'));
+const NotesShareDialog = defineAsyncComponent(() => import('@/components/NotesShareDialog.vue'));
 const AdminNotesTab = defineAsyncComponent(() => import('@/components/AdminNotesTab.vue'));
 const SketchpadView = defineAsyncComponent(() => import('@/plugins/modules/sketchpad.vue'));
 import { PluginSubViewHeader } from '@/plugins/sdk';
@@ -21,11 +22,15 @@ import {
 } from '@/utils/e2ee';
 import {
   formatDate,
-  formatExpiryDate,
   stripMarkdownForExcerpt,
   buildNoteExportHtml,
   extractNoteHeadings,
   extractExternalMarkdownImages,
+  computeNoteStats,
+  renderWikiLinksInHtml,
+  applyMarkdownWrap,
+  applyHeadingTransform,
+  applyBlockPrefixTransform,
   type NoteTocItem,
 } from '@/utils/notes-helpers';
 import { useAuthStore } from '@/stores/auth';
@@ -55,17 +60,8 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import { Separator } from '@/components/ui/separator';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -186,17 +182,6 @@ interface Note {
   updated_at: string;
 }
 
-interface NoteShareItem {
-  id: string;
-  note_id: number;
-  has_password?: boolean;
-  password?: string | null;
-  expires_at?: string | null;
-  burn_after_reading: number;
-  views_count: number;
-  created_at: string;
-}
-
 interface NoteCategory {
   id: number;
   name: string;
@@ -295,25 +280,9 @@ const previewImgUrlList = ref<string[]>([]);
 
 
 
-// 分享模态框状态
+// 分享模态框状态（委托异步子组件 NotesShareDialog）
 const showShareModal = ref(false);
 const targetNoteForShare = ref<Note | null>(null);
-const activeShareTab = ref<'create' | 'history'>('create');
-const shareForm = ref({
-  password: '',
-  expire_hours: 24,
-  burn_after_reading: false,
-});
-const createdShare = ref<{
-  id: string;
-  url: string;
-  password?: string;
-  expires_at?: string | null;
-  burn_after_reading?: boolean;
-} | null>(null);
-const creatingShare = ref(false);
-const noteShareHistory = ref<NoteShareItem[]>([]);
-const loadingHistory = ref(false);
 
 // 全站笔记公开分享内嵌视图（委托异步组件 NotesAllSharesView）
 const showAllSharesDialog = ref(false);
@@ -453,12 +422,16 @@ function getCategoryName(catId?: number | null) {
   return found ? found.name : '';
 }
 
+let categoriesReqSeq = 0;
+
 async function loadCategories() {
+  const seq = ++categoriesReqSeq;
   try {
     const { data } = await noteCategoryApi.getAll();
+    if (seq !== categoriesReqSeq) return;
     noteCategories.value = data.categories || [];
   } catch (e) {
-    console.error('loadCategories error', e);
+    if (seq === categoriesReqSeq) console.error('loadCategories error', e);
   }
 }
 
@@ -481,12 +454,16 @@ function openManageCategories() {
   showCategoryManageModal.value = true;
 }
 
+let tagsReqSeq = 0;
+
 async function loadTags() {
+  const seq = ++tagsReqSeq;
   try {
     const { data } = await noteApi.getTags();
+    if (seq !== tagsReqSeq) return;
     availableTags.value = data.tags || [];
   } catch (e) {
-    console.error('loadTags error', e);
+    if (seq === tagsReqSeq) console.error('loadTags error', e);
   }
 }
 
@@ -908,100 +885,11 @@ async function deleteNote(note: Note, e?: Event) {
 }
 
 // ===== 分享相关逻辑 =====
-async function loadNoteShareHistory(noteId: number) {
-  loadingHistory.value = true;
-  try {
-    const { data } = await noteApi.getShares(noteId);
-    noteShareHistory.value = data.shares || [];
-  } catch {
-    noteShareHistory.value = [];
-  } finally {
-    loadingHistory.value = false;
-  }
-}
-
 function openShareModal(note?: Note | null, e?: Event) {
   e?.stopPropagation();
   targetNoteForShare.value = note || selectedNote.value;
   if (!targetNoteForShare.value) return;
-  shareForm.value = {
-    password: '',
-    expire_hours: 24,
-    burn_after_reading: false,
-  };
-  createdShare.value = null;
-  activeShareTab.value = 'create';
-  loadNoteShareHistory(targetNoteForShare.value.id);
   showShareModal.value = true;
-}
-
-function generateRandomPassword() {
-  const chars = '0123456789';
-  let pwd = '';
-  for (let i = 0; i < 4; i++) {
-    pwd += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  shareForm.value.password = pwd;
-}
-
-async function submitCreateShare() {
-  if (!targetNoteForShare.value) return;
-  creatingShare.value = true;
-  try {
-    const { data } = await noteApi.createShare(targetNoteForShare.value.id, {
-      password: shareForm.value.password ? shareForm.value.password.trim() : undefined,
-      expire_hours: Number(shareForm.value.expire_hours),
-      burn_after_reading: shareForm.value.burn_after_reading,
-    });
-    const shareUrl = `${window.location.origin}/share/${data.share.id}`;
-    createdShare.value = {
-      id: data.share.id,
-      url: shareUrl,
-      password: data.share.password,
-      expires_at: data.share.expires_at,
-      burn_after_reading: data.share.burn_after_reading,
-    };
-    await loadNoteShareHistory(targetNoteForShare.value.id);
-    toast.success('笔记分享链接已生成');
-  } catch (err: any) {
-    toast.error(err.response?.data?.error || '生成分享链接失败');
-  } finally {
-    creatingShare.value = false;
-  }
-}
-
-function copyShareLink(withPassword = true) {
-  if (!createdShare.value) return;
-  let text = `【ZenLink 笔记分享】${targetNoteForShare.value?.title || '未命名笔记'}\n链接：${createdShare.value.url}`;
-  if (withPassword && createdShare.value.password) {
-    text += `\n提取密码：${createdShare.value.password}`;
-  }
-  navigator.clipboard.writeText(text).then(() => {
-    toast.success('分享链接与密码已复制到剪贴板');
-  });
-}
-
-function copyHistoryShare(item: NoteShareItem) {
-  const url = `${window.location.origin}/share/${item.id}`;
-  let text = `【ZenLink 笔记分享】${targetNoteForShare.value?.title || '未命名笔记'}\n链接：${url}`;
-  if (item.password) {
-    text += `\n提取密码：${item.password}`;
-  }
-  navigator.clipboard.writeText(text).then(() => {
-    toast.success('历史分享链接已复制到剪贴板');
-  });
-}
-
-async function revokeShare(item: NoteShareItem) {
-  try {
-    await noteApi.deleteShare(item.id);
-    toast.success('已撤销该分享链接');
-    if (targetNoteForShare.value) {
-      loadNoteShareHistory(targetNoteForShare.value.id);
-    }
-  } catch {
-    toast.error('撤销失败');
-  }
 }
 
 // ===== 拖拽排序 (笔记卡片) =====
@@ -1043,118 +931,38 @@ function onNoteDragEnd() {
 }
 
 // ==================== 快捷插入与排版支持 ====================
+function applyTextareaEdit(res: { value: string; selectionStart: number; selectionEnd: number }) {
+  const textarea = textareaRef.value;
+  editContent.value = res.value;
+  nextTick(() => {
+    if (!textarea) return;
+    textarea.focus();
+    textarea.setSelectionRange(res.selectionStart, res.selectionEnd);
+  });
+}
+
 function insertWrap(prefix: string, suffix: string, defaultText = '文本') {
   const textarea = textareaRef.value;
   if (!textarea) return;
-
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  const oldText = editContent.value;
-  const selected = oldText.substring(start, end);
-
-  const replacement = selected ? `${prefix}${selected}${suffix}` : `${prefix}${defaultText}${suffix}`;
-  editContent.value = oldText.substring(0, start) + replacement + oldText.substring(end);
-
-  nextTick(() => {
-    textarea.focus();
-    if (!selected) {
-      textarea.setSelectionRange(start + prefix.length, start + prefix.length + defaultText.length);
-    } else {
-      textarea.setSelectionRange(start + prefix.length, end + prefix.length);
-    }
-  });
+  applyTextareaEdit(
+    applyMarkdownWrap(editContent.value, textarea.selectionStart, textarea.selectionEnd, prefix, suffix, defaultText)
+  );
 }
 
 function insertHeading(level: string) {
   const textarea = textareaRef.value;
   if (!textarea) return;
-
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  const oldText = editContent.value;
-
-  const lineStart = oldText.lastIndexOf('\n', start - 1) + 1;
-  const lineEndIdx = oldText.indexOf('\n', end);
-  const lineEnd = lineEndIdx === -1 ? oldText.length : lineEndIdx;
-
-  const block = oldText.substring(lineStart, lineEnd);
-  const lines = block.split('\n');
-
-  const lvl = parseInt(level, 10);
-  const prefix = lvl > 0 ? '#'.repeat(lvl) + ' ' : '';
-
-  let hasEmptyLine = false;
-  const newLines = lines.map(l => {
-    const clean = l.replace(/^#+\s*/, '');
-    if (!clean && lvl > 0) {
-      hasEmptyLine = true;
-      return `${prefix}标题`;
-    }
-    return prefix + clean;
-  });
-
-  const replacement = newLines.join('\n');
-  editContent.value = oldText.substring(0, lineStart) + replacement + oldText.substring(lineEnd);
-
-  nextTick(() => {
-    textarea.focus();
-    if (hasEmptyLine && lines.length === 1) {
-      const selectStart = lineStart + prefix.length;
-      textarea.setSelectionRange(selectStart, selectStart + 2);
-    } else if (start === end) {
-      const delta = replacement.length - block.length;
-      const targetPos = Math.max(lineStart, start + delta);
-      textarea.setSelectionRange(targetPos, targetPos);
-    } else {
-      textarea.setSelectionRange(lineStart, lineStart + replacement.length);
-    }
-  });
+  applyTextareaEdit(
+    applyHeadingTransform(editContent.value, textarea.selectionStart, textarea.selectionEnd, parseInt(level, 10))
+  );
 }
 
 function insertBlockPrefix(prefix: string) {
   const textarea = textareaRef.value;
   if (!textarea) return;
-
-  const start = textarea.selectionStart;
-  const end = textarea.selectionEnd;
-  const oldText = editContent.value;
-
-  const lineStart = oldText.lastIndexOf('\n', start - 1) + 1;
-  const lineEndIdx = oldText.indexOf('\n', end);
-  const lineEnd = lineEndIdx === -1 ? oldText.length : lineEndIdx;
-
-  const block = oldText.substring(lineStart, lineEnd);
-  const lines = block.split('\n');
-
-  const allPrefixed = lines.every(l => l.startsWith(prefix));
-  let newLines: string[];
-  if (allPrefixed) {
-    newLines = lines.map(l => l.slice(prefix.length));
-  } else {
-    newLines = lines.map((l, idx) => {
-      if (prefix.startsWith('#')) {
-        return `${prefix}${l.replace(/^#+\s*/, '')}`;
-      }
-      if (prefix === '1. ') {
-        return `${idx + 1}. ${l.replace(/^(\d+\.|\-|\*)\s*/, '')}`;
-      }
-      return `${prefix}${l.replace(/^(\-|\*|\d+\.)\s*/, '')}`;
-    });
-  }
-
-  const replacement = newLines.join('\n');
-  editContent.value = oldText.substring(0, lineStart) + replacement + oldText.substring(lineEnd);
-
-  nextTick(() => {
-    textarea.focus();
-    if (start === end) {
-      const delta = replacement.length - block.length;
-      const targetPos = Math.max(lineStart, start + delta);
-      textarea.setSelectionRange(targetPos, targetPos);
-    } else {
-      textarea.setSelectionRange(lineStart, lineStart + replacement.length);
-    }
-  });
+  applyTextareaEdit(
+    applyBlockPrefixTransform(editContent.value, textarea.selectionStart, textarea.selectionEnd, prefix)
+  );
 }
 
 function insertTable() {
@@ -1671,13 +1479,7 @@ async function generateAiTitleAndTags() {
 }
 
 // 统计
-const noteStats = computed(() => {
-  const c = editContent.value || '';
-  const chars = c.length;
-  const words = c.trim() ? (c.match(/[\w\d]+|[\u4e00-\u9fa5]/g) || []).length : 0;
-  const readMinutes = Math.max(1, Math.ceil(words / 320));
-  return { chars, words, readMinutes };
-});
+const noteStats = computed(() => computeNoteStats(editContent.value || ''));
 
 function getPreview(content?: string) {
   if (!content) return '无内容';
@@ -1782,9 +1584,13 @@ function exportHtmlFile() {
 // ==========================================
 const allNotesIndex = ref<Note[]>([]);
 
+let allNotesIndexReqSeq = 0;
+
 async function refreshAllNotesIndex() {
+  const seq = ++allNotesIndexReqSeq;
   try {
     const res = await noteApi.getAll({});
+    if (seq !== allNotesIndexReqSeq) return;
     allNotesIndex.value = res.data.notes || [];
   } catch {
     // 忽略索引拉取失败，回退至当前列表
@@ -1803,18 +1609,7 @@ const backlinks = computed(() => {
 });
 
 function renderNoteHtml(raw: string): string {
-  const html = renderMarkdown(raw || '');
-  // 仅替换非 <pre>/<code>/HTML 标签外的纯文本片段中的 [[笔记标题]]，防止破坏代码或属性
-  const parts = html.split(/(<pre\b[\s\S]*?<\/pre>|<code\b[\s\S]*?<\/code>|<[^>]+>)/gi);
-  for (let i = 0; i < parts.length; i += 2) {
-    parts[i] = parts[i].replace(/\[\[([^\]\n<>]{1,120})\]\]/g, (_match, rawTitle: string) => {
-      const cleanTitle = rawTitle.trim();
-      if (!cleanTitle) return _match;
-      const safeAttr = cleanTitle.replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-      return `<button type="button" class="zenlink-wikilink inline-flex items-center gap-0.5 px-1.5 py-0.5 mx-0.5 rounded bg-primary/10 text-primary hover:bg-primary/20 text-[0.9em] font-medium cursor-pointer border-0 align-baseline transition-colors" data-wikilink="${safeAttr}">[[${cleanTitle}]]</button>`;
-    });
-  }
-  return parts.join('');
+  return renderWikiLinksInHtml(renderMarkdown(raw || ''));
 }
 
 async function openWikiLink(targetTitle: string) {
@@ -2043,6 +1838,11 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  notesReqSeq++;
+  categoriesReqSeq++;
+  tagsReqSeq++;
+  allNotesIndexReqSeq++;
+  decryptNoteReqSeq++;
   flushPendingSave();
   if (aiAbortController) {
     aiAbortController.abort();
@@ -2780,157 +2580,12 @@ watch(
       @select-note="handleGraphSelectNote"
     />
 
-    <!-- 分享弹窗 -->
-    <Dialog :open="showShareModal" @update:open="showShareModal = $event">
-      <DialogContent class="sm:max-w-[27.5rem]">
-        <DialogHeader>
-          <DialogTitle>分享笔记「{{ targetNoteForShare?.title || '未命名' }}」</DialogTitle>
-          <DialogDescription class="sr-only">创建或查看当前笔记的分享链接与访问凭证</DialogDescription>
-        </DialogHeader>
-
-        <Tabs :model-value="activeShareTab" @update:model-value="(val) => activeShareTab = val as 'create' | 'history'" class="mb-3">
-          <TabsList class="h-8">
-            <TabsTrigger value="create" class="text-xs px-3">创建新分享</TabsTrigger>
-            <TabsTrigger value="history" class="text-xs px-3">历史分享 ({{ noteShareHistory.length }})</TabsTrigger>
-          </TabsList>
-        </Tabs>
-
-        <!-- 创建分享 -->
-        <div v-if="activeShareTab === 'create'">
-          <div v-if="!createdShare" class="space-y-3 py-1">
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground/80">提取密码 (可选，留空为公开)</label>
-              <div class="flex gap-2">
-                <Input
-                  v-model="shareForm.password"
-                  placeholder="自定义密码或点击随机"
-                  maxlength="16"
-                  class="flex-1"
-                />
-                <Button variant="outline" size="sm" @click="generateRandomPassword">随机生成</Button>
-              </div>
-            </div>
-
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground/80">有效时长</label>
-              <Select :model-value="String(shareForm.expire_hours)" @update:model-value="shareForm.expire_hours = Number($event)">
-                <SelectTrigger class="w-full h-9 text-xs">
-                  <SelectValue placeholder="请选择有效时长" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1">1 小时内有效</SelectItem>
-                  <SelectItem value="24">24 小时 (1天) 内有效</SelectItem>
-                  <SelectItem value="168">7 天内有效</SelectItem>
-                  <SelectItem value="0">永久有效</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div class="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
-              <div>
-                <div class="text-xs font-semibold text-foreground">阅后即焚</div>
-                <div class="text-[0.6875rem] text-muted-foreground">访问一次后立即自动销毁链接</div>
-              </div>
-              <Switch :checked="shareForm.burn_after_reading" @update:checked="shareForm.burn_after_reading = $event" />
-            </div>
-          </div>
-
-          <div v-else class="space-y-3 py-1">
-            <div class="p-3 bg-muted/40 border border-border rounded-lg space-y-2">
-              <div class="text-xs text-muted-foreground">分享链接：</div>
-              <div class="text-xs font-mono break-all p-2 bg-card rounded border border-border select-all">
-                {{ createdShare.url }}
-              </div>
-
-              <div v-if="createdShare.password" class="text-xs flex items-center justify-between pt-1">
-                <span class="text-muted-foreground">提取密码：</span>
-                <span class="font-mono font-bold text-primary">{{ createdShare.password }}</span>
-              </div>
-
-              <div class="text-[0.6875rem] text-muted-foreground flex items-center justify-between pt-1 border-t border-border">
-                <span>有效期：{{ formatExpiryDate(createdShare.expires_at) }}</span>
-                <span v-if="createdShare.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 历史记录 -->
-        <div v-else class="py-1">
-          <div v-if="loadingHistory" class="text-center py-6 text-xs text-muted-foreground">
-            <Loader2 class="h-4 w-4 animate-spin mx-auto mb-1 text-primary" /> 加载分享历史...
-          </div>
-          <div v-else-if="!noteShareHistory.length" class="text-center py-6 text-xs text-muted-foreground">
-            此笔记暂无历史分享记录
-          </div>
-          <ScrollArea v-else class="h-64">
-            <div class="space-y-2 pr-2">
-              <div
-                v-for="item in noteShareHistory"
-                :key="item.id"
-                class="p-2.5 bg-muted/30 border border-border rounded-lg flex items-center justify-between gap-3 text-xs"
-              >
-                <div class="min-w-0 flex-1 space-y-0.5">
-                  <div class="font-mono font-semibold text-foreground truncate">
-                    /share/{{ item.id }}
-                  </div>
-                  <div class="flex items-center gap-2 text-[0.6875rem] text-muted-foreground flex-wrap">
-                    <span>密码: <strong class="text-foreground font-semibold">{{ (item.has_password || item.password) ? '已加密' : '免密' }}</strong></span>
-                    <span>访问: {{ item.views_count }} 次</span>
-                    <span v-if="item.burn_after_reading" class="text-amber-500 font-medium">阅后即焚</span>
-                  </div>
-                </div>
-
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-6 px-2 text-[0.6875rem]"
-                    title="复制分享链接"
-                    @click="copyHistoryShare(item)"
-                  >
-                    复制
-                  </Button>
-                  <Button
-                    variant="destructive"
-                    size="sm"
-                    class="h-6 px-2 text-[0.6875rem]"
-                    title="撤销此分享"
-                    @click="revokeShare(item)"
-                  >
-                    撤销
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </ScrollArea>
-        </div>
-
-        <DialogFooter class="gap-2">
-          <template v-if="activeShareTab === 'create'">
-            <template v-if="!createdShare">
-              <Button variant="outline" @click="showShareModal = false">关闭</Button>
-              <Button
-                :disabled="creatingShare"
-                @click="submitCreateShare"
-              >
-                <Loader2 v-if="creatingShare" class="h-3.5 w-3.5 animate-spin mr-1" />
-                <span>生成分享链接</span>
-              </Button>
-            </template>
-            <template v-else>
-              <Button variant="outline" @click="createdShare = null">重新创建</Button>
-              <Button @click="copyShareLink(true)">
-                复制链接与密码
-              </Button>
-            </template>
-          </template>
-          <template v-else>
-            <Button variant="outline" @click="showShareModal = false">关闭</Button>
-          </template>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <!-- 分享弹窗（按需异步挂载） -->
+    <NotesShareDialog
+      v-if="showShareModal"
+      v-model:open="showShareModal"
+      :note="targetNoteForShare"
+    />
 
     <!-- 自定义 AI 写作指令弹窗 -->
     <Dialog :open="showAiPromptDialog" @update:open="showAiPromptDialog = $event">
