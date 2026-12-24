@@ -286,6 +286,22 @@ function checkAndRecordIpRate(ip: string): { allowed: boolean; waitSeconds: numb
   return { allowed: true, waitSeconds: 0 };
 }
 
+const MAX_USER_REJECT_COOLDOWNS = 2000;
+
+function recordUserRejectCooldown(userId: number, now: number): void {
+  if (!userRejectCooldown.has(userId) && userRejectCooldown.size >= MAX_USER_REJECT_COOLDOWNS) {
+    for (const [uid, until] of userRejectCooldown.entries()) {
+      if (until <= now) userRejectCooldown.delete(uid);
+    }
+    while (userRejectCooldown.size >= MAX_USER_REJECT_COOLDOWNS) {
+      const oldest = userRejectCooldown.keys().next().value;
+      if (oldest === undefined) break;
+      userRejectCooldown.delete(oldest);
+    }
+  }
+  userRejectCooldown.set(userId, now + USER_REJECT_COOLDOWN_MS);
+}
+
 function hasActivePendingForUser(userId: number, now: number): boolean {
   for (const rec of tgLoginRequests.values()) {
     if (rec.userId === userId && rec.status === 'pending' && rec.expiresAt > now) {
@@ -487,7 +503,7 @@ export function handleTelegramLoginCallback(callbackData: string): {
 
   if (action === 'deny') {
     rec.status = 'rejected';
-    userRejectCooldown.set(rec.userId, now + USER_REJECT_COOLDOWN_MS);
+    recordUserRejectCooldown(rec.userId, now);
     recordAuditLog({
       action: 'tg_auth_rejected',
       status: 'blocked',
@@ -514,7 +530,7 @@ export function handleTelegramLoginCallback(callbackData: string): {
 
   // 点错数字：立即作废并触发 60 秒冷却，严防误触与暴力猜数
   rec.status = 'rejected';
-  userRejectCooldown.set(rec.userId, now + USER_REJECT_COOLDOWN_MS);
+  recordUserRejectCooldown(rec.userId, now);
   recordAuditLog({
     action: 'tg_auth_rejected',
     status: 'blocked',

@@ -183,6 +183,21 @@ const cinemaCacheCleanupTimer = setInterval(() => {
 }, 60_000);
 cinemaCacheCleanupTimer.unref();
 
+function setHlsHostRoute(host: string, mode: 'direct' | 'proxy', now: number) {
+  if (!host) return;
+  if (!hlsHostRouteCache.has(host) && hlsHostRouteCache.size >= 200) {
+    for (const [k, v] of hlsHostRouteCache.entries()) {
+      if (v.expiresAt <= now) hlsHostRouteCache.delete(k);
+    }
+    while (hlsHostRouteCache.size >= 200) {
+      const oldest = hlsHostRouteCache.keys().next().value;
+      if (!oldest) break;
+      hlsHostRouteCache.delete(oldest);
+    }
+  }
+  hlsHostRouteCache.set(host, { mode, expiresAt: now + 30 * 60 * 1000 });
+}
+
 async function fetchHlsSmart(
   targetUrl: string,
   headers: Record<string, string>,
@@ -224,36 +239,32 @@ async function fetchHlsSmart(
 
   try {
     const first = await tryFetch(preferredMode, preferredMode === 'direct' ? 7000 : 12000);
-    if (first.ok || first.status === 206) {
-      if (host) {
-        if (hlsHostRouteCache.size > 200) {
-          const oldest = hlsHostRouteCache.keys().next().value;
-          if (oldest) hlsHostRouteCache.delete(oldest);
+      if (first.ok || first.status === 206) {
+        setHlsHostRoute(host, preferredMode, now);
+        return first;
+      }
+      // 403/5xx 时尝试另一条路径（例如国内 CDN 在海外代理下 403，或海外源在直连下不通）
+      if ([403, 451, 500, 502, 503, 504].includes(first.status)) {
+        try { await first.body?.cancel(); } catch {}
+        if (externalSignal?.aborted) throw new Error('aborted');
+        const alt: 'direct' | 'proxy' = preferredMode === 'direct' ? 'proxy' : 'direct';
+        const second = await tryFetch(alt, 12000);
+        if (second.ok || second.status === 206) {
+          setHlsHostRoute(host, alt, now);
+          return second;
         }
-        hlsHostRouteCache.set(host, { mode: preferredMode, expiresAt: now + 30 * 60 * 1000 });
+        return second;
       }
       return first;
-    }
-    // 403/5xx 时尝试另一条路径（例如国内 CDN 在海外代理下 403，或海外源在直连下不通）
-    if ([403, 451, 500, 502, 503, 504].includes(first.status)) {
-      try { await first.body?.cancel(); } catch {}
+    } catch (err) {
+      if (externalSignal?.aborted) throw err;
       const alt: 'direct' | 'proxy' = preferredMode === 'direct' ? 'proxy' : 'direct';
       const second = await tryFetch(alt, 12000);
       if (second.ok || second.status === 206) {
-        if (host) hlsHostRouteCache.set(host, { mode: alt, expiresAt: now + 30 * 60 * 1000 });
-        return second;
+        setHlsHostRoute(host, alt, now);
       }
       return second;
     }
-    return first;
-  } catch {
-    const alt: 'direct' | 'proxy' = preferredMode === 'direct' ? 'proxy' : 'direct';
-    const second = await tryFetch(alt, 12000);
-    if (second.ok || second.status === 206) {
-      if (host) hlsHostRouteCache.set(host, { mode: alt, expiresAt: now + 30 * 60 * 1000 });
-    }
-    return second;
-  }
 }
 
 function stripHtmlTags(raw: string): string {

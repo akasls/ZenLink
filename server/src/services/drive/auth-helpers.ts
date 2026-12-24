@@ -9,6 +9,8 @@ import {
   DRIVE_LOCAL_ROOT,
   oauthTokenCache,
   gdriveIdCache,
+  setOauthTokenCache,
+  setGdriveIdCache,
   normalizePosixPath,
   safeParseDriveJson,
   guessEntryType,
@@ -54,7 +56,7 @@ export async function getGoogleAccessToken(mountId: string, cfg: Record<string, 
     throw new Error(json?.error_description || json?.error || `Google OAuth 刷新令牌失败 (HTTP ${res.status})`);
   }
   const expiresIn = Math.max(300, Number(json.expires_in) || 3600);
-  oauthTokenCache.set(cacheKey, { token: json.access_token, expiresAt: Date.now() + expiresIn * 1000 });
+  setOauthTokenCache(cacheKey, json.access_token, Date.now() + expiresIn * 1000);
   return json.access_token;
 }
 
@@ -102,8 +104,7 @@ export async function resolveGDriveItemByPath(
 
     const isDir = hit.mimeType === 'application/vnd.google-apps.folder';
     if (isDir) {
-      if (gdriveIdCache.size > 500) gdriveIdCache.clear();
-      gdriveIdCache.set(cacheKey, { id: hit.id, expiresAt: Date.now() + 60_000 });
+      setGdriveIdCache(cacheKey, hit.id, 60_000);
     }
     parentId = hit.id;
     lastFile = {
@@ -172,7 +173,7 @@ export async function getOneDriveAccessToken(mountId: string, cfg: Record<string
     throw new Error(json?.error_description || json?.error || `OneDrive 刷新令牌失败 (HTTP ${res.status})`);
   }
   const expiresIn = Math.max(300, Number(json.expires_in) || 3600);
-  oauthTokenCache.set(cacheKey, { token: json.access_token, expiresAt: Date.now() + expiresIn * 1000 });
+  setOauthTokenCache(cacheKey, json.access_token, Date.now() + expiresIn * 1000);
   return json.access_token;
 }
 
@@ -396,7 +397,7 @@ export async function resolveOpenListRemoteToken(mountId: string, cfg: Record<st
     throw new Error(json?.message || 'OpenList 登录失败');
   }
   const token = String(json.data.token);
-  oauthTokenCache.set(cacheKey, { token, expiresAt: Date.now() + 24 * 3600_000 });
+  setOauthTokenCache(cacheKey, token, Date.now() + 24 * 3600_000);
   return token;
 }
 
@@ -485,7 +486,7 @@ export async function getDropboxAccessToken(mountId: string, cfg: Record<string,
     throw new Error(json?.error_description || json?.error_summary || `Dropbox 刷新令牌失败 (HTTP ${res.status})`);
   }
   const expiresIn = Math.max(300, Number(json.expires_in) || 14400);
-  oauthTokenCache.set(cacheKey, { token: json.access_token, expiresAt: Date.now() + expiresIn * 1000 });
+  setOauthTokenCache(cacheKey, json.access_token, Date.now() + expiresIn * 1000);
   return json.access_token;
 }
 
@@ -529,7 +530,7 @@ export async function getAliyunAccessToken(mountId: string, cfg: Record<string, 
     throw new Error(json?.message || json?.code || `阿里云盘刷新令牌失败 (HTTP ${res.status})`);
   }
   const expiresIn = Math.max(300, Number(json.expires_in) || 7200);
-  oauthTokenCache.set(cacheKey, { token: json.access_token, expiresAt: Date.now() + expiresIn * 1000 });
+  setOauthTokenCache(cacheKey, json.access_token, Date.now() + expiresIn * 1000);
   return json.access_token;
 }
 
@@ -556,7 +557,7 @@ export async function getAliyunDriveId(mountId: string, cfg: Record<string, any>
       ? String(json.backup_drive_id || json.default_drive_id || '')
       : String(json.resource_drive_id || json.default_drive_id || '');
   if (!driveId) throw new Error('未能获取到有效的阿里云盘 Drive ID');
-  gdriveIdCache.set(cacheKey, { id: driveId, expiresAt: Date.now() + 300_000 });
+  setGdriveIdCache(cacheKey, driveId, 300_000);
   return driveId;
 }
 
@@ -602,8 +603,7 @@ export async function resolveAliyunItemByPath(
     if (!hit) return null;
     const isDir = hit.type === 'folder';
     if (isDir) {
-      if (gdriveIdCache.size > 500) gdriveIdCache.clear();
-      gdriveIdCache.set(cacheKey, { id: hit.file_id, expiresAt: Date.now() + 60_000 });
+      setGdriveIdCache(cacheKey, hit.file_id, 60_000);
     }
     parentId = hit.file_id;
     last = {
@@ -643,7 +643,7 @@ export async function getBaiduAccessToken(mountId: string, cfg: Record<string, a
     throw new Error(json?.error_description || json?.error || `百度网盘刷新令牌失败 (HTTP ${res.status})`);
   }
   const expiresIn = Math.max(300, Number(json.expires_in) || 86400);
-  oauthTokenCache.set(cacheKey, { token: json.access_token, expiresAt: Date.now() + expiresIn * 1000 });
+  setOauthTokenCache(cacheKey, json.access_token, Date.now() + expiresIn * 1000);
   return json.access_token;
 }
 
@@ -697,7 +697,7 @@ export async function getPan123AccessToken(mountId: string, cfg: Record<string, 
   }
   const token = String(json.data.accessToken);
   const expMs = json.data.expiredAt ? new Date(json.data.expiredAt).getTime() : Date.now() + 24 * 3600_000;
-  oauthTokenCache.set(cacheKey, { token, expiresAt: Math.max(Date.now() + 300_000, expMs - 300_000) });
+  setOauthTokenCache(cacheKey, token, Math.max(Date.now() + 300_000, expMs - 300_000));
   return token;
 }
 
@@ -736,8 +736,7 @@ export async function resolvePan123ItemByPath(
     if (!hit) return null;
     const isDir = Number(hit.type) === 1;
     if (isDir) {
-      if (gdriveIdCache.size > 500) gdriveIdCache.clear();
-      gdriveIdCache.set(cacheKey, { id: String(hit.fileId), expiresAt: Date.now() + 60_000 });
+      setGdriveIdCache(cacheKey, String(hit.fileId), 60_000);
     }
     parentId = Number(hit.fileId);
     last = {
@@ -797,8 +796,7 @@ export async function resolveQuarkItemByPath(
     if (!hit) return null;
     const isDir = Boolean(hit.dir);
     if (isDir) {
-      if (gdriveIdCache.size > 500) gdriveIdCache.clear();
-      gdriveIdCache.set(cacheKey, { id: String(hit.fid), expiresAt: Date.now() + 60_000 });
+      setGdriveIdCache(cacheKey, String(hit.fid), 60_000);
     }
     parentFid = String(hit.fid);
     last = {

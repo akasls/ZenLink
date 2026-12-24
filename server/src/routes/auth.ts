@@ -78,6 +78,18 @@ const DUMMY_BCRYPT_HASH = bcrypt.hashSync('zenlink-dummy-timing-guard-key', 12);
 
 const AUTH_MAP_MAX_ENTRIES = 5000;
 
+function evictAuthMapIfFull<K, V>(store: Map<K, V>, maxEntries: number, isExpired: (v: V) => boolean): void {
+  if (store.size < maxEntries) return;
+  for (const [k, v] of store.entries()) {
+    if (isExpired(v)) store.delete(k);
+  }
+  while (store.size >= maxEntries) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
+}
+
 function recordAttemptFailure(store: Map<string, AttemptRecord>, key: string, maxAttempts = 5, lockMs = 15 * 60 * 1000) {
   const now = Date.now();
   if (store.size >= AUTH_MAP_MAX_ENTRIES && !store.has(key)) {
@@ -379,7 +391,9 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
         recordAttemptFailure(totpLoginAttempts, totpRateKey);
         return reply.status(401).send({ error: '动态验证码错误或已过期，请重试' });
       }
-      usedTotpCodes.set(totpReplayKey, Date.now() + 95_000);
+      const now = Date.now();
+      evictAuthMapIfFull(usedTotpCodes, AUTH_MAP_MAX_ENTRIES, (exp) => exp <= now);
+      usedTotpCodes.set(totpReplayKey, now + 95_000);
       totpLoginAttempts.delete(totpRateKey);
     }
 
@@ -410,7 +424,9 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     const otpauth = authenticator.keyuri(user.username, RP_NAME, secret);
     const qrCodeUrl = await QRCode.toDataURL(otpauth);
 
-    pendingTotpSecrets.set(userId, { secret, expiresAt: Date.now() + 10 * 60 * 1000 });
+    const now = Date.now();
+    evictAuthMapIfFull(pendingTotpSecrets, 1000, (item) => item.expiresAt <= now);
+    pendingTotpSecrets.set(userId, { secret, expiresAt: now + 10 * 60 * 1000 });
 
     return { secret, qrCodeUrl };
   });
@@ -458,7 +474,9 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     }
 
     sensitiveActionAttempts.delete(rateKey);
-    usedTotpCodes.set(totpReplayKey, Date.now() + 95_000);
+    const now = Date.now();
+    evictAuthMapIfFull(usedTotpCodes, AUTH_MAP_MAX_ENTRIES, (exp) => exp <= now);
+    usedTotpCodes.set(totpReplayKey, now + 95_000);
     dbHelper.run('UPDATE users SET totp_secret = ?, totp_enabled = 1 WHERE id = ?', [encryptAtRest(secret), userId]);
     pendingTotpSecrets.delete(userId);
     saveDatabase();
@@ -596,7 +614,9 @@ function getWebAuthnContext(request: any) {
       },
     });
 
-    regChallengeStore.set(userId, { challenge: options.challenge, expiresAt: Date.now() + 5 * 60 * 1000 });
+    const now = Date.now();
+    evictAuthMapIfFull(regChallengeStore, 1000, (item) => item.expiresAt <= now);
+    regChallengeStore.set(userId, { challenge: options.challenge, expiresAt: now + 5 * 60 * 1000 });
     return options;
   });
 

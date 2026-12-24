@@ -668,7 +668,8 @@ export async function driverFetchStream(
   cfg: Record<string, any>,
   subPath: string,
   rangeHeader?: string,
-  ifNoneMatch?: string
+  ifNoneMatch?: string,
+  signal?: AbortSignal
 ): Promise<DriveStreamResult> {
   const cleanSub = normalizePosixPath(subPath);
   const filename = posix.basename(cleanSub);
@@ -739,7 +740,9 @@ export async function driverFetchStream(
     const res = await safeFetchStream(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(hit.id)}?alt=media&supportsAllDrives=true`,
       { headers },
-      0
+      0,
+      20_000,
+      signal
     );
     if (!res.ok && res.status !== 206) throw new Error(`拉取 Google Drive 文件流失败 (HTTP ${res.status})`);
     return {
@@ -759,7 +762,7 @@ export async function driverFetchStream(
     const itemPath = buildOneDriveItemPath(cfg, cleanSub);
     const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(`${graphBase}${itemPath}/content`, { headers }, 3);
+    const res = await safeFetchStream(`${graphBase}${itemPath}/content`, { headers }, 3, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 OneDrive 文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -776,7 +779,8 @@ export async function driverFetchStream(
     const { client, bucket, prefix } = await createDriveS3Client(cfg);
     const key = buildS3Key(prefix, cleanSub, false);
     const res = await client.send(
-      new GetObjectCommand({ Bucket: bucket, Key: key, Range: rangeHeader || undefined })
+      new GetObjectCommand({ Bucket: bucket, Key: key, Range: rangeHeader || undefined }),
+      signal ? { abortSignal: signal } : undefined
     );
     if (!res.Body) throw new Error('S3 文件体为空');
     return {
@@ -801,7 +805,9 @@ export async function driverFetchStream(
     const res = await safeFetchStream(
       'https://content.dropboxapi.com/2/files/download',
       { method: 'POST', headers },
-      0
+      0,
+      20_000,
+      signal
     );
     if (!res.ok && res.status !== 206) throw new Error(`拉取 Dropbox 文件流失败 (HTTP ${res.status})`);
     return {
@@ -835,7 +841,7 @@ export async function driverFetchStream(
     if (!dlRes.ok || !dlUrl || !isSafeUrl(dlUrl)) throw new Error(dlJson?.message || '获取阿里云盘下载链接失败');
     const headers: Record<string, string> = {};
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(dlUrl, { headers }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取阿里云盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -859,7 +865,7 @@ export async function driverFetchStream(
     if (Number(metaJson?.errno) !== 0 || !dlink || !isSafeUrl(dlink)) throw new Error('获取百度网盘下载链接失败');
     const headers: Record<string, string> = { 'User-Agent': 'pan.baidu.com' };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(`${dlink}&access_token=${encodeURIComponent(token)}`, { headers }, 3);
+    const res = await safeFetchStream(`${dlink}&access_token=${encodeURIComponent(token)}`, { headers }, 3, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取百度网盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -888,7 +894,7 @@ export async function driverFetchStream(
     }
     const headers: Record<string, string> = {};
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(dlUrl, { headers }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 123云盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -922,7 +928,7 @@ export async function driverFetchStream(
     }
     const headers: Record<string, string> = { ...qHeaders };
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(dlUrl, { headers }, 3);
+    const res = await safeFetchStream(dlUrl, { headers }, 3, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取夸克网盘文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -938,7 +944,7 @@ export async function driverFetchStream(
   if (mount.driver === 'webdav') {
     const { url, headers } = buildWebDavTargetUrl(cfg, cleanSub);
     if (rangeHeader) headers.Range = rangeHeader;
-    const res = await safeFetchStream(url, { headers }, 2);
+    const res = await safeFetchStream(url, { headers }, 2, 20_000, signal);
     if (!res.ok && res.status !== 206) throw new Error(`拉取 WebDAV 文件流失败 (HTTP ${res.status})`);
     return {
       stream: Readable.fromWeb(res.body as any),
@@ -956,7 +962,7 @@ export async function driverFetchStream(
   if (!detail.raw_url || !isSafeUrl(detail.raw_url)) throw new Error('无安全可用的直链');
   const headers: Record<string, string> = {};
   if (rangeHeader) headers.Range = rangeHeader;
-  const res = await safeFetch(detail.raw_url, { headers, signal: AbortSignal.timeout(60_000) }, 3);
+  const res = await safeFetchStream(detail.raw_url, { headers }, 3, 20_000, signal);
   if (!res.ok && res.status !== 206) throw new Error(`拉取文件失败 (HTTP ${res.status})`);
   return {
     stream: Readable.fromWeb(res.body as any),

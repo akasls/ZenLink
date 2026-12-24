@@ -277,30 +277,43 @@ export function purgeExpiredClipboardItems(force = false): number {
   lastClipboardPurgeMs = now;
   let removed = 0;
 
-  // 1. 清理到达 TTL 过期时间的条目
+  // 1. 清理到达 TTL 过期时间的条目（单次批量删除，避免 N+1 DELETE 循环）
   const expRows = dbHelper.all(
     'SELECT id, storage_key, attachments, expires_at FROM clipboard_items WHERE expires_at IS NOT NULL'
   ) as Array<{ id: string; storage_key: string; attachments?: string; expires_at: string }>;
-  for (const r of expRows) {
+  const expiredVictims = expRows.filter((r) => {
     const expMs = new Date(r.expires_at).getTime();
-    if (Number.isFinite(expMs) && expMs <= now) {
+    return Number.isFinite(expMs) && expMs <= now;
+  });
+  if (expiredVictims.length > 0) {
+    for (const r of expiredVictims) {
       removeItemPhysicalFiles(r);
-      dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [r.id]);
-      removed++;
     }
+    const placeholders = expiredVictims.map(() => '?').join(',');
+    dbHelper.run(
+      `DELETE FROM clipboard_items WHERE id IN (${placeholders})`,
+      expiredVictims.map((r) => r.id)
+    );
+    removed += expiredVictims.length;
   }
 
-  // 2. 清理回收站内超过系统设定保留天数的条目
+  // 2. 清理回收站内超过系统设定保留天数的条目（单次批量删除）
   const days = getTrashRetentionDays();
   const trashRows = dbHelper.all(
     `SELECT id, storage_key, attachments FROM clipboard_items
       WHERE deleted_at IS NOT NULL AND deleted_at < datetime('now', '-' || ? || ' days')`,
     [days]
   ) as Array<{ id: string; storage_key: string; attachments?: string }>;
-  for (const r of trashRows) {
-    removeItemPhysicalFiles(r);
-    dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [r.id]);
-    removed++;
+  if (trashRows.length > 0) {
+    for (const r of trashRows) {
+      removeItemPhysicalFiles(r);
+    }
+    const placeholders = trashRows.map(() => '?').join(',');
+    dbHelper.run(
+      `DELETE FROM clipboard_items WHERE id IN (${placeholders})`,
+      trashRows.map((r) => r.id)
+    );
+    removed += trashRows.length;
   }
 
   if (removed > 0) saveDatabase();
@@ -318,9 +331,15 @@ function enforceClipboardQuota(): void {
     'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NULL AND is_pinned = 0 ORDER BY created_at ASC LIMIT ?',
     [overflow]
   ) as Array<{ id: string; storage_key: string; attachments?: string }>;
-  for (const v of victims) {
-    removeItemPhysicalFiles(v);
-    dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [v.id]);
+  if (victims.length > 0) {
+    for (const v of victims) {
+      removeItemPhysicalFiles(v);
+    }
+    const placeholders = victims.map(() => '?').join(',');
+    dbHelper.run(
+      `DELETE FROM clipboard_items WHERE id IN (${placeholders})`,
+      victims.map((v) => v.id)
+    );
   }
 }
 

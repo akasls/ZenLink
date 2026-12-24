@@ -547,7 +547,9 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const projects = dbHelper.all('SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY updated_at DESC, created_at DESC');
+    const projects = dbHelper.all(
+      'SELECT id, name, icon, description, created_at, updated_at FROM ai_projects ORDER BY updated_at DESC, created_at DESC LIMIT 500'
+    );
     return reply.send({ projects });
   });
 
@@ -629,7 +631,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
     if (where.length > 0) {
       sql += ' WHERE ' + where.join(' AND ');
     }
-    sql += ' ORDER BY is_pinned DESC, updated_at DESC, created_at DESC';
+    sql += ' ORDER BY is_pinned DESC, updated_at DESC, created_at DESC LIMIT 1000';
     const conversations = dbHelper.all(sql, params);
     return reply.send({ conversations });
   });
@@ -1170,18 +1172,32 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           } catch {}
         };
 
-        if (reader) {
-          let buffer = '';
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-            for (const line of lines) {
-              processSseLine(line);
-            }
+    const MAX_AI_STREAM_CHARS = 512 * 1024;
+    if (reader) {
+      let buffer = '';
+      try {
+        while (true) {
+          if (clientClosed) {
+            try { await reader.cancel(); } catch {}
+            break;
           }
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() || '';
+          if (buffer.length > 65536) {
+            buffer = buffer.slice(-65536);
+          }
+          for (const line of lines) {
+            processSseLine(line);
+          }
+          if (fullAiText.length >= MAX_AI_STREAM_CHARS) {
+            try { await reader.cancel(); } catch {}
+            break;
+          }
+        }
+        if (!clientClosed) {
           buffer += decoder.decode();
           if (buffer.trim()) {
             for (const line of buffer.split('\n')) {
@@ -1189,6 +1205,10 @@ export default async function aiRoutes(fastify: FastifyInstance) {
             }
           }
         }
+      } finally {
+        try { reader.releaseLock(); } catch {}
+      }
+    }
 
         // 处理末尾缓存片段 + 解析/入库待办或订阅提醒
         let savedText = fullAiText;
@@ -1402,23 +1422,43 @@ export default async function aiRoutes(fastify: FastifyInstance) {
           } catch {}
         };
 
+        const MAX_WRITING_STREAM_BYTES = 512 * 1024;
         if (reader) {
           let buffer = '';
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-            for (const line of lines) {
-              processLine(line);
+          let totalBytes = 0;
+          try {
+            while (true) {
+              if (clientClosed) {
+                try { await reader.cancel(); } catch {}
+                break;
+              }
+              const { done, value } = await reader.read();
+              if (done) break;
+              totalBytes += value?.byteLength || 0;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() || '';
+              if (buffer.length > 65536) {
+                buffer = buffer.slice(-65536);
+              }
+              for (const line of lines) {
+                processLine(line);
+              }
+              if (totalBytes >= MAX_WRITING_STREAM_BYTES) {
+                try { await reader.cancel(); } catch {}
+                break;
+              }
             }
-          }
-          buffer += decoder.decode();
-          if (buffer.trim()) {
-            for (const line of buffer.split('\n')) {
-              processLine(line);
+            if (!clientClosed) {
+              buffer += decoder.decode();
+              if (buffer.trim()) {
+                for (const line of buffer.split('\n')) {
+                  processLine(line);
+                }
+              }
             }
+          } finally {
+            try { reader.releaseLock(); } catch {}
           }
         }
         safeSseEnd(reply, !sentDone);

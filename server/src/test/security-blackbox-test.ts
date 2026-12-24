@@ -5285,6 +5285,59 @@ async function runSecurityAudit() {
     }
   });
 
+  await runSecTest('[CACHE-STREAM-SEC] 限流器严禁清空绕过、插件代理限流携带 Retry-After、图床/网盘错误不泄露磁盘路径', async () => {
+    const testIp = '198.51.100.99';
+    const { createRateLimiter } = await import('../utils/rate-limit.js');
+
+    // 1. 验证 createRateLimiter 在高基数键泛洪下绝不清空已有受限 IP（防 .clear() 限流绕过）
+    const rl = createRateLimiter({ maxEntries: 64, defaultWindowMs: 60_000 });
+    const victimKey = 'victim-attacker-ip';
+    for (let i = 0; i < 63; i++) {
+      rl.consume(`pre-fill-${i}`, 5, 60_000);
+    }
+    assertEqual(rl.consume(victimKey, 2, 60_000).allowed, true, '第 1 次应放行');
+    assertEqual(rl.consume(victimKey, 2, 60_000).allowed, true, '第 2 次应放行');
+    assertEqual(rl.consume(victimKey, 2, 60_000).allowed, false, '第 3 次应触发限流');
+    // 注入 20 个新 IP 触发容量淘汰（只淘汰最旧 pre-fill-*，绝不清空整个 Map）
+    for (let i = 0; i < 20; i++) {
+      rl.consume(`flood-ip-${i}`, 5, 60_000);
+    }
+    assert(rl.size() <= 64, `限流器条目数必须不超过 maxEntries=64，实际: ${rl.size()}`);
+    assertEqual(rl.consume(victimKey, 2, 60_000).allowed, false, '容量淘汰后受限键仍必须保持拦截（严禁 .clear() 绕过）');
+
+    // 2. 验证 ytmusic 游客访问私有歌单 LM 与自定义 pipedApi 仍被严格拦截（模块化后零回归）
+    const guestLm = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/playlist',
+      remoteAddress: testIp,
+      payload: { url: 'https://music.youtube.com/playlist?list=LM' },
+    });
+    assertEqual(guestLm.statusCode, 401, '游客访问私有 LM 歌单必须返回 401');
+
+    const guestCustomPiped = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/stream/dQw4w9WgXcQ?pipedApi=https://evil.example',
+      remoteAddress: testIp,
+    });
+    assertEqual(guestCustomPiped.statusCode, 403, '游客指定自定义 pipedApi 必须返回 403');
+
+    // 3. 验证图床外链转存对内网 SSRF 地址返回安全脱敏错误且不泄露任何系统路径
+    const imgTransfer = await fastify.inject({
+      method: 'POST',
+      url: '/api/imgbed/transfer-url',
+      remoteAddress: testIp,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { urls: ['http://127.0.0.1:8080/internal.png', 'http://169.254.169.254/latest/meta-data/'] },
+    });
+    assertEqual(imgTransfer.statusCode, 200, '图床外链转存对批量 URL 应返回 200 并在结果项内拦截');
+    const imgBody = JSON.parse(imgTransfer.body);
+    assertEqual(imgBody.transferredCount, 0, '内网地址不得转存成功');
+    assert(
+      imgBody.results.every((r: any) => !r.success && !/[a-zA-Z]:\\|\/(?:app|home|root|tmp|var|etc)\//i.test(String(r.error || ''))),
+      '图床转存错误不得泄露任何内部磁盘路径'
+    );
+  });
+
   // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================

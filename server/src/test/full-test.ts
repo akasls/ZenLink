@@ -5387,6 +5387,100 @@ async function runTests() {
     }
   });
 
+  await test('深度优化回归：模块化服务导出、驱动缓存硬上限淘汰、ytmusic 节点熔断上限与网盘错误脱敏', async () => {
+    const driveCommon = await import('../services/drive/common.js');
+    const ytmSvc = await import('../services/ytmusic-service.js');
+    const bmSvc = await import('../services/bookmark-service.js');
+    const olExtras = await import('../services/openlist-extras.js');
+
+    // 1. Drive OAuth & GDrive ID 缓存硬上限与 LRU/FIFO 淘汰（不执行 .clear() 全量清空）
+    const origOauthSize = driveCommon.oauthTokenCache.size;
+    const origGdriveSize = driveCommon.gdriveIdCache.size;
+    const testPrefix = '__deep_opt_test__:';
+    try {
+      for (let i = 0; i < driveCommon.OAUTH_TOKEN_CACHE_MAX + 15; i++) {
+        driveCommon.setOauthTokenCache(`${testPrefix}o:${i}`, `tok-${i}`, Date.now() + 60_000);
+      }
+      assert(
+        driveCommon.oauthTokenCache.size <= driveCommon.OAUTH_TOKEN_CACHE_MAX,
+        `oauthTokenCache 必须受硬上限 ${driveCommon.OAUTH_TOKEN_CACHE_MAX} 约束，实际: ${driveCommon.oauthTokenCache.size}`
+      );
+      assert(
+        driveCommon.oauthTokenCache.size >= driveCommon.OAUTH_TOKEN_CACHE_MAX - 1,
+        'oauthTokenCache 满时应逐条淘汰而非 .clear() 全清'
+      );
+
+      for (let i = 0; i < driveCommon.GDRIVE_ID_CACHE_MAX + 20; i++) {
+        driveCommon.setGdriveIdCache(`${testPrefix}g:${i}`, `id-${i}`, 60_000);
+      }
+      assert(
+        driveCommon.gdriveIdCache.size <= driveCommon.GDRIVE_ID_CACHE_MAX,
+        `gdriveIdCache 必须受硬上限 ${driveCommon.GDRIVE_ID_CACHE_MAX} 约束，实际: ${driveCommon.gdriveIdCache.size}`
+      );
+      assert(
+        driveCommon.gdriveIdCache.size >= driveCommon.GDRIVE_ID_CACHE_MAX - 1,
+        'gdriveIdCache 满时应逐条淘汰而非 .clear() 全清'
+      );
+    } finally {
+      for (const k of Array.from(driveCommon.oauthTokenCache.keys())) {
+        if (k.startsWith(testPrefix)) driveCommon.oauthTokenCache.delete(k);
+      }
+      for (const k of Array.from(driveCommon.gdriveIdCache.keys())) {
+        if (k.startsWith(testPrefix)) driveCommon.gdriveIdCache.delete(k);
+      }
+      assert(driveCommon.oauthTokenCache.size >= origOauthSize - 15, '清理测试键后不影响状态');
+      assert(driveCommon.gdriveIdCache.size >= origGdriveSize - 20, '清理测试键后不影响状态');
+    }
+
+    // 2. ytmusic nodeCooldownMap 硬上限校验
+    const ytmPrefix = 'https://evil-node-test-';
+    try {
+      for (let i = 0; i < 120; i++) {
+        ytmSvc.markNodeFailed(`${ytmPrefix}${i}.example`);
+      }
+      assert(
+        ytmSvc.nodeCooldownMap.size <= 100,
+        `ytmusic nodeCooldownMap 必须受硬上限 100 约束，实际: ${ytmSvc.nodeCooldownMap.size}`
+      );
+    } finally {
+      for (const k of Array.from(ytmSvc.nodeCooldownMap.keys())) {
+        if (k.startsWith(ytmPrefix)) ytmSvc.nodeCooldownMap.delete(k);
+      }
+    }
+
+    // 3. bookmark-service 工具函数与 URL 去重归一化
+    assertEqual(
+      bmSvc.normalizeBookmarkUrlForDedup('https://www.Example.COM/docs/?utm_source=x&b=2&a=1#frag'),
+      'example.com/docs?a=1&b=2',
+      'URL 归一化去重应剔除 www/追踪参数并规范排序 query'
+    );
+    assertEqual(bmSvc.cleanSiteTitle('GitHub - 官方网站'), 'GitHub', '站点标题精炼应去除官网营销后缀');
+
+    // 4. openlist-extras 错误脱敏：拦截 Windows/POSIX 绝对路径泄露
+    const winLeak = olExtras.sanitizeDriveError(new Error('ENOENT: no such file C:\\Users\\admin\\secret.txt'), '读取失败');
+    assertEqual(winLeak, '读取失败', 'Windows 绝对路径错误必须脱敏为 fallback');
+    const posixLeak = olExtras.sanitizeDriveError(new Error('failed at /var/lib/zenlink/data/secret.db'), '读取失败');
+    assertEqual(posixLeak, '读取失败', 'POSIX 绝对路径错误必须脱敏为 fallback');
+    const safeMsg = olExtras.sanitizeDriveError(new Error('目标文件已超过 50MB 限制'), '读取失败');
+    assertEqual(safeMsg, '目标文件已超过 50MB 限制', '业务安全提示应保留');
+
+    // 5. 批量过期清理闪传与有界列表查询验证
+    const expiredId = crypto.randomUUID();
+    const pastIso = new Date(Date.now() - 60_000).toISOString();
+    dbHelper.run(
+      `INSERT INTO clipboard_items (id, type, title, content, expires_at) VALUES (?, 'text', 'exp-batch-test', 'bye', ?)`,
+      [expiredId, pastIso]
+    );
+    const clipListRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/clipboard',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(clipListRes.statusCode, 200, 'GET /api/clipboard 应返回 200');
+    const stillExists = dbHelper.get('SELECT id FROM clipboard_items WHERE id = ?', [expiredId]);
+    assert(!stillExists, '过期闪传条目应在批量清理后被删除');
+  });
+
   // ==========================================
   // 打印全量测试报告
   // ==========================================
