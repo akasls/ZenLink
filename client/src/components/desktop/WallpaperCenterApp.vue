@@ -2,6 +2,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import {
   Image as ImageIcon,
+  ImageOff,
   SlidersHorizontal,
   Upload,
   Download,
@@ -20,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
 import { settingsApi } from '@/api';
+import { normalizeSameOriginUrl } from '@/utils/safe-url';
 import { useAuthStore } from '@/stores/auth';
 import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
@@ -48,6 +50,21 @@ const showUrlBar = ref(false);
 const urlInput = ref('');
 const uploading = ref(false);
 const cachingKey = ref<string | null>(null);
+const failedThumbs = ref<Record<string, boolean>>({});
+
+function markThumbFailed(key: string) {
+  if (!failedThumbs.value[key]) {
+    failedThumbs.value = { ...failedThumbs.value, [key]: true };
+  }
+}
+
+function clearBingThumbFailures() {
+  const next: Record<string, boolean> = {};
+  for (const [k, v] of Object.entries(failedThumbs.value)) {
+    if (!k.startsWith('bing:')) next[k] = v;
+  }
+  failedThumbs.value = next;
+}
 
 const myWallpapers = computed(() => wallpaperStore.myWallpapers);
 
@@ -430,12 +447,13 @@ async function applyCustomUrl() {
     toast.error('仅支持 http(s):// 图片链接或站内图片路径');
     return;
   }
-  let finalUrl = val;
+  const normalized = normalizeSameOriginUrl(val);
+  let finalUrl = normalized.url;
   let finalMode: 'custom_url' | 'uploaded' = 'custom_url';
-  if (authStore.isLoggedIn && /^https?:\/\//i.test(val)) {
+  if (authStore.isLoggedIn && !normalized.isSameOrigin && /^https?:\/\//i.test(finalUrl)) {
     uploading.value = true;
     try {
-      const { data } = await settingsApi.cacheWallpaper({ url: val });
+      const { data } = await settingsApi.cacheWallpaper({ url: finalUrl });
       if (data?.url) {
         finalUrl = data.url;
         finalMode = 'uploaded';
@@ -775,12 +793,20 @@ onUnmounted(() => {
             @click="applyFavorite(fav)"
           >
             <img
-              v-if="fav.previewUrl"
+              v-if="fav.previewUrl && !failedThumbs[`fav:${fav.id}`]"
               :src="fav.previewUrl"
               :alt="fav.label"
               class="absolute inset-0 w-full h-full object-cover"
               loading="lazy"
+              @error="markThumbFailed(`fav:${fav.id}`)"
             />
+            <div
+              v-else-if="fav.previewUrl && failedThumbs[`fav:${fav.id}`]"
+              class="absolute inset-0 flex flex-col items-center justify-center gap-1 text-white/55 bg-zinc-900/70 pb-4"
+            >
+              <ImageOff class="size-4 opacity-70" />
+              <span class="text-[10px]">预览暂不可达</span>
+            </div>
             <div class="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
             <span
               v-if="fav.customUrl?.startsWith('/api/settings/wallpaper/')"
@@ -828,7 +854,7 @@ onUnmounted(() => {
             variant="outline"
             class="h-7 px-2.5 text-xs gap-1.5 cursor-pointer"
             :disabled="wallpaperStore.loadingBing"
-            @click="wallpaperStore.fetchBingWallpapers(true)"
+            @click="clearBingThumbFailures(); wallpaperStore.fetchBingWallpapers(true)"
           >
             <RefreshCw class="size-3" :class="{ 'animate-spin': wallpaperStore.loadingBing }" />
             <span>刷新</span>
@@ -912,11 +938,20 @@ onUnmounted(() => {
               @click="selectBing(item.index, item.title)"
             >
               <img
+                v-if="!failedThumbs[`bing:${item.index}`]"
                 :src="item.thumbUrl"
                 :alt="item.title"
                 class="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                 loading="lazy"
+                @error="markThumbFailed(`bing:${item.index}`)"
               />
+              <div
+                v-else
+                class="w-full h-full flex flex-col items-center justify-center gap-1 bg-muted/50 text-muted-foreground pb-5"
+              >
+                <ImageOff class="size-4 opacity-60" />
+                <span class="text-[10.5px]">预览暂不可达</span>
+              </div>
               <div
                 v-if="cachingKey === `bing:${item.index}`"
                 class="absolute inset-0 z-30 bg-black/55 backdrop-blur-xs flex items-center justify-center gap-1.5 text-xs text-white"
@@ -967,12 +1002,21 @@ onUnmounted(() => {
             @click="selectThirdPartyWallpaper(item)"
           >
             <img
+              v-if="!failedThumbs[item.id]"
               :src="item.thumb"
               :alt="item.title"
               loading="lazy"
               decoding="async"
               class="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+              @error="markThumbFailed(item.id)"
             />
+            <div
+              v-else
+              class="w-full h-full flex flex-col items-center justify-center gap-1.5 bg-foreground/[0.04] text-muted-foreground pb-5 px-3 text-center"
+            >
+              <ImageOff class="size-5 opacity-55" />
+              <span class="text-[11px]">预览暂不可达</span>
+            </div>
             <div
               v-if="cachingKey === item.id"
               class="absolute inset-0 z-30 bg-black/55 backdrop-blur-xs flex items-center justify-center gap-1.5 text-xs text-white"

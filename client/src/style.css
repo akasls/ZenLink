@@ -723,8 +723,9 @@ body::-webkit-scrollbar,
 .zen-suite-pane select:not([aria-hidden='true']):not(.sr-only),
 .zen-plugin-stage select:not([aria-hidden='true']):not(.sr-only),
 [role='dialog'] select:not([aria-hidden='true']):not(.sr-only) {
-  appearance: none;
-  -webkit-appearance: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
   background-color: var(--zen-window-card);
   color: hsl(var(--foreground));
   border: 1px solid var(--zen-glass-border);
@@ -746,8 +747,9 @@ body::-webkit-scrollbar,
 }
 
 .zen-suite-pane input[type='range'] {
-  appearance: none;
-  -webkit-appearance: none;
+  appearance: none !important;
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
   height: 0.32rem;
   border-radius: 9999px;
   background: hsl(var(--foreground) / 0.14);

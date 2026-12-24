@@ -507,6 +507,43 @@ const iconUid = `ic${++nextIconUid}`;
       <path d="M32 18 L28.5 11 H35.5 Z" fill="white" />
     </svg>
 
+    <!-- 在线观影 (Cinema): Obsidian Amber Film Clapper & Play -->
+    <svg v-else-if="normalizedId === 'cinema'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-cinema`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#27272a" />
+          <stop offset="100%" stop-color="#09090b" />
+        </linearGradient>
+        <linearGradient :id="`${iconUid}-cinema-play`" x1="20" y1="18" x2="46" y2="46" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#fbbf24" />
+          <stop offset="100%" stop-color="#f97316" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-cinema)`" />
+      <rect x="11" y="15" width="42" height="34" rx="8" fill="white" fill-opacity="0.06" stroke="white" stroke-opacity="0.16" stroke-width="1.5" />
+      <rect x="15" y="20" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <rect x="15" y="30" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <rect x="15" y="40" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <rect x="45" y="20" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <rect x="45" y="30" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <rect x="45" y="40" width="4" height="4" rx="1" fill="white" fill-opacity="0.35" />
+      <path d="M27 24.5C27 23.3 28.3 22.6 29.3 23.2L40.3 30.7C41.2 31.3 41.2 32.7 40.3 33.3L29.3 40.8C28.3 41.4 27 40.7 27 39.5V24.5Z" :fill="`url(#${iconUid}-cinema-play)`" />
+    </svg>
+
+    <!-- YouTube Music: Crimson Vinyl Ring & Play Glyph -->
+    <svg v-else-if="normalizedId === 'ytmusic'" viewBox="0 0 64 64" class="size-full block" fill="none">
+      <defs>
+        <linearGradient :id="`${iconUid}-ytm`" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stop-color="#ff3b5c" />
+          <stop offset="100%" stop-color="#b91c1c" />
+        </linearGradient>
+      </defs>
+      <rect width="64" height="64" :fill="`url(#${iconUid}-ytm)`" />
+      <circle cx="32" cy="32" r="20" fill="white" fill-opacity="0.16" />
+      <circle cx="32" cy="32" r="14.5" stroke="white" stroke-width="2.5" stroke-opacity="0.95" />
+      <path d="M28 25.5C28 24.4 29.2 23.7 30.1 24.3L39.8 30.8C40.6 31.3 40.6 32.7 39.8 33.2L30.1 39.7C29.2 40.3 28 39.6 28 38.5V25.5Z" fill="white" />
+    </svg>
+
     <!-- Custom / Third-Party Sandboxed Plugin Fallback -->
     <span
       v-else

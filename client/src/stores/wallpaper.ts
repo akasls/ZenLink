@@ -10,6 +10,7 @@ import {
   paletteFromHex,
   type AdaptivePalette,
 } from '@/utils/wallpaper-color';
+import { normalizeSameOriginUrl } from '@/utils/safe-url';
 
 export type WallpaperMode = 'preset' | 'bing' | 'custom_url' | 'uploaded' | 'solid';
 export type HomeBookmarkStyle = 'icons' | 'cards' | 'compact' | 'list';
@@ -523,6 +524,13 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     if (item.mode === 'uploaded' && item.customUrl?.startsWith('/api/settings/wallpaper/')) {
       preloadImageUrl(item.customUrl);
       return item;
+    }
+    if (item.mode === 'custom_url' && item.customUrl) {
+      const normalized = normalizeSameOriginUrl(item.customUrl);
+      if (normalized.isSameOrigin) {
+        preloadImageUrl(normalized.url);
+        return item;
+      }
     }
     const payload =
       item.mode === 'bing' && typeof item.bingIndex === 'number'

@@ -16,6 +16,13 @@ import {
   FileText,
 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 export type ReadSubMode = 'rsvp' | 'tts' | 'teleprompter';
 
@@ -188,8 +195,11 @@ function formatVoiceName(v: SpeechSynthesisVoice): string {
     .replace(/^Microsoft\s+/i, '')
     .replace(/\s+Online\s*\(Natural\)/i, '')
     .replace(/\s*-\s*Chinese.*$/i, '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
-  return `${clean.slice(0, 20)} (${v.lang})`;
+  const short = clean.length > 24 ? `${clean.slice(0, 24).trim()}…` : clean;
+  return `${short} (${v.lang})`;
 }
 
 function loadVoices() {
@@ -666,18 +676,24 @@ onUnmounted(() => {
             class="w-full max-w-md rounded-2xl border bg-background/50 p-4 space-y-3.5 text-xs"
             :style="{ borderColor: 'var(--zen-glass-border)' }"
           >
-            <label v-if="voices.length > 0" class="flex items-center justify-between gap-3">
+            <div v-if="voices.length > 0" class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground shrink-0">朗读音色</span>
-              <select
-                v-model="selectedVoiceUri"
-                aria-label="选择音色"
-                class="flex-1 min-w-0 max-w-[240px] h-8 px-2.5 rounded-xl bg-foreground/[0.06] text-xs text-foreground outline-none cursor-pointer"
-              >
-                <option v-for="v in voices.slice(0, 20)" :key="v.voiceURI" :value="v.voiceURI">
-                  {{ formatVoiceName(v) }}
-                </option>
-              </select>
-            </label>
+              <Select v-model="selectedVoiceUri">
+                <SelectTrigger aria-label="选择音色" class="flex-1 min-w-0 max-w-[260px] h-8 text-xs rounded-xl bg-foreground/[0.06] border-transparent">
+                  <SelectValue placeholder="选择音色" />
+                </SelectTrigger>
+                <SelectContent class="max-h-60 z-[120]">
+                  <SelectItem
+                    v-for="v in voices.slice(0, 20)"
+                    :key="v.voiceURI"
+                    :value="v.voiceURI"
+                    class="text-xs"
+                  >
+                    {{ formatVoiceName(v) }}
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
 
             <label class="flex items-center justify-between gap-3">
               <span class="text-muted-foreground tabular-nums w-20 shrink-0">语速 {{ ttsRate.toFixed(1) }}×</span>

@@ -246,12 +246,12 @@ genUuids();
   <div class="flex-1 min-h-0 h-full overflow-y-auto p-5 sm:p-6 flex flex-col gap-5 select-none">
     <!-- Inline Segmented Sub-Tool Pill Bar (Zero Extra Stacked Header Bar) -->
     <div class="flex items-center justify-between gap-3 shrink-0">
-      <div class="inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] overflow-x-auto scrollbar-none max-w-full">
+      <div class="inline-flex items-center flex-wrap gap-0.5 p-0.5 rounded-2xl bg-foreground/[0.06] max-w-full">
         <button
           v-for="t in TOOLS"
           :key="t.id"
           type="button"
-          class="h-7 px-3 rounded-full text-xs inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all cursor-pointer"
+          class="h-7 px-2.5 rounded-full text-xs inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap transition-all cursor-pointer"
           :class="
             activeTool === t.id
               ? 'bg-background text-foreground font-semibold shadow-xs'

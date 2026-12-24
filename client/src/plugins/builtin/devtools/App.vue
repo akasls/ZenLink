@@ -360,7 +360,7 @@ onUnmounted(() => {
         >
           <LayoutGrid class="size-3.5 shrink-0" />
           <span class="hidden sm:inline">全部工具</span>
-          <kbd class="hidden md:inline-flex items-center justify-center min-w-4 px-1.5 h-4 rounded-full bg-background/85 text-[10px] font-mono text-muted-foreground">/</kbd>
+          <kbd class="hidden md:inline-flex items-center justify-center min-w-4 px-1.5 h-4 rounded-full bg-foreground/[0.12] border border-foreground/[0.12] text-[10px] font-mono text-foreground/85">/</kbd>
         </button>
 
         <button

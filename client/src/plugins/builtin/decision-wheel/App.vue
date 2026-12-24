@@ -654,14 +654,14 @@ onUnmounted(() => {
     </main>
 
     <!-- Pure Centered Main Stage -->
-    <main v-else class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4 flex flex-col">
+    <main v-else class="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-3 flex flex-col">
       <!-- 1. Pure Centered Wheel Stage -->
       <div
         v-if="mode === 'wheel'"
-        class="w-full max-w-xl mx-auto my-auto flex flex-col items-center justify-center gap-5"
+        class="w-full max-w-xl mx-auto my-auto flex flex-col items-center justify-center gap-3.5 sm:gap-4"
       >
         <!-- Result Slot -->
-        <div class="h-10 flex items-center justify-center">
+        <div class="h-9 flex items-center justify-center shrink-0">
           <div
             v-if="winner"
             class="inline-flex items-center gap-2 pl-4 pr-2.5 py-1.5 rounded-full border shadow-xs animate-in fade-in zoom-in-95 duration-200"
@@ -704,7 +704,7 @@ onUnmounted(() => {
           </div>
 
           <div
-            class="relative size-[18rem] sm:size-[21.5rem] lg:size-[23rem] rounded-full p-2.5 shadow-xl border"
+            class="relative size-[min(17.5rem,44dvh)] sm:size-[min(19.5rem,46dvh)] lg:size-[min(21rem,48dvh)] rounded-full p-2.5 shadow-xl border shrink-0"
             :style="{
               backgroundColor: 'var(--zen-window-card)',
               borderColor: 'var(--zen-glass-border)',

@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { toSafeExternalUrl } from '../utils/safe-url.js';
+import { toSafeExternalUrl, normalizeSameOriginUrl } from '../utils/safe-url.js';
 import {
   DEFAULT_PBKDF2_ITERATIONS,
   generateSaltBase64,
@@ -40,6 +40,21 @@ describe('safe-url', () => {
     assert.equal(toSafeExternalUrl('//evil.example/path', true), undefined);
     assert.equal(toSafeExternalUrl(''), undefined);
     assert.equal(toSafeExternalUrl(null), undefined);
+  });
+
+  it('normalizes same-origin URLs to relative paths while preserving cross-origin URLs', () => {
+    assert.deepEqual(
+      normalizeSameOriginUrl('/wallpapers/alpine-dawn.webp', 'http://localhost:3099'),
+      { url: '/wallpapers/alpine-dawn.webp', isSameOrigin: true }
+    );
+    assert.deepEqual(
+      normalizeSameOriginUrl('http://localhost:3099/api/settings/wallpaper/local/a.webp?v=1', 'http://localhost:3099'),
+      { url: '/api/settings/wallpaper/local/a.webp?v=1', isSameOrigin: true }
+    );
+    assert.deepEqual(
+      normalizeSameOriginUrl('https://images.unsplash.com/photo-123?w=1920', 'http://localhost:3099'),
+      { url: 'https://images.unsplash.com/photo-123?w=1920', isSameOrigin: false }
+    );
   });
 });
 

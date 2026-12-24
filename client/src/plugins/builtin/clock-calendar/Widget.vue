@@ -62,6 +62,11 @@ let inFlight = false;
 
 async function loadReminders(force = false) {
   if (props.size === '1x1') return;
+  if (!props.isLoggedIn) {
+    reminders.value = [];
+    hasLoaded.value = false;
+    return;
+  }
   if ((!force && hasLoaded.value) || inFlight) return;
   inFlight = true;
   try {

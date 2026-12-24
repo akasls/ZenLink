@@ -233,17 +233,17 @@ onUnmounted(() => window.removeEventListener('keydown', onKeydown, true));
         </button>
       </div>
 
-      <div class="flex-1 min-h-0 lg:overflow-y-auto scrollbar-none grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 auto-rows-fr">
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3.5">
         <button
           v-for="(p, idx) in PATTERNS"
           :key="p.id"
           type="button"
-          class="group rounded-2xl border p-3 text-left cursor-pointer flex flex-col gap-2.5 transition-transform hover:-translate-y-0.5 active:scale-[0.98]"
+          class="group rounded-2xl border p-2.5 text-left cursor-pointer flex flex-col gap-2 overflow-hidden transition-transform hover:-translate-y-0.5 active:scale-[0.98]"
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
           @click="startPattern(idx)"
         >
           <div
-            class="flex-1 min-h-[76px] w-full rounded-xl overflow-hidden ring-1 ring-black/10 dark:ring-white/10"
+            class="aspect-[16/9] w-full shrink-0 rounded-xl overflow-hidden ring-1 ring-black/10 dark:ring-white/10"
             :style="
               p.kind === 'solid'
                 ? { backgroundColor: p.bg }

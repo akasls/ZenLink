@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick, watch } from 'vue';
-import { Play, Pause, RotateCcw, Minus, Plus, Check, Volume2, VolumeX, Flame } from 'lucide-vue-next';
+import { Play, Pause, RotateCcw, Minus, Plus, Check, Volume2, VolumeX } from 'lucide-vue-next';
 import { usePomodoroStore, type PomoPhase } from '@/stores/pomodoro';
 import { useAmbienceStore } from '@/stores/ambience';
 import type { WidgetSize } from '../../types';
@@ -102,9 +102,6 @@ const QUICK_PRESETS = computed(() =>
 
 const maxMinsForPhase = computed(() => (mode.value === 'focus' ? 180 : mode.value === 'short' ? 60 : 90));
 
-const smRingCirc = 2 * Math.PI * 16;
-const smRingOffset = computed(() => smRingCirc * (1 - progressRatio.value));
-
 const mdRingCirc = 2 * Math.PI * 41;
 const mdRingOffset = computed(() => mdRingCirc * (1 - progressRatio.value));
 
@@ -183,11 +180,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <!-- 2x1 紧凑圆环 + 现代化步进调节条 -->
+  <!-- 2x1 紧凑极简进度条 + 无拥挤自适应排版 -->
   <div
     v-if="size === '2x1' && !inModal"
     ref="rootRef"
-    class="h-full px-2.5 sm:px-3 py-1.5 sm:py-2 bg-card text-foreground flex items-center justify-between gap-1.5 sm:gap-2.5 select-none relative overflow-hidden cursor-pointer"
+    class="h-full px-3 py-2 bg-card text-foreground flex items-center justify-between gap-2 select-none relative overflow-hidden cursor-pointer"
     @click="emit('openApp', 'pomodoro')"
   >
     <div
@@ -195,105 +192,83 @@ onMounted(() => {
       :style="{ background: phaseTheme.glow }"
     />
 
-    <div class="relative z-10 flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-      <!-- 迷你进度环（极窄视口自动收敛隐藏，彻底杜绝文字折行与按钮遮挡） -->
-      <div class="relative hidden sm:flex size-9 shrink-0 items-center justify-center">
-        <svg class="size-9 -rotate-90" viewBox="0 0 40 40">
-          <circle cx="20" cy="20" r="16" fill="none" stroke="currentColor" stroke-width="3.5" class="text-foreground/10" />
-          <circle
-            cx="20"
-            cy="20"
-            r="16"
-            fill="none"
-            :stroke="phaseTheme.stroke"
-            stroke-width="3.5"
-            stroke-linecap="round"
-            :stroke-dasharray="smRingCirc"
-            :stroke-dashoffset="smRingOffset"
-            class="transition-[stroke-dashoffset] duration-500 ease-out"
-          />
-        </svg>
-        <Flame class="size-3.5 transition-colors" :class="phaseTheme.text" />
-      </div>
-
-      <div class="min-w-0 flex-1">
-        <div class="flex items-center gap-0.5 sm:gap-1 flex-nowrap overflow-hidden" @click.stop>
-          <button
-            v-for="item in visibleModes"
-            :key="item.id"
-            type="button"
-            class="px-1.5 py-0.5 rounded-full text-[9.5px] font-semibold leading-none whitespace-nowrap shrink-0 transition-all cursor-pointer"
-            :class="mode === item.id ? phaseTheme.soft : 'text-muted-foreground hover:text-foreground'"
-            @click="pomoStore.selectPhase(item.id)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-
-        <form
-          v-if="editingTime"
-          class="inline-flex items-center gap-1 mt-0.5 px-1 py-0.5 rounded-full bg-foreground/[0.06] border transition-colors"
-          :class="phaseTheme.ringBorder"
-          @click.stop
-          @submit.prevent="commitEditTime"
-        >
-          <button
-            type="button"
-            class="size-4 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.16] flex items-center justify-center text-foreground cursor-pointer"
-            title="减少 1 分钟"
-            @mousedown.prevent
-            @click="stepDraft(-1)"
-          >
-            <Minus class="size-2.5" />
-          </button>
-          <input
-            ref="timeInputRef"
-            :value="draftMinutes"
-            type="text"
-            inputmode="numeric"
-            pattern="[0-9]*"
-            maxlength="3"
-            class="w-7 text-center text-xs font-bold tabular-nums bg-transparent text-foreground outline-none"
-            @input="sanitizeDraft(($event.target as HTMLInputElement).value)"
-            @blur="commitEditTime"
-            @keydown.esc.stop="cancelEditTime"
-          />
-          <button
-            type="button"
-            class="size-4 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.16] flex items-center justify-center text-foreground cursor-pointer"
-            title="增加 1 分钟"
-            @mousedown.prevent
-            @click="stepDraft(1)"
-          >
-            <Plus class="size-2.5" />
-          </button>
-          <button
-            type="submit"
-            class="size-4 rounded-full flex items-center justify-center cursor-pointer"
-            :class="phaseTheme.pill"
-            title="确认"
-            @mousedown.prevent
-            @click="commitEditTime"
-          >
-            <Check class="size-2.5 stroke-[2.8]" />
-          </button>
-        </form>
+    <div class="relative z-10 min-w-0 flex-1 flex flex-col justify-center gap-0.5">
+      <div class="flex items-center gap-1 flex-nowrap" @click.stop>
         <button
-          v-else
+          v-for="item in visibleModes"
+          :key="item.id"
           type="button"
-          class="text-base sm:text-lg font-bold tracking-tight tabular-nums leading-tight text-foreground hover:opacity-75 transition-opacity cursor-pointer bg-transparent border-0 p-0 block whitespace-nowrap"
-          title="点击自定义分钟数"
-          @click.stop="startEditTime"
+          class="px-1.5 py-0.5 rounded-full text-[10px] font-semibold leading-none whitespace-nowrap shrink-0 transition-all cursor-pointer"
+          :class="mode === item.id ? phaseTheme.soft : 'text-muted-foreground hover:text-foreground'"
+          @click="pomoStore.selectPhase(item.id)"
         >
-          {{ formatted }}
+          {{ item.label }}
         </button>
       </div>
+
+      <form
+        v-if="editingTime"
+        class="inline-flex items-center gap-1 mt-0.5 px-1 py-0.5 rounded-full bg-foreground/[0.06] border transition-colors self-start"
+        :class="phaseTheme.ringBorder"
+        @click.stop
+        @submit.prevent="commitEditTime"
+      >
+        <button
+          type="button"
+          class="size-4 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.16] flex items-center justify-center text-foreground cursor-pointer"
+          title="减少 1 分钟"
+          @mousedown.prevent
+          @click="stepDraft(-1)"
+        >
+          <Minus class="size-2.5" />
+        </button>
+        <input
+          ref="timeInputRef"
+          :value="draftMinutes"
+          type="text"
+          inputmode="numeric"
+          pattern="[0-9]*"
+          maxlength="3"
+          class="w-7 text-center text-xs font-bold tabular-nums bg-transparent text-foreground outline-none"
+          @input="sanitizeDraft(($event.target as HTMLInputElement).value)"
+          @blur="commitEditTime"
+          @keydown.esc.stop="cancelEditTime"
+        />
+        <button
+          type="button"
+          class="size-4 rounded-full bg-foreground/[0.08] hover:bg-foreground/[0.16] flex items-center justify-center text-foreground cursor-pointer"
+          title="增加 1 分钟"
+          @mousedown.prevent
+          @click="stepDraft(1)"
+        >
+          <Plus class="size-2.5" />
+        </button>
+        <button
+          type="submit"
+          class="size-4 rounded-full flex items-center justify-center cursor-pointer"
+          :class="phaseTheme.pill"
+          title="确认"
+          @mousedown.prevent
+          @click="commitEditTime"
+        >
+          <Check class="size-2.5 stroke-[2.8]" />
+        </button>
+      </form>
+      <button
+        v-else
+        type="button"
+        class="text-xl font-bold tracking-tight tabular-nums leading-none text-foreground hover:opacity-75 transition-opacity cursor-pointer bg-transparent border-0 p-0 self-start whitespace-nowrap mt-0.5"
+        title="点击自定义分钟数"
+        @click.stop="startEditTime"
+      >
+        {{ formatted }}
+      </button>
     </div>
 
     <div class="relative z-10 flex items-center gap-1 shrink-0" @click.stop>
       <button
         type="button"
-        class="size-7 sm:size-8 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
+        class="size-9 rounded-full flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
         :class="phaseTheme.pill"
         :title="running ? '暂停' : mode === 'focus' ? '开始专注' : '开始休息'"
         :aria-label="running ? '暂停' : mode === 'focus' ? '开始专注' : '开始休息'"
@@ -302,15 +277,14 @@ onMounted(() => {
         <Pause v-if="running" class="size-3.5 fill-current" />
         <Play v-else class="size-3.5 fill-current ml-0.5" />
       </button>
-      <button
-        type="button"
-        class="hidden sm:flex size-7 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-muted-foreground hover:text-foreground items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0"
-        title="重置计时"
-        aria-label="重置计时"
-        @click="pomoStore.resetCurrent()"
-      >
-        <RotateCcw class="size-3" />
-      </button>
+    </div>
+
+    <!-- 底部纤细进度条 -->
+    <div class="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-foreground/[0.06]">
+      <div
+        class="h-full transition-[width] duration-500 ease-out"
+        :style="{ width: `${Math.min(100, Math.max(0, progressRatio * 100))}%`, background: phaseTheme.stroke }"
+      />
     </div>
   </div>
 
