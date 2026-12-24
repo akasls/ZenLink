@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Copy, Check } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
 const input = ref('zenLink_dynamicIslandStatus');
-const copiedKey = ref('');
+const { copiedKey, copy } = useCopyFeedback();
 
 function splitWords(raw: string): string[] {
   return raw
@@ -39,17 +39,8 @@ const variants = computed(() => {
   ];
 });
 
-async function copyVal(key: string, val: string) {
-  try {
-    await navigator.clipboard.writeText(val);
-    copiedKey.value = key;
-    setTimeout(() => {
-      if (copiedKey.value === key) copiedKey.value = '';
-    }, 1400);
-    toast.success(`已复制 ${val}`);
-  } catch {
-    toast.error('复制失败');
-  }
+function copyVal(key: string, val: string) {
+  void copy(val, { key, successMessage: `已复制 ${val}` });
 }
 </script>
 

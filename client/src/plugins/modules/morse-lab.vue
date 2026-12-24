@@ -27,6 +27,8 @@ const copied = ref(false);
 
 let playSessionId = 0;
 let audioCtx: AudioContext | null = null;
+const pendingSleepTimers = new Set<ReturnType<typeof setTimeout>>();
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 const output = computed(() => {
   const raw = input.value.trim();
@@ -48,13 +50,26 @@ const output = computed(() => {
 const morseToPlay = computed(() => (mode.value === 'encode' ? output.value : input.value.trim()));
 
 function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms));
+  return new Promise<void>((resolve) => {
+    const id = setTimeout(() => {
+      pendingSleepTimers.delete(id);
+      resolve();
+    }, ms);
+    pendingSleepTimers.add(id);
+  });
 }
 
 function stopPlayback() {
   playSessionId++;
   playing.value = false;
   lampLit.value = false;
+  for (const id of pendingSleepTimers) {
+    clearTimeout(id);
+  }
+  pendingSleepTimers.clear();
+  if (audioCtx && audioCtx.state === 'running') {
+    audioCtx.suspend().catch(() => {});
+  }
 }
 
 async function playMorse() {
@@ -133,7 +148,11 @@ async function copyOutput() {
   try {
     await navigator.clipboard.writeText(output.value);
     copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copied.value = false;
+      copiedTimer = null;
+    }, 1400);
     toast.success('已复制转换结果');
   } catch {
     toast.error('复制失败');
@@ -142,7 +161,12 @@ async function copyOutput() {
 
 onUnmounted(() => {
   stopPlayback();
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
   audioCtx?.close().catch(() => {});
+  audioCtx = null;
 });
 </script>
 

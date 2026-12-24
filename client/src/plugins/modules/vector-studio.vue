@@ -20,6 +20,7 @@ import {
 } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 export type VectorToolId = 'icon' | 'wave';
 
@@ -82,7 +83,7 @@ const radiusPct = ref([24]);
 const symbolScale = ref([56]);
 const angle = ref([135]);
 const iconGloss = ref(true);
-const copiedKey = ref('');
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
 
 const activeSymbol = computed(
   () => VECTOR_SYMBOLS.find((s) => s.id === activeSymbolId.value) || VECTOR_SYMBOLS[0]
@@ -244,16 +245,9 @@ function downloadCurrentSvg() {
   toast.success(`已导出 ${filename}`);
 }
 
-async function copyCurrentSvg() {
+function copyCurrentSvg() {
   const markup = props.tool === 'icon' ? iconSvgMarkup.value : waveSvgCode.value;
-  try {
-    await navigator.clipboard.writeText(markup);
-    copiedKey.value = 'svg';
-    setTimeout(() => { copiedKey.value = ''; }, 1400);
-    toast.success('已复制 SVG 代码');
-  } catch {
-    toast.error('复制失败');
-  }
+  void copyWithFeedback(markup, { key: 'svg', successMessage: '已复制 SVG 代码' });
 }
 </script>
 

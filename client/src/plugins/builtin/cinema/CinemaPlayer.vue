@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
+import { ref, computed, watch, onMounted, onDeactivated, onUnmounted, nextTick } from 'vue';
 import type HlsType from 'hls.js';
 import {
   Play,
@@ -27,8 +27,16 @@ import {
   type CinemaVodItem,
   type CinemaPlayGroup,
   type CinemaEpisode,
-  type SkipRule,
 } from './types';
+import {
+  PLAYBACK_RATES,
+  SKIP_PRESETS,
+  loadPlayerPrefs,
+  savePlayerPrefs,
+  loadLegacySkip,
+  loadTitleSkipRule,
+  saveTitleSkipRule,
+} from './player-storage';
 
 const props = withDefaults(
   defineProps<{
@@ -59,103 +67,6 @@ const emit = defineEmits<{
   }];
 }>();
 
-const PLAYER_PREFS_KEY = 'zl_cinema_player_prefs_v1';
-const SKIP_MAP_ADMIN_KEY = 'zl_cinema_skip_map_v1';
-const SKIP_MAP_GUEST_KEY = 'zl_cinema_skip_map_guest_v1';
-const LEGACY_SKIP_ADMIN_KEY = 'zl_cinema_skip_v1';
-const LEGACY_SKIP_GUEST_KEY = 'zl_cinema_skip_guest_v1';
-
-const PLAYBACK_RATES = [0.5, 0.75, 1, 1.25, 1.5, 2];
-const SKIP_PRESETS = [0, 60, 90, 120, 150];
-
-interface PlayerPrefs {
-  volume: number;
-  muted: boolean;
-  playbackRate: number;
-}
-
-function loadPlayerPrefs(): PlayerPrefs {
-  try {
-    const raw = localStorage.getItem(PLAYER_PREFS_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      const vol = typeof p?.volume === 'number' && Number.isFinite(p.volume) ? Math.max(0, Math.min(1, p.volume)) : 1;
-      const rate = PLAYBACK_RATES.includes(Number(p?.playbackRate)) ? Number(p.playbackRate) : 1;
-      return { volume: vol, muted: Boolean(p?.muted), playbackRate: rate };
-    }
-  } catch {}
-  return { volume: 1, muted: false, playbackRate: 1 };
-}
-
-function getSkipMapKey(): string {
-  return props.isLoggedIn ? SKIP_MAP_ADMIN_KEY : SKIP_MAP_GUEST_KEY;
-}
-
-function normalizeTitleKey(title: string): string {
-  return title.trim().toLowerCase().replace(/\s+/g, ' ');
-}
-
-function loadSkipMap(): Record<string, SkipRule> {
-  try {
-    const raw = localStorage.getItem(getSkipMapKey());
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed;
-      }
-    }
-  } catch {}
-  return {};
-}
-
-function loadLegacySkip(): SkipRule {
-  try {
-    const raw = localStorage.getItem(props.isLoggedIn ? LEGACY_SKIP_ADMIN_KEY : LEGACY_SKIP_GUEST_KEY);
-    if (raw) {
-      const p = JSON.parse(raw);
-      return {
-        introSec: Math.max(0, Math.min(600, Math.round(Number(p?.introSec) || 0))),
-        outroSec: Math.max(0, Math.min(600, Math.round(Number(p?.outroSec) || 0))),
-      };
-    }
-  } catch {}
-  return { introSec: 0, outroSec: 0 };
-}
-
-function loadTitleSkipRule(title: string): SkipRule {
-  const key = normalizeTitleKey(title);
-  if (!key) return { introSec: 0, outroSec: 0 };
-  const map = loadSkipMap();
-  const hit = map[key];
-  if (hit) {
-    return {
-      introSec: Math.max(0, Math.min(600, Math.round(Number(hit.introSec) || 0))),
-      outroSec: Math.max(0, Math.min(600, Math.round(Number(hit.outroSec) || 0))),
-    };
-  }
-  return { introSec: 0, outroSec: 0 };
-}
-
-function saveTitleSkipRule(title: string, rule: SkipRule) {
-  const key = normalizeTitleKey(title);
-  if (!key) return;
-  try {
-    const map = loadSkipMap();
-    if (rule.introSec === 0 && rule.outroSec === 0) {
-      delete map[key];
-    } else {
-      map[key] = { introSec: rule.introSec, outroSec: rule.outroSec };
-    }
-    const keys = Object.keys(map);
-    if (keys.length > 100) {
-      for (const oldKey of keys.slice(0, keys.length - 100)) {
-        delete map[oldKey];
-      }
-    }
-    localStorage.setItem(getSkipMapKey(), JSON.stringify(map));
-  } catch {}
-}
-
 const initPrefs = loadPlayerPrefs();
 const activeGroupIdx = ref(props.initialGroupIdx);
 const activeEpisodeIdx = ref(props.initialEpisodeIdx);
@@ -166,8 +77,8 @@ const volume = ref<number>(initPrefs.volume);
 const isMuted = ref<boolean>(initPrefs.muted);
 let lastNonZeroVolume = initPrefs.volume > 0 ? initPrefs.volume : 0.85;
 
-const initSkip = loadTitleSkipRule(props.vod.title);
-const legacySkip = initSkip.introSec === 0 && initSkip.outroSec === 0 ? loadLegacySkip() : null;
+const initSkip = loadTitleSkipRule(props.vod.title, props.isLoggedIn);
+const legacySkip = initSkip.introSec === 0 && initSkip.outroSec === 0 ? loadLegacySkip(props.isLoggedIn) : null;
 const skipIntroSec = ref<number>(initSkip.introSec || (props.vod.groups[0]?.episodes.length > 1 ? legacySkip?.introSec || 0 : 0));
 const skipOutroSec = ref<number>(initSkip.outroSec || (props.vod.groups[0]?.episodes.length > 1 ? legacySkip?.outroSec || 0 : 0));
 
@@ -211,29 +122,25 @@ let pendingResumeSec = props.initialResumeSec;
 let outroSkippedForEpisode = false;
 let lastHistorySaveAt = 0;
 let pendingSeekCleanup: (() => void) | null = null;
+let playSeq = 0;
 let lastPointerType: string = 'mouse';
 
 function persistPlayerPrefs() {
-  try {
-    localStorage.setItem(
-      PLAYER_PREFS_KEY,
-      JSON.stringify({
-        volume: volume.value,
-        muted: isMuted.value,
-        playbackRate: playbackRate.value,
-      })
-    );
-  } catch {}
+  savePlayerPrefs({
+    volume: volume.value,
+    muted: isMuted.value,
+    playbackRate: playbackRate.value,
+  });
 }
 
 function setSkipIntro(sec: number) {
   skipIntroSec.value = Math.max(0, Math.min(600, Math.round(sec)));
-  saveTitleSkipRule(props.vod.title, { introSec: skipIntroSec.value, outroSec: skipOutroSec.value });
+  saveTitleSkipRule(props.vod.title, { introSec: skipIntroSec.value, outroSec: skipOutroSec.value }, props.isLoggedIn);
 }
 
 function setSkipOutro(sec: number) {
   skipOutroSec.value = Math.max(0, Math.min(600, Math.round(sec)));
-  saveTitleSkipRule(props.vod.title, { introSec: skipIntroSec.value, outroSec: skipOutroSec.value });
+  saveTitleSkipRule(props.vod.title, { introSec: skipIntroSec.value, outroSec: skipOutroSec.value }, props.isLoggedIn);
 }
 
 const activeGroup = computed<CinemaPlayGroup | null>(() => {
@@ -527,6 +434,7 @@ function attachPendingResume(video: HTMLVideoElement, targetSec: number) {
 }
 
 async function playCurrentEpisode() {
+  const seq = ++playSeq;
   destroyHls();
   playerError.value = '';
   outroSkippedForEpisode = false;
@@ -549,8 +457,16 @@ async function playCurrentEpisode() {
 
   if (ep.isM3u8) {
     const proxiedUrl = ep.proxyUrl || ep.url;
-    const { default: Hls } = await import('hls.js/light');
-    if (activeEpisode.value?.url !== ep.url || !videoRef.value) return;
+    let Hls: typeof HlsType;
+    try {
+      ({ default: Hls } = await import('hls.js/light'));
+    } catch {
+      if (seq !== playSeq) return;
+      isBuffering.value = false;
+      playerError.value = '播放器内核加载失败，请重试';
+      return;
+    }
+    if (seq !== playSeq || activeEpisode.value?.url !== ep.url || !videoRef.value) return;
     if (Hls.isSupported()) {
       const hls = new Hls({ maxBufferLength: 30, enableWorker: true });
       hlsInstance = hls;
@@ -560,13 +476,14 @@ async function playCurrentEpisode() {
       hls.loadSource(proxiedUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (seq !== playSeq) return;
         video.playbackRate = playbackRate.value;
         video.volume = volume.value;
         video.muted = isMuted.value;
         video.play().catch(() => {});
       });
       hls.on(Hls.Events.ERROR, (_evt: any, data: { fatal?: boolean; type?: string }) => {
-        if (!data.fatal) return;
+        if (!data.fatal || seq !== playSeq) return;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 2) {
           networkRetries += 1;
           showOsd(`网络波动，正在自动重连 (${networkRetries}/2)...`, 1600);
@@ -596,6 +513,14 @@ async function playCurrentEpisode() {
     video.src = ep.url;
     video.play().catch(() => {});
   }
+}
+
+function onVideoError() {
+  if (hlsInstance) return;
+  clearPendingSeek();
+  isBuffering.value = false;
+  isPlaying.value = false;
+  playerError.value = '视频流加载失败，请重试播放或切换其他资源站';
 }
 
 function onVideoLoadedMetadata() {
@@ -754,7 +679,7 @@ watch(
     activeGroupIdx.value = props.initialGroupIdx;
     activeEpisodeIdx.value = props.initialEpisodeIdx;
     pendingResumeSec = props.initialResumeSec;
-    const rule = loadTitleSkipRule(props.vod.title);
+    const rule = loadTitleSkipRule(props.vod.title, props.isLoggedIn);
     skipIntroSec.value = rule.introSec;
     skipOutroSec.value = rule.outroSec;
     nextTick(playCurrentEpisode);
@@ -764,7 +689,7 @@ watch(
 watch(
   () => props.isLoggedIn,
   () => {
-    const rule = loadTitleSkipRule(props.vod.title);
+    const rule = loadTitleSkipRule(props.vod.title, props.isLoggedIn);
     skipIntroSec.value = rule.introSec;
     skipOutroSec.value = rule.outroSec;
   }
@@ -776,13 +701,34 @@ onMounted(() => {
   nextTick(playCurrentEpisode);
 });
 
-onUnmounted(() => {
+onDeactivated(() => {
+  if (videoRef.value && !videoRef.value.paused) {
+    videoRef.value.pause();
+  }
   emitWatchProgress(true);
-  if (controlsHideTimer) clearTimeout(controlsHideTimer);
-  if (osdTimer) clearTimeout(osdTimer);
+  sourcePopoverOpen.value = false;
+  activePlayerMenu.value = 'none';
+});
+
+onUnmounted(() => {
+  playSeq += 1;
+  emitWatchProgress(true);
+  if (controlsHideTimer) {
+    clearTimeout(controlsHideTimer);
+    controlsHideTimer = null;
+  }
+  if (osdTimer) {
+    clearTimeout(osdTimer);
+    osdTimer = null;
+  }
   window.removeEventListener('keydown', onPlayerKeydown, true);
   document.removeEventListener('fullscreenchange', onFullscreenChange);
   destroyHls();
+  if (videoRef.value) {
+    videoRef.value.pause();
+    videoRef.value.removeAttribute('src');
+    videoRef.value.load();
+  }
 });
 
 defineExpose({
@@ -928,6 +874,7 @@ defineExpose({
           @loadedmetadata="onVideoLoadedMetadata"
           @timeupdate="onVideoTimeUpdate"
           @ended="onVideoEnded"
+          @error="onVideoError"
         />
 
         <!-- Fullscreen-only Top Title Bar (Inside playerWrapRef so visible in fullscreen) -->

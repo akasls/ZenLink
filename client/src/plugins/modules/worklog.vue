@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import { Plus, Trash2, Copy, Check, CheckCircle2, Clock, CalendarArrowUp, Import } from 'lucide-vue-next';
 import { useAuthStore } from '@/stores/auth';
 import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 const authStore = useAuthStore();
@@ -50,14 +51,21 @@ function loadState(): WorklogState {
 const state = ref<WorklogState>(loadState());
 const drafts = ref<Record<SectionKey, string>>({ done: '', doing: '', next: '' });
 const format = ref<ReportFormat>('markdown');
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 let hydratingAuth = false;
-watch(() => authStore.isLoggedIn, () => {
-  hydratingAuth = true;
-  state.value = loadState();
-  hydratingAuth = false;
-});
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    hydratingAuth = true;
+    state.value = loadState();
+    queueMicrotask(() => {
+      hydratingAuth = false;
+    });
+  },
+  { flush: 'sync' }
+);
 
 watch(state, (val) => {
   if (hydratingAuth) return;
@@ -156,15 +164,10 @@ const reportOutput = computed(() => {
   return lines.join('\n');
 });
 
-async function copyReport() {
-  try {
-    await navigator.clipboard.writeText(reportOutput.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success(format.value === 'markdown' ? '已复制 Markdown 日报' : '已复制纯文本日报');
-  } catch {
-    toast.error('复制失败');
-  }
+function copyReport() {
+  void copyWithFeedback(reportOutput.value, {
+    successMessage: format.value === 'markdown' ? '已复制 Markdown 日报' : '已复制纯文本日报',
+  });
 }
 </script>
 

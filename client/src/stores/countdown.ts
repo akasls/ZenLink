@@ -327,7 +327,22 @@ export const useCountdownStore = defineStore('countdown', () => {
     }
   );
 
+  // Reactive calendar date tick so overnight sessions recalculate countdowns accurately
+  const todayStamp = ref(toYmd(getTodayStart()));
+  function refreshTodayStamp() {
+    const cur = toYmd(getTodayStart());
+    if (cur !== todayStamp.value) {
+      todayStamp.value = cur;
+    }
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshTodayStamp();
+    });
+  }
+
   const sortedEvents = computed(() => {
+    void todayStamp.value;
     const metricsMap = new Map<string, ReturnType<typeof computeCountdownMetrics>>();
     for (const ev of events.value) {
       metricsMap.set(ev.id, computeCountdownMetrics(ev));

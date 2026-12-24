@@ -56,12 +56,16 @@ function markDone(id: string) {
   toast.success(`已完成「${c.title}」`);
 }
 
+let openToolTimer: ReturnType<typeof setTimeout> | null = null;
+
 function openSubTool(toolId: string) {
   try {
     localStorage.setItem('zl_suite_tool_kanban', toolId);
   } catch {}
   emit('openApp', 'kanban');
-  setTimeout(() => {
+  if (openToolTimer) clearTimeout(openToolTimer);
+  openToolTimer = setTimeout(() => {
+    openToolTimer = null;
     window.dispatchEvent(new CustomEvent('zenlink:suite-select', { detail: { suiteKey: 'kanban', toolId } }));
   }, 50);
 }
@@ -75,6 +79,10 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('zenlink:kanban-updated', load);
+  if (openToolTimer) {
+    clearTimeout(openToolTimer);
+    openToolTimer = null;
+  }
 });
 
 const counts = computed(() => ({

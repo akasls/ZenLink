@@ -66,6 +66,8 @@ const outputHeight = ref(0);
 
 let loadedImg: HTMLImageElement | null = null;
 let lastCanvasBlob: Blob | null = null;
+let imgLoadSeq = 0;
+let copiedTimer: ReturnType<typeof setTimeout> | null = null;
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -198,6 +200,7 @@ watch(
 );
 
 function loadFromDataUrl(url: string, name: string, sizeBytes: number) {
+  const seq = ++imgLoadSeq;
   sourceName.value = name;
   sourceSize.value = sizeBytes;
   sourceDataUrl.value = url;
@@ -207,10 +210,16 @@ function loadFromDataUrl(url: string, name: string, sizeBytes: number) {
 
   const img = new Image();
   img.onload = () => {
+    if (seq !== imgLoadSeq) return;
     loadedImg = img;
     sourceWidth.value = img.naturalWidth;
     sourceHeight.value = img.naturalHeight;
     reprocess();
+  };
+  img.onerror = () => {
+    if (seq !== imgLoadSeq) return;
+    clearImage();
+    toast.error('图片解码失败，文件可能已损坏或格式不受支持');
   };
   img.src = url;
 }
@@ -223,6 +232,9 @@ function loadFile(file: File) {
   const reader = new FileReader();
   reader.onload = () => {
     loadFromDataUrl(String(reader.result || ''), file.name || 'pasted-image.png', file.size);
+  };
+  reader.onerror = () => {
+    toast.error('读取图片文件失败，请重试');
   };
   reader.readAsDataURL(file);
 }
@@ -340,7 +352,11 @@ async function copyImageToClipboard() {
     }
     await navigator.clipboard.write([new ClipboardItem({ 'image/png': lastCanvasBlob })]);
     copiedKey.value = 'img';
-    setTimeout(() => { if (copiedKey.value === 'img') copiedKey.value = ''; }, 1400);
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copiedTimer = null;
+      if (copiedKey.value === 'img') copiedKey.value = '';
+    }, 1400);
     toast.success('已复制图片到剪贴板');
   } catch {
     toast.error('当前浏览器不支持直接复制图片，请点击下载');
@@ -352,7 +368,11 @@ async function copyBase64() {
   try {
     await navigator.clipboard.writeText(outputDataUrl.value);
     copiedKey.value = 'b64';
-    setTimeout(() => { if (copiedKey.value === 'b64') copiedKey.value = ''; }, 1400);
+    if (copiedTimer) clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copiedTimer = null;
+      if (copiedKey.value === 'b64') copiedKey.value = '';
+    }, 1400);
     toast.success('已复制 Base64 Data URL');
   } catch {
     toast.error('复制失败');
@@ -362,7 +382,14 @@ async function copyBase64() {
 onActivated(() => { isKeptActive.value = true; });
 onDeactivated(() => { isKeptActive.value = false; });
 onMounted(() => window.addEventListener('paste', onPaste));
-onUnmounted(() => window.removeEventListener('paste', onPaste));
+onUnmounted(() => {
+  imgLoadSeq += 1;
+  window.removeEventListener('paste', onPaste);
+  if (copiedTimer) {
+    clearTimeout(copiedTimer);
+    copiedTimer = null;
+  }
+});
 </script>
 
 <template>

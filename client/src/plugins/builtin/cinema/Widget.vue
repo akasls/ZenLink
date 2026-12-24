@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { Clapperboard, Star, Play, RefreshCw, Lock } from 'lucide-vue-next';
 import api from '@/api/client';
 import { useAuthStore } from '@/stores/auth';
@@ -58,12 +58,17 @@ function nextFeatured() {
   featuredIdx.value = (featuredIdx.value + 1) % activeList.value.length;
 }
 
+let openSearchTimer: ReturnType<typeof setTimeout> | null = null;
+let loadHotSeq = 0;
+
 function openAndSearchMovie(title: string) {
   try {
     sessionStorage.setItem('zl_cinema_pending_search', title);
   } catch {}
   emit('openApp', 'cinema');
-  setTimeout(() => {
+  if (openSearchTimer) clearTimeout(openSearchTimer);
+  openSearchTimer = setTimeout(() => {
+    openSearchTimer = null;
     window.dispatchEvent(new CustomEvent('zenlink:cinema-search', { detail: { title } }));
   }, 50);
 }
@@ -73,19 +78,23 @@ async function loadHotMovies() {
     loading.value = false;
     return;
   }
+  const seq = ++loadHotSeq;
   loading.value = true;
   try {
     const { data } = await api.get<{ items: MovieItem[] }>('/cinema/douban', {
       params: { type: 'movie', tag: '热门', page_limit: 8 },
       timeout: 10000,
     });
+    if (seq !== loadHotSeq) return;
     if (Array.isArray(data?.items) && data.items.length > 0) {
       hotMovies.value = data.items.slice(0, 8);
     }
   } catch {
     // silent fallback
   } finally {
-    loading.value = false;
+    if (seq === loadHotSeq) {
+      loading.value = false;
+    }
   }
 }
 
@@ -97,6 +106,14 @@ watch(canAccess, (allowed) => {
 
 onMounted(() => {
   void loadHotMovies();
+});
+
+onUnmounted(() => {
+  loadHotSeq += 1;
+  if (openSearchTimer) {
+    clearTimeout(openSearchTimer);
+    openSearchTimer = null;
+  }
 });
 </script>
 

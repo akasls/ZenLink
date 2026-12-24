@@ -337,6 +337,11 @@ export const useAmbienceStore = defineStore('ambience', () => {
   }
 
   let sleepEndsAt = 0;
+  let visibilityBound = false;
+
+  function onVisibilityChange() {
+    if (!document.hidden && countdownHandle) tickSleepTimer();
+  }
 
   function clearSleepTimer() {
     if (countdownHandle) {
@@ -363,10 +368,25 @@ export const useAmbienceStore = defineStore('ambience', () => {
     }
   }
 
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && countdownHandle) tickSleepTimer();
-    });
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  function dispose() {
+    clearSleepTimer();
+    playing.value = false;
+    for (const node of activeNodes.values()) node.stop();
+    activeNodes.clear();
+    if (audioCtx) {
+      audioCtx.close().catch(() => {});
+      audioCtx = null;
+      masterGain = null;
+    }
+    if (typeof document !== 'undefined' && visibilityBound) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      visibilityBound = false;
+    }
   }
 
   function setSleepTimer(minutes: number) {
@@ -397,5 +417,6 @@ export const useAmbienceStore = defineStore('ambience', () => {
     applyPreset,
     setSleepTimer,
     clearSleepTimer,
+    dispose,
   };
 });

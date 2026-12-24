@@ -566,16 +566,22 @@ defineExpose({
 
       <div class="flex items-center justify-between gap-2 flex-nowrap shrink-0">
         <div class="flex items-center gap-2 min-w-0 flex-1">
-          <!-- Mobile: compact status select to avoid stacking a 2nd horizontal pill strip -->
-          <select
-            v-model="statusFilter"
-            aria-label="筛选倒数日状态"
-            class="md:hidden h-8 px-2.5 rounded-xl bg-foreground/[0.06] text-xs font-medium text-foreground outline-none cursor-pointer"
-          >
-            <option v-for="tab in STATUS_TABS" :key="tab.id" :value="tab.id">
-              {{ tab.label }}
-            </option>
-          </select>
+          <!-- Mobile: compact status select using Radix Select (consistent styling, no native select double-arrow) -->
+          <div class="md:hidden shrink-0">
+            <Select v-model="statusFilter">
+              <SelectTrigger
+                aria-label="筛选倒数日状态"
+                class="h-8 w-auto min-w-[5.25rem] px-3 rounded-full border-0 bg-foreground/[0.06] hover:bg-foreground/[0.1] shadow-none text-xs font-medium focus:ring-0 focus:ring-offset-0"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem v-for="tab in STATUS_TABS" :key="tab.id" :value="tab.id" class="text-xs">
+                  {{ tab.label }}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
           <div class="hidden md:inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] overflow-x-auto scrollbar-none max-w-full">
             <button

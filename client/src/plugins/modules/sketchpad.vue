@@ -48,22 +48,33 @@ function saveSnapshot() {
     undoStack.push(dataUrl);
     if (undoStack.length > 25) undoStack.shift();
     canUndo.value = undoStack.length > 1;
-    localStorage.setItem(getStorageKey(), dataUrl);
-    window.dispatchEvent(new CustomEvent('zenlink:sketchpad-saved'));
+    try {
+      localStorage.setItem(getStorageKey(), dataUrl);
+      window.dispatchEvent(new CustomEvent('zenlink:sketchpad-saved'));
+    } catch {
+      // QuotaExceededError on large PNG snapshots: keep in-memory undoStack functional
+    }
   } catch {}
 }
+
+let restoreSeq = 0;
 
 function restoreImage(dataUrl: string) {
   const canvas = canvasRef.value;
   const ctx = getCtx();
   if (!canvas || !ctx || !dataUrl) return;
+  const seq = ++restoreSeq;
   const img = new Image();
   img.onload = () => {
+    if (seq !== restoreSeq || !canvasRef.value) return;
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     ctx.restore();
+  };
+  img.onerror = () => {
+    // Corrupted saved canvas snapshot: ignore and keep clean canvas
   };
   img.src = dataUrl;
 }
@@ -255,7 +266,25 @@ watch(
   }
 );
 
+watch(
+  () => authStore.isLoggedIn,
+  () => {
+    undoStack.length = 0;
+    canUndo.value = false;
+    const canvas = canvasRef.value;
+    const ctx = getCtx();
+    if (canvas && ctx) {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.restore();
+    }
+    nextTick(initCanvas);
+  }
+);
+
 onUnmounted(() => {
+  restoreSeq += 1;
   resizeObs?.disconnect();
   resizeObs = null;
 });

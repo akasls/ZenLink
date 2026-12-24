@@ -84,6 +84,8 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     { flush: 'sync' }
   );
 
+  const todayStamp = ref(getPomoTodayKey());
+
   watch(
     sessions,
     (list) => {
@@ -113,7 +115,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   });
 
   const todaySessions = computed(() => {
-    const key = getPomoTodayKey();
+    const key = todayStamp.value;
     return sessions.value.filter((s) => s.dateKey === key);
   });
 
@@ -186,6 +188,28 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     }
   }
 
+  let visibilityBound = false;
+  function onVisibilityChange() {
+    if (!document.hidden) {
+      const cur = getPomoTodayKey();
+      if (cur !== todayStamp.value) todayStamp.value = cur;
+      if (running.value) tickCountdown();
+    }
+  }
+
+  if (typeof document !== 'undefined' && !visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  }
+
+  function dispose() {
+    stopTimer();
+    if (typeof document !== 'undefined' && visibilityBound) {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      visibilityBound = false;
+    }
+  }
+
   function toggleRun() {
     if (running.value) {
       tickCountdown();
@@ -202,12 +226,6 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     running.value = true;
     endsAt = Date.now() + remainingSec.value * 1000;
     timer = setInterval(tickCountdown, 250);
-  }
-
-  if (typeof document !== 'undefined') {
-    document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && running.value) tickCountdown();
-    });
   }
 
   function resetCurrent() {
@@ -239,5 +257,6 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
     toggleRun,
     resetCurrent,
     removeSession,
+    dispose,
   };
 });

@@ -3,6 +3,7 @@ import { ref, computed } from 'vue';
 import { Copy, Shuffle, Check, ArrowLeftRight, Sun, Moon, Download } from 'lucide-vue-next';
 import { Slider } from '@/components/ui/slider';
 import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 export type StyleToolId = 'palette' | 'gradient' | 'glass' | 'shadow';
 
@@ -21,18 +22,9 @@ defineEmits<{
   'update:tool': [val: StyleToolId];
 }>();
 
-const copiedKey = ref('');
-async function copyText(val: string, key = 'css') {
-  try {
-    await navigator.clipboard.writeText(val);
-    copiedKey.value = key;
-    setTimeout(() => {
-      if (copiedKey.value === key) copiedKey.value = '';
-    }, 1400);
-    toast.success(key === 'css' ? '已复制 CSS 代码' : `已复制 ${val}`);
-  } catch {
-    toast.error('复制失败');
-  }
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+function copyText(val: string, key = 'css') {
+  void copyWithFeedback(val, { key, successMessage: key === 'css' ? '已复制 CSS 代码' : `已复制 ${val}` });
 }
 
 function hexToRgb(hex: string): [number, number, number] {

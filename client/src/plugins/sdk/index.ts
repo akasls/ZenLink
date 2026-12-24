@@ -27,6 +27,7 @@ export {
 } from '../registry';
 
 export { usePluginStorage } from './usePluginStorage';
+export { useCopyFeedback } from './useCopyFeedback';
 export { default as PluginAppShell, type PluginSidebarNavItem } from './PluginAppShell.vue';
 export { default as PluginSuiteShell, type SuiteToolItem } from './PluginSuiteShell.vue';
 export { default as PluginSubViewHeader } from './PluginSubViewHeader.vue';

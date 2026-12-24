@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue';
 import { Copy, Check, Sparkles } from 'lucide-vue-next';
-import { toast } from '@/components/ui/sonner';
+import { useCopyFeedback } from '@/plugins/sdk';
 
 defineProps<{ active?: boolean }>();
 
@@ -14,7 +14,8 @@ const SAMPLE_CURL = `curl -X POST 'https://api.example.com/v1/notes?limit=20&sor
 
 const rawCurl = ref(SAMPLE_CURL);
 const targetLang = ref<TargetLang>('fetch');
-const copied = ref(false);
+const { copiedKey, copy: copyWithFeedback } = useCopyFeedback();
+const copied = computed(() => copiedKey.value === 'default');
 
 function tokenizeShell(input: string): string[] {
   // Collapse backslash-newlines
@@ -178,15 +179,8 @@ const generatedCode = computed(() => {
   return pyLines.join('\n');
 });
 
-async function copyCode() {
-  try {
-    await navigator.clipboard.writeText(generatedCode.value);
-    copied.value = true;
-    setTimeout(() => { copied.value = false; }, 1400);
-    toast.success('已复制生成代码');
-  } catch {
-    toast.error('复制失败');
-  }
+function copyCode() {
+  void copyWithFeedback(generatedCode.value, { successMessage: '已复制生成代码' });
 }
 </script>
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onUnmounted } from 'vue';
 import { Plus, Wallet } from 'lucide-vue-next';
 import { useLedgerStore } from '@/stores/ledger';
 import type { WidgetSize } from '../../types';
@@ -21,15 +21,26 @@ function fmtMoney(n: number): string {
   return n.toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 }
 
+let openCreateTimer: ReturnType<typeof setTimeout> | null = null;
+
 function openCreateLedger() {
   try {
     sessionStorage.setItem('zl_ledger_pending_create', '1');
   } catch {}
   emit('openApp', 'ledger');
-  setTimeout(() => {
+  if (openCreateTimer) clearTimeout(openCreateTimer);
+  openCreateTimer = setTimeout(() => {
+    openCreateTimer = null;
     window.dispatchEvent(new CustomEvent('zenlink:ledger-create'));
   }, 50);
 }
+
+onUnmounted(() => {
+  if (openCreateTimer) {
+    clearTimeout(openCreateTimer);
+    openCreateTimer = null;
+  }
+});
 </script>
 
 <template>

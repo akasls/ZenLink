@@ -131,10 +131,20 @@ export const useHabitsStore = defineStore('habits', () => {
     }
   );
 
-  const todayKey = computed(() => getTodayKey());
+  const todayStamp = ref(getTodayKey());
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        const cur = getTodayKey();
+        if (cur !== todayStamp.value) todayStamp.value = cur;
+      }
+    });
+  }
+
+  const todayKey = computed(() => todayStamp.value);
 
   const todayCompletedCount = computed(() => {
-    const k = getTodayKey();
+    const k = todayKey.value;
     return habits.value.filter((h) => h.records.includes(k)).length;
   });
 
