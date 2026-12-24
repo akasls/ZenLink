@@ -74,14 +74,14 @@
 
 ```text
 extension/
-├── manifest.json       # Manifest V3 配置文件
-├── popup.html          # 扩展弹窗界面布局
-├── sidepanel.html      # 扩展侧边栏界面布局
-├── popup.css           # 界面样式与深浅双色主题规范
-├── init-mode.js        # 弹窗/窗口模式初始化脚本 (合规 CSP)
-├── popup.js            # 核心业务逻辑与 API 交互 (导航/AI/笔记/图床/待办)
-├── background.js       # 后台服务 Worker (右键收藏/传图、翻译代理与通知)
-├── content.js          # 页面正文剪藏与划词翻译悬浮球注入脚本
-├── icons/              # 扩展图标 (16/32/48/128 像素)
-└── README.md           # 使用说明文档
+├── manifest.json         # Manifest V3 配置文件（最小权限与可选域名授权）
+├── popup.html            # 扩展弹窗 / 侧边栏统一界面布局
+├── popup.css             # 界面样式与深浅双色主题规范
+├── init-mode.js          # 弹窗/侧边栏/窗口模式初始化脚本 (合规 CSP)
+├── popup/                # 模块化核心业务逻辑 (core / nav-notes-ai / media-reminders / workspace-events)
+├── background.js         # 后台服务 Worker (右键收藏/传图/闪传/片段、翻译代理与通知)
+├── content.js            # 按需注入的页面正文剪藏、页面内收藏框与划词翻译脚本
+├── verify-extension.mjs  # 扩展静态与作用域自动化校验脚本
+├── icons/                # 扩展图标 (16/32/48/128 像素)
+└── README.md             # 使用说明文档
 ```

@@ -114,7 +114,7 @@ body.in-popup {
   max-height: 600px !important;
 }
 
-/* 侧边栏与独立窗口模式（sidepanel.html）：100% 弹性充满容器，隐藏多余的“新窗口打开”按钮 */
+/* 侧边栏与独立窗口模式（popup.html?mode=sidepanel / mode=window）：100% 弹性充满容器，隐藏多余的“新窗口打开”按钮 */
 html.in-sidepanel,
 html.in-sidepanel body,
 html.in-window,
@@ -290,6 +290,47 @@ body::-webkit-scrollbar,
 .btn-danger:hover {
   background: var(--danger-color);
   color: #ffffff;
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.btn-ghost:hover {
+  background: var(--bg-card-hover);
+  color: var(--text-main);
+}
+.text-danger {
+  color: var(--danger-color) !important;
+}
+.text-muted-foreground {
+  color: var(--text-muted);
+}
+.text-center {
+  text-align: center;
+}
+.text-xs {
+  font-size: 11px;
+}
+.py-2 {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.py-6 {
+  padding-top: 20px;
+  padding-bottom: 20px;
+}
+.py-8 {
+  padding-top: 28px;
+  padding-bottom: 28px;
+}
+.flex-1 {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+.font-semibold {
+  font-weight: 600;
 }
 
 .btn-block {
@@ -1035,6 +1076,13 @@ input:checked + .slider:before {
   justify-content: space-between;
   gap: 8px;
 }
+.note-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
 .note-title {
   font-size: 12px;
   font-weight: 600;
@@ -1044,12 +1092,20 @@ input:checked + .slider:before {
   text-overflow: ellipsis;
   flex: 1;
 }
-.note-pin {
+.note-pin,
+.note-pin-badge {
   color: var(--brand-primary);
   font-size: 11px;
   flex-shrink: 0;
 }
-.note-content-preview {
+.note-date {
+  font-size: 10px;
+  color: var(--text-subtle);
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.note-content-preview,
+.note-snippet {
   font-size: 11px;
   color: var(--text-muted);
   line-height: 1.4;
@@ -1066,19 +1122,29 @@ input:checked + .slider:before {
   font-size: 10px;
   color: var(--text-subtle);
   margin-top: 2px;
+  gap: 6px;
 }
-.note-tags-group {
+.note-tags-group,
+.note-tags-list {
   display: flex;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
 }
-.note-tag-pill {
+.note-tag-pill,
+.note-tag {
   background: var(--badge-bg);
   color: var(--badge-text);
   padding: 1px 5px;
   border-radius: 3px;
-  font-size: 9px;
+  font-size: 9.5px;
+  line-height: 1.35;
+}
+.pill-emoji {
+  font-size: 11px;
+  line-height: 1;
 }
 
 /* ==================== 2.3 AI 对话面板样式 ==================== */
@@ -1812,6 +1878,41 @@ input:checked + .slider:before {
   background: var(--success-bg);
   color: var(--success-color);
 }
+.status-offline {
+  background: var(--amber-bg);
+  color: var(--amber-color);
+}
+.permission-banner {
+  margin: 8px 12px 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: var(--amber-bg);
+  color: var(--amber-color);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.permission-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.permission-banner-title {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.permission-banner-desc {
+  font-size: 10px;
+  line-height: 1.35;
+  color: var(--text-muted);
+  word-break: break-word;
+}
 .status-dot {
   width: 6px;
   height: 6px;
@@ -2353,7 +2454,7 @@ input:checked + .slider:before {
   width: 13px;
   height: 13px;
   margin: 0;
-  accent-color: var(--primary);
+  accent-color: var(--brand-primary);
   cursor: pointer;
 }
 .login-alt-btn {

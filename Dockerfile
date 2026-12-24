@@ -66,9 +66,9 @@ RUN mkdir -p /app/server/data /app/server/data/favicons /app/server/data/favicon
     chmod 700 /app/server/data/favicons_private /app/server/data/backups && \
     chown -R node:node /app
 
-# 复制 entrypoint 启动脚本并赋权
+# 复制 entrypoint 启动脚本，规范化 LF 换行符并赋权（防止 Windows CRLF 导致容器内 exec 报 not found）
 COPY docker-entrypoint.sh /app/docker-entrypoint.sh
-RUN chmod +x /app/docker-entrypoint.sh
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh
 
 # 声明持久化数据卷
 VOLUME ["/app/server/data"]

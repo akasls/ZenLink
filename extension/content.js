@@ -4,6 +4,10 @@
  */
 
 (function () {
+  // 严格幂等守卫：防止按需 executeScript 重复注入导致监听器或 DOM 节点叠加
+  if (window.__zenlinkContentLoaded) return;
+  window.__zenlinkContentLoaded = true;
+
   function extractPageContent() {
     // 1. 优先提取用户鼠标划选的高亮文本
     const selection = window.getSelection ? window.getSelection().toString().trim() : '';
@@ -262,6 +266,9 @@
 
   // 监听来自扩展 Popup / SidePanel / Background 的交互消息
   chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+    if (!sender || sender.id !== chrome.runtime.id) {
+      return;
+    }
     if (request && request.action === 'CLIP_PAGE_CONTENT') {
       try {
         const data = extractPageContent();
@@ -273,12 +280,27 @@
     }
 
     if (request && request.action === 'COPY_TEXT_TO_CLIPBOARD' && typeof request.text === 'string') {
+      const fallbackCopy = (text) => {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+          (document.body || document.documentElement).appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          ta.remove();
+          return Boolean(ok);
+        } catch {
+          return false;
+        }
+      };
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(request.text)
           .then(() => sendResponse({ success: true }))
-          .catch(() => sendResponse({ success: false }));
+          .catch(() => sendResponse({ success: fallbackCopy(request.text) }));
       } else {
-        sendResponse({ success: false });
+        sendResponse({ success: fallbackCopy(request.text) });
       }
       return true;
     }
@@ -1362,8 +1384,13 @@
       modalUrlInput.value = data.url || '';
       modalDescInput.value = data.description || '';
       modalPrivateChk.checked = false;
-      modalStatus.textContent = '';
-      modalStatus.className = 'zenlink-modal-status';
+      if (data.permissionWarning) {
+        modalStatus.textContent = data.permissionWarning;
+        modalStatus.className = 'zenlink-modal-status error';
+      } else {
+        modalStatus.textContent = '';
+        modalStatus.className = 'zenlink-modal-status';
+      }
       modalSubmitBtn.disabled = false;
       modalSubmitBtn.textContent = '保存书签';
       if (modalAiBtn) modalAiBtn.disabled = false;
@@ -1456,6 +1483,11 @@
         modalStatus.textContent = '请填写标题与网址';
         return;
       }
+      if (!/^https?:\/\//i.test(url)) {
+        modalStatus.className = 'zenlink-modal-status error';
+        modalStatus.textContent = '仅支持 http:// 或 https:// 网址';
+        return;
+      }
 
       modalSubmitBtn.disabled = true;
       modalSubmitBtn.textContent = '保存中...';
@@ -1473,7 +1505,7 @@
           isPrivate,
         },
       }, (res) => {
-        if (res && res.success) {
+        if (!chrome.runtime.lastError && res && res.success) {
           modalStatus.className = 'zenlink-modal-status success';
           modalStatus.textContent = '✅ 书签已成功保存！';
           modalSubmitBtn.textContent = '已保存 ✓';
@@ -1484,7 +1516,10 @@
           modalSubmitBtn.disabled = false;
           modalSubmitBtn.textContent = '保存书签';
           modalStatus.className = 'zenlink-modal-status error';
-          modalStatus.textContent = (res && res.error) || '保存失败，请检查登录状态';
+          modalStatus.textContent =
+            (res && res.error) ||
+            (chrome.runtime.lastError && chrome.runtime.lastError.message) ||
+            '保存失败，请检查登录状态与域名授权';
         }
       });
     });

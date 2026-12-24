@@ -75,7 +75,8 @@ const state = {
   // 浏览器当前活动标签页
   activeTab: null,
   isSyncing: false,
-  currentView: 'main', // 'login' | 'main' | 'add' | 'noteEdit' | 'settings'
+  hasServerPermission: true,
+  currentView: 'main', // 'login' | 'main' | 'add' | 'noteEdit' | 'settings' | 'reminderEdit'
 };
 
 // ==================== 失焦防丢：全视图草稿自动持久化 ====================
@@ -443,10 +444,19 @@ const elements = {
   btnCancelAdd: document.getElementById('btn-cancel-add'),
   btnSubmitAdd: document.getElementById('btn-submit-add'),
 
+  // 顶部权限恢复提示条
+  permissionBanner: document.getElementById('permission-banner'),
+  permissionBannerDesc: document.getElementById('permission-banner-desc'),
+  btnGrantServerPermission: document.getElementById('btn-grant-server-permission'),
+
   // 设置视图
   btnBackFromSettings: document.getElementById('btn-back-from-settings'),
   stServerUrl: document.getElementById('st-server-url'),
   stUsername: document.getElementById('st-username'),
+  stConnectionBadge: document.getElementById('st-connection-badge'),
+  stConnectionText: document.getElementById('st-connection-text'),
+  stPermissionRow: document.getElementById('st-permission-row'),
+  btnStGrantPermission: document.getElementById('btn-st-grant-permission'),
   stOpenSidepanel: document.getElementById('st-open-sidepanel'),
   stTranslateEnabled: document.getElementById('st-translate-enabled'),
   stTranslateProvider: document.getElementById('st-translate-provider'),
@@ -583,6 +593,9 @@ function showPopupConfirm(message, confirmLabel = '确认删除') {
 }
 
 function switchView(viewName) {
+  if (state.currentView === 'main' && viewName !== 'main' && typeof abortActiveAiStreams === 'function') {
+    abortActiveAiStreams();
+  }
   state.currentView = viewName;
   Object.keys(elements.views).forEach((name) => {
     if (elements.views[name]) {
@@ -593,6 +606,9 @@ function switchView(viewName) {
       }
     }
   });
+  if (typeof syncClipboardAutoRefreshTimer === 'function') {
+    syncClipboardAutoRefreshTimer();
+  }
 }
 
 function normalizeUrl(url) {
@@ -628,6 +644,13 @@ function toSafeHttpUrl(raw) {
   const trimmed = raw.trim();
   if (!isSafeHttpUrl(trimmed)) return '';
   return trimmed;
+}
+
+function isEmoji(str) {
+  if (!str || typeof str !== 'string') return false;
+  const trimmed = str.trim();
+  if (!trimmed || trimmed.length > 8) return false;
+  return !/^[a-zA-Z0-9_\-./:\s]+$/.test(trimmed);
 }
 
 function escapeHtml(str) {
@@ -708,6 +731,67 @@ function enableSmoothDragAndWheel(container) {
 
 let isHandlingAuthExpired = false;
 
+async function hasOriginPermission(rawUrl) {
+  if (typeof chrome === 'undefined' || !chrome.permissions || !chrome.permissions.contains) return true;
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    return await chrome.permissions.contains({ origins: [`${parsed.origin}/*`] });
+  } catch {
+    return false;
+  }
+}
+
+function updateServerPermissionUi(granted) {
+  state.hasServerPermission = Boolean(granted);
+  if (elements.permissionBanner) {
+    elements.permissionBanner.classList.toggle('hidden', state.hasServerPermission || !state.serverUrl);
+  }
+  if (elements.permissionBannerDesc && state.serverUrl) {
+    let originLabel = state.serverUrl;
+    try {
+      originLabel = new URL(state.serverUrl).origin;
+    } catch {}
+    elements.permissionBannerDesc.textContent = `扩展对 ${originLabel} 的访问权限已撤销或未授予，点击右侧恢复`;
+  }
+  if (elements.stPermissionRow) {
+    elements.stPermissionRow.classList.toggle('hidden', state.hasServerPermission);
+  }
+  if (elements.stConnectionBadge && elements.stConnectionText) {
+    elements.stConnectionBadge.classList.toggle('status-online', state.hasServerPermission);
+    elements.stConnectionBadge.classList.toggle('status-offline', !state.hasServerPermission);
+    elements.stConnectionText.textContent = state.hasServerPermission ? '正常在线' : '缺少域名授权';
+  }
+}
+
+async function checkServerOriginPermission() {
+  if (!state.serverUrl) {
+    updateServerPermissionUi(true);
+    return true;
+  }
+  const granted = await hasOriginPermission(state.serverUrl);
+  updateServerPermissionUi(granted);
+  return granted;
+}
+
+async function requestRestoreServerPermission() {
+  if (!state.serverUrl) return false;
+  const granted = await ensureOriginPermission(state.serverUrl);
+  updateServerPermissionUi(granted);
+  if (granted) {
+    showToast('已恢复服务端访问权限，正在同步...');
+    await loadData(false);
+    initAiSettings();
+    if (state.activeModule === 'clipboard') loadClipboardData(true);
+    else if (state.activeModule === 'snippets') loadSnippetsData();
+    else if (state.activeModule === 'drive') loadDriveDirectory(state.drivePath || '/', false);
+    if (typeof syncClipboardAutoRefreshTimer === 'function') syncClipboardAutoRefreshTimer();
+  } else {
+    showToast('未授予服务端域名访问权限');
+  }
+  return granted;
+}
+
 async function request(path, options = {}) {
   const url = `${state.serverUrl}${path}`;
   const headers = {
@@ -753,7 +837,11 @@ async function request(path, options = {}) {
     if (err && err.name === 'AbortError') {
       throw new Error('请求超时，请检查服务端网络连接');
     }
-    if (err.message && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
+    if (err && err.message && (err.message.includes('Failed to fetch') || err.message.includes('NetworkError'))) {
+      const hasPerm = await checkServerOriginPermission();
+      if (!hasPerm) {
+        throw new Error('缺少服务端域名访问权限，请点击顶部「重新授权」');
+      }
       throw new Error('无法连接到服务端，请检查服务端地址是否正确且运行正常');
     }
     throw err;
@@ -883,11 +971,17 @@ async function init() {
       }
     }).catch(() => {});
 
-    // 5. 后台静默增量拉取最新数据（若当前已在 imgbed 页则 switchModule 已拉取，避免重复请求）
-    silentSyncData();
-    initAiSettings();
-    if (state.activeModule !== 'imgbed') {
-      loadImgbedData(true);
+    // 5. 校验服务端域名权限后再静默拉取最新数据（若权限被撤销则展示恢复授权横幅）
+    const permGranted = await checkServerOriginPermission();
+    if (permGranted) {
+      silentSyncData();
+      initAiSettings();
+      if (state.activeModule !== 'imgbed') {
+        loadImgbedData(true);
+      }
+    } else if (elements.statCount) {
+      elements.statCount.textContent = '待授权';
+      elements.statCount.title = '服务端域名访问权限已撤销，请点击顶部重新授权';
     }
 
     // 6. 检查是否存在右键菜单发起的「添加当前网页到书签」待处理任务（优先于草稿）
@@ -927,7 +1021,7 @@ function updateActiveTabBanners(tab) {
     elements.tabTitle.title = title;
   }
   if (elements.tabFavicon) {
-    elements.tabFavicon.src = tab.favIconUrl || 'icons/icon16.png';
+    elements.tabFavicon.src = resolveSafeFaviconPreview(tab.favIconUrl || '');
     elements.tabFavicon.onerror = () => { elements.tabFavicon.src = 'icons/icon16.png'; };
   }
   if (elements.noteClipTitle) {
@@ -966,6 +1060,9 @@ function prepareLoginView(defaultUrl, loginDraft = null, secretDraft = null) {
 
 function switchModule(modName) {
   if (!['nav', 'ai', 'notes', 'snippets', 'imgbed', 'drive', 'reminders', 'clipboard'].includes(modName)) modName = 'nav';
+  if (state.activeModule === 'ai' && modName !== 'ai' && typeof abortActiveAiStreams === 'function') {
+    abortActiveAiStreams();
+  }
   state.activeModule = modName;
   Promise.resolve(chrome.storage.local.set({ activeModule: modName })).catch(() => {});
 
@@ -1000,16 +1097,18 @@ function switchModule(modName) {
   // 更新底栏状态文字
   updateFooterStat();
 
-  if (modName === 'imgbed' && state.serverUrl && state.token) {
-    loadImgbedData(true);
-  } else if (modName === 'reminders' && state.serverUrl && state.token) {
-    loadRemindersData(true);
-  } else if (modName === 'clipboard' && state.serverUrl && state.token) {
-    loadClipboardData(true);
-  } else if (modName === 'snippets' && state.serverUrl && state.token) {
-    loadSnippetsData();
-  } else if (modName === 'drive' && state.serverUrl && state.token) {
-    loadDriveDirectory(state.drivePath || '/', false);
+  if (state.hasServerPermission) {
+    if (modName === 'imgbed' && state.serverUrl && state.token) {
+      loadImgbedData(true);
+    } else if (modName === 'reminders' && state.serverUrl && state.token) {
+      loadRemindersData(true);
+    } else if (modName === 'clipboard' && state.serverUrl && state.token) {
+      loadClipboardData(true);
+    } else if (modName === 'snippets' && state.serverUrl && state.token) {
+      loadSnippetsData();
+    } else if (modName === 'drive' && state.serverUrl && state.token) {
+      loadDriveDirectory(state.drivePath || '/', false);
+    }
   }
   syncClipboardAutoRefreshTimer();
 }
@@ -1333,6 +1432,7 @@ function setExtLoginMode(mode) {
 async function finishExtLogin(tokenStr, userObj) {
   state.token = tokenStr;
   state.user = userObj;
+  updateServerPermissionUi(true);
   await chrome.storage.local.set({
     serverUrl: state.serverUrl,
     authToken: state.token,
@@ -1527,16 +1627,27 @@ function showLoginAlert(msg, type = 'error') {
 }
 
 async function handleLogout() {
+  stopExtTgLoginTimers();
+  if (typeof abortActiveAiStreams === 'function') abortActiveAiStreams();
+  if (typeof stopClipboardAutoRefreshTimer === 'function') stopClipboardAutoRefreshTimer();
+  if (typeof revokeClipboardBlobUrls === 'function') revokeClipboardBlobUrls();
   state.token = '';
   state.user = null;
   state.bookmarks = [];
   state.categories = [];
   state.notes = [];
   state.noteCategories = [];
-  state.imgbedProfiles = [];
+  state.imgbedCategories = [];
   state.imgbedItems = [];
-  state.selectedImgbedProfileId = '';
+  state.selectedImgbedCategoryId = 'all';
   state.latestImgbedItem = null;
+  state.reminders = [];
+  state.reminderStats = null;
+  state.clipboardItems = [];
+  state.snippets = [];
+  state.driveEntries = [];
+  state.drivePath = '/';
+  updateServerPermissionUi(true);
   await chrome.storage.local.remove([
     'authToken',
     'authUser',
@@ -1544,9 +1655,12 @@ async function handleLogout() {
     'cachedBookmarks',
     'cachedNotes',
     'cachedNoteCategories',
-    'cachedImgbedProfiles',
+    'cachedImgbedCategories',
     'cachedImgbedItems',
-    'selectedImgbedProfileId',
+    'selectedImgbedCategoryId',
+    'cachedReminders',
+    'cachedReminderStats',
+    'selectedReminderFilter',
   ]);
   await clearAllDrafts();
   prepareLoginView(state.serverUrl);

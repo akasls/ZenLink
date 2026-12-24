@@ -16,7 +16,7 @@ function buildImgbedCopyText(item, fmt) {
   const isVid = (item.mime_type || '').startsWith('video/');
   if (fmt === 'url') return fullUrl;
   if (fmt === 'markdown') return isVid ? `[${alt}](${fullUrl})` : `![${alt}](${fullUrl})`;
-  if (fmt === 'html') return isVid ? `<video src="${fullUrl}" controls></video>` : `<img src="${fullUrl}" alt="${alt}" />`;
+  if (fmt === 'html') return isVid ? `<video src="${escapeHtml(fullUrl)}" controls></video>` : `<img src="${escapeHtml(fullUrl)}" alt="${escapeHtml(alt)}" />`;
   return fullUrl;
 }
 
@@ -321,7 +321,7 @@ async function uploadImgbedFiles(fileList) {
       const data = await res.json().catch(() => null);
       if (res.status === 401) {
         showToast('登录已过期，请重新登录');
-        handleLogout();
+        Promise.resolve(handleLogout()).catch(() => {});
         return;
       }
       if (!res.ok || !data || !data.item) {
@@ -354,7 +354,12 @@ async function uploadImgbedFiles(fileList) {
       }
     }
   } catch (err) {
-    showToast(err.message || '上传失败，请检查网络连接');
+    if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      showToast(hasPerm ? '上传失败，请检查服务端网络连接' : '缺少服务端域名权限，请点击顶部「重新授权」');
+    } else {
+      showToast((err && err.message) || '上传失败，请检查网络连接');
+    }
   } finally {
     state.isImgbedUploading = false;
     if (elements.imgbedDropzoneText) {
@@ -734,6 +739,7 @@ async function openSettingsView() {
   scheduleDraftSave(true);
   if (elements.stServerUrl) elements.stServerUrl.textContent = state.serverUrl || '--';
   if (elements.stUsername) elements.stUsername.textContent = (state.user && state.user.username) || '已连接';
+  checkServerOriginPermission().catch(() => {});
 
   const versionEl = document.getElementById('settings-version');
   if (versionEl && chrome.runtime && chrome.runtime.getManifest) {
