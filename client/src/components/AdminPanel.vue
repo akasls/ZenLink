@@ -66,6 +66,13 @@ import {
 import type Sortable from 'sortablejs';
 import { mapIcon } from '@/utils/icon-map';
 import { getAvatarChar, getAvatarColor } from '@/utils/avatar';
+import {
+  normalizeBookmarkUrl,
+  buildPaginationItems,
+  buildCategoryTree,
+  flattenCategoryOptions,
+  parseNetscapeBookmarksHtml,
+} from '@/utils/admin-helpers';
 
 // 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
 const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
@@ -122,6 +129,17 @@ function onResize() {
 }
 onMounted(() => window.addEventListener('resize', onResize, { passive: true }));
 onUnmounted(() => {
+  adminBookmarksReqSeq++;
+  deadLinkSettingsReqSeq++;
+  if (bookmarkSortableTimer) {
+    clearTimeout(bookmarkSortableTimer);
+    bookmarkSortableTimer = null;
+  }
+  if (backupPwdResolver) {
+    const resolver = backupPwdResolver;
+    backupPwdResolver = null;
+    resolver(null);
+  }
   if (resizeRafId) {
     cancelAnimationFrame(resizeRafId);
     resizeRafId = 0;
@@ -201,9 +219,13 @@ async function handleBookmarkTrashRestored() {
 
 const offlineBookmarkCount = computed(() => bookmarks.value.filter((b) => b.status === 'offline').length);
 
+let deadLinkSettingsReqSeq = 0;
+
 async function loadDeadLinkSettings() {
+  const seq = ++deadLinkSettingsReqSeq;
   try {
     const { data } = await bookmarkApi.getCheckSettings();
+    if (seq !== deadLinkSettingsReqSeq) return;
     if (data?.settings) {
       deadLinkSettings.value = data.settings;
     }
@@ -272,24 +294,7 @@ const totalPages = computed(() => {
   return Math.ceil(filteredBookmarks.value.length / pageSize.value) || 1;
 });
 
-const visiblePages = computed(() => {
-  const total = totalPages.value;
-  const cur = currentPage.value;
-  if (total <= 7) {
-    return Array.from({ length: total }, (_, i) => i + 1);
-  }
-  const pages: (number | string)[] = [];
-  pages.push(1);
-  if (cur > 3) pages.push('...');
-  const start = Math.max(2, cur - 1);
-  const end = Math.min(total - 1, cur + 1);
-  for (let i = start; i <= end; i++) {
-    pages.push(i);
-  }
-  if (cur < total - 2) pages.push('...');
-  pages.push(total);
-  return pages;
-});
+const visiblePages = computed(() => buildPaginationItems(currentPage.value, totalPages.value));
 
 watch([bookmarkFilter, bookmarkCategoryFilter, bookmarkStatusFilter], () => {
   currentPage.value = 1;
@@ -392,14 +397,25 @@ async function handleBatchDelete() {
   }
 }
 
+let adminBookmarksReqSeq = 0;
+let bookmarkSortableTimer: ReturnType<typeof setTimeout> | null = null;
+
 async function loadBookmarks() {
+  const seq = ++adminBookmarksReqSeq;
   loadingBookmarks.value = true;
   try {
     const { data } = await bookmarkApi.getAll();
+    if (seq !== adminBookmarksReqSeq) return;
     bookmarks.value = data.bookmarks;
   } finally {
-    loadingBookmarks.value = false;
-    setTimeout(() => initBookmarkSortable(), 100);
+    if (seq === adminBookmarksReqSeq) {
+      loadingBookmarks.value = false;
+      if (bookmarkSortableTimer) clearTimeout(bookmarkSortableTimer);
+      bookmarkSortableTimer = setTimeout(() => {
+        bookmarkSortableTimer = null;
+        initBookmarkSortable();
+      }, 100);
+    }
   }
 }
 
@@ -454,46 +470,21 @@ function openBookmarkDialog(bm?: any) {
 async function saveBookmark() {
   const bm = editingBookmark.value;
   if (!bm.title?.trim() || !bm.url?.trim()) { toast.warning('请填写标题和链接'); return; }
-  let cleanUrl = bm.url.trim();
-  if (!/^https?:\/\//i.test(cleanUrl)) {
-    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(cleanUrl)) {
-      toast.warning('网址仅支持 http:// 或 https:// 协议');
-      return;
-    }
-    cleanUrl = 'https://' + cleanUrl;
-  }
-  try {
-    const parsed = new URL(cleanUrl);
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-      toast.warning('网址仅支持 http:// 或 https:// 协议');
-      return;
-    }
-  } catch {
-    toast.warning('请输入有效的网址');
+  const normalizedUrl = normalizeBookmarkUrl(bm.url);
+  if (!normalizedUrl.ok) {
+    toast.warning(normalizedUrl.reason === 'invalid_scheme' ? '网址仅支持 http:// 或 https:// 协议' : '请输入有效的网址');
     return;
   }
+  const cleanUrl = normalizedUrl.url;
 
   let cleanBackupUrl: string | null = null;
   if (bm.backup_url?.trim()) {
-    let bu = bm.backup_url.trim();
-    if (!/^https?:\/\//i.test(bu)) {
-      if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(bu)) {
-        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
-        return;
-      }
-      bu = 'https://' + bu;
-    }
-    try {
-      const parsedBu = new URL(bu);
-      if (parsedBu.protocol !== 'http:' && parsedBu.protocol !== 'https:') {
-        toast.warning('备用链接仅支持 http:// 或 https:// 协议');
-        return;
-      }
-      cleanBackupUrl = bu;
-    } catch {
-      toast.warning('备用链接格式无效');
+    const normalizedBu = normalizeBookmarkUrl(bm.backup_url);
+    if (!normalizedBu.ok) {
+      toast.warning(normalizedBu.reason === 'invalid_scheme' ? '备用链接仅支持 http:// 或 https:// 协议' : '备用链接格式无效');
       return;
     }
+    cleanBackupUrl = normalizedBu.url;
   }
 
   let finalFavicon = bm.favicon ? bm.favicon.trim() : '';
@@ -576,57 +567,15 @@ function getCategoryName(id: number | null) {
   return categoryNameMap.value.get(id) || '未分类';
 }
 
-const categoryTree = computed(() => {
-  const tops: any[] = [];
-  const childrenMap = new Map<number, any[]>();
-  for (const c of props.categories) {
-    if (!c.parent_id) {
-      tops.push(c);
-    } else {
-      let arr = childrenMap.get(c.parent_id);
-      if (!arr) {
-        arr = [];
-        childrenMap.set(c.parent_id, arr);
-      }
-      arr.push(c);
-    }
-  }
-  tops.sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-  return tops.map((t) => ({
-    ...t,
-    children: (childrenMap.get(t.id) || []).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)),
-  }));
-});
+const categoryTree = computed(() => buildCategoryTree(props.categories));
 
-const categoryFilterOptions = computed(() => {
-  const options: { id: number; name: string }[] = [{ id: 0, name: '全部分类' }];
-  for (const top of categoryTree.value) {
-    options.push({ id: top.id, name: top.name });
-    for (const sub of top.children) {
-      options.push({ id: sub.id, name: `└ ${sub.name}` });
-    }
-  }
-  return options;
-});
+const categoryFilterOptions = computed(() =>
+  flattenCategoryOptions(props.categories, { includeAll: true, allLabel: '全部分类' })
+);
 
-const categoryDialogOptions = computed(() => {
-  const options: { id: number; name: string }[] = [];
-  const seen = new Set<number>();
-  for (const top of categoryTree.value) {
-    options.push({ id: top.id, name: top.name });
-    seen.add(top.id);
-    for (const sub of top.children) {
-      options.push({ id: sub.id, name: `└ ${sub.name}` });
-      seen.add(sub.id);
-    }
-  }
-  for (const c of props.categories) {
-    if (!seen.has(c.id)) {
-      options.push({ id: c.id, name: c.name });
-    }
-  }
-  return options;
-});
+const categoryDialogOptions = computed(() =>
+  flattenCategoryOptions(props.categories, { includeOrphans: true })
+);
 
 // ==========================================
 // 2. 分类管理 (一键展开/收起 + 一二级拖拽排序)
@@ -1170,92 +1119,6 @@ async function exportBookmarks() {
     triggerJsonDownload(data, `zenlink-bookmarks-${new Date().toISOString().slice(0, 10)}.json`);
     toast.success(`书签导出成功（${data.categories?.length || 0} 个分类、${data.bookmarks?.length || 0} 个书签）`);
   } catch { toast.error('导出失败'); }
-}
-
-function parseNetscapeBookmarksHtml(htmlText: string): { categories: any[]; bookmarks: any[] } {
-  const parser = new DOMParser();
-  const doc = parser.parseFromString(htmlText, 'text/html');
-  const categories: any[] = [];
-  const bookmarks: any[] = [];
-  const catMap = new Map<string, number>();
-  let nextCatId = 1;
-
-  const ensureCat = (name: string, parentId: number | null): number => {
-    const clean = name.trim().slice(0, 50);
-    const key = `${parentId ?? 'root'}::${clean}`;
-    const existing = catMap.get(key);
-    if (existing) return existing;
-    const id = nextCatId++;
-    catMap.set(key, id);
-    categories.push({ id, name: clean, icon: 'pi pi-folder', parentId, isPrivate: false, sortOrder: id });
-    return id;
-  };
-
-  const ignoredRoots = new Set(['书签栏', '书签菜单', '其他书签', 'Bookmarks', 'Bookmarks Bar', 'Bookmarks Menu', 'Other Bookmarks', 'Favorites Bar']);
-
-  const walkDl = (dl: Element, topCatId: number | null, subCatId: number | null) => {
-    for (const child of Array.from(dl.children)) {
-      if (child.tagName === 'DT') {
-        const h3 = child.querySelector(':scope > h3');
-        const subDl = child.querySelector(':scope > dl') || (child.nextElementSibling?.tagName === 'DL' ? child.nextElementSibling : null);
-        if (h3) {
-          const folderName = (h3.textContent || '').trim();
-          let nextTop = topCatId;
-          let nextSub = subCatId;
-          if (folderName && !ignoredRoots.has(folderName)) {
-            if (topCatId === null) {
-              nextTop = ensureCat(folderName, null);
-              nextSub = null;
-            } else if (subCatId === null) {
-              nextSub = ensureCat(folderName, topCatId);
-            }
-          }
-          if (subDl) walkDl(subDl, nextTop, nextSub);
-          continue;
-        }
-        const a = child.querySelector(':scope > a');
-        if (a) {
-          const href = a.getAttribute('href')?.trim() || '';
-          const title = (a.textContent || '').trim();
-          const icon = a.getAttribute('icon') || '';
-          if (href && /^https?:\/\//i.test(href)) {
-            bookmarks.push({
-              title: (title || href).slice(0, 200),
-              url: href,
-              description: '',
-              favicon: icon,
-              categoryId: subCatId ?? topCatId ?? null,
-              isPrivate: false,
-            });
-          }
-        }
-      } else if (child.tagName === 'DL') {
-        walkDl(child, topCatId, subCatId);
-      }
-    }
-  };
-
-  const rootDl = doc.querySelector('dl');
-  if (rootDl) {
-    walkDl(rootDl, null, null);
-  } else {
-    for (const a of Array.from(doc.querySelectorAll('a'))) {
-      const href = a.getAttribute('href')?.trim() || '';
-      const title = (a.textContent || '').trim();
-      const icon = a.getAttribute('icon') || '';
-      if (href && /^https?:\/\//i.test(href)) {
-        bookmarks.push({
-          title: (title || href).slice(0, 200),
-          url: href,
-          description: '',
-          favicon: icon,
-          categoryId: null,
-          isPrivate: false,
-        });
-      }
-    }
-  }
-  return { categories, bookmarks };
 }
 
 async function handleImportBookmarks(e: Event) {

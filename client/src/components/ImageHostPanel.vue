@@ -332,19 +332,26 @@ async function handleBatchDelete() {
 
 // ==================== 数据加载与上传 ====================
 
+let loadProfilesReqSeq = 0;
+let loadCategoriesReqSeq = 0;
+
 async function loadProfiles() {
+  const seq = ++loadProfilesReqSeq;
   try {
     const { data } = await imgbedApi.getProfiles();
+    if (seq !== loadProfilesReqSeq) return;
     profiles.value = data.profiles || [];
   } catch {
   } finally {
-    profilesLoaded.value = true;
+    if (seq === loadProfilesReqSeq) profilesLoaded.value = true;
   }
 }
 
 async function loadCategories() {
+  const seq = ++loadCategoriesReqSeq;
   try {
     const { data } = await imgbedApi.getCategories();
+    if (seq !== loadCategoriesReqSeq) return;
     categories.value = data.categories || [];
     totalCount.value = data.total || 0;
     uncategorizedCount.value = data.uncategorized || 0;
@@ -708,19 +715,23 @@ function openSettings() {
   showImgbedSettings.value = true;
 }
 
+let trashReqSeq = 0;
+
 async function openTrashDialog() {
   exitSelectionMode();
   showImgbedSettings.value = false;
   showTrashDialog.value = true;
+  const seq = ++trashReqSeq;
   trashLoading.value = true;
   try {
     const { data } = await imgbedApi.getTrash();
+    if (seq !== trashReqSeq) return;
     trashItems.value = data.items || [];
     if (data.retentionDays) trashRetentionDays.value = data.retentionDays;
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '获取回收站失败');
+    if (seq === trashReqSeq) toast.error(err?.response?.data?.error || '获取回收站失败');
   } finally {
-    trashLoading.value = false;
+    if (seq === trashReqSeq) trashLoading.value = false;
   }
 }
 
@@ -824,10 +835,20 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  loadProfilesReqSeq++;
+  loadCategoriesReqSeq++;
+  loadItemsReqSeq++;
+  trashReqSeq++;
   window.removeEventListener('paste', onPaste);
   window.removeEventListener('keydown', onKeydown);
-  if (searchTimer) clearTimeout(searchTimer);
-  if (copiedItemTimer) clearTimeout(copiedItemTimer);
+  if (searchTimer) {
+    clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  if (copiedItemTimer) {
+    clearTimeout(copiedItemTimer);
+    copiedItemTimer = null;
+  }
 });
 </script>
 

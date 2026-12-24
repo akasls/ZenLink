@@ -77,16 +77,6 @@ watch(
   }
 );
 
-function handleDesktopOsKeydown(e: KeyboardEvent) {
-  const tag = (e.target as HTMLElement | null)?.tagName;
-  const isEditing = tag === 'INPUT' || tag === 'TEXTAREA' || (e.target as HTMLElement | null)?.isContentEditable;
-  if (isEditing) return;
-  if (e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
-    e.preventDefault();
-    controlCenterOpen.value = !controlCenterOpen.value;
-  }
-}
-
 // ===== 每日一言（主页左上角清爽呈现，点击可切换） =====
 const HITOKOTO_QUOTES = [
   '山高路远，看世界，也找自己。',
@@ -405,9 +395,14 @@ function onDesktopKeydown(e: KeyboardEvent) {
     pluginStore.setEditMode(false);
     return;
   }
-  if (wallpaperStore.cleanMode || searchQuery.value.trim()) return;
   const active = document.activeElement as HTMLElement | null;
-  if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
+  const isEditing = Boolean(active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable));
+  if (!isEditing && e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'c') {
+    e.preventDefault();
+    controlCenterOpen.value = !controlCenterOpen.value;
+    return;
+  }
+  if (wallpaperStore.cleanMode || searchQuery.value.trim() || isEditing) return;
   if (e.key === 'PageDown') {
     e.preventDefault();
     stepNav(1);
@@ -420,14 +415,15 @@ function onDesktopKeydown(e: KeyboardEvent) {
 onMounted(() => {
   wallpaperStore.initRotation();
   window.addEventListener('keydown', onDesktopKeydown);
-  window.addEventListener('keydown', handleDesktopOsKeydown);
 });
 
 onUnmounted(() => {
   closeDesktopMenu();
-  window.removeEventListener('keydown', handleDesktopOsKeydown);
   clearBgLp();
-  if (wheelResetTimer) clearTimeout(wheelResetTimer);
+  if (wheelResetTimer) {
+    clearTimeout(wheelResetTimer);
+    wheelResetTimer = null;
+  }
   window.removeEventListener('keydown', onDesktopKeydown);
 });
 </script>
@@ -481,6 +477,7 @@ onUnmounted(() => {
           <button
             type="button"
             :data-nav-active="activeNav === 'home' ? 'true' : undefined"
+            :aria-current="activeNav === 'home' ? 'page' : undefined"
             class="w-full py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
             :class="
               activeNav === 'home'
@@ -510,6 +507,7 @@ onUnmounted(() => {
             :key="cat.id"
             type="button"
             :data-nav-active="activeNav === cat.id ? 'true' : undefined"
+            :aria-current="activeNav === cat.id ? 'page' : undefined"
             class="w-full py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-all duration-150 cursor-pointer border-0 shrink-0"
             :class="
               activeNav === cat.id

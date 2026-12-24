@@ -434,6 +434,8 @@ async function handleSaveEditor() {
   }
 }
 
+let copiedResetTimer: ReturnType<typeof setTimeout> | null = null;
+
 async function copyText(item: ClipboardItem) {
   const textToCopy = item.content || item.filename || '';
   if (!textToCopy) return;
@@ -441,7 +443,9 @@ async function copyText(item: ClipboardItem) {
     await navigator.clipboard.writeText(textToCopy);
     copiedId.value = item.id;
     toast.success('已复制到剪贴板');
-    setTimeout(() => {
+    if (copiedResetTimer) clearTimeout(copiedResetTimer);
+    copiedResetTimer = setTimeout(() => {
+      copiedResetTimer = null;
       if (copiedId.value === item.id) copiedId.value = null;
     }, 1500);
   } catch {
@@ -543,17 +547,25 @@ const quickQrSubtitle = ref('');
 const quickQrDataUrl = ref('');
 const quickQrLoading = ref(false);
 
+let shareQrReqSeq = 0;
+let quickQrReqSeq = 0;
+
 async function loadShareQr(shareCode: string | null | undefined) {
+  const seq = ++shareQrReqSeq;
   shareQrDataUrl.value = '';
-  if (!shareCode) return;
+  if (!shareCode) {
+    shareQrLoading.value = false;
+    return;
+  }
   shareQrLoading.value = true;
   try {
     const { data } = await clipboardApi.generateQr(getShareUrl(shareCode));
+    if (seq !== shareQrReqSeq) return;
     shareQrDataUrl.value = data.dataUrl || '';
   } catch {
-    shareQrDataUrl.value = '';
+    if (seq === shareQrReqSeq) shareQrDataUrl.value = '';
   } finally {
-    shareQrLoading.value = false;
+    if (seq === shareQrReqSeq) shareQrLoading.value = false;
   }
 }
 
@@ -570,6 +582,7 @@ async function openQuickQrDialog(item: ClipboardItem) {
     toast.warning('文本超过 1500 字符，请先点击「公开分享」生成短链二维码');
     return;
   }
+  const seq = ++quickQrReqSeq;
   showQuickQrDialog.value = true;
   quickQrTitle.value = hasShare ? '公开分享链接二维码' : '手机扫码直传内容';
   quickQrSubtitle.value = hasShare
@@ -579,12 +592,14 @@ async function openQuickQrDialog(item: ClipboardItem) {
   quickQrLoading.value = true;
   try {
     const { data } = await clipboardApi.generateQr(rawPayload);
+    if (seq !== quickQrReqSeq) return;
     quickQrDataUrl.value = data.dataUrl || '';
   } catch (err: any) {
+    if (seq !== quickQrReqSeq) return;
     toast.error(err?.response?.data?.error || '生成二维码失败');
     showQuickQrDialog.value = false;
   } finally {
-    quickQrLoading.value = false;
+    if (seq === quickQrReqSeq) quickQrLoading.value = false;
   }
 }
 
@@ -942,6 +957,13 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  loadItemsReqSeq++;
+  shareQrReqSeq++;
+  quickQrReqSeq++;
+  if (copiedResetTimer) {
+    clearTimeout(copiedResetTimer);
+    copiedResetTimer = null;
+  }
   disconnectSse();
   window.removeEventListener('paste', handleGlobalPaste);
   window.removeEventListener('focus', onVisibilityOrFocus);

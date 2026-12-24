@@ -98,19 +98,23 @@ const fxDisplayCurrencies = computed(() => {
   return Array.from(new Set([...activeCodes, ...base]));
 });
 
+let fxRatesReqSeq = 0;
+
 async function loadFxRates() {
+  const seq = ++fxRatesReqSeq;
   fxLoading.value = true;
   try {
     const { data } = await remindersApi.getFxRates();
+    if (seq !== fxRatesReqSeq) return;
     fxUpdatedAt.value = data.updatedAt || null;
     for (const code of fxDisplayCurrencies.value) {
       const v = data.rates?.[code];
       fxDraft[code] = typeof v === 'number' ? String(v) : '';
     }
   } catch {
-    toast.error('加载汇率设置失败');
+    if (seq === fxRatesReqSeq) toast.error('加载汇率设置失败');
   } finally {
-    fxLoading.value = false;
+    if (seq === fxRatesReqSeq) fxLoading.value = false;
   }
 }
 
@@ -316,18 +320,22 @@ const icsLoading = ref(false);
 const icsResetting = ref(false);
 const icsUrl = ref('');
 
+let icsReqSeq = 0;
+
 async function openIcsDialog() {
   showDialog.value = false;
   showIcsDialog.value = true;
+  const seq = ++icsReqSeq;
   icsLoading.value = true;
   try {
     const { data } = await remindersApi.getIcsToken();
+    if (seq !== icsReqSeq) return;
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
     icsUrl.value = `${origin}${data.path}`;
   } catch (err: any) {
-    toast.error(err?.response?.data?.error || '获取日历订阅链接失败');
+    if (seq === icsReqSeq) toast.error(err?.response?.data?.error || '获取日历订阅链接失败');
   } finally {
-    icsLoading.value = false;
+    if (seq === icsReqSeq) icsLoading.value = false;
   }
 }
 
@@ -709,6 +717,9 @@ watch(
 
 onMounted(loadReminders);
 onUnmounted(() => {
+  loadRemindersReqSeq++;
+  fxRatesReqSeq++;
+  icsReqSeq++;
   if (searchTimer) {
     clearTimeout(searchTimer);
     searchTimer = null;
