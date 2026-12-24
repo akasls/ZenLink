@@ -92,6 +92,12 @@ function bindEvents() {
   if (elements.btnToSettings) {
     elements.btnToSettings.addEventListener('click', openSettingsView);
   }
+  if (elements.btnGrantServerPermission) {
+    elements.btnGrantServerPermission.addEventListener('click', requestRestoreServerPermission);
+  }
+  if (elements.btnStGrantPermission) {
+    elements.btnStGrantPermission.addEventListener('click', requestRestoreServerPermission);
+  }
 
   // 片段库与多网盘事件绑定
   if (elements.snippetsSearchInput) {
@@ -654,7 +660,7 @@ function bindEvents() {
     if (activeZenSelectMenu) return;
 
     e.preventDefault();
-    const order = ['nav', 'ai', 'notes', 'imgbed', 'reminders', 'clipboard'];
+    const order = ['nav', 'ai', 'notes', 'snippets', 'imgbed', 'drive', 'reminders', 'clipboard'];
     const idx = order.indexOf(state.activeModule);
     const step = e.shiftKey ? -1 : 1;
     const nextMod = order[(idx + step + order.length) % order.length];
@@ -687,16 +693,23 @@ function bindEvents() {
     }
   });
 
-  // 12. 浮窗失焦或销毁前立即同步落盘所有草稿，防止最后几个字丢失
+  // 12. 浮窗失焦或销毁前立即同步落盘所有草稿并清理流式连接/定时器/ObjectURL，防止资源泄漏
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
       flushDraftSave();
       stopClipboardAutoRefreshTimer();
+      if (typeof abortActiveAiStreams === 'function') abortActiveAiStreams();
     } else {
       syncClipboardAutoRefreshTimer();
     }
   });
-  window.addEventListener('pagehide', flushDraftSave);
+  window.addEventListener('pagehide', () => {
+    flushDraftSave();
+    stopExtTgLoginTimers();
+    stopClipboardAutoRefreshTimer();
+    revokeClipboardBlobUrls();
+    if (typeof abortActiveAiStreams === 'function') abortActiveAiStreams();
+  });
   window.addEventListener('blur', flushDraftSave);
 }
 
@@ -924,6 +937,13 @@ let clipboardSseRefreshDebounce = null;
 let clipboardSseBackoffMs = 3000;
 const clipboardBlobUrlCache = new Map();
 
+function revokeClipboardBlobUrls() {
+  clipboardBlobUrlCache.forEach((url) => {
+    try { URL.revokeObjectURL(url); } catch {}
+  });
+  clipboardBlobUrlCache.clear();
+}
+
 async function hydrateClipboardThumbnails() {
   if (!elements.clipboardList || !state.serverUrl || !state.token) return;
   const imgs = elements.clipboardList.querySelectorAll('img[data-clip-img-path]');
@@ -980,6 +1000,7 @@ function shouldKeepClipboardSyncAlive() {
   return (
     state.currentView === 'main' &&
     state.activeModule === 'clipboard' &&
+    state.hasServerPermission &&
     Boolean(state.serverUrl) &&
     Boolean(state.token) &&
     document.visibilityState !== 'hidden'
@@ -1597,6 +1618,11 @@ async function stageClipboardAttachment(file) {
       body: formData,
     });
     const data = await resp.json().catch(() => ({}));
+    if (resp.status === 401) {
+      showToast('登录已过期，请重新登录');
+      Promise.resolve(handleLogout()).catch(() => {});
+      return;
+    }
     if (!resp.ok) throw new Error(data.error || '添加附件失败');
     if (data.asset) {
       pendingClipboardAttachments.push(data.asset);
@@ -1604,7 +1630,12 @@ async function stageClipboardAttachment(file) {
       showToast('附件已添加，可继续输入文字或点击发送');
     }
   } catch (err) {
-    showToast(err.message || '添加附件失败');
+    if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      showToast(hasPerm ? '添加附件网络异常' : '缺少服务端域名权限，请点击顶部「重新授权」');
+    } else {
+      showToast((err && err.message) || '添加附件失败');
+    }
   }
 }
 
@@ -1935,11 +1966,21 @@ async function handleDriveUpload(file) {
       body: formData,
     });
     const data = await resp.json().catch(() => ({}));
+    if (resp.status === 401) {
+      showToast('登录已过期，请重新登录');
+      Promise.resolve(handleLogout()).catch(() => {});
+      return;
+    }
     if (!resp.ok) throw new Error(data.error || '上传失败');
     showToast('上传成功');
     await loadDriveDirectory(state.drivePath, true);
   } catch (err) {
-    showToast(err.message || '上传失败');
+    if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      showToast(hasPerm ? '上传网络异常，请检查连接' : '缺少服务端域名权限，请点击顶部「重新授权」');
+    } else {
+      showToast((err && err.message) || '上传失败');
+    }
   }
 }
 

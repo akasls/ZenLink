@@ -17,6 +17,8 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -33,8 +35,8 @@ jobs:
       - name: Build client and server
         run: npm run build
 
-      - name: Run client unit, full functional, security blackbox, and smoke tests
-        run: npm run test:client && npm test && npm run test:smoke
+      - name: Run client unit, extension verify, full functional, security blackbox, and smoke tests
+        run: npm run test:client && node extension/verify-extension.mjs && npm test && npm run test:smoke
 
   build-and-push:
     needs: verify

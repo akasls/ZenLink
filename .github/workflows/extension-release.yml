@@ -25,6 +25,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
       - name: Validate extension scripts and extract version
         id: ext
         run: |
@@ -35,16 +40,7 @@ jobs:
           node --check extension/popup/media-reminders.js
           node --check extension/popup/workspace-events.js
           node --check extension/content.js
-          node -e '
-            const fs = require("fs");
-            for (const f of ["extension/popup.html"]) {
-              const html = fs.readFileSync(f, "utf8");
-              if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) {
-                console.error("MV3 CSP violation: inline <script> found in", f);
-                process.exit(1);
-              }
-            }
-          '
+          node extension/verify-extension.mjs
           VERSION=$(node -e "const m = JSON.parse(require('fs').readFileSync('extension/manifest.json', 'utf8')); if (!m.version) process.exit(1); console.log(m.version);")
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "tag=extension-v${VERSION}" >> "$GITHUB_OUTPUT"

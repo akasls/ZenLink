@@ -213,7 +213,7 @@ function renderBookmarks() {
           <button class="action-btn btn-copy" title="复制链接" data-copy="${escapeHtml(safeBmUrl)}">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
           </button>
-          <button class="action-btn btn-open" title="在新标签页打开" data-open="${escapeHtml(bm.url)}">
+          <button class="action-btn btn-open" title="在新标签页打开" data-open="${escapeHtml(safeBmUrl)}">
             <svg class="icon-sm" viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z"/></svg>
           </button>
         </div>
@@ -554,12 +554,38 @@ function insertMarkdownToEditor(type) {
 }
 
 // AI 智能分析笔记正文生成标题与标签
+let aiChatAbortController = null;
+let aiNoteMetaAbortController = null;
+let aiNoteSummaryAbortController = null;
+
+function abortActiveAiStreams() {
+  if (aiChatAbortController) {
+    try { aiChatAbortController.abort(); } catch {}
+    aiChatAbortController = null;
+  }
+  if (aiNoteMetaAbortController) {
+    try { aiNoteMetaAbortController.abort(); } catch {}
+    aiNoteMetaAbortController = null;
+  }
+  if (aiNoteSummaryAbortController) {
+    try { aiNoteSummaryAbortController.abort(); } catch {}
+    aiNoteSummaryAbortController = null;
+  }
+}
+
 async function handleAiGenerateNoteMeta() {
   const content = elements.noteContentInput ? elements.noteContentInput.value.trim() : '';
   if (!content) {
     showToast('请先输入或剪藏笔记正文，再使用 AI 生成标题与标签');
     return;
   }
+
+  if (aiNoteMetaAbortController) {
+    try { aiNoteMetaAbortController.abort(); } catch {}
+  }
+  const ctrl = new AbortController();
+  aiNoteMetaAbortController = ctrl;
+  const timeoutTimer = setTimeout(() => ctrl.abort(), 45000);
 
   const btn = elements.btnAiGenerateNoteMeta;
   setButtonLoading(btn, true, 'AI 分析中...');
@@ -584,9 +610,15 @@ ${content.slice(0, 2500)}`;
         is_private: true,
         model: state.selectedAiModel || (state.aiSettings && (state.aiSettings.writing_model || state.aiSettings.model)) || undefined,
       }),
+      signal: ctrl.signal,
     });
 
-    if (!response.ok) {
+    if (response.status === 401) {
+      showToast('登录已过期，请重新登录');
+      Promise.resolve(handleLogout()).catch(() => {});
+      return;
+    }
+    if (!response.ok || !response.body) {
       throw new Error(`请求失败 (${response.status})`);
     }
 
@@ -628,8 +660,16 @@ ${content.slice(0, 2500)}`;
       throw new Error('未能提取结构化数据');
     }
   } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      showToast(hasPerm ? 'AI 请求网络异常，请检查服务端连接' : '缺少服务端域名权限，请点击顶部「重新授权」');
+      return;
+    }
     showToast(`AI 生成提示: ${err.message || '请手动输入标题'}`);
   } finally {
+    clearTimeout(timeoutTimer);
+    if (aiNoteMetaAbortController === ctrl) aiNoteMetaAbortController = null;
     setButtonLoading(btn, false, 'AI 生成标题/标签');
   }
 }
@@ -907,6 +947,13 @@ async function handleGenerateNoteAiSummary(options = {}) {
     return;
   }
 
+  if (aiNoteSummaryAbortController) {
+    try { aiNoteSummaryAbortController.abort(); } catch {}
+  }
+  const ctrl = new AbortController();
+  aiNoteSummaryAbortController = ctrl;
+  const timeoutTimer = setTimeout(() => ctrl.abort(), 45000);
+
   const btn = elements.btnNoteAiSummary;
   const origLabel = btn ? btn.textContent : '';
   if (btn) {
@@ -930,9 +977,15 @@ async function handleGenerateNoteAiSummary(options = {}) {
         content: cleanSource,
         model: state.selectedAiModel || (state.aiSettings && (state.aiSettings.writing_model || state.aiSettings.model)) || undefined,
       }),
+      signal: ctrl.signal,
     });
 
-    if (!response.ok) {
+    if (response.status === 401) {
+      showToast('登录已过期，请重新登录');
+      Promise.resolve(handleLogout()).catch(() => {});
+      return;
+    }
+    if (!response.ok || !response.body) {
       throw new Error(`请求失败 (${response.status})`);
     }
 
@@ -986,8 +1039,16 @@ async function handleGenerateNoteAiSummary(options = {}) {
     scheduleDraftSave(true);
     showToast('✨ AI 核心摘要已插入文首');
   } catch (err) {
+    if (err && err.name === 'AbortError') return;
+    if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      showToast(hasPerm ? 'AI 摘要请求网络异常' : '缺少服务端域名权限，请点击顶部「重新授权」');
+      return;
+    }
     showToast(`AI 摘要生成失败：${err.message || '请检查 AI 配置'}`);
   } finally {
+    clearTimeout(timeoutTimer);
+    if (aiNoteSummaryAbortController === ctrl) aiNoteSummaryAbortController = null;
     if (btn) {
       btn.disabled = false;
       btn.textContent = origLabel || '✨ AI 生成核心摘要';
@@ -1104,6 +1165,7 @@ function renderAiModelSelectOptions() {
 }
 
 function startNewAiChat(silent = false) {
+  abortActiveAiStreams();
   state.aiConversationId = null;
   state.aiHistory = [];
   updateAiSessionTitle('新对话');
@@ -1161,6 +1223,13 @@ async function sendAiMessage(userPrompt) {
   state.isAiStreaming = true;
   if (elements.btnAiSend) elements.btnAiSend.disabled = true;
 
+  if (aiChatAbortController) {
+    try { aiChatAbortController.abort(); } catch {}
+  }
+  const ctrl = new AbortController();
+  aiChatAbortController = ctrl;
+  let fullAnswer = '';
+
   try {
     const url = `${state.serverUrl}/api/ai/chat`;
     const headers = {
@@ -1181,14 +1250,19 @@ async function sendAiMessage(userPrompt) {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      signal: ctrl.signal,
     });
 
-    if (!response.ok) {
+    if (response.status === 401) {
+      showToast('登录已过期，请重新登录');
+      Promise.resolve(handleLogout()).catch(() => {});
+      throw new Error('登录已过期，请重新登录');
+    }
+    if (!response.ok || !response.body) {
       const errJson = await response.json().catch(() => null);
       throw new Error((errJson && errJson.error) || `请求失败 (${response.status})`);
     }
 
-    let fullAnswer = '';
     aiBubble.textContent = '';
 
     const reader = response.body.getReader();
@@ -1242,11 +1316,27 @@ async function sendAiMessage(userPrompt) {
       state.aiHistory.push({ role: 'assistant', content: fullAnswer });
     }
   } catch (err) {
-    aiBubble.textContent = `⚠️ 对话异常: ${err.message || '请检查服务端 AI 配置与网络连接'}`;
+    if (err && err.name === 'AbortError') {
+      if (!fullAnswer) {
+        aiBubble.textContent = '（对话已中断）';
+      }
+    } else if (err && err.message && /Failed to fetch|NetworkError/i.test(err.message)) {
+      const hasPerm = await checkServerOriginPermission();
+      aiBubble.textContent = hasPerm
+        ? '⚠️ 对话异常: 无法连接到服务端，请检查服务是否运行正常'
+        : '⚠️ 缺少服务端域名访问权限，请点击顶部「重新授权」后重试';
+    } else {
+      aiBubble.textContent = `⚠️ 对话异常: ${(err && err.message) || '请检查服务端 AI 配置与网络连接'}`;
+    }
   } finally {
+    if (aiChatAbortController === ctrl) {
+      aiChatAbortController = null;
+    }
     state.isAiStreaming = false;
     if (elements.btnAiSend) elements.btnAiSend.disabled = false;
-    if (elements.aiPromptInput) elements.aiPromptInput.focus();
+    if (elements.aiPromptInput && state.currentView === 'main' && state.activeModule === 'ai') {
+      elements.aiPromptInput.focus();
+    }
   }
 }
 
@@ -1332,6 +1422,7 @@ async function loadAiConversations() {
 }
 
 async function openConversation(conversationId, options = {}) {
+  abortActiveAiStreams();
   state.aiConversationId = conversationId;
   const targetConv = state.aiConversations.find(c => c.id === conversationId);
   if (targetConv) {

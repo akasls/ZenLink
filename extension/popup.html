@@ -111,6 +111,15 @@
         </div>
       </header>
 
+      <!-- 权限恢复提示条（当服务端域名权限被撤销或尚未授予时展示） -->
+      <div id="permission-banner" class="permission-banner hidden">
+        <div class="permission-banner-text">
+          <span class="permission-banner-title">缺少服务端访问权限</span>
+          <span id="permission-banner-desc" class="permission-banner-desc">请重新授权以恢复实时同步与操作</span>
+        </div>
+        <button type="button" id="btn-grant-server-permission" class="btn btn-xs btn-primary">重新授权</button>
+      </div>
+
       <!-- AI 历史会话浮层抽屉 (点击顶栏历史呼出) -->
       <div id="ai-history-drawer" class="ai-history-drawer hidden">
         <div class="drawer-header">
@@ -666,10 +675,14 @@
           </div>
           <div class="info-row">
             <span class="info-label">连接状态</span>
-            <span class="status-badge status-online">
+            <span id="st-connection-badge" class="status-badge status-online">
               <span class="status-dot"></span>
-              <span>正常在线</span>
+              <span id="st-connection-text">正常在线</span>
             </span>
+          </div>
+          <div id="st-permission-row" class="info-row hidden">
+            <span class="info-label">域名访问权限</span>
+            <button type="button" id="btn-st-grant-permission" class="btn btn-xs btn-primary">恢复授权</button>
           </div>
         </div>
 
@@ -758,7 +771,7 @@
           </button>
         </div>
 
-        <p class="settings-version" id="settings-version">ZenLink Chrome Extension v1.4.0</p>
+        <p class="settings-version" id="settings-version">ZenLink Chrome Extension</p>
       </div>
     </section>
 

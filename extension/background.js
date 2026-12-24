@@ -91,6 +91,60 @@ if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.onChanged)
   });
 }
 
+// 监听可选域名权限变更（用户在扩展管理页撤销权限时同步注销动态脚本）
+if (typeof chrome !== 'undefined' && chrome.permissions) {
+  if (chrome.permissions.onRemoved) {
+    chrome.permissions.onRemoved.addListener(() => {
+      syncFloatingTranslationScript();
+    });
+  }
+  if (chrome.permissions.onAdded) {
+    chrome.permissions.onAdded.addListener(() => {
+      syncFloatingTranslationScript();
+    });
+  }
+}
+
+function getOriginPattern(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || '').trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return `${parsed.origin}/*`;
+  } catch {
+    return '';
+  }
+}
+
+function getOriginLabel(rawUrl) {
+  try {
+    return new URL(String(rawUrl || '').trim()).origin;
+  } catch {
+    return String(rawUrl || '').trim();
+  }
+}
+
+async function hasOriginPermission(rawUrl) {
+  if (typeof chrome === 'undefined' || !chrome.permissions || !chrome.permissions.contains) return true;
+  const pattern = getOriginPattern(rawUrl);
+  if (!pattern) return false;
+  return chrome.permissions.contains({ origins: [pattern] }).catch(() => false);
+}
+
+async function formatBgFetchError(err, serverUrl, fallbackMsg) {
+  if (err && err.name === 'AbortError') {
+    return '请求超时，请检查服务端网络连接';
+  }
+  const msg = (err && err.message) || '';
+  if (/Failed to fetch|NetworkError/i.test(msg)) {
+    const hasPerm = serverUrl ? await hasOriginPermission(serverUrl) : true;
+    if (!hasPerm) {
+      return `未授予 ${getOriginLabel(serverUrl)} 访问权限，请点击浏览器工具栏 ZenLink 图标恢复授权`;
+    }
+    return '无法连接到 ZenLink 服务端，请检查服务是否运行正常';
+  }
+  return msg || fallbackMsg || '请求失败，请检查网络连接与登录状态';
+}
+
 // 注册右键上下文菜单
 function setupContextMenus() {
   if (typeof chrome === 'undefined' || !chrome.contextMenus) return;
@@ -238,11 +292,25 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
     return;
   }
 
+  let permissionWarning = '';
+  try {
+    const authStored = await chrome.storage.local.get(['serverUrl', 'authToken']);
+    const savedServer = (authStored.serverUrl || '').trim().replace(/\/+$/, '');
+    if (!savedServer || !authStored.authToken) {
+      permissionWarning = '尚未登录 ZenLink，请先点击扩展图标连接并登录';
+      notify('请先登录 ZenLink', '请点击浏览器工具栏 ZenLink 图标登录后再收藏书签');
+    } else if (!(await hasOriginPermission(savedServer))) {
+      permissionWarning = `缺少 ${getOriginLabel(savedServer)} 访问权限，请点击工具栏 ZenLink 图标恢复授权`;
+      notify('缺少服务端访问权限', `未授予 ${getOriginLabel(savedServer)} 的访问权限，请点击 ZenLink 扩展图标恢复授权`);
+    }
+  } catch {}
+
   const pendingData = {
     url: targetUrl,
     title: targetTitle,
     favicon: targetFavicon,
     description: '',
+    permissionWarning,
     timestamp: Date.now(),
   };
 
@@ -331,6 +399,10 @@ async function handleContextSendClipboard(rawContent) {
     notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
     return;
   }
+  if (!(await hasOriginPermission(serverUrl))) {
+    notify('缺少服务端访问权限', `未授予 ${getOriginLabel(serverUrl)} 的访问权限，请点击 ZenLink 扩展图标恢复授权后再试`);
+    return;
+  }
   try {
     const res = await fetchWithTimeout(`${serverUrl}/api/clipboard`, {
       method: 'POST',
@@ -341,13 +413,17 @@ async function handleContextSendClipboard(rawContent) {
       body: JSON.stringify({ content: content.slice(0, 200000), ttlMinutes: 0 }),
     }, 15000);
     const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      notify('登录已过期', '请点击 ZenLink 扩展图标重新登录');
+      return;
+    }
     if (!res.ok) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
     const preview = content.split(/\r?\n/)[0].trim().slice(0, 48);
     notify('已发送到 ZenLink 闪传', preview || '已同步至跨设备闪传');
   } catch (err) {
-    notify('发送到闪传失败', (err && err.message) || '请检查网络连接与登录状态');
+    notify('发送到闪传失败', await formatBgFetchError(err, serverUrl, '请检查网络连接与登录状态'));
   }
 }
 
@@ -363,6 +439,10 @@ async function handleContextSaveSnippet(rawContent, tab) {
   const token = stored.authToken || '';
   if (!serverUrl || !token || !/^https?:\/\//i.test(serverUrl)) {
     notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
+    return;
+  }
+  if (!(await hasOriginPermission(serverUrl))) {
+    notify('缺少服务端访问权限', `未授予 ${getOriginLabel(serverUrl)} 的访问权限，请点击 ZenLink 扩展图标恢复授权后再试`);
     return;
   }
   const firstLine = content.split(/\r?\n/)[0].trim().slice(0, 48);
@@ -385,16 +465,20 @@ async function handleContextSaveSnippet(rawContent, tab) {
       }),
     }, 15000);
     const data = await res.json().catch(() => null);
+    if (res.status === 401) {
+      notify('登录已过期', '请点击 ZenLink 扩展图标重新登录');
+      return;
+    }
     if (!res.ok) {
       throw new Error((data && data.error) || `HTTP ${res.status}`);
     }
     notify('已保存到 ZenLink 片段库', title);
   } catch (err) {
-    notify('保存片段失败', (err && err.message) || '请检查网络连接与登录状态');
+    notify('保存片段失败', await formatBgFetchError(err, serverUrl, '请检查网络连接与登录状态'));
   }
 }
 
-// 右键网页图片直接上传至 ZenLink 图床并自动复制直链
+// 右键网页图片直接上传至 ZenLink 图床并自动复制直链（直连拉图失败时自动降级服务端安全转存）
 async function handleContextUploadImage(imageUrl, tab) {
   if (!imageUrl || !/^https?:\/\//i.test(imageUrl.trim())) {
     notify('图床上传失败', '仅支持上传 http/https 网络图片');
@@ -408,49 +492,91 @@ async function handleContextUploadImage(imageUrl, tab) {
     notify('请先登录 ZenLink', '请先点击扩展图标连接并登录您的 ZenLink 服务');
     return;
   }
+  if (!(await hasOriginPermission(serverUrl))) {
+    notify('缺少服务端访问权限', `未授予 ${getOriginLabel(serverUrl)} 的访问权限，请点击 ZenLink 扩展图标恢复授权后再试`);
+    return;
+  }
+
+  let fullUrl = '';
+  let uploadedItem = null;
 
   try {
-    const imgRes = await fetchWithTimeout(imageUrl, {}, 20000);
-    if (!imgRes.ok) {
-      throw new Error(`拉取原图失败 (HTTP ${imgRes.status})`);
-    }
-    const contentLen = Number(imgRes.headers.get('content-length') || 0);
-    if (contentLen > 20 * 1024 * 1024) {
-      throw new Error('图片体积超过 20MB 限制');
-    }
-    const blob = await imgRes.blob();
-    if (!blob || blob.size === 0) {
-      throw new Error('图片内容为空');
-    }
-    if (blob.size > 20 * 1024 * 1024) {
-      throw new Error('图片体积超过 20MB 限制');
-    }
-
-    let filename = 'image.png';
+    let directBlob = null;
     try {
-      const u = new URL(imageUrl);
-      const seg = u.pathname.split('/').filter(Boolean).pop();
-      if (seg && seg.length <= 120) filename = decodeURIComponent(seg);
-    } catch {}
-
-    const formData = new FormData();
-    formData.append('file', blob, filename);
-
-    const uploadRes = await fetchWithTimeout(`${serverUrl}/api/imgbed/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}` },
-      body: formData,
-    }, 30000);
-    const data = await uploadRes.json().catch(() => null);
-    if (!uploadRes.ok || !data || !data.url) {
-      throw new Error((data && data.error) || `上传失败 (HTTP ${uploadRes.status})`);
+      const imgRes = await fetchWithTimeout(imageUrl, {}, 20000);
+      if (imgRes.ok) {
+        const contentLen = Number(imgRes.headers.get('content-length') || 0);
+        if (contentLen > 20 * 1024 * 1024) {
+          throw new Error('图片体积超过 20MB 限制');
+        }
+        const blob = await imgRes.blob();
+        if (blob && blob.size > 0) {
+          if (blob.size > 20 * 1024 * 1024) {
+            throw new Error('图片体积超过 20MB 限制');
+          }
+          directBlob = blob;
+        }
+      }
+    } catch (fetchErr) {
+      if (fetchErr && fetchErr.message && fetchErr.message.includes('20MB')) {
+        throw fetchErr;
+      }
+      // 最小权限模式下未授予第三方图源域名权限或遇到防盗链，降级交由服务端 /api/imgbed/transfer-url 安全转存
+      directBlob = null;
     }
 
-    const rawTarget = data.failover_url || (data.item && data.item.id ? `/api/imgbed/v/${data.item.id}` : data.url);
-    const fullUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `${serverUrl}${rawTarget}`;
-    if (data.item) {
+    if (directBlob) {
+      let filename = 'image.png';
+      try {
+        const u = new URL(imageUrl);
+        const seg = u.pathname.split('/').filter(Boolean).pop();
+        if (seg && seg.length <= 120) filename = decodeURIComponent(seg);
+      } catch {}
+
+      const formData = new FormData();
+      formData.append('file', directBlob, filename);
+
+      const uploadRes = await fetchWithTimeout(`${serverUrl}/api/imgbed/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: formData,
+      }, 30000);
+      const data = await uploadRes.json().catch(() => null);
+      if (uploadRes.status === 401) {
+        notify('登录已过期', '请点击 ZenLink 扩展图标重新登录');
+        return;
+      }
+      if (!uploadRes.ok || !data || !data.url) {
+        throw new Error((data && data.error) || `上传失败 (HTTP ${uploadRes.status})`);
+      }
+      const rawTarget = data.failover_url || (data.item && data.item.id ? `/api/imgbed/v/${data.item.id}` : data.url);
+      fullUrl = /^https?:\/\//i.test(rawTarget) ? rawTarget : `${serverUrl}${rawTarget}`;
+      uploadedItem = data.item || null;
+    } else {
+      const referer = tab && tab.url && /^https?:\/\//i.test(tab.url) ? tab.url : undefined;
+      const transferRes = await fetchWithTimeout(`${serverUrl}/api/imgbed/transfer-url`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ urls: [imageUrl], referer }),
+      }, 30000);
+      const data = await transferRes.json().catch(() => null);
+      if (transferRes.status === 401) {
+        notify('登录已过期', '请点击 ZenLink 扩展图标重新登录');
+        return;
+      }
+      const first = data && Array.isArray(data.results) ? data.results[0] : null;
+      if (!transferRes.ok || !first || !first.success || !first.failoverUrl) {
+        throw new Error((first && first.error) || (data && data.error) || `转存失败 (HTTP ${transferRes.status})`);
+      }
+      fullUrl = /^https?:\/\//i.test(first.failoverUrl) ? first.failoverUrl : `${serverUrl}${first.failoverUrl}`;
+    }
+
+    if (uploadedItem) {
       const list = Array.isArray(stored.cachedImgbedItems) ? stored.cachedImgbedItems : [];
-      list.unshift(data.item);
+      list.unshift(uploadedItem);
       await chrome.storage.local.set({ cachedImgbedItems: list.slice(0, 60) });
     }
 
@@ -473,7 +599,7 @@ async function handleContextUploadImage(imageUrl, tab) {
 
     notify('图床上传成功', copied ? `直链已自动复制：${fullUrl}` : `上传完成：${fullUrl}`);
   } catch (err) {
-    notify('图床上传失败', err.message || '请检查网络与图床渠道配置');
+    notify('图床上传失败', await formatBgFetchError(err, serverUrl, '请检查网络与图床渠道配置'));
   }
 }
 
@@ -527,6 +653,13 @@ async function handleApiFetchBookmarkMeta(rawUrl) {
   }
 
   const cleanUrl = serverUrl.replace(/\/+$/, '');
+  if (!(await hasOriginPermission(cleanUrl))) {
+    return {
+      success: false,
+      code: 'PERMISSION_REQUIRED',
+      error: `未授予 ${getOriginLabel(cleanUrl)} 访问权限，请点击浏览器工具栏 ZenLink 图标恢复授权`,
+    };
+  }
   try {
     const res = await fetchWithTimeout(`${cleanUrl}/api/bookmarks/fetch-meta`, {
       method: 'POST',
@@ -537,6 +670,9 @@ async function handleApiFetchBookmarkMeta(rawUrl) {
       body: JSON.stringify({ url: targetUrl }),
     }, 20000);
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      return { success: false, error: '登录已过期，请点击 ZenLink 扩展图标重新登录' };
+    }
     if (!res.ok) {
       return { success: false, error: data.error || data.message || `解析失败 (HTTP ${res.status})` };
     }
@@ -547,7 +683,7 @@ async function handleApiFetchBookmarkMeta(rawUrl) {
       scraped: Boolean(data.scraped),
     };
   } catch (err) {
-    return { success: false, error: err.message || '网络连接异常，无法连接到服务端' };
+    return { success: false, error: await formatBgFetchError(err, cleanUrl, '网络连接异常，无法连接到服务端') };
   }
 }
 
@@ -571,6 +707,13 @@ async function handleApiAddBookmark(payload) {
   }
 
   const cleanUrl = serverUrl.replace(/\/+$/, '');
+  if (!(await hasOriginPermission(cleanUrl))) {
+    return {
+      success: false,
+      code: 'PERMISSION_REQUIRED',
+      error: `未授予 ${getOriginLabel(cleanUrl)} 访问权限，请点击浏览器工具栏 ZenLink 图标恢复授权`,
+    };
+  }
   const endpoint = `${cleanUrl}/api/bookmarks`;
 
   try {
@@ -591,6 +734,9 @@ async function handleApiAddBookmark(payload) {
     }, 15000);
 
     const data = await res.json().catch(() => ({}));
+    if (res.status === 401) {
+      return { success: false, error: '登录已过期，请点击 ZenLink 扩展图标重新登录' };
+    }
     if (!res.ok) {
       return { success: false, error: data.message || data.error || `请求失败 (HTTP ${res.status})` };
     }
@@ -603,7 +749,7 @@ async function handleApiAddBookmark(payload) {
 
     return { success: true, bookmark: data.bookmark };
   } catch (err) {
-    return { success: false, error: err.message || '网络连接异常，无法连接到服务端' };
+    return { success: false, error: await formatBgFetchError(err, cleanUrl, '网络连接异常，无法连接到服务端') };
   }
 }
 
@@ -800,6 +946,9 @@ ${text.slice(0, 3000)}`;
   const targetModel = stored.extensionAiModel || stored.selectedAiModel || undefined;
 
   const cleanServerUrl = serverUrl.replace(/\/+$/, '');
+  if (!(await hasOriginPermission(cleanServerUrl))) {
+    throw new Error(`未授予 ${getOriginLabel(cleanServerUrl)} 访问权限，请打开 ZenLink 插件恢复授权后再使用 AI 翻译`);
+  }
   const res = await fetchWithTimeout(`${cleanServerUrl}/api/ai/chat`, {
     method: 'POST',
     headers: {
@@ -815,6 +964,9 @@ ${text.slice(0, 3000)}`;
     }),
   }, 45000);
 
+  if (res.status === 401) {
+    throw new Error('登录已过期，请重新打开 ZenLink 插件登录');
+  }
   if (!res.ok) {
     throw new Error(`ZenLink AI 接口响应错误 (${res.status})`);
   }
