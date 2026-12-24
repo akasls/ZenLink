@@ -325,7 +325,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
       params.push(pat, pat, pat, pat, pat);
     }
     const where = `WHERE ${conds.join(' AND ')}`;
-    const rows = dbHelper.all(`SELECT * FROM snippets ${where} ORDER BY is_pinned DESC, updated_at DESC`, params);
+    const rows = dbHelper.all(`SELECT * FROM snippets ${where} ORDER BY is_pinned DESC, updated_at DESC LIMIT 2000`, params);
     let snippets = rows.map(serializeSnippet);
     if (nextermKind === 'script' || nextermKind === 'snippet') {
       snippets = snippets.filter((s) => s.nexterm_effective_kind === nextermKind);
@@ -368,7 +368,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   fastify.get('/api/snippets/trash', { preHandler: [requireAuth] }, async () => {
     purgeExpiredSnippetTrash();
     const rows = dbHelper.all(
-      'SELECT * FROM snippets WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC'
+      'SELECT * FROM snippets WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500'
     );
     return {
       snippets: rows.map(serializeSnippet),

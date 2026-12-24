@@ -7,6 +7,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, isForbiddenHostname, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
+import { createRateLimiter } from '../utils/rate-limit.js';
 
 const RESERVED_BUILTIN_IDS = new Set([
   'ai',
@@ -439,13 +440,10 @@ export function listCustomPluginMetas() {
 }
 
 // 受控外网代理限流（每 IP+插件 每分钟最多 30 次）与 GET 响应 30 秒微缓存（定时防泄漏清理）
-const proxyRateMap = new Map<string, { count: number; resetAt: number }>();
+const proxyRateLimiter = createRateLimiter({ maxEntries: 5000, defaultWindowMs: 60_000 });
 const proxyGetCache = new Map<string, { status: number; ok: boolean; contentType: string; text: string; expiresAt: number }>();
 const proxyCleanupTimer = setInterval(() => {
   const now = Date.now();
-  for (const [k, v] of proxyRateMap.entries()) {
-    if (v.resetAt <= now) proxyRateMap.delete(k);
-  }
   for (const [k, v] of proxyGetCache.entries()) {
     if (v.expiresAt <= now) proxyGetCache.delete(k);
   }
@@ -796,23 +794,9 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
 
     const rlKey = `${String(request.ip || 'unknown').slice(0, 64)}:${id}`;
     const now = Date.now();
-    if (proxyRateMap.size >= 5000 && !proxyRateMap.has(rlKey)) {
-      for (const [k, v] of proxyRateMap.entries()) {
-        if (v.resetAt <= now) proxyRateMap.delete(k);
-      }
-      while (proxyRateMap.size >= 5000) {
-        const oldestKey = proxyRateMap.keys().next().value;
-        if (oldestKey === undefined) break;
-        proxyRateMap.delete(oldestKey);
-      }
-    }
-    const rec = proxyRateMap.get(rlKey);
-    if (!rec || rec.resetAt <= now) {
-      proxyRateMap.set(rlKey, { count: 1, resetAt: now + 60_000 });
-    } else if (rec.count >= 30) {
-      return reply.status(429).send({ error: '插件网络代理请求过于频繁，请稍后再试' });
-    } else {
-      rec.count++;
+    const rate = proxyRateLimiter.consume(rlKey, 30, 60_000);
+    if (!rate.allowed) {
+      return reply.status(429).header('Retry-After', String(rate.retryAfterSec)).send({ error: '插件网络代理请求过于频繁，请稍后再试' });
     }
 
     const row = dbHelper.get('SELECT id, permissions, manifest_json FROM custom_plugins WHERE id = ?', [id]);

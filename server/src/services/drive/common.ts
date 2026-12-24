@@ -3,6 +3,7 @@ import { existsSync, mkdirSync } from 'fs';
 import { DATA_DIR } from '../../db/index.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../meta-scraper.js';
 import { encryptAtRest, decryptAtRest } from '../../utils/crypto-at-rest.js';
+import { evictOldestIfFull } from '../../utils/rate-limit.js';
 import { SECRET_MASK, type DriveDriverType, type DriveListResult } from './types.js';
 
 const DRIVE_LOCAL_ROOT = resolve(DATA_DIR, 'drive');
@@ -22,28 +23,53 @@ const SECRET_CONFIG_KEYS = new Set([
   'cookie',
 ]);
 
-// OAuth2 & 云盘登录访问令牌内存缓存
+// OAuth2 & 云盘登录访问令牌内存缓存（硬上限 200 条）
+export const OAUTH_TOKEN_CACHE_MAX = 200;
 export const oauthTokenCache = new Map<string, { token: string; expiresAt: number }>();
-// 云盘路径 -> 远端 folderId / driveId 短期缓存（60s）
+// 云盘路径 -> 远端 folderId / driveId 短期缓存（60s，硬上限 500 条）
+export const GDRIVE_ID_CACHE_MAX = 500;
 export const gdriveIdCache = new Map<string, { id: string; expiresAt: number }>();
 // 远端网盘目录列表短期热缓存（30s TTL，最多 200 条，写操作自动失效）
 export const DRIVE_LIST_CACHE_TTL_MS = 30_000;
 export const DRIVE_LIST_CACHE_MAX = 200;
 export const driveListCache = new Map<string, { result: DriveListResult; expiresAt: number }>();
 
+export function setOauthTokenCache(key: string, token: string, expiresAt: number): void {
+  const now = Date.now();
+  if (!oauthTokenCache.has(key) && oauthTokenCache.size >= OAUTH_TOKEN_CACHE_MAX) {
+    for (const [k, v] of oauthTokenCache.entries()) {
+      if (v.expiresAt <= now) oauthTokenCache.delete(k);
+    }
+    evictOldestIfFull(oauthTokenCache, OAUTH_TOKEN_CACHE_MAX);
+  }
+  oauthTokenCache.set(key, { token, expiresAt });
+}
+
+export function setGdriveIdCache(key: string, id: string, ttlMs = 60_000): void {
+  const now = Date.now();
+  if (!gdriveIdCache.has(key) && gdriveIdCache.size >= GDRIVE_ID_CACHE_MAX) {
+    for (const [k, v] of gdriveIdCache.entries()) {
+      if (v.expiresAt <= now) gdriveIdCache.delete(k);
+    }
+    evictOldestIfFull(gdriveIdCache, GDRIVE_ID_CACHE_MAX);
+  }
+  gdriveIdCache.set(key, { id, expiresAt: now + ttlMs });
+}
+
 const driveCacheCleanupTimer = setInterval(() => {
   const now = Date.now();
   for (const [k, v] of oauthTokenCache.entries()) {
     if (v.expiresAt <= now) oauthTokenCache.delete(k);
   }
-  if (oauthTokenCache.size > 200) oauthTokenCache.clear();
+  evictOldestIfFull(oauthTokenCache, OAUTH_TOKEN_CACHE_MAX);
   for (const [k, v] of gdriveIdCache.entries()) {
     if (v.expiresAt <= now) gdriveIdCache.delete(k);
   }
-  if (gdriveIdCache.size > 500) gdriveIdCache.clear();
+  evictOldestIfFull(gdriveIdCache, GDRIVE_ID_CACHE_MAX);
   for (const [k, v] of driveListCache.entries()) {
     if (v.expiresAt <= now) driveListCache.delete(k);
   }
+  evictOldestIfFull(driveListCache, DRIVE_LIST_CACHE_MAX);
 }, 60_000);
 driveCacheCleanupTimer.unref();
 
@@ -179,10 +205,20 @@ export async function safeFetchStream(
   url: string,
   options: Record<string, any> = {},
   maxRedirects = 3,
-  connectTimeoutMs = 20_000
+  connectTimeoutMs = 20_000,
+  externalSignal?: AbortSignal
 ): Promise<Response> {
-  // 仅对建连与响应头设置超时，响应头到达后立即清除定时器，防止大文件流式下载/视频播放满 60s 被强行中断
+  // 仅对建连与响应头设置超时，响应头到达后立即清除定时器，防止大文件流式下载/视频播放被误杀；
+  // 同时透传外部客户端断连 AbortSignal，客户端提前断开时立即终止上游抓取并释放连接。
   const ctrl = new AbortController();
+  const onExternalAbort = () => ctrl.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      ctrl.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
   const timer = setTimeout(() => ctrl.abort(), connectTimeoutMs);
   try {
     const res = await safeFetch(url, { ...options, signal: ctrl.signal }, maxRedirects);
@@ -190,6 +226,7 @@ export async function safeFetchStream(
     return res;
   } catch (err) {
     clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener('abort', onExternalAbort);
     throw err;
   }
 }

@@ -235,7 +235,8 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
          CASE WHEN status = 'completed' THEN 1 ELSE 0 END ASC,
          CASE WHEN due_at IS NULL THEN 1 ELSE 0 END ASC,
          due_at ASC,
-         created_at DESC`
+         created_at DESC
+       LIMIT 5000`
     );
     const allItems = allRows.map(serializeReminderRow);
 

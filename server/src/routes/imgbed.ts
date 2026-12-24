@@ -533,8 +533,21 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     let cursor = 0;
     const workerCount = Math.min(4, uniqueUrls.length);
 
+    let clientDisconnected = false;
+    const activeControllers = new Set<AbortController>();
+    const onClientClose = () => {
+      if (!reply.raw.writableEnded) {
+        clientDisconnected = true;
+        for (const ctrl of activeControllers) {
+          if (!ctrl.signal.aborted) ctrl.abort();
+        }
+      }
+    };
+    request.raw.once('close', onClientClose);
+
     async function runWorker() {
       while (true) {
+        if (clientDisconnected) break;
         const idx = cursor++;
         if (idx >= uniqueUrls.length) break;
         const targetUrl = uniqueUrls[idx];
@@ -545,6 +558,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
         }
 
         const controller = new AbortController();
+        activeControllers.add(controller);
         const timer = setTimeout(() => controller.abort(), TRANSFER_FETCH_TIMEOUT_MS);
         try {
           const headers: Record<string, string> = {
@@ -647,18 +661,30 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
           results[idx] = { originalUrl: targetUrl, success: true, failoverUrl };
         } catch (err: any) {
+          const rawMsg = typeof err?.message === 'string' ? err.message : '';
+          const safeErrMsg =
+            err?.name === 'AbortError'
+              ? '下载超时'
+              : rawMsg && !/[a-zA-Z]:\\|\/(?:app|home|root|tmp|var|etc|usr|Users)\/|^(?:ENOENT|EACCES|EPERM|ECONNREFUSED):/i.test(rawMsg)
+                ? rawMsg.slice(0, 160)
+                : '转存失败';
           results[idx] = {
             originalUrl: targetUrl,
             success: false,
-            error: err?.name === 'AbortError' ? '下载超时' : (err?.message || '转存失败'),
+            error: safeErrMsg,
           };
         } finally {
           clearTimeout(timer);
+          activeControllers.delete(controller);
         }
       }
     }
 
-    await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    try {
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+    } finally {
+      request.raw.off('close', onClientClose);
+    }
     const transferredCount = results.filter((r) => r.success).length;
     if (transferredCount > 0) {
       saveDatabase();
