@@ -11,13 +11,6 @@ import {
   FolderOutput,
   X,
 } from 'lucide-vue-next';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogDescription,
-} from '@/components/ui/dialog';
 import { toast } from '@/components/ui/sonner';
 import { usePluginStore } from '@/stores/plugins';
 import { useWallpaperStore } from '@/stores/wallpaper';
@@ -33,6 +26,7 @@ import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plu
 import type { PluginOpenPayload } from '@/types/plugin-events';
 
 const WidgetConfigDialog = defineAsyncComponent(() => import('./WidgetConfigDialog.vue'));
+const UtilityMiniDialog = defineAsyncComponent(() => import('./UtilityMiniDialog.vue'));
 
 const props = defineProps<{
   isLoggedIn: boolean;
@@ -224,6 +218,10 @@ function getSizeClasses(size: WidgetSize): string {
 // ===== Utility Mini-Popup & iPadOS Plugin Folder Overlay =====
 const activeUtilityWidget = ref<DesktopWidgetInstance | null>(null);
 const utilityModalOpen = ref(false);
+const utilityModalEverOpened = ref(false);
+watch(utilityModalOpen, (isOpen) => {
+  if (isOpen) utilityModalEverOpened.value = true;
+});
 const activeUtilityPlugin = computed(() =>
   activeUtilityWidget.value ? getPlugin(activeUtilityWidget.value.pluginId) : undefined
 );
@@ -1332,32 +1330,18 @@ onUnmounted(() => {
       </Transition>
     </Teleport>
 
-    <!-- Utility Mini-Window Dialog when clicking a 1x1 utility icon -->
-    <Dialog v-model:open="utilityModalOpen">
-      <DialogContent class="zen-os-surface sm:max-w-sm rounded-2xl border shadow-2xl">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2 text-sm">
-            <IosAppIcon v-if="activeUtilityWidget" :plugin-id="activeUtilityWidget.pluginId" size="sm" class="shadow-xs shrink-0" />
-            <span>{{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}</span>
-          </DialogTitle>
-          <DialogDescription class="sr-only">
-            {{ activeUtilityWidget?.config?.title || activeUtilityPlugin?.name }}
-          </DialogDescription>
-        </DialogHeader>
-        <div v-if="activeUtilityWidget" class="h-72 pt-1 tabular-nums">
-          <component
-            :is="resolveWidgetComponent(activeUtilityWidget.pluginId)"
-            size="2x2"
-            :in-modal="true"
-            :config="activeUtilityWidget.config"
-            :is-logged-in="isLoggedIn"
-            @open-app="(v: string) => { utilityModalOpen = false; emit('openApp', v); }"
-            @open-login="(v: string) => { utilityModalOpen = false; emit('openLogin', v); }"
-            @update-config="(patch: Record<string, any>) => activeUtilityWidget && pluginStore.updateWidgetConfig(activeUtilityWidget.id, patch)"
-          />
-        </div>
-      </DialogContent>
-    </Dialog>
+    <!-- Utility Mini-Window Dialog when clicking a 1x1 utility icon (Lazy-loaded) -->
+    <UtilityMiniDialog
+      v-if="utilityModalEverOpened || utilityModalOpen"
+      v-model:open="utilityModalOpen"
+      :widget="activeUtilityWidget"
+      :title="activeUtilityWidget?.config?.title || activeUtilityPlugin?.name || ''"
+      :widget-component="activeUtilityWidget ? resolveWidgetComponent(activeUtilityWidget.pluginId) : null"
+      :is-logged-in="isLoggedIn"
+      @open-app="(v: string) => { utilityModalOpen = false; emit('openApp', v); }"
+      @open-login="(v: string) => { utilityModalOpen = false; emit('openLogin', v); }"
+      @update-config="(patch: Record<string, any>) => activeUtilityWidget && pluginStore.updateWidgetConfig(activeUtilityWidget.id, patch)"
+    />
 
     <!-- Pure iPadOS / iTab Style Plugin Folder Overlay -->
     <Teleport to="body">

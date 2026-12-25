@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { toast } from '@/components/ui/sonner';
 import { useAuthStore } from './auth';
+import { setDynamicIslandLiveActivity } from './island-toast';
 
 const AUTH_NIGHT_SHIFT_KEY = 'zl_night_shift_v1';
 const GUEST_NIGHT_SHIFT_KEY = 'zl_night_shift_guest_v1';
@@ -42,6 +43,12 @@ export const useEyeCareStore = defineStore('eyecare', () => {
 
   // 20-20-20 timer
   const reminderActive = ref(false);
+
+  watch(
+    reminderActive,
+    (active) => setDynamicIslandLiveActivity('eyecare', active),
+    { immediate: true }
+  );
   const intervalMinutes = ref(20);
   const remainingSec = ref(20 * 60);
   const resting = ref(false);
@@ -143,6 +150,7 @@ export const useEyeCareStore = defineStore('eyecare', () => {
 
   function dispose() {
     clearTimer();
+    setDynamicIslandLiveActivity('eyecare', false);
     if (typeof document !== 'undefined' && visibilityBound) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       visibilityBound = false;

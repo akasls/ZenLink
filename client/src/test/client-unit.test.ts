@@ -392,3 +392,156 @@ describe('snippet-helpers', () => {
     assert.deepEqual(parseSnippetTags('docker，linux,  ops  '), ['docker', 'linux', 'ops']);
   });
 });
+
+describe('api native fetch client', () => {
+  it('serializes params, injects bearer token, strips FormData Content-Type, and deduplicates GETs', async () => {
+    const origFetch = globalThis.fetch;
+    const origStorage = (globalThis as any).localStorage;
+    const origWindow = (globalThis as any).window;
+    const store = new Map<string, string>([['zenlink_token', 'tok_abc123456789']]);
+    const events: string[] = [];
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+
+    (globalThis as any).localStorage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+      removeItem: (k: string) => store.delete(k),
+    };
+    (globalThis as any).window = {
+      dispatchEvent: (ev: any) => {
+        events.push(String(ev?.type || ''));
+        return true;
+      },
+    };
+    globalThis.fetch = (async (url: any, init: any) => {
+      calls.push({ url: String(url), init: init || {} });
+      await new Promise((r) => setTimeout(r, 15));
+      return new Response(JSON.stringify({ ok: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    try {
+      const { api, clearInFlightGets } = await import('../api/client.js');
+      clearInFlightGets();
+
+      // 1. Concurrent GET dedupe + params + Bearer token
+      const [r1, r2] = await Promise.all([
+        api.get('/notes', { params: { b: 2, a: 'hi', skip: undefined } }),
+        api.get('/notes', { params: { a: 'hi', b: 2 } }),
+      ]);
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].url, '/api/notes?b=2&a=hi');
+      assert.equal((calls[0].init.headers as Record<string, string>).Authorization, 'Bearer tok_abc123456789');
+      assert.deepEqual(r1.data, { ok: true });
+      assert.deepEqual(r2.data, { ok: true });
+
+      // 2. FormData strips caller multipart Content-Type
+      const fd = new FormData();
+      fd.append('k', 'v');
+      await api.post('/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+      const uploadHeaders = calls[1].init.headers as Record<string, string>;
+      assert.equal(Object.keys(uploadHeaders).some((k) => k.toLowerCase() === 'content-type'), false);
+      assert.equal(calls[1].init.body, fd);
+
+      // 3. Non-2xx JSON error preserves status/data
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'bad input' }), {
+          status: 400,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch;
+      await assert.rejects(
+        () => api.post('/items', { name: '' }),
+        (err: any) => err?.response?.status === 400 && err?.response?.data?.error === 'bad input' && err?.isAxiosError === true
+      );
+
+      // 4. Non-session 401 (/auth/login) keeps token; session 401 (/notes) clears token and dispatches event
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: 'wrong password' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        })) as typeof fetch;
+      await assert.rejects(() => api.post('/auth/login', { password: 'x' }), (err: any) => err?.response?.status === 401);
+      assert.equal(store.get('zenlink_token'), 'tok_abc123456789');
+      assert.deepEqual(events, []);
+
+      await assert.rejects(() => api.get('/notes'), (err: any) => err?.response?.status === 401);
+      assert.equal(store.has('zenlink_token'), false);
+      assert.deepEqual(events, ['zenlink:unauthorized']);
+
+      // 5. Caller AbortSignal -> ERR_CANCELED
+      globalThis.fetch = (async (_u: any, init: any) =>
+        new Promise((_resolve, reject) => {
+          init.signal.addEventListener('abort', () => {
+            const e = new Error('aborted');
+            e.name = 'AbortError';
+            reject(e);
+          });
+        })) as typeof fetch;
+      const ac = new AbortController();
+      const pAbort = api.get('/slow', { signal: ac.signal });
+      ac.abort();
+      await assert.rejects(() => pAbort, (err: any) => err?.code === 'ERR_CANCELED' && err?.name === 'AbortError');
+
+      // 6. Timeout -> ECONNABORTED
+      await assert.rejects(
+        () => api.get('/timeout-test', { timeout: 25 }),
+        (err: any) => err?.code === 'ECONNABORTED' && err?.name === 'TimeoutError'
+      );
+    } finally {
+      globalThis.fetch = origFetch;
+      (globalThis as any).localStorage = origStorage;
+      (globalThis as any).window = origWindow;
+    }
+  });
+});
+
+describe('dynamic island live-activity registry', () => {
+  it('tracks active flags and latches ever-activated lazily', async () => {
+    const mod = await import('../stores/island-toast.js');
+    assert.equal(mod.hasDynamicIslandLiveActivity.value, false);
+    assert.equal(mod.liveActivityEverActivated.value, false);
+
+    mod.setDynamicIslandLiveActivity('pomodoro', true);
+    assert.equal(mod.hasDynamicIslandLiveActivity.value, true);
+    assert.equal(mod.liveActivityEverActivated.value, true);
+
+    mod.setDynamicIslandLiveActivity('ambience', true);
+    mod.setDynamicIslandLiveActivity('pomodoro', false);
+    assert.equal(mod.hasDynamicIslandLiveActivity.value, true);
+
+    mod.setDynamicIslandLiveActivity('ambience', false);
+    assert.equal(mod.hasDynamicIslandLiveActivity.value, false);
+    assert.equal(mod.liveActivityEverActivated.value, true);
+  });
+});
+
+describe('confirmBox option forwarding', () => {
+  it('forwards confirmText, cancelText, aliases, and destructive/danger flags', async () => {
+    const { confirmBox, confirmState } = await import('../utils/confirm.js');
+
+    const p1 = confirmBox('确认恢复？', '恢复备份', {
+      confirmText: '确认还原',
+      cancelText: '暂不',
+      destructive: false,
+    });
+    assert.equal(confirmState.value?.open, true);
+    assert.equal(confirmState.value?.options.confirmText, '确认还原');
+    assert.equal(confirmState.value?.options.cancelText, '暂不');
+    assert.equal(confirmState.value?.options.destructive, false);
+    confirmState.value?.resolve(true);
+    await p1;
+    assert.equal(confirmState.value?.open, false);
+
+    const p2 = confirmBox('确认清空？', '清空', {
+      confirmButtonText: '立即清空',
+      danger: true,
+    });
+    assert.equal(confirmState.value?.options.confirmText, '立即清空');
+    assert.equal(confirmState.value?.options.destructive, true);
+    confirmState.value?.resolve(false);
+    await assert.rejects(() => p2, /cancel/);
+    confirmState.value = null;
+  });
+});

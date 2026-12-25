@@ -6,7 +6,7 @@ import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import {
   Dialog,
   DialogContent,
@@ -67,6 +67,7 @@ async function handleDeleteCategory(id: number) {
 <template>
   <Dialog :open="open" @update:open="emit('update:open', $event)">
     <DialogContent class="sm:max-w-[28.75rem]">
+      <TooltipProvider :delay-duration="200">
       <DialogHeader>
         <DialogTitle class="flex items-center gap-2">
           <Folder class="h-5 w-5 text-primary" />
@@ -129,6 +130,7 @@ async function handleDeleteCategory(id: number) {
       <DialogFooter>
         <Button variant="outline" class="cursor-pointer" @click="emit('update:open', false)">完成</Button>
       </DialogFooter>
+      </TooltipProvider>
     </DialogContent>
   </Dialog>
 </template>

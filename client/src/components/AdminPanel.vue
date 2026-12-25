@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, defineAsyncComponent, onMounted, onUnmounted, watch, nextTick } from 'vue';
 import { useAuthStore } from '@/stores/auth';
-import {
-  useSiteStore,
-  type SidebarModuleKey,
-} from '@/stores/site';
-import { authApi, bookmarkApi, categoryApi, noteApi, backupApi } from '@/api';
+import { bookmarkApi, categoryApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
 import { confirmBox } from '@/utils/confirm';
 import { Button } from '@/components/ui/button';
@@ -44,7 +40,6 @@ import {
   GripVertical,
   Lock,
   Eye,
-  EyeOff,
   Folder,
   Pencil,
   Trash2,
@@ -53,11 +48,7 @@ import {
   ChevronsUpDown,
   ChevronDown,
   RotateCw,
-  Key,
-  Upload,
-  Download,
   Sparkles,
-  Unlock,
   AlertTriangle,
   Recycle,
   List,
@@ -71,18 +62,16 @@ import {
   buildPaginationItems,
   buildCategoryTree,
   flattenCategoryOptions,
-  parseNetscapeBookmarksHtml,
 } from '@/utils/admin-helpers';
 
 // 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
 const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
-const AdminSecuritySessions = defineAsyncComponent(() => import('@/components/AdminSecuritySessions.vue'));
+const AdminSecurityTab = defineAsyncComponent(() => import('@/components/AdminSecurityTab.vue'));
+const AdminSiteTab = defineAsyncComponent(() => import('@/components/AdminSiteTab.vue'));
 const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
 const AdminApiTab = defineAsyncComponent(() => import('@/components/AdminApiTab.vue'));
 const AdminAiTab = defineAsyncComponent(() => import('@/components/AdminAiTab.vue'));
-const AdminAutoBackupCard = defineAsyncComponent(() => import('@/components/AdminAutoBackupCard.vue'));
-const AdminStorageCard = defineAsyncComponent(() => import('@/components/AdminStorageCard.vue'));
 const AdminBookmarkToolsDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkToolsDialog.vue'));
 const AdminBookmarkTrashDialog = defineAsyncComponent(() => import('@/components/AdminBookmarkTrashDialog.vue'));
 
@@ -95,7 +84,11 @@ function loadSortable(): Promise<typeof Sortable> {
 }
 
 const authStore = useAuthStore();
-const siteStore = useSiteStore();
+const accountDialogSeq = ref(0);
+function openAccountSettings() {
+  activeTab.value = 'security';
+  accountDialogSeq.value += 1;
+}
 type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
 
 const props = withDefaults(
@@ -135,11 +128,6 @@ onUnmounted(() => {
     clearTimeout(bookmarkSortableTimer);
     bookmarkSortableTimer = null;
   }
-  if (backupPwdResolver) {
-    const resolver = backupPwdResolver;
-    backupPwdResolver = null;
-    resolver(null);
-  }
   if (resizeRafId) {
     cancelAnimationFrame(resizeRafId);
     resizeRafId = 0;
@@ -152,8 +140,6 @@ onUnmounted(() => {
   while (subSortables.length > 0) {
     subSortables.pop()?.destroy();
   }
-  moduleOrderSortable?.destroy();
-  moduleOrderSortable = null;
 });
 
 const activeTab = ref<AdminTabKey>(props.activeTab || 'bookmarks');
@@ -191,7 +177,6 @@ const bookmarkCategoryFilter = ref<number>(0);
 const showBookmarkDialog = ref(false);
 const editingBookmark = ref<any>({});
 const bookmarkListRef = ref<HTMLElement | null>(null);
-const importInputRef = ref<HTMLInputElement | null>(null);
 let bookmarkSortable: Sortable | null = null;
 
 // 分页状态 (默认 30 条)
@@ -696,525 +681,6 @@ async function initSubCategorySortables() {
 
 function topCategories() { return props.categories.filter(c => !c.parent_id); }
 
-// ==========================================
-// ==========================================
-// 3.1 传输助手 (Cloudflare R2 对象存储 / 本地存储)
-// ==========================================
-const storageCardRef = ref<{ reload?: () => Promise<void> } | null>(null);
-function loadStorageSettings() {
-  return storageCardRef.value?.reload?.();
-}
-
-// 4. 安全中心 (合并修改用户名与密码弹窗 + 统一2FA卡片)
-// ==========================================
-const showAccountDialog = ref(false);
-const accountForm = ref({
-  username: '',
-  currentPassword: '',
-  newPassword: '',
-  confirmPassword: '',
-});
-const savingAccount = ref(false);
-
-const totpSetup = ref<{ secret: string; qrCodeUrl: string } | null>(null);
-const totpCode = ref('');
-const settingUpTotp = ref(false);
-const registeringPasskey = ref(false);
-
-function openAccountDialog() {
-  accountForm.value = {
-    username: authStore.user?.username || '',
-    currentPassword: '',
-    newPassword: '',
-    confirmPassword: '',
-  };
-  showAccountDialog.value = true;
-}
-
-async function saveAccountSettings() {
-  const f = accountForm.value;
-  const usernameChanged = f.username.trim() && f.username.trim() !== authStore.user?.username;
-  const passwordChanged = !!f.newPassword;
-
-  if (!usernameChanged && !passwordChanged) {
-    showAccountDialog.value = false;
-    return;
-  }
-
-  if (passwordChanged) {
-    if (!f.currentPassword) {
-      toast.warning('修改密码需填写当前密码');
-      return;
-    }
-    if (f.newPassword.length < 8) {
-      toast.warning('新密码至少需要 8 位');
-      return;
-    }
-    if (f.newPassword !== f.confirmPassword) {
-      toast.warning('两次新密码输入不一致');
-      return;
-    }
-  }
-
-  savingAccount.value = true;
-  try {
-    if (usernameChanged) {
-      await authApi.changeUsername({ newUsername: f.username.trim() });
-    }
-    if (passwordChanged) {
-      await authApi.changePassword({ currentPassword: f.currentPassword, newPassword: f.newPassword });
-      showAccountDialog.value = false;
-      toast.success('密码已修改，所有设备会话已注销，请使用新密码重新登录');
-      await authStore.logout();
-      emit('refresh');
-      return;
-    }
-    toast.success('账户安全信息更新成功');
-    showAccountDialog.value = false;
-    authStore.fetchUser();
-  } catch (e: any) {
-    toast.error(e?.response?.data?.error || e?.response?.data?.message || '更新失败');
-  } finally {
-    savingAccount.value = false;
-  }
-}
-
-const showDisableTotpDialog = ref(false);
-const disableTotpPassword = ref('');
-const disablingTotp = ref(false);
-
-function openDisableTotpDialog() {
-  disableTotpPassword.value = '';
-  showDisableTotpDialog.value = true;
-}
-
-async function handleDisableTotp() {
-  if (!disableTotpPassword.value) {
-    toast.warning('请输入当前账户密码确认关闭');
-    return;
-  }
-  disablingTotp.value = true;
-  try {
-    await authApi.disableTotp(disableTotpPassword.value);
-    toast.success('TOTP 两步验证已关闭');
-    showDisableTotpDialog.value = false;
-    disableTotpPassword.value = '';
-    totpSetup.value = null;
-    await authStore.fetchUser();
-  } catch (e: any) {
-    toast.error(e?.response?.data?.error || e?.response?.data?.message || '密码错误，关闭失败');
-  } finally {
-    disablingTotp.value = false;
-  }
-}
-
-async function startTotpSetup() {
-  settingUpTotp.value = true;
-  try {
-    const { data } = await authApi.setupTotp();
-    totpSetup.value = { secret: data.secret, qrCodeUrl: data.qrCodeUrl };
-  } catch { toast.error('获取 2FA 配置失败'); }
-  finally { settingUpTotp.value = false; }
-}
-
-async function confirmTotp() {
-  const code = totpCode.value ? totpCode.value.replace(/\D/g, '').slice(0, 6) : '';
-  if (code.length !== 6) { toast.warning('请输入 6 位纯数字验证码'); return; }
-  try {
-    await authApi.verifyTotp(code);
-    toast.success('TOTP 两步验证已成功启用');
-    totpSetup.value = null;
-    totpCode.value = '';
-    await authStore.fetchUser();
-  } catch (e: any) {
-    toast.error(e?.response?.data?.error || e?.response?.data?.message || '验证码错误，请确保时间同步并重试');
-  }
-}
-
-async function registerPasskey() {
-  registeringPasskey.value = true;
-  try {
-    const [{ data: options }, { startRegistration }] = await Promise.all([
-      authApi.getWebAuthnRegisterOptions(),
-      import('@simplewebauthn/browser'),
-    ]);
-    const regResult = await startRegistration(options);
-    await authApi.verifyWebAuthnRegister(regResult);
-    toast.success('Passkey 绑定成功');
-    authStore.fetchUser();
-  } catch (e: any) {
-    if (e.name !== 'NotAllowedError') {
-      toast.error(e?.response?.data?.error || e?.response?.data?.message || 'Passkey 注册失败');
-    }
-  } finally { registeringPasskey.value = false; }
-}
-
-// ==========================================
-// 5. 站点设置 (精简版 + 实时生效)
-// ==========================================
-const logoUploadInputRef = ref<HTMLInputElement | null>(null);
-const uploadingLogo = ref(false);
-const moduleOrderListRef = ref<HTMLElement | null>(null);
-let moduleOrderSortable: Sortable | null = null;
-
-const siteForm = ref({
-  siteName: siteStore.siteName,
-  siteDesc: siteStore.siteDesc,
-  siteLogo: siteStore.siteLogo || '',
-  searchBgMode: siteStore.searchBgMode || 'dynamic',
-  searchBgImage: siteStore.searchBgImage || '',
-  enableAi: siteStore.enableAi,
-  enableNotes: siteStore.enableNotes,
-  enableSnippets: siteStore.enableSnippets,
-  enableImgbed: siteStore.enableImgbed,
-  enableOpenlist: siteStore.enableOpenlist,
-  enableReminders: siteStore.enableReminders,
-  enableClipboard: siteStore.enableClipboard,
-  sidebarModuleOrder: [...siteStore.sidebarModuleOrder] as SidebarModuleKey[],
-  trashRetentionDays: siteStore.trashRetentionDays,
-});
-
-async function initModuleOrderSortable() {
-  await nextTick();
-  moduleOrderSortable?.destroy();
-  moduleOrderSortable = null;
-  if (!moduleOrderListRef.value) return;
-  const SortableLib = await loadSortable();
-  if (!moduleOrderListRef.value) return;
-  moduleOrderSortable = SortableLib.create(moduleOrderListRef.value, {
-    handle: '.module-drag-handle',
-    animation: 150,
-    ghostClass: 'opacity-40',
-    onEnd: (evt) => {
-      const { oldIndex, newIndex } = evt;
-      if (oldIndex === undefined || newIndex === undefined || oldIndex === newIndex) return;
-      const list = [...siteForm.value.sidebarModuleOrder];
-      const [moved] = list.splice(oldIndex, 1);
-      if (!moved) return;
-      list.splice(newIndex, 0, moved);
-      siteForm.value.sidebarModuleOrder = list;
-    },
-  });
-}
-
-watch(
-  () => [
-    siteStore.siteName,
-    siteStore.siteDesc,
-    siteStore.siteLogo,
-    siteStore.searchBgMode,
-    siteStore.searchBgImage,
-    siteStore.enableAi,
-    siteStore.enableNotes,
-    siteStore.enableSnippets,
-    siteStore.enableImgbed,
-    siteStore.enableOpenlist,
-    siteStore.enableReminders,
-    siteStore.enableClipboard,
-    siteStore.sidebarModuleOrder.join(','),
-    siteStore.trashRetentionDays,
-  ],
-  () => {
-    siteForm.value.siteName = siteStore.siteName;
-    siteForm.value.siteDesc = siteStore.siteDesc;
-    siteForm.value.siteLogo = siteStore.siteLogo || '';
-    siteForm.value.searchBgMode = siteStore.searchBgMode || 'dynamic';
-    siteForm.value.searchBgImage = siteStore.searchBgImage || '';
-    siteForm.value.enableAi = siteStore.enableAi;
-    siteForm.value.enableNotes = siteStore.enableNotes;
-    siteForm.value.enableSnippets = siteStore.enableSnippets;
-    siteForm.value.enableImgbed = siteStore.enableImgbed;
-    siteForm.value.enableOpenlist = siteStore.enableOpenlist;
-    siteForm.value.enableReminders = siteStore.enableReminders;
-    siteForm.value.enableClipboard = siteStore.enableClipboard;
-    siteForm.value.sidebarModuleOrder = [...siteStore.sidebarModuleOrder];
-    siteForm.value.trashRetentionDays = siteStore.trashRetentionDays;
-  },
-  { immediate: true }
-);
-
-async function handleLogoUpload(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (!file) return;
-
-  uploadingLogo.value = true;
-  try {
-    const { data } = await noteApi.uploadAttachment(file);
-    const url = data.file?.url || ('/api/notes/raw/' + data.file?.path);
-    siteForm.value.siteLogo = url;
-    siteStore.setSiteLogo(url);
-    toast.success('网站图标上传成功并已即时生效');
-  } catch {
-    toast.error('网站图标上传失败');
-  } finally {
-    uploadingLogo.value = false;
-    target.value = '';
-  }
-}
-
-function clearCustomLogo() {
-  siteForm.value.siteLogo = '';
-  siteStore.setSiteLogo('');
-  toast.success('已恢复为默认图标');
-}
-
-async function saveSiteSettings() {
-  const days = Math.min(365, Math.max(1, Math.round(Number(siteForm.value.trashRetentionDays) || 30)));
-  siteForm.value.trashRetentionDays = days;
-
-  try {
-    await siteStore.saveSettings({
-      site_name: siteForm.value.siteName,
-      site_desc: siteForm.value.siteDesc,
-      site_logo: siteForm.value.siteLogo,
-      default_engine: siteStore.defaultEngine,
-      search_engines: siteStore.searchEngines,
-      search_bg_mode: siteForm.value.searchBgMode,
-      search_bg_image: siteForm.value.searchBgImage,
-      enable_ai: siteForm.value.enableAi,
-      enable_notes: siteForm.value.enableNotes,
-      enable_snippets: siteForm.value.enableSnippets,
-      enable_imgbed: siteForm.value.enableImgbed,
-      enable_openlist: siteForm.value.enableOpenlist,
-      enable_reminders: siteForm.value.enableReminders,
-      enable_clipboard: siteForm.value.enableClipboard,
-      sidebar_module_order: siteForm.value.sidebarModuleOrder,
-      trash_retention_days: days,
-      bookmark_view_mode: siteStore.bookmarkViewMode,
-    });
-    toast.success('站点设置已保存并即时生效');
-  } catch {
-    toast.error('保存失败');
-  }
-}
-
-const exportingFullBackup = ref(false);
-const importingBackup = ref(false);
-
-function triggerJsonDownload(payload: any, filename: string) {
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
-async function exportFullBackup() {
-  if (exportingFullBackup.value) return;
-  exportingFullBackup.value = true;
-  try {
-    const { data } = await backupApi.exportFull();
-    triggerJsonDownload(data, `zenlink-full-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    const d = data?.data || {};
-    const fCount = (data?.files?.uploads?.length || 0) + (data?.files?.imgbed?.length || 0);
-    toast.success(
-      `完整备份导出成功（书签 ${d.bookmarks?.length || 0}、笔记 ${d.notes?.length || 0}、会话 ${d.ai_conversations?.length || 0}、图床 ${d.image_host_items?.length || 0}、待办 ${d.reminders?.length || 0}、文件 ${fCount}）`
-    );
-    if (Array.isArray(data?.warnings) && data.warnings.length > 0) {
-      toast.warning(data.warnings[0]);
-    }
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '导出完整备份失败');
-  } finally {
-    exportingFullBackup.value = false;
-  }
-}
-
-const backupPwdDialogOpen = ref(false);
-const backupPwdTitle = ref('');
-const backupPwdDesc = ref('');
-const backupPwdPlaceholder = ref('');
-const backupPwdConfirmText = ref('确认');
-const backupPwdMinLen = ref(1);
-const backupPwdInput = ref('');
-const backupPwdVisible = ref(false);
-let backupPwdResolver: ((val: string | null) => void) | null = null;
-
-function promptBackupPassword(opts: {
-  title: string;
-  desc: string;
-  placeholder: string;
-  confirmText: string;
-  minLen?: number;
-}): Promise<string | null> {
-  if (backupPwdResolver) {
-    backupPwdResolver(null);
-    backupPwdResolver = null;
-  }
-  backupPwdTitle.value = opts.title;
-  backupPwdDesc.value = opts.desc;
-  backupPwdPlaceholder.value = opts.placeholder;
-  backupPwdConfirmText.value = opts.confirmText;
-  backupPwdMinLen.value = opts.minLen ?? 1;
-  backupPwdInput.value = '';
-  backupPwdVisible.value = false;
-  backupPwdDialogOpen.value = true;
-  return new Promise((resolve) => {
-    backupPwdResolver = resolve;
-  });
-}
-
-function submitBackupPasswordDialog() {
-  const val = backupPwdInput.value;
-  if (!val) {
-    toast.warning('请输入口令');
-    return;
-  }
-  if (val.length < backupPwdMinLen.value) {
-    toast.warning(`口令长度至少 ${backupPwdMinLen.value} 位`);
-    return;
-  }
-  const resolver = backupPwdResolver;
-  backupPwdResolver = null;
-  backupPwdDialogOpen.value = false;
-  backupPwdInput.value = '';
-  resolver?.(val);
-}
-
-function cancelBackupPasswordDialog() {
-  const resolver = backupPwdResolver;
-  backupPwdResolver = null;
-  backupPwdDialogOpen.value = false;
-  backupPwdInput.value = '';
-  resolver?.(null);
-}
-
-watch(backupPwdDialogOpen, (isOpen) => {
-  if (!isOpen && backupPwdResolver) {
-    const resolver = backupPwdResolver;
-    backupPwdResolver = null;
-    backupPwdInput.value = '';
-    resolver(null);
-  }
-});
-
-async function exportEncryptedFullBackup() {
-  if (exportingFullBackup.value) return;
-  const pwd = await promptBackupPassword({
-    title: '端到端加密导出备份',
-    desc: '备份文件将采用 AES-256-GCM 加密，还原时需输入同一口令，请妥善保管。',
-    placeholder: '请输入至少 6 位加密口令',
-    confirmText: '加密导出',
-    minLen: 6,
-  });
-  if (!pwd) return;
-  exportingFullBackup.value = true;
-  try {
-    const { data } = await backupApi.exportEncrypted(pwd);
-    triggerJsonDownload(data, `zenlink-encrypted-backup-${new Date().toISOString().slice(0, 10)}.json`);
-    toast.success('端到端加密完整备份导出成功（AES-256-GCM），请妥善保管口令');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '导出加密备份失败');
-  } finally {
-    exportingFullBackup.value = false;
-  }
-}
-
-async function exportBookmarks() {
-  try {
-    const { data } = await bookmarkApi.exportData();
-    triggerJsonDownload(data, `zenlink-bookmarks-${new Date().toISOString().slice(0, 10)}.json`);
-    toast.success(`书签导出成功（${data.categories?.length || 0} 个分类、${data.bookmarks?.length || 0} 个书签）`);
-  } catch { toast.error('导出失败'); }
-}
-
-async function handleImportBookmarks(e: Event) {
-  const target = e.target as HTMLInputElement;
-  const file = target.files?.[0];
-  if (!file || importingBackup.value) return;
-  importingBackup.value = true;
-  try {
-    const text = await file.text();
-    let payload: { categories: any[]; bookmarks: any[]; dedupe: boolean };
-
-    if (file.name.toLowerCase().endsWith('.json')) {
-      const parsed = JSON.parse(text);
-      if (parsed && (parsed.format === 'zenlink-full-backup' || parsed.format === 'zenlink-encrypted-backup')) {
-        let decryptPassword = '';
-        if (parsed.format === 'zenlink-encrypted-backup') {
-          const inputPwd = await promptBackupPassword({
-            title: '解密 ZenLink 备份文件',
-            desc: '检测到端到端加密备份文件，请输入导出时设置的解密口令。',
-            placeholder: '请输入备份解密口令',
-            confirmText: '下一步',
-            minLen: 1,
-          });
-          if (!inputPwd) {
-            toast.info('已取消还原加密备份');
-            return;
-          }
-          decryptPassword = inputPwd;
-        }
-        try {
-          await confirmBox(
-            '检测到 ZenLink 完整项目备份文件，导入将恢复书签、笔记、AI 会话与配置、图床、待办提醒、代码片段库、系统常规设置及本地附件，并替换当前对应数据（当前管理员账号与密码保持不变）。确定继续还原吗？',
-            '确认还原完整项目备份',
-            { confirmText: '确认还原' }
-          );
-        } catch {
-          return;
-        }
-        const { data: restoreRes } = await backupApi.importFull(parsed, decryptPassword || undefined);
-        const s = restoreRes.summary;
-        toast.success(
-          `项目完整还原成功：书签 ${s.bookmarks}、笔记 ${s.notes}、会话 ${s.aiConversations}、图床 ${s.imgbedItems}、待办 ${s.reminders}、文件 ${s.filesRestored}`
-        );
-        if (Array.isArray(restoreRes.warnings) && restoreRes.warnings.length > 0) {
-          toast.warning(restoreRes.warnings[0]);
-        }
-        await Promise.all([
-          siteStore.fetchSettings().catch(() => {}),
-          loadBookmarks(),
-          loadStorageSettings(),
-        ]);
-        emit('refresh');
-        return;
-      }
-
-      if (Array.isArray(parsed)) {
-        // 兼容旧版平铺书签 JSON 数组
-        payload = { categories: [], bookmarks: parsed, dedupe: true };
-      } else if (parsed && Array.isArray(parsed.bookmarks)) {
-        // ZenLink v2 结构化备份 JSON（保留一二级分类、图标、私有状态、备用链接）
-        payload = {
-          categories: Array.isArray(parsed.categories) ? parsed.categories : [],
-          bookmarks: parsed.bookmarks,
-          dedupe: true,
-        };
-      } else {
-        toast.error('JSON 格式不支持：需要为完整项目备份 JSON 或包含 bookmarks 数组');
-        return;
-      }
-    } else {
-      const parsedHtml = parseNetscapeBookmarksHtml(text);
-      payload = { categories: parsedHtml.categories, bookmarks: parsedHtml.bookmarks, dedupe: true };
-    }
-
-    if (!payload.bookmarks.length) {
-      toast.warning('文件中未识别到可导入的有效书签');
-      return;
-    }
-
-    const { data } = await bookmarkApi.importData(payload);
-    const parts: string[] = [];
-    if (data.categoriesCreated) parts.push(`新建 ${data.categoriesCreated} 个分类`);
-    parts.push(`导入 ${data.bookmarksImported || 0} 个书签`);
-    if (data.bookmarksDeduplicated) parts.push(`跳过重复 ${data.bookmarksDeduplicated} 个`);
-    if (data.bookmarksSkipped) parts.push(`忽略无效 ${data.bookmarksSkipped} 个`);
-    toast.success(`导入完成：${parts.join('，')}`);
-    loadBookmarks();
-    emit('refresh');
-  } catch (err: any) {
-    toast.error(err?.response?.data?.error || '导入解析失败，请检查文件格式');
-  } finally {
-    importingBackup.value = false;
-    target.value = '';
-  }
-}
-
 const loadedAdminTabs = new Set<string>();
 
 function loadTabData(t: string) {
@@ -1229,15 +695,6 @@ function loadTabData(t: string) {
       } else {
         initBookmarkSortable();
       }
-    });
-  } else if (t === 'site') {
-    if (!loadedAdminTabs.has('site')) {
-      loadedAdminTabs.add('site');
-      loadStorageSettings();
-      siteStore.fetchSettings();
-    }
-    nextTick(() => {
-      initModuleOrderSortable();
     });
   }
 }
@@ -1267,7 +724,7 @@ onMounted(() => {
             <strong>安全警告：</strong>当前管理员使用默认或弱密码，请立即修改。
           </span>
         </div>
-        <Button size="sm" variant="default" class="h-7 text-xs shrink-0 bg-amber-600 hover:bg-amber-700 text-white cursor-pointer" @click="openAccountDialog">
+        <Button size="sm" variant="default" class="h-7 text-xs shrink-0 bg-amber-600 hover:bg-amber-700 text-white cursor-pointer" @click="openAccountSettings">
           立即修改
         </Button>
       </div>
@@ -1838,112 +1295,13 @@ onMounted(() => {
           <AdminAiTab v-if="activeTab === 'ai'" />
         </TabsContent>
 
-        <!-- Tab 4：安全认证（扁平分段，参照书签设置风格） -->
+        <!-- Tab 4：安全认证（异步子组件） -->
         <TabsContent value="security" class="space-y-6 mt-0">
-          <!-- 1. 账户与多重身份认证 -->
-          <div class="space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div class="space-y-0.5">
-                <h3 class="text-xs font-semibold text-foreground m-0">账户与多重认证</h3>
-                <p class="text-[0.6875rem] text-muted-foreground m-0">
-                  当前管理员：<strong class="text-foreground font-semibold">{{ authStore.user?.username }}</strong>
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-8 gap-1.5 text-xs font-medium cursor-pointer w-full sm:w-auto"
-                @click="openAccountDialog"
-              >
-                <Pencil class="h-3.5 w-3.5" />
-                <span>修改密码 / 用户名</span>
-              </Button>
-            </div>
-
-            <div class="divide-y divide-border/60 border-t border-border/60">
-              <!-- 两步验证 (TOTP) -->
-              <div class="flex items-center justify-between py-2.5 first:pt-0 gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-medium text-foreground">两步验证 (TOTP)</span>
-                  <Badge
-                    :variant="authStore.user?.totp_enabled ? 'default' : 'secondary'"
-                    class="text-[0.625rem] px-1.5 py-0"
-                  >
-                    {{ authStore.user?.totp_enabled ? '已启用' : '未启用' }}
-                  </Badge>
-                </div>
-                <div class="flex items-center gap-1.5">
-                  <Button
-                    v-if="authStore.user?.totp_enabled"
-                    variant="outline"
-                    size="sm"
-                    class="h-7 px-2.5 gap-1 text-xs font-medium text-destructive hover:text-destructive hover:bg-destructive/10 cursor-pointer shrink-0"
-                    @click="openDisableTotpDialog"
-                  >
-                    <Unlock class="h-3 w-3" />
-                    <span>关闭 2FA</span>
-                  </Button>
-                  <Button
-                    v-else
-                    variant="outline"
-                    size="sm"
-                    class="h-7 px-2.5 gap-1 text-xs font-medium cursor-pointer shrink-0"
-                    :disabled="settingUpTotp"
-                    @click="startTotpSetup"
-                  >
-                    <Lock class="h-3 w-3" />
-                    <span>配置 2FA</span>
-                  </Button>
-                </div>
-              </div>
-
-              <!-- TOTP 配置中区域 -->
-              <div v-if="!authStore.user?.totp_enabled && totpSetup" class="space-y-3 py-3 border border-border/60 bg-muted/20 p-3 rounded-lg my-2">
-                <div class="flex justify-center"><img :src="totpSetup.qrCodeUrl" class="w-32 h-32 border rounded-md shadow-sm bg-white p-1" /></div>
-                <p class="text-[0.6875rem] text-muted-foreground text-center break-all font-mono select-all">密钥: {{ totpSetup.secret }}</p>
-                <div class="flex gap-2 max-w-sm mx-auto">
-                  <Input
-                    v-model="totpCode"
-                    placeholder="输入 6 位验证码"
-                    inputmode="numeric"
-                    class="flex-1 h-8 text-xs font-mono tracking-wider"
-                    @input="totpCode = totpCode.replace(/\D/g, '').slice(0, 6)"
-                    @keyup.enter="confirmTotp"
-                  />
-                  <Button size="sm" class="h-8 text-xs cursor-pointer" @click="confirmTotp">确认绑定</Button>
-                  <Button variant="ghost" size="sm" class="h-8 text-xs cursor-pointer" @click="totpSetup = null; totpCode = ''">取消</Button>
-                </div>
-              </div>
-
-              <!-- Passkey 免密登录 -->
-              <div class="flex items-center justify-between pt-2.5 gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-xs font-medium text-foreground">Passkey 硬件免密登录</span>
-                  <Badge
-                    :variant="authStore.user?.webauthn_enabled ? 'default' : 'secondary'"
-                    class="text-[0.625rem] px-1.5 py-0"
-                  >
-                    {{ authStore.user?.webauthn_enabled ? '已绑定' : '未绑定' }}
-                  </Badge>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="h-7 px-2.5 gap-1 text-xs font-medium cursor-pointer shrink-0"
-                  :disabled="registeringPasskey"
-                  @click="registerPasskey"
-                >
-                  <Key class="h-3 w-3" />
-                  <span>绑定 Passkey</span>
-                </Button>
-              </div>
-            </div>
-          </div>
-
-          <AdminSecuritySessions
+          <AdminSecurityTab
             v-if="activeTab === 'security'"
+            :open-account-seq="accountDialogSeq"
             @go-notify-tab="activeTab = 'notify'"
-            @session-revoked-current="emit('refresh')"
+            @refresh="emit('refresh')"
           />
         </TabsContent>
 
@@ -1957,173 +1315,13 @@ onMounted(() => {
           <AdminLogsTab v-if="activeTab === 'logs'" />
         </TabsContent>
 
-        <!-- Tab 5：常规设置（单页平铺，无多 Tab 与冗余大卡片包裹） -->
+        <!-- Tab 5：常规设置（异步子组件） -->
         <TabsContent value="site" class="space-y-6 mt-0">
-          <!-- 1. 站点信息与外观 -->
-          <div class="space-y-4">
-            <h3 class="text-xs font-semibold text-foreground m-0">站点信息与外观</h3>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div class="space-y-1.5">
-                <label class="block text-xs font-medium text-foreground">站点名称</label>
-                <Input v-model="siteForm.siteName" placeholder="ZenLink" class="text-xs h-8 bg-background" />
-              </div>
-
-              <div class="space-y-1.5">
-                <label class="block text-xs font-medium text-foreground">站点描述</label>
-                <Input v-model="siteForm.siteDesc" placeholder="简洁高效的个人导航与工作台" class="text-xs h-8 bg-background" />
-              </div>
-            </div>
-
-            <!-- 网站 Logo -->
-            <div class="space-y-1.5">
-              <label class="block text-xs font-medium text-foreground">网站 Logo / Favicon</label>
-              <div class="flex items-center gap-3 w-full">
-                <div class="w-8 h-8 rounded-md bg-muted border border-border flex items-center justify-center flex-shrink-0 overflow-hidden relative group">
-                  <img v-if="siteForm.siteLogo" :src="siteForm.siteLogo" alt="Logo" class="w-full h-full object-cover" />
-                  <img v-else src="/favicon.svg" alt="ZenLink Logo" class="w-full h-full object-contain" />
-                  <Button
-                    v-if="siteForm.siteLogo"
-                    variant="ghost"
-                    size="icon"
-                    class="absolute inset-0 w-full h-full bg-black/60 text-white rounded-none hover:bg-black/80 hover:text-white opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
-                    title="清除"
-                    @click="clearCustomLogo"
-                  >
-                    <Trash2 class="h-3.5 w-3.5" />
-                  </Button>
-                </div>
-
-                <div class="flex-1 flex items-center gap-2 min-w-0">
-                  <Input
-                    v-model="siteForm.siteLogo"
-                    placeholder="输入图片 URL 或上传 (PNG/SVG/ICO/JPG)"
-                    class="flex-1 text-xs h-8 bg-background"
-                    @input="siteStore.setSiteLogo(siteForm.siteLogo)"
-                  />
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    class="h-8 px-2.5 text-xs gap-1 shrink-0 cursor-pointer"
-                    :disabled="uploadingLogo"
-                    @click="logoUploadInputRef?.click()"
-                  >
-                    <Loader2 v-if="uploadingLogo" class="h-3 w-3 animate-spin text-primary" />
-                    <Upload v-else class="h-3 w-3 text-muted-foreground" />
-                    <span>{{ uploadingLogo ? '上传中...' : '上传' }}</span>
-                  </Button>
-                  <input ref="logoUploadInputRef" type="file" accept="image/*" hidden @change="handleLogoUpload" />
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="border-t border-border/60" />
-
-          <!-- 2. 系统数据策略 -->
-          <div class="space-y-4">
-            <h3 class="text-xs font-semibold text-foreground m-0">系统数据策略</h3>
-
-            <!-- 回收站保留天数 -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <label class="text-xs font-medium text-foreground">回收站保留天数</label>
-              <div class="flex flex-wrap items-center gap-2">
-                <div class="flex items-center gap-1.5">
-                  <Input
-                    v-model.number="siteForm.trashRetentionDays"
-                    type="number"
-                    min="1"
-                    max="365"
-                    class="w-20 h-8 text-xs bg-background"
-                  />
-                  <span class="text-xs text-muted-foreground">天</span>
-                </div>
-                <div class="flex items-center gap-1">
-                  <Button
-                    v-for="preset in [7, 30, 90, 365]"
-                    :key="preset"
-                    type="button"
-                    size="sm"
-                    :variant="Number(siteForm.trashRetentionDays) === preset ? 'secondary' : 'outline'"
-                    class="h-7 px-2 text-[0.6875rem] cursor-pointer"
-                    @click="siteForm.trashRetentionDays = preset"
-                  >
-                    {{ preset }}天
-                  </Button>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex justify-end">
-              <Button size="sm" class="cursor-pointer" @click="saveSiteSettings">
-                <span>保存站点设置</span>
-              </Button>
-            </div>
-          </div>
-
-          <div class="border-t border-border/60" />
-
-          <!-- 4. 附件存储驱动与数据库健康 -->
-          <AdminStorageCard ref="storageCardRef" />
-
-          <div class="border-t border-border/60" />
-
-          <!-- 5. 备份与恢复 -->
-          <div class="space-y-4">
-            <div class="space-y-0.5">
-              <h3 class="text-xs font-semibold text-foreground flex items-center gap-1.5 m-0">
-                <Download class="size-3.5 text-primary" />
-                <span>数据备份与导入</span>
-              </h3>
-              <p class="text-[0.6875rem] text-muted-foreground m-0">
-                支持全站数据打包导出、密码加密导出，以及完整备份 / 书签 JSON / 浏览器 HTML 导入。
-              </p>
-            </div>
-
-            <div class="flex gap-2 flex-wrap">
-              <Button
-                size="sm"
-                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                :disabled="exportingFullBackup"
-                @click="exportFullBackup"
-              >
-                <Download class="h-3.5 w-3.5" />
-                <span>{{ exportingFullBackup ? '正在打包...' : '导出完整备份' }}</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                :disabled="exportingFullBackup"
-                @click="exportEncryptedFullBackup"
-              >
-                <Lock class="h-3.5 w-3.5 text-primary" />
-                <span>加密导出</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                @click="exportBookmarks"
-              >
-                <Download class="h-3.5 w-3.5" />
-                <span>仅导出书签</span>
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                class="h-8 gap-1.5 text-xs font-medium cursor-pointer"
-                :disabled="importingBackup"
-                @click="importInputRef?.click()"
-              >
-                <Upload class="h-3.5 w-3.5" />
-                <span>{{ importingBackup ? '正在导入...' : '导入数据' }}</span>
-              </Button>
-              <input ref="importInputRef" type="file" accept=".json,.html,.htm" hidden @change="handleImportBookmarks" />
-            </div>
-
-            <AdminAutoBackupCard v-if="activeTab === 'site'" />
-          </div>
+          <AdminSiteTab
+            v-if="activeTab === 'site'"
+            @refresh="emit('refresh')"
+            @bookmarks-restored="loadBookmarks()"
+          />
         </TabsContent>
 
         <!-- Tab：通知渠道 -->
@@ -2132,74 +1330,6 @@ onMounted(() => {
         </TabsContent>
       </Tabs>
     </div>
-
-    <!-- 对话框：账户安全 -->
-    <Dialog :open="showAccountDialog" @update:open="showAccountDialog = $event">
-      <DialogContent class="sm:max-w-[26.25rem]">
-        <DialogHeader>
-          <DialogTitle>账户安全设置</DialogTitle>
-          <DialogDescription class="sr-only">修改管理员用户名或登录密码</DialogDescription>
-        </DialogHeader>
-        <div class="space-y-3 py-2 text-xs">
-          <div class="space-y-1.5">
-            <label class="font-medium text-foreground/90">用户名</label>
-            <Input v-model="accountForm.username" placeholder="管理员用户名" class="h-8 text-xs" />
-          </div>
-
-          <div class="pt-2 border-t border-border/60 space-y-3">
-            <p class="text-xs text-muted-foreground">如无需修改密码，以下密码项留空即可：</p>
-            <div class="space-y-1.5">
-              <label class="font-medium text-foreground/90">当前密码</label>
-              <Input v-model="accountForm.currentPassword" type="password" placeholder="修改密码时需验证当前密码" class="h-8 text-xs" />
-            </div>
-            <div class="space-y-1.5">
-              <label class="font-medium text-foreground/90">新密码</label>
-              <Input v-model="accountForm.newPassword" type="password" placeholder="输入新密码（至少8位）" class="h-8 text-xs" />
-            </div>
-            <div class="space-y-1.5">
-              <label class="font-medium text-foreground/90">确认新密码</label>
-              <Input v-model="accountForm.confirmPassword" type="password" placeholder="再次输入新密码" class="h-8 text-xs" />
-            </div>
-          </div>
-        </div>
-        <DialogFooter>
-          <Button variant="outline" size="sm" @click="showAccountDialog = false">取消</Button>
-          <Button size="sm" :disabled="savingAccount" @click="saveAccountSettings">
-            <Loader2 v-if="savingAccount" class="h-3.5 w-3.5 animate-spin mr-1" />
-            <span>保存修改</span>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-
-    <!-- 对话框：关闭 2FA -->
-    <Dialog :open="showDisableTotpDialog" @update:open="showDisableTotpDialog = $event">
-      <DialogContent class="sm:max-w-[22.5rem]">
-        <DialogHeader>
-          <DialogTitle>关闭 TOTP 两步验证</DialogTitle>
-          <DialogDescription class="sr-only">
-            请输入当前管理员登录密码以确认关闭两步验证
-          </DialogDescription>
-        </DialogHeader>
-        <div class="space-y-3 py-2">
-          <Input
-            v-model="disableTotpPassword"
-            type="password"
-            placeholder="当前账户密码"
-            class="h-8 text-xs"
-            autofocus
-            @keyup.enter="handleDisableTotp"
-          />
-        </div>
-        <DialogFooter class="gap-2 sm:gap-0">
-          <Button variant="outline" size="sm" class="h-8 text-xs cursor-pointer" @click="showDisableTotpDialog = false">取消</Button>
-          <Button variant="destructive" size="sm" class="h-8 text-xs cursor-pointer" :disabled="disablingTotp" @click="handleDisableTotp">
-            <Loader2 v-if="disablingTotp" class="size-3.5 animate-spin mr-1" />
-            <span>确认关闭</span>
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
 
     <!-- 对话框：书签添加/编辑 -->
     <Dialog :open="showBookmarkDialog" @update:open="showBookmarkDialog = $event">
@@ -2382,42 +1512,5 @@ onMounted(() => {
       v-model:open="showBookmarkTrashDialog"
       @restored="handleBookmarkTrashRestored"
     />
-
-    <!-- 备份加解密口令弹窗（替代原生 window.prompt，避免明文暴露口令） -->
-    <Dialog v-model:open="backupPwdDialogOpen">
-      <DialogContent class="sm:max-w-sm rounded-2xl">
-        <DialogHeader>
-          <DialogTitle class="flex items-center gap-2 text-sm">
-            <Lock class="size-4 text-primary" />
-            <span>{{ backupPwdTitle }}</span>
-          </DialogTitle>
-          <DialogDescription class="text-xs">{{ backupPwdDesc }}</DialogDescription>
-        </DialogHeader>
-        <form class="space-y-3 pt-1" @submit.prevent="submitBackupPasswordDialog">
-          <div class="relative">
-            <Input
-              v-model="backupPwdInput"
-              :type="backupPwdVisible ? 'text' : 'password'"
-              :placeholder="backupPwdPlaceholder"
-              autocomplete="new-password"
-              class="h-9 pr-9 text-xs"
-            />
-            <button
-              type="button"
-              class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-              :title="backupPwdVisible ? '隐藏口令' : '显示口令'"
-              @click="backupPwdVisible = !backupPwdVisible"
-            >
-              <EyeOff v-if="backupPwdVisible" class="size-3.5" />
-              <Eye v-else class="size-3.5" />
-            </button>
-          </div>
-          <DialogFooter class="gap-2 sm:gap-0">
-            <Button type="button" variant="outline" size="sm" @click="cancelBackupPasswordDialog">取消</Button>
-            <Button type="submit" size="sm">{{ backupPwdConfirmText }}</Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   </div>
 </template>

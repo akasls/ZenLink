@@ -28,6 +28,7 @@ import {
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
@@ -1005,6 +1006,7 @@ defineExpose({
     @dragleave.self="isDragging = false"
     @drop.prevent="handleDrop"
   >
+    <TooltipProvider :delay-duration="200">
     <!-- 拖拽遮罩 -->
     <div
       v-if="isDragging"
@@ -1876,5 +1878,6 @@ defineExpose({
         </div>
       </DialogContent>
     </Dialog>
+    </TooltipProvider>
   </div>
 </template>

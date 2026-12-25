@@ -28,6 +28,7 @@ import {
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
@@ -860,6 +861,7 @@ onUnmounted(() => {
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"
   >
+    <TooltipProvider :delay-duration="200">
     <!-- 隐藏的文件选择器（由侧边栏上传按钮触发） -->
     <input
       ref="fileInputRef"
@@ -1387,5 +1389,6 @@ onUnmounted(() => {
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    </TooltipProvider>
   </div>
 </template>

@@ -62,16 +62,19 @@ const MD_CACHE_MAX = 200;
 const mdRenderCache = new Map<string, string>();
 
 /**
- * 统一将 Markdown 渲染为安全的 HTML（带 LRU 缓存）
+ * 统一将 Markdown 渲染为安全的 HTML（带 LRU 缓存；流式输出中可传 skipCache 避免污染历史缓存）
  */
-export function renderMarkdown(content: string): string {
+export function renderMarkdown(content: string, options?: { skipCache?: boolean }): string {
   if (!content) return '';
-  const cached = mdRenderCache.get(content);
-  if (cached !== undefined) {
-    // 刷新 LRU 热度
-    mdRenderCache.delete(content);
-    mdRenderCache.set(content, cached);
-    return cached;
+  const skipCache = Boolean(options?.skipCache);
+  if (!skipCache) {
+    const cached = mdRenderCache.get(content);
+    if (cached !== undefined) {
+      // 刷新 LRU 热度
+      mdRenderCache.delete(content);
+      mdRenderCache.set(content, cached);
+      return cached;
+    }
   }
   try {
     const rawHtml = marked.parse(content) as string;
@@ -83,7 +86,7 @@ export function renderMarkdown(content: string): string {
       FORBID_ATTR: ['style', 'srcdoc', 'formaction', 'xlink:href'],
       ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel):|[/#]|[^a-z]|[a-z+.-]+(?:[^a-z+.-:]|$))/i,
     });
-    if (content.length <= 80_000) {
+    if (!skipCache && content.length <= 80_000) {
       if (mdRenderCache.size >= MD_CACHE_MAX) {
         const oldestKey = mdRenderCache.keys().next().value;
         if (oldestKey !== undefined) mdRenderCache.delete(oldestKey);

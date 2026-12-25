@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
+import { setDynamicIslandLiveActivity } from './island-toast';
 import { toast } from '@/components/ui/sonner';
 
 export interface MultiTimerItem {
@@ -76,6 +77,12 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
 
   let multiInterval: ReturnType<typeof setInterval> | null = null;
   const timerEndsAt = new Map<string, number>();
+
+  watch(
+    () => swRunning.value || timers.value.some((t) => t.running),
+    (active) => setDynamicIslandLiveActivity('stopwatch', active),
+    { immediate: true }
+  );
 
   function playBell() {
     try {
@@ -161,6 +168,7 @@ export const useStopwatchStore = defineStore('stopwatch', () => {
   }
 
   function dispose() {
+    setDynamicIslandLiveActivity('stopwatch', false);
     if (swRaf) {
       cancelAnimationFrame(swRaf);
       swRaf = null;

@@ -35,6 +35,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import {
   Tooltip,
   TooltipContent,
+  TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
@@ -475,6 +476,11 @@ function onChatScroll() {
 
 let scrollRafId: number | null = null;
 
+function renderMessageMarkdown(msg: { content: string }, index: number): string {
+  const streamingTail = isStreaming.value && index === messages.value.length - 1;
+  return streamingTail ? renderMarkdown(msg.content, { skipCache: true }) : renderMarkdown(msg.content);
+}
+
 function scrollToBottom(force = false) {
   if (force) {
     nextTick(() => {
@@ -910,15 +916,23 @@ async function sendMessage(customText?: string) {
     const reader = response.body?.getReader();
     const decoder = new TextDecoder('utf-8');
 
-    // 按动画帧合批追加 SSE 文本切片，避免高速模型逐 token 触发整段 Markdown 重解析
+    // 按 50ms 最小间隔 + 动画帧合批追加 SSE 文本切片，避免高速模型逐 token 触发整段 Markdown 重解析
+    const STREAM_FLUSH_INTERVAL_MS = 50;
     let pendingStreamChunk = '';
+    let lastStreamFlushAt = 0;
     let streamFlushRaf: number | null = null;
+    let streamFlushTimer: ReturnType<typeof setTimeout> | null = null;
     const flushPendingChunk = () => {
+      if (streamFlushTimer !== null) {
+        clearTimeout(streamFlushTimer);
+        streamFlushTimer = null;
+      }
       if (streamFlushRaf !== null) {
         cancelAnimationFrame(streamFlushRaf);
         streamFlushRaf = null;
       }
       if (!pendingStreamChunk) return;
+      lastStreamFlushAt = Date.now();
       const msg = messages.value[assistantMsgIndex];
       if (msg) {
         msg.content += pendingStreamChunk;
@@ -928,8 +942,15 @@ async function sendMessage(customText?: string) {
     };
     const queueStreamChunk = (text: string) => {
       pendingStreamChunk += text;
-      if (streamFlushRaf === null) {
+      if (streamFlushRaf !== null || streamFlushTimer !== null) return;
+      const elapsed = Date.now() - lastStreamFlushAt;
+      if (elapsed >= STREAM_FLUSH_INTERVAL_MS) {
         streamFlushRaf = requestAnimationFrame(flushPendingChunk);
+      } else {
+        streamFlushTimer = setTimeout(() => {
+          streamFlushTimer = null;
+          streamFlushRaf = requestAnimationFrame(flushPendingChunk);
+        }, STREAM_FLUSH_INTERVAL_MS - elapsed);
       }
     };
 
@@ -1154,6 +1175,7 @@ defineExpose({
 
 <template>
   <div class="flex-1 flex flex-col h-full max-h-full min-h-0 w-full min-w-0 max-w-full overflow-hidden bg-transparent text-foreground selection:bg-primary/10 relative">
+    <TooltipProvider :delay-duration="200">
       <!-- 1. 顶部控制栏 -->
       <div
         class="px-4 sm:px-6 h-10 flex items-center justify-between gap-2 shrink-0 sticky top-0 z-10 w-full min-w-0 max-w-full bg-transparent border-b border-[var(--zen-glass-border)]"
@@ -1469,7 +1491,7 @@ defineExpose({
                   <div
                     v-if="msg.content"
                     class="ai-markdown-body w-full"
-                    v-html="renderMarkdown(msg.content)"
+                    v-html="renderMessageMarkdown(msg, index)"
                   />
 
                   <!-- AI 操作栏 (重新生成 / 复制 / 存为笔记 / 删除) -->
@@ -1939,5 +1961,6 @@ defineExpose({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+    </TooltipProvider>
     </div>
 </template>

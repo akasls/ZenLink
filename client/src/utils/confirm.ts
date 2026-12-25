@@ -8,6 +8,16 @@ export interface ConfirmOptions {
   destructive?: boolean;
 }
 
+export interface ConfirmBoxConfig {
+  confirmText?: string;
+  cancelText?: string;
+  confirmButtonText?: string;
+  cancelButtonText?: string;
+  destructive?: boolean;
+  danger?: boolean;
+  type?: string;
+}
+
 export interface ConfirmState {
   open: boolean;
   options: ConfirmOptions;
@@ -43,14 +53,19 @@ export function confirm(options: ConfirmOptions | string): Promise<boolean> {
 export async function confirmBox(
   message: string,
   title = '提示',
-  _unusedConfig?: any
+  config?: ConfirmBoxConfig
 ): Promise<void> {
+  const destructive =
+    config?.destructive ??
+    config?.danger ??
+    (config?.type ? config.type === 'warning' || config.type === 'error' : true);
+
   const ok = await confirm({
     title,
     message,
-    confirmText: '确定',
-    cancelText: '取消',
-    destructive: true,
+    confirmText: config?.confirmText || config?.confirmButtonText || '确定',
+    cancelText: config?.cancelText || config?.cancelButtonText || '取消',
+    destructive,
   });
   if (!ok) {
     throw new Error('cancel');

@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue';
 import api from '@/api/client';
 import { useAuthStore } from './auth';
 import { useSiteStore } from './site';
+import { setDynamicIslandLiveActivity } from './island-toast';
 import { toast } from '@/components/ui/sonner';
 
 function normalizeYtCover(raw?: string): string {
@@ -294,6 +295,12 @@ export const useYtMusicStore = defineStore('ytmusic', () => {
     if (currentIndex.value < 0 || currentIndex.value >= queue.value.length) return null;
     return queue.value[currentIndex.value] || null;
   });
+
+  watch(
+    () => Boolean(currentTrack.value && (playing.value || loadingTrack.value)),
+    (active) => setDynamicIslandLiveActivity('ytmusic', active),
+    { immediate: true }
+  );
 
   let audioEl: HTMLAudioElement | null = null;
   let loadedVideoId = '';

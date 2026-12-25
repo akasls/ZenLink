@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed, watch } from 'vue';
 import { useAuthStore } from './auth';
+import { setDynamicIslandLiveActivity } from './island-toast';
 import { toast } from '@/components/ui/sonner';
 
 export type PomoPhase = 'focus' | 'short' | 'long';
@@ -67,6 +68,12 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
   const taskLabel = ref('');
   const running = ref(false);
   const remainingSec = ref(25 * 60);
+
+  watch(
+    running,
+    (active) => setDynamicIslandLiveActivity('pomodoro', active),
+    { immediate: true }
+  );
 
   let timer: ReturnType<typeof setInterval> | null = null;
   let endsAt = 0;
@@ -204,6 +211,7 @@ export const usePomodoroStore = defineStore('pomodoro', () => {
 
   function dispose() {
     stopTimer();
+    setDynamicIslandLiveActivity('pomodoro', false);
     if (typeof document !== 'undefined' && visibilityBound) {
       document.removeEventListener('visibilitychange', onVisibilityChange);
       visibilityBound = false;

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
+import { setDynamicIslandLiveActivity } from './island-toast';
 
 export type AmbienceTrackId = 'rain' | 'waves' | 'wind' | 'fire' | 'white' | 'bowl';
 
@@ -131,6 +132,12 @@ function createNoiseBuffer(ctx: AudioContext, type: 'white' | 'pink' | 'brown'):
 
 export const useAmbienceStore = defineStore('ambience', () => {
   const playing = ref(false);
+
+  watch(
+    playing,
+    (active) => setDynamicIslandLiveActivity('ambience', active),
+    { immediate: true }
+  );
   const masterVolume = ref(0.7);
   const volumes = ref<Record<AmbienceTrackId, number>>({
     rain: 0.6,
@@ -376,6 +383,7 @@ export const useAmbienceStore = defineStore('ambience', () => {
   function dispose() {
     clearSleepTimer();
     playing.value = false;
+    setDynamicIslandLiveActivity('ambience', false);
     for (const node of activeNodes.values()) node.stop();
     activeNodes.clear();
     if (audioCtx) {

@@ -1,4 +1,4 @@
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 
 export type IslandToastType = 'success' | 'error' | 'warning' | 'info' | 'loading';
 
@@ -19,6 +19,19 @@ export interface IslandToastItem {
 export const activeIslandToast = ref<IslandToastItem | null>(null);
 export const isNetworkOffline = ref<boolean>(typeof navigator !== 'undefined' ? !navigator.onLine : false);
 export const pwaUpdateAvailable = ref<boolean>(false);
+
+const liveActivityFlags = ref<Record<string, boolean>>({});
+export const liveActivityEverActivated = ref(false);
+export const hasDynamicIslandLiveActivity = computed(() =>
+  Object.values(liveActivityFlags.value).some(Boolean)
+);
+
+export function setDynamicIslandLiveActivity(key: string, active: boolean): void {
+  const next = Boolean(active);
+  if (liveActivityFlags.value[key] === next) return;
+  liveActivityFlags.value = { ...liveActivityFlags.value, [key]: next };
+  if (next) liveActivityEverActivated.value = true;
+}
 
 let pwaUpdateRunner: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let systemListenersBound = false;

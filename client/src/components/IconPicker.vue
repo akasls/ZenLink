@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { Search, ChevronDown } from 'lucide-vue-next';
 
 const props = withDefaults(
@@ -106,6 +106,7 @@ function getIconLabel(icon: string): string {
             />
           </div>
 
+          <TooltipProvider :delay-duration="200">
           <div class="grid grid-cols-7 gap-1.5 max-h-[260px] overflow-y-auto p-1 rounded-md border border-border/60 bg-muted/20">
             <Tooltip
               v-for="icon in filteredIcons"
@@ -127,6 +128,7 @@ function getIconLabel(icon: string): string {
               </TooltipContent>
             </Tooltip>
           </div>
+          </TooltipProvider>
 
           <div
             v-if="filteredIcons.length === 0"
