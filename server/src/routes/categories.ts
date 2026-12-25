@@ -1,19 +1,21 @@
 import { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAuth, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 
 export default async function categoryRoutes(fastify: FastifyInstance): Promise<void> {
   // 分类列表版本化内存热缓存
   let cachedCatVersion = -1;
-  const categoryListHotCache = new Map<'auth' | 'public', any[]>();
+  const categoryListHotCache = new Map<string, any[]>();
 
   // --- 获取分类列表 ---
 
   fastify.get('/api/categories', { preHandler: [optionalAuth] }, async (request, reply) => {
     const user = (request as any).user;
-    const scopeKey: 'auth' | 'public' = user ? 'auth' : 'public';
+    const isAdmin = isAdminUser(user);
+    const isMember = Boolean(user && !isAdmin);
+    const scopeKey = isAdmin ? `admin:${user.userId}` : isMember ? `member:${user.userId}` : 'public';
     const etag = buildWeakEtag('categories', scopeKey);
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
@@ -33,12 +35,23 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     }
 
     let sql = 'SELECT c.* FROM categories c';
-    if (!user) {
-      sql += ' LEFT JOIN categories p ON c.parent_id = p.id WHERE c.is_private = 0 AND COALESCE(p.is_private, 0) = 0';
+    let params: any[] = [];
+    if (isAdmin) {
+      sql += ' WHERE (c.owner_id IS NULL OR c.owner_id = ?)';
+      params = [user.userId];
+    } else if (isMember) {
+      sql += ' LEFT JOIN categories p ON c.parent_id = p.id WHERE (c.owner_id = ?) OR (c.is_private = 0 AND COALESCE(p.is_private, 0) = 0 AND (c.owner_id IS NULL OR c.owner_id = 1))';
+      params = [user.userId];
+    } else {
+      sql += ' LEFT JOIN categories p ON c.parent_id = p.id WHERE c.is_private = 0 AND COALESCE(p.is_private, 0) = 0 AND (c.owner_id IS NULL OR c.owner_id = 1)';
     }
     sql += ' ORDER BY c.sort_order ASC, c.created_at ASC';
 
-    const categories = dbHelper.all(sql);
+    const categories = dbHelper.all(sql, params);
+    if (categoryListHotCache.size >= 32) {
+      const oldest = categoryListHotCache.keys().next().value;
+      if (oldest) categoryListHotCache.delete(oldest);
+    }
     categoryListHotCache.set(scopeKey, categories);
     return { categories };
   });
@@ -69,9 +82,11 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
       const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM categories');
       const sortOrder = (maxSort?.max_sort || 0) + 1;
 
+      const caller = (request as any).user;
+      const ownerId = isAdminUser(caller) ? null : caller.userId;
       const result = dbHelper.run(
-        'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)',
-        [body.name, body.icon, body.isPrivate ? 1 : 0, body.parentId || null, sortOrder]
+        'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?)',
+        [body.name, body.icon, body.isPrivate ? 1 : 0, body.parentId || null, sortOrder, ownerId]
       );
 
       bumpCacheVersion('categories');
@@ -106,6 +121,10 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     const existing = dbHelper.get('SELECT * FROM categories WHERE id = ?', [numId]);
     if (!existing) {
       return reply.status(404).send({ error: '分类不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人分类' });
     }
 
     const body = updateCategorySchema.parse(request.body);
@@ -162,9 +181,15 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数无效' });
     }
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     dbHelper.transaction(() => {
       parsed.data.ids.forEach((catId, index) => {
-        dbHelper.run('UPDATE categories SET sort_order = ? WHERE id = ?', [index + 1, catId]);
+        if (admin) {
+          dbHelper.run('UPDATE categories SET sort_order = ? WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)', [index + 1, catId, caller.userId]);
+        } else {
+          dbHelper.run('UPDATE categories SET sort_order = ? WHERE id = ? AND owner_id = ?', [index + 1, catId, caller.userId]);
+        }
       });
     });
     bumpCacheVersion('categories');
@@ -179,6 +204,15 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的分类 ID' });
+    }
+
+    const existing = dbHelper.get('SELECT id, owner_id FROM categories WHERE id = ?', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '分类不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人分类' });
     }
 
     // 原子化将分类下的书签移到"未分类"、子分类提升为顶级分类并删除该分类

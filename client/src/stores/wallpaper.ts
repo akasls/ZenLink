@@ -23,6 +23,103 @@ export type SearchWidth = 'compact' | 'normal' | 'wide';
 export type AppearanceMode = 'auto' | 'light' | 'dark';
 export type WidgetRadiusMode = 'compact' | 'standard' | 'soft';
 export type FontScaleMode = 'sm' | 'md' | 'lg';
+export type IconStyleMode = 'squircle' | 'rounded' | 'circle' | 'glass';
+export type WidgetThemeMode = 'glass' | 'solid' | 'outline' | 'translucent';
+
+export interface ThemePackPreset {
+  id: string;
+  name: string;
+  swatch: [string, string];
+  apply: {
+    appearanceMode: AppearanceMode;
+    accentColor: string;
+    widgetRadius: WidgetRadiusMode;
+    glassOpacity: number;
+    iconStyle: IconStyleMode;
+    widgetTheme: WidgetThemeMode;
+  };
+}
+
+export const THEME_PACK_PRESETS: ThemePackPreset[] = [
+  {
+    id: 'apple-glass',
+    name: '液态玻璃',
+    swatch: ['#3b82f6', '#e0f2fe'],
+    apply: {
+      appearanceMode: 'auto',
+      accentColor: '#3b82f6',
+      widgetRadius: 'standard',
+      glassOpacity: 92,
+      iconStyle: 'squircle',
+      widgetTheme: 'glass',
+    },
+  },
+  {
+    id: 'pure-minimal',
+    name: '极简纯白',
+    swatch: ['#18181b', '#f4f4f5'],
+    apply: {
+      appearanceMode: 'light',
+      accentColor: '#18181b',
+      widgetRadius: 'compact',
+      glassOpacity: 98,
+      iconStyle: 'rounded',
+      widgetTheme: 'solid',
+    },
+  },
+  {
+    id: 'obsidian-dark',
+    name: '暗夜黑曜',
+    swatch: ['#60a5fa', '#0f172a'],
+    apply: {
+      appearanceMode: 'dark',
+      accentColor: '#60a5fa',
+      widgetRadius: 'standard',
+      glassOpacity: 90,
+      iconStyle: 'glass',
+      widgetTheme: 'outline',
+    },
+  },
+  {
+    id: 'forest-mint',
+    name: '森系薄荷',
+    swatch: ['#10b981', '#064e3b'],
+    apply: {
+      appearanceMode: 'auto',
+      accentColor: '#10b981',
+      widgetRadius: 'soft',
+      glassOpacity: 88,
+      iconStyle: 'circle',
+      widgetTheme: 'translucent',
+    },
+  },
+  {
+    id: 'warm-sand',
+    name: '暖沙纸感',
+    swatch: ['#d97706', '#fef3c7'],
+    apply: {
+      appearanceMode: 'light',
+      accentColor: '#d97706',
+      widgetRadius: 'soft',
+      glassOpacity: 96,
+      iconStyle: 'rounded',
+      widgetTheme: 'solid',
+    },
+  },
+  {
+    id: 'aurora-indigo',
+    name: '极光深蓝',
+    swatch: ['#8b5cf6', '#1e1b4b'],
+    apply: {
+      appearanceMode: 'dark',
+      accentColor: '#8b5cf6',
+      widgetRadius: 'soft',
+      glassOpacity: 84,
+      iconStyle: 'glass',
+      widgetTheme: 'glass',
+    },
+  },
+];
 
 export interface WallpaperPreset {
   id: string;
@@ -55,6 +152,8 @@ export interface WallpaperConfig {
   widgetRadius: WidgetRadiusMode;
   glassOpacity: number;
   fontScale: FontScaleMode;
+  iconStyle: IconStyleMode;
+  widgetTheme: WidgetThemeMode;
   clockEnabled: boolean;
   clockShowSeconds: boolean;
   clock24h: boolean;
@@ -186,6 +285,8 @@ export const DEFAULT_WALLPAPER_CONFIG: WallpaperConfig = {
   widgetRadius: 'standard',
   glassOpacity: 94,
   fontScale: 'md',
+  iconStyle: 'squircle',
+  widgetTheme: 'glass',
   clockEnabled: true,
   clockShowSeconds: false,
   clock24h: true,
@@ -310,6 +411,12 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
   const fontScale: FontScaleMode = ['sm', 'md', 'lg'].includes(obj.fontScale)
     ? obj.fontScale
     : DEFAULT_WALLPAPER_CONFIG.fontScale;
+  const iconStyle: IconStyleMode = ['squircle', 'rounded', 'circle', 'glass'].includes(obj.iconStyle)
+    ? obj.iconStyle
+    : DEFAULT_WALLPAPER_CONFIG.iconStyle;
+  const widgetTheme: WidgetThemeMode = ['glass', 'solid', 'outline', 'translucent'].includes(obj.widgetTheme)
+    ? obj.widgetTheme
+    : DEFAULT_WALLPAPER_CONFIG.widgetTheme;
 
   return {
     mode,
@@ -328,6 +435,8 @@ function normalizeConfig(raw: unknown): WallpaperConfig {
     widgetRadius,
     glassOpacity,
     fontScale,
+    iconStyle,
+    widgetTheme,
     clockEnabled: obj.clockEnabled !== false,
     clockShowSeconds: Boolean(obj.clockShowSeconds),
     clock24h: obj.clock24h !== false,
@@ -419,6 +528,8 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
       glassOpacity: config.value.glassOpacity,
       widgetRadius: config.value.widgetRadius,
       fontScale: config.value.fontScale,
+      iconStyle: config.value.iconStyle,
+      widgetTheme: config.value.widgetTheme,
     });
   }
 
@@ -740,6 +851,12 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     cleanMode.value = !cleanMode.value;
   }
 
+  function applyThemePack(packId: string) {
+    const pack = THEME_PACK_PRESETS.find((p) => p.id === packId);
+    if (!pack) return;
+    updateConfig({ ...pack.apply });
+  }
+
   function resetConfig() {
     extractedPalette.value = null;
     updateConfig({ ...DEFAULT_WALLPAPER_CONFIG });
@@ -770,6 +887,7 @@ export const useWallpaperStore = defineStore('wallpaper', () => {
     rotateWallpaper,
     initRotation,
     updateConfig,
+    applyThemePack,
     applyRemotePayload,
     toggleCleanMode,
     resetConfig,

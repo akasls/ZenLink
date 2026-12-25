@@ -18,7 +18,7 @@ import type {
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { removeInitialPasswordFile } from '../db/seed.js';
-import { requireAuth, verifyToken } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, verifyToken } from '../middleware/auth.js';
 import { revokeClipboardSseConnections } from './clipboard.js';
 import { encryptAtRest, decryptAtRest } from '../utils/crypto-at-rest.js';
 import {
@@ -203,6 +203,8 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     user: {
       id: number;
       username: string;
+      role?: string;
+      display_name?: string;
       token_version?: number;
       must_change_password?: number;
       totp_enabled?: number;
@@ -237,10 +239,12 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
     });
     saveDatabase();
 
+    const userRole: 'admin' | 'member' = user.role === 'member' ? 'member' : 'admin';
     const token = fastify.jwt.sign(
       {
         userId: user.id,
         username: user.username,
+        role: userRole,
         tokenVersion: user.token_version || 1,
         sid,
         isTemporary: Boolean(temporary),
@@ -283,6 +287,8 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
       user: {
         id: user.id,
         username: user.username,
+        role: userRole,
+        display_name: String(user.display_name || ''),
         totp_enabled: !!user.totp_enabled,
         webauthn_enabled: !!user.webauthn_enabled,
         must_change_password: !!user.must_change_password,
@@ -362,6 +368,10 @@ export default async function authRoutes(fastify: FastifyInstance): Promise<void
         await new Promise((r) => setTimeout(r, Math.min(2000, (failCount - 19) * 200)));
       }
       return reply.status(401).send({ error: '用户名或密码错误' });
+    }
+
+    if (Number(user.disabled) === 1) {
+      return reply.status(403).send({ error: '该账号已被禁用，请联系管理员' });
     }
 
     // 检查是否启用了 2FA（TOTP 失败单独按 IP+userId 限流，不与密码失败桶混用）
@@ -780,12 +790,14 @@ function getWebAuthnContext(request: any) {
   fastify.get('/api/auth/me', { preHandler: [requireAuth] }, async (request) => {
     const { userId } = request.user as any;
     const user = dbHelper.get(
-      'SELECT id, username, totp_enabled, webauthn_enabled, must_change_password, created_at FROM users WHERE id = ?',
+      'SELECT id, username, role, display_name, totp_enabled, webauthn_enabled, must_change_password, created_at FROM users WHERE id = ?',
       [userId]
     );
     return {
       user: {
         ...user,
+        role: user?.role === 'member' ? 'member' : 'admin',
+        display_name: String(user?.display_name || ''),
         must_change_password: !!user?.must_change_password,
       },
     };
@@ -1022,11 +1034,11 @@ function getWebAuthnContext(request: any) {
       .optional(),
   });
 
-  fastify.get('/api/auth/security-settings', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/auth/security-settings', { preHandler: [requireAdmin] }, async () => {
     return { settings: getAuthSecuritySettings() };
   });
 
-  fastify.post('/api/auth/security-settings', { preHandler: [requireAuth] }, async (request, reply) => {
+  fastify.post('/api/auth/security-settings', { preHandler: [requireAdmin] }, async (request, reply) => {
     const parsed = securitySettingsSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '安全配置参数无效' });
@@ -1159,14 +1171,14 @@ function getWebAuthnContext(request: any) {
 
   // ==================== 安全审计日志（保留最近 200 条） ====================
 
-  fastify.get('/api/auth/audit-logs', { preHandler: [requireAuth] }, async (request) => {
+  fastify.get('/api/auth/audit-logs', { preHandler: [requireAdmin] }, async (request) => {
     const q = (request.query || {}) as { limit?: string };
     const lim = q.limit ? Number(q.limit) : 80;
     const logs = listAuditLogs(Number.isFinite(lim) ? lim : 80);
     return { logs };
   });
 
-  fastify.delete('/api/auth/audit-logs', { preHandler: [requireAuth] }, async (request) => {
+  fastify.delete('/api/auth/audit-logs', { preHandler: [requireAdmin] }, async (request) => {
     clearAuditLogs();
     recordAuditLog({
       action: 'audit_logs_cleared',

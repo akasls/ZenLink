@@ -10,7 +10,7 @@ import {
   startStorageCleanupScheduler,
   stopStorageCleanupScheduler,
 } from '../services/storage-maintenance.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { validateR2Settings } from '../utils/s3.js';
@@ -64,7 +64,7 @@ import {
 
 export default async function backupRoutes(fastify: FastifyInstance): Promise<void> {
   // 1. 导出当前项目完整备份（全库业务数据 + 配置 + 本地上传/图床文件，排除登录认证凭据与内部密钥）
-  fastify.get('/api/backup/export', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
+  fastify.get('/api/backup/export', { preHandler: [requireAdmin] }, async (request: FastifyRequest) => {
     const payload = await buildFullBackupPayload();
 
     const exportDetail = `导出全站完整备份（书签 ${payload.data.bookmarks.length}、笔记 ${payload.data.notes.length}、闪传 ${payload.data.clipboard_items.length}）`;
@@ -88,7 +88,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
 
   // 1.5 定时自动备份设置与本地滚动快照管理（严格管理员会话鉴权，API Key 已被 /api/backup/* 黑名单拦截）
   // 1.5 导出端到端加密的完整项目备份（AES-256-GCM + PBKDF2-SHA256 210k 迭代）
-  fastify.post('/api/backup/export-encrypted', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/backup/export-encrypted', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const schema = z.object({
       password: z.string().min(6, '备份加密口令长度至少 6 位').max(200),
     });
@@ -122,14 +122,14 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     encryptPassword: z.string().max(200).optional(),
   });
 
-  fastify.get('/api/backup/auto-settings', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/backup/auto-settings', { preHandler: [requireAdmin] }, async () => {
     return {
       settings: getAutoBackupSettings(),
       snapshots: await listLocalBackupSnapshots(),
     };
   });
 
-  fastify.post('/api/backup/auto-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/backup/auto-settings', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = autoBackupSettingsSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '自动备份参数不合法' });
@@ -208,7 +208,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     webdavPassword: z.string().max(300).optional(),
   });
 
-  fastify.post('/api/backup/webdav-test', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/backup/webdav-test', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = webdavTestSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数不合法' });
@@ -265,7 +265,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     }
   });
 
-  fastify.post('/api/backup/auto-run', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/backup/auto-run', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     try {
       const result = await executeAutoBackup({
         actor: (request.user as any)?.username || 'admin',
@@ -290,7 +290,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     }
   });
 
-  fastify.get('/api/backup/snapshots/:filename', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/backup/snapshots/:filename', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { filename } = request.params as { filename: string };
     if (!AUTO_SNAPSHOT_FILENAME_RE.test(filename)) {
       return reply.status(400).send({ error: '无效的快照文件名' });
@@ -317,7 +317,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
       .send(createReadStream(full));
   });
 
-  fastify.delete('/api/backup/snapshots/:filename', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/backup/snapshots/:filename', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { filename } = request.params as { filename: string };
     if (!AUTO_SNAPSHOT_FILENAME_RE.test(filename)) {
       return reply.status(400).send({ error: '无效的快照文件名' });
@@ -340,7 +340,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
   // 2. 还原完整项目备份（自动支持明文与 AES-256-GCM 端到端加密备份，事务内原子覆盖业务数据与系统配置）
   fastify.post(
     '/api/backup/import',
-    { preHandler: [requireAuth], bodyLimit: 72 * 1024 * 1024 },
+    { preHandler: [requireAdmin], bodyLimit: 72 * 1024 * 1024 },
     async (request: FastifyRequest, reply: FastifyReply) => {
       let rawBody: any = request.body;
       if (rawBody && typeof rawBody === 'object' && rawBody.format === 'zenlink-encrypted-backup') {
@@ -1105,7 +1105,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
     }
   );
 
-  fastify.get('/api/backup/storage-stats', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/backup/storage-stats', { preHandler: [requireAdmin] }, async () => {
     const s = await scanStorageUsage(process.env.NODE_ENV === 'test' ? 0 : 60_000);
     const totalBytes =
       s.dbBytes +
@@ -1155,7 +1155,7 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
 
   fastify.post(
     '/api/backup/cleanup',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const parsed = cleanupSchema.safeParse(request.body || {});
       if (!parsed.success) {

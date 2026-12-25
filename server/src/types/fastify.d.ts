@@ -2,8 +2,8 @@ import '@fastify/jwt';
 
 declare module '@fastify/jwt' {
   interface FastifyJWT {
-    payload: { userId: number; username: string; tokenVersion?: number; sid?: string; isTemporary?: boolean };
-    user: { userId: number; username: string; tokenVersion?: number; sid?: string; isTemporary?: boolean };
+    payload: { userId: number; username: string; role?: 'admin' | 'member'; tokenVersion?: number; sid?: string; isTemporary?: boolean };
+    user: { userId: number; username: string; role?: 'admin' | 'member'; tokenVersion?: number; sid?: string; isTemporary?: boolean };
   }
 }
 

@@ -684,3 +684,156 @@ export const snippetsApi = withGuestFallback({
 
 // ==================== 多网盘直连挂载（Google Drive / OneDrive / Dropbox / 阿里云盘 / 百度网盘 / 123云盘 / 夸克网盘 / S3 / WebDAV / Local / OpenList） API ====================
 
+// ==================== 多用户子账号 & 公开个人主页 API ====================
+
+export interface UserAccountItem {
+  id: number;
+  username: string;
+  display_name: string;
+  role: 'admin' | 'member';
+  disabled: boolean;
+  totp_enabled: boolean;
+  webauthn_enabled: boolean;
+  created_at: string;
+}
+
+export type PublicProfileTheme = 'glass' | 'minimal' | 'gradient' | 'aurora';
+
+export interface PublicProfileSocialLink {
+  label: string;
+  url: string;
+  icon: string;
+}
+
+export interface PublicProfileData {
+  slug: string;
+  enabled: boolean;
+  display_name: string;
+  bio: string;
+  avatar_url: string;
+  theme: PublicProfileTheme;
+  social_links: PublicProfileSocialLink[];
+  featured_category_ids: number[];
+  show_public_bookmarks: boolean;
+}
+
+export interface PublicProfileResponse {
+  profile: Omit<PublicProfileData, 'enabled' | 'featured_category_ids' | 'show_public_bookmarks'>;
+  categories: Array<{ id: number; name: string; icon?: string }>;
+  bookmarks: Array<{
+    id: number;
+    title: string;
+    description?: string;
+    url: string;
+    favicon?: string;
+    category_id?: number | null;
+  }>;
+}
+
+export const usersApi = {
+  list() {
+    return api.get<{ users: UserAccountItem[] }>('/users');
+  },
+  create(data: { username: string; password: string; displayName?: string; role?: 'member' | 'admin' }) {
+    return api.post<{ user: UserAccountItem }>('/users', data);
+  },
+  update(
+    id: number,
+    data: { displayName?: string; role?: 'member' | 'admin'; disabled?: boolean; newPassword?: string }
+  ) {
+    return api.put<{ user: UserAccountItem }>(`/users/${encodeURIComponent(String(id))}`, data);
+  },
+  remove(id: number) {
+    return api.delete<{ success: boolean }>(`/users/${encodeURIComponent(String(id))}`);
+  },
+};
+
+export const profileApi = {
+  getMe() {
+    return api.get<{ profile: PublicProfileData }>('/profile/me');
+  },
+  updateMe(data: PublicProfileData) {
+    return api.put<{ profile: PublicProfileData }>('/profile/me', data);
+  },
+  getPublic(slug: string) {
+    return api.get<PublicProfileResponse>(`/public/profile/${encodeURIComponent(slug)}`);
+  },
+};
+
+// ==================== 自动化规则中心 API ====================
+
+export type AutomationTriggerType = 'schedule' | 'webhook';
+export type AutomationScheduleDays = 'daily' | 'weekdays' | 'weekly';
+export type AutomationActionType = 'daily_briefing' | 'auto_backup' | 'webhook_call' | 'notify_push';
+
+export interface AutomationActionConfig {
+  city?: string;
+  includeFx?: boolean;
+  includeReminders?: boolean;
+  url?: string;
+  method?: 'GET' | 'POST';
+  headers?: Record<string, string>;
+  bodyTemplate?: string;
+  title?: string;
+  message?: string;
+  channels?: Array<'telegram' | 'bark'>;
+}
+
+export interface AutomationItem {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger_type: AutomationTriggerType;
+  schedule_time: string;
+  schedule_days: AutomationScheduleDays;
+  webhook_token: string | null;
+  action_type: AutomationActionType;
+  action_config: AutomationActionConfig;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_message: string;
+  run_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const automationsApi = {
+  list() {
+    return api.get<{ automations: AutomationItem[] }>('/automations');
+  },
+  create(data: {
+    name: string;
+    enabled?: boolean;
+    trigger_type: AutomationTriggerType;
+    schedule_time?: string;
+    schedule_days?: AutomationScheduleDays;
+    action_type: AutomationActionType;
+    action_config?: AutomationActionConfig;
+  }) {
+    return api.post<{ automation: AutomationItem }>('/automations', data);
+  },
+  update(
+    id: string,
+    data: Partial<{
+      name: string;
+      enabled: boolean;
+      trigger_type: AutomationTriggerType;
+      schedule_time: string;
+      schedule_days: AutomationScheduleDays;
+      action_type: AutomationActionType;
+      action_config: AutomationActionConfig;
+    }>
+  ) {
+    return api.put<{ automation: AutomationItem }>(`/automations/${encodeURIComponent(id)}`, data);
+  },
+  remove(id: string) {
+    return api.delete<{ success: boolean }>(`/automations/${encodeURIComponent(id)}`);
+  },
+  run(id: string) {
+    return api.post<{ success: boolean; message: string }>(`/automations/${encodeURIComponent(id)}/run`);
+  },
+  rotateToken(id: string) {
+    return api.post<{ webhook_token: string }>(`/automations/${encodeURIComponent(id)}/rotate-token`);
+  },
+};
+

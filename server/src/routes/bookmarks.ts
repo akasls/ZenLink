@@ -4,7 +4,7 @@ import * as cheerio from 'cheerio';
 import { join, basename } from 'path';
 import { promises as fsPromises } from 'fs';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth, optionalAuth, verifyToken } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, optionalAuth, isAdminUser, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
@@ -224,8 +224,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       effectiveOffset = parsedOffset;
     }
 
+    const isAdmin = Boolean(user && isAdminUser(user));
+    const isMember = Boolean(user && !isAdmin);
     const combinedVer = `${getCacheVersion('bookmarks')}:${getCacheVersion('categories')}`;
-    const scope = `${user ? 'auth' : 'public'}:${categoryId || ''}:${search || ''}:${effectiveLimit}:${effectiveOffset}:cv${getCacheVersion('categories')}`;
+    const roleScope = isAdmin ? `admin:${user.userId}` : isMember ? `member:${user.userId}` : 'public';
+    const scope = `${roleScope}:${categoryId || ''}:${search || ''}:${effectiveLimit}:${effectiveOffset}:cv${getCacheVersion('categories')}`;
     const etag = buildWeakEtag('bookmarks', scope);
     reply.header('ETag', etag);
     reply.header('Vary', 'Cookie, Authorization');
@@ -251,10 +254,17 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const whereClauses: string[] = ['b.deleted_at IS NULL'];
     const params: any[] = [];
 
-    // 未登录用户只能看到公开书签，且强制继承所属分类及上级分类的私有属性
-    if (!user) {
+    // 数据归属隔离：未登录仅公开；子账号见公开+自身；管理员见全局/自身
+    if (isAdmin) {
+      whereClauses.push('(b.owner_id IS NULL OR b.owner_id = ?)');
+      params.push(user.userId);
+    } else if (isMember) {
       fromClause += ' LEFT JOIN categories c ON b.category_id = c.id LEFT JOIN categories p ON c.parent_id = p.id';
-      whereClauses.push('b.is_private = 0 AND COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0');
+      whereClauses.push('(b.owner_id = ? OR (b.is_private = 0 AND COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0 AND (b.owner_id IS NULL OR b.owner_id = 1)))');
+      params.push(user.userId);
+    } else {
+      fromClause += ' LEFT JOIN categories c ON b.category_id = c.id LEFT JOIN categories p ON c.parent_id = p.id';
+      whereClauses.push('b.is_private = 0 AND COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0 AND (b.owner_id IS NULL OR b.owner_id = 1)');
     }
 
     if (categoryId) {
@@ -348,18 +358,24 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM bookmarks');
       const sortOrder = (maxSort?.max_sort || 0) + 1;
 
+      const caller = (request as any).user;
+      const admin = isAdminUser(caller);
       const cleanBackupUrl = body.backupUrl ? body.backupUrl.trim() : null;
       const cleanCategoryId = (body.categoryId && body.categoryId > 0) ? body.categoryId : null;
       if (cleanCategoryId !== null) {
-        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [cleanCategoryId]);
+        const catExists = dbHelper.get('SELECT id, owner_id FROM categories WHERE id = ?', [cleanCategoryId]);
         if (!catExists) {
           return reply.status(400).send({ error: '指定的分类不存在' });
         }
+        if (!admin && catExists.owner_id !== null && catExists.owner_id !== caller.userId) {
+          return reply.status(403).send({ error: '无权写入他人分类' });
+        }
       }
 
+      const ownerId = admin ? null : caller.userId;
       const result = dbHelper.run(
-        'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [body.title, body.description, body.url, cleanBackupUrl, body.favicon, cleanCategoryId, body.isPrivate ? 1 : 0, sortOrder]
+        'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [body.title, body.description, body.url, cleanBackupUrl, body.favicon, cleanCategoryId, body.isPrivate ? 1 : 0, sortOrder, ownerId]
       );
 
       bumpCacheVersion('bookmarks');
@@ -399,6 +415,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const existing = dbHelper.get('SELECT * FROM bookmarks WHERE id = ?', [numId]);
     if (!existing) {
       return reply.status(404).send({ error: '书签不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人书签' });
     }
 
     const fields: string[] = [];
@@ -463,18 +483,30 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   fastify.get('/api/bookmarks/trash', { preHandler: [requireAuth] }, async (request, reply) => {
     purgeExpiredBookmarkTrash();
-    const etag = buildWeakEtag('bookmarks', 'trash');
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const etag = buildWeakEtag('bookmarks', admin ? 'trash' : `trash:${caller.userId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const items = dbHelper.all(
-      `SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, deleted_at, created_at, updated_at
-         FROM bookmarks
-        WHERE deleted_at IS NOT NULL
-        ORDER BY deleted_at DESC
-        LIMIT 500`
-    );
+    const items = admin
+      ? dbHelper.all(
+          `SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, deleted_at, created_at, updated_at
+             FROM bookmarks
+            WHERE deleted_at IS NOT NULL AND (owner_id IS NULL OR owner_id = ?)
+            ORDER BY deleted_at DESC
+            LIMIT 500`,
+          [caller.userId]
+        )
+      : dbHelper.all(
+          `SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order, status, last_check_at, deleted_at, created_at, updated_at
+             FROM bookmarks
+            WHERE deleted_at IS NOT NULL AND owner_id = ?
+            ORDER BY deleted_at DESC
+            LIMIT 500`,
+          [caller.userId]
+        );
     return { bookmarks: items };
   });
 
@@ -487,6 +519,10 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const existing = dbHelper.get('SELECT * FROM bookmarks WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
     if (!existing) {
       return reply.status(404).send({ error: '回收站中未找到该书签' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人书签' });
     }
     let catId = existing.category_id;
     if (catId != null) {
@@ -509,6 +545,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的书签 ID' });
     }
+    const existing = dbHelper.get('SELECT id, owner_id FROM bookmarks WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '回收站中未找到该书签' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人书签' });
+    }
     const result = dbHelper.run('DELETE FROM bookmarks WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
     if (result.changes === 0) {
       return reply.status(404).send({ error: '回收站中未找到该书签' });
@@ -517,8 +561,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return { success: true };
   });
 
-  fastify.delete('/api/bookmarks/trash', { preHandler: [requireAuth] }, async () => {
-    const result = dbHelper.run('DELETE FROM bookmarks WHERE deleted_at IS NOT NULL');
+  fastify.delete('/api/bookmarks/trash', { preHandler: [requireAuth] }, async (request) => {
+    const caller = (request as any).user;
+    const result = isAdminUser(caller)
+      ? dbHelper.run('DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND (owner_id IS NULL OR owner_id = ?)', [caller.userId])
+      : dbHelper.run('DELETE FROM bookmarks WHERE deleted_at IS NOT NULL AND owner_id = ?', [caller.userId]);
     if (result.changes > 0) saveDatabase();
     return { success: true, deleted: result.changes };
   });
@@ -530,6 +577,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的书签 ID' });
+    }
+    const existing = dbHelper.get('SELECT id, owner_id FROM bookmarks WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '书签不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人书签' });
     }
 
     const result = dbHelper.run(
@@ -556,9 +611,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数无效' });
     }
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     dbHelper.transaction(() => {
       parsed.data.ids.forEach((bmId, index) => {
-        dbHelper.run('UPDATE bookmarks SET sort_order = ? WHERE id = ?', [index + 1, bmId]);
+        if (admin) {
+          dbHelper.run('UPDATE bookmarks SET sort_order = ? WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)', [index + 1, bmId, caller.userId]);
+        } else {
+          dbHelper.run('UPDATE bookmarks SET sort_order = ? WHERE id = ? AND owner_id = ?', [index + 1, bmId, caller.userId]);
+        }
       });
     });
     bumpCacheVersion('bookmarks');
@@ -587,18 +648,24 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     const placeholders = ids.map(() => '?').join(',');
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const ownerClause = admin ? 'AND (owner_id IS NULL OR owner_id = ?)' : 'AND owner_id = ?';
 
     if (action === 'update_category') {
       const targetCatId = categoryId && categoryId > 0 ? categoryId : null;
       if (targetCatId !== null) {
-        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
+        const catExists = dbHelper.get('SELECT id, owner_id FROM categories WHERE id = ?', [targetCatId]);
         if (!catExists) {
           return reply.status(400).send({ error: '指定的目标分类不存在' });
         }
+        if (!admin && catExists.owner_id !== null && catExists.owner_id !== caller.userId) {
+          return reply.status(403).send({ error: '无权移动到他人分类' });
+        }
       }
       const result = dbHelper.run(
-        `UPDATE bookmarks SET category_id = ?, updated_at = datetime('now') WHERE id IN (${placeholders})`,
-        [targetCatId, ...ids]
+        `UPDATE bookmarks SET category_id = ?, updated_at = datetime('now') WHERE id IN (${placeholders}) ${ownerClause}`,
+        [targetCatId, ...ids, caller.userId]
       );
       bumpCacheVersion('bookmarks');
       saveDatabase();
@@ -608,8 +675,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (action === 'set_private') {
       const privVal = isPrivate ? 1 : 0;
       const result = dbHelper.run(
-        `UPDATE bookmarks SET is_private = ?, updated_at = datetime('now') WHERE id IN (${placeholders})`,
-        [privVal, ...ids]
+        `UPDATE bookmarks SET is_private = ?, updated_at = datetime('now') WHERE id IN (${placeholders}) ${ownerClause}`,
+        [privVal, ...ids, caller.userId]
       );
       bumpCacheVersion('bookmarks');
       saveDatabase();
@@ -618,8 +685,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
     if (action === 'delete') {
       const result = dbHelper.run(
-        `UPDATE bookmarks SET deleted_at = datetime('now') WHERE id IN (${placeholders}) AND deleted_at IS NULL`,
-        ids
+        `UPDATE bookmarks SET deleted_at = datetime('now') WHERE id IN (${placeholders}) AND deleted_at IS NULL ${ownerClause}`,
+        [...ids, caller.userId]
       );
       bumpCacheVersion('bookmarks');
       saveDatabase();
@@ -1341,11 +1408,11 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     intervalDays: z.number().int().min(1, '巡检间隔最少 1 天').max(30, '巡检间隔最多 30 天').optional(),
   });
 
-  fastify.get('/api/bookmarks/check-settings', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/bookmarks/check-settings', { preHandler: [requireAdmin] }, async () => {
     return { settings: getDeadLinkCheckSettings(), checking: isCheckingAll };
   });
 
-  fastify.post('/api/bookmarks/check-settings', { preHandler: [requireAuth] }, async (request, reply) => {
+  fastify.post('/api/bookmarks/check-settings', { preHandler: [requireAdmin] }, async (request, reply) => {
     const parsed = deadLinkSettingsSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '巡检配置无效' });
@@ -1365,7 +1432,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     return { success: true, settings: getDeadLinkCheckSettings() };
   });
 
-  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAuth] }, async (_request, reply) => {
+  fastify.post('/api/bookmarks/check-all', { preHandler: [requireAdmin] }, async (_request, reply) => {
     if (isCheckingAll) {
       return reply.status(409).send({ error: '正在执行全量连通性检测，请稍后再试' });
     }

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Check,
   Sparkles,
+  Search,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
 import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
@@ -306,30 +307,44 @@ function onCanvasWheel(e: WheelEvent) {
 let swipeStartY = 0;
 let swipeStartX = 0;
 let swipeBoundary: 'top' | 'bottom' | 'both' | null = null;
+let horizontalSwipeActive = false;
 
 function onSwipeTouchStart(e: TouchEvent) {
+  horizontalSwipeActive = false;
   if (e.touches.length !== 1 || props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) {
     swipeBoundary = null;
     return;
   }
   const target = e.target as HTMLElement | null;
-  if (target?.closest('aside, [role="dialog"], .widget-card-item')) {
+  if (target?.closest('aside, nav, [role="dialog"], .widget-card-item, input, textarea')) {
     swipeBoundary = null;
     return;
   }
-  const mainEl = scrollContainerRef.value;
-  if (!mainEl) return;
   swipeStartY = e.touches[0].clientY;
   swipeStartX = e.touches[0].clientX;
+  horizontalSwipeActive = window.innerWidth < 640 && !pluginStore.editMode;
+  const mainEl = scrollContainerRef.value;
+  if (!mainEl) {
+    swipeBoundary = null;
+    return;
+  }
   const atTop = mainEl.scrollTop <= 8;
   const atBottom = mainEl.scrollTop + mainEl.clientHeight >= mainEl.scrollHeight - 8;
   swipeBoundary = atTop && atBottom ? 'both' : atTop ? 'top' : atBottom ? 'bottom' : null;
 }
 
 function onSwipeTouchEnd(e: TouchEvent) {
-  if (!swipeBoundary || e.changedTouches.length !== 1) return;
+  if (e.changedTouches.length !== 1) return;
   const dy = e.changedTouches[0].clientY - swipeStartY;
   const dx = e.changedTouches[0].clientX - swipeStartX;
+  if (horizontalSwipeActive && Math.abs(dx) >= 64 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+    horizontalSwipeActive = false;
+    swipeBoundary = null;
+    stepNav(dx < 0 ? 1 : -1);
+    return;
+  }
+  horizontalSwipeActive = false;
+  if (!swipeBoundary) return;
   if (Math.abs(dy) < 56 || Math.abs(dy) < Math.abs(dx) * 1.25) return;
   if (dy < -56 && (swipeBoundary === 'bottom' || swipeBoundary === 'both')) {
     stepNav(1);
@@ -441,10 +456,10 @@ onUnmounted(() => {
     <!-- Full-Bleed Immersive Wallpaper -->
     <WallpaperLayer />
 
-    <!-- ==================== SLIM GLASS LEFT RAIL (Desktop & Mobile, NO Add/Settings buttons) ==================== -->
+    <!-- ==================== SLIM GLASS LEFT RAIL (Desktop & Tablet) ==================== -->
     <aside
       v-if="!wallpaperStore.cleanMode"
-      class="flex relative z-20 w-[50px] sm:w-[62px] 2xl:w-[68px] shrink-0 h-full flex-col items-center py-3 sm:py-3.5 select-none backdrop-blur-2xl border-r transition-colors duration-300"
+      class="hidden sm:flex relative z-20 w-[62px] 2xl:w-[68px] shrink-0 h-full flex-col items-center py-3.5 select-none backdrop-blur-2xl border-r transition-colors duration-300"
       :class="
         isLight
           ? 'bg-white/55 border-black/[0.08] text-zinc-800 shadow-[1px_0_16px_rgba(15,23,42,0.06)]'
@@ -621,8 +636,8 @@ onUnmounted(() => {
             wallpaperStore.cleanMode
               ? 'justify-center py-12'
               : activeNav === 'home'
-                ? 'pt-2 sm:pt-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:pb-12 sm:justify-center'
-                : 'pt-4 sm:pt-6 pb-[calc(3rem+env(safe-area-inset-bottom))]'
+                ? 'pt-2 sm:pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:pb-12 sm:justify-center'
+                : 'pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-12'
           "
         >
           <!-- Clean Wallpaper Mode: Only Clock -->
@@ -645,7 +660,7 @@ onUnmounted(() => {
             <!-- iOS Edit Mode Floating Bottom Guide Pill -->
             <div
               v-if="pluginStore.editMode"
-              class="fixed bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-24px)] px-3.5 sm:px-4 py-1.5 rounded-full bg-zinc-950/82 text-white/90 border border-white/15 backdrop-blur-xl shadow-2xl text-[11px] font-medium flex items-center gap-2 select-none pointer-events-none"
+              class="fixed bottom-20 sm:bottom-5 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100vw-24px)] px-3.5 sm:px-4 py-1.5 rounded-full bg-zinc-950/82 text-white/90 border border-white/15 backdrop-blur-xl shadow-2xl text-[11px] font-medium flex items-center gap-2 select-none pointer-events-none"
             >
               <span class="truncate">拖拽排序或重叠合并文件夹 · 拖拽右下角改尺寸 · ESC 完成</span>
             </div>
@@ -820,6 +835,95 @@ onUnmounted(() => {
         </div>
       </Transition>
     </Teleport>
+
+    <!-- Mobile Floating Glass Bottom Dock -->
+    <nav
+      v-if="!wallpaperStore.cleanMode"
+      aria-label="移动端底部导航栏"
+      class="sm:hidden fixed bottom-2.5 inset-x-3 z-30 pb-[env(safe-area-inset-bottom)] pointer-events-none select-none"
+    >
+      <div
+        class="pointer-events-auto h-14 rounded-2xl border backdrop-blur-2xl px-2 flex items-center gap-1 shadow-2xl"
+        :class="
+          isLight
+            ? 'bg-white/75 border-black/[0.08] text-zinc-800 shadow-[0_10px_30px_rgba(15,23,42,0.12)]'
+            : 'bg-slate-950/65 border-white/[0.14] text-white shadow-[0_12px_32px_rgba(0,0,0,0.42)]'
+        "
+      >
+        <div class="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto scrollbar-none py-1">
+          <button
+            type="button"
+            class="h-9 px-2.5 rounded-xl inline-flex items-center gap-1 text-[11px] font-medium shrink-0 transition-all cursor-pointer border-0"
+            :class="
+              activeNav === 'home'
+                ? isLight
+                  ? 'bg-zinc-900/12 text-zinc-950 font-semibold'
+                  : 'bg-white/22 text-white font-semibold'
+                : isLight
+                  ? 'bg-transparent text-zinc-600'
+                  : 'bg-transparent text-white/75'
+            "
+            @click="selectNav('home', $event)"
+          >
+            <Home class="size-4 shrink-0" />
+            <span>首页</span>
+          </button>
+          <button
+            v-for="cat in topCategories"
+            :key="cat.id"
+            type="button"
+            class="h-9 px-2.5 rounded-xl inline-flex items-center gap-1 text-[11px] font-medium shrink-0 transition-all cursor-pointer border-0"
+            :class="
+              activeNav === cat.id
+                ? isLight
+                  ? 'bg-zinc-900/12 text-zinc-950 font-semibold'
+                  : 'bg-white/22 text-white font-semibold'
+                : isLight
+                  ? 'bg-transparent text-zinc-600'
+                  : 'bg-transparent text-white/75'
+            "
+            @click="selectNav(cat.id, $event)"
+          >
+            <CategorySolidIcon :icon="cat.icon" class="size-3.5 shrink-0" />
+            <span class="max-w-[4.5rem] truncate">{{ cat.name }}</span>
+          </button>
+        </div>
+
+        <div
+          class="w-px h-6 mx-0.5 shrink-0"
+          :class="isLight ? 'bg-black/[0.1]' : 'bg-white/[0.16]'"
+        />
+
+        <button
+          type="button"
+          class="size-9 rounded-xl flex items-center justify-center shrink-0 bg-transparent border-0 cursor-pointer active:scale-95 transition-transform"
+          :class="isLight ? 'text-zinc-700' : 'text-white/85'"
+          aria-label="全局搜索"
+          @click="emit('openCommandPalette')"
+        >
+          <Search class="size-4" />
+        </button>
+        <button
+          type="button"
+          class="size-9 rounded-xl flex items-center justify-center shrink-0 bg-transparent border-0 cursor-pointer active:scale-95 transition-transform"
+          :class="isLight ? 'text-zinc-700' : 'text-white/85'"
+          aria-label="控制中心"
+          @click="controlCenterOpen = !controlCenterOpen"
+        >
+          <SlidersHorizontal class="size-4" />
+        </button>
+        <button
+          type="button"
+          class="size-9 rounded-xl flex items-center justify-center shrink-0 bg-transparent border-0 cursor-pointer active:scale-95 transition-transform"
+          :class="isLight ? 'text-zinc-700' : 'text-white/85'"
+          :aria-label="isLoggedIn ? '系统设置' : '管理员登录'"
+          @click="isLoggedIn ? emit('openAdmin') : emit('openLogin', 'admin')"
+        >
+          <Settings v-if="isLoggedIn" class="size-4" />
+          <CircleUserRound v-else class="size-4" />
+        </button>
+      </div>
+    </nav>
 
     <!-- iOS Control Center (按需懒加载，减轻首屏包体) -->
     <IosControlCenter

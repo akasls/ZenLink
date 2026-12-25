@@ -363,7 +363,7 @@ export async function resolveAudioViaBilibiliByBvid(
   }
 }
 
-const COMPILATION_TITLE_RE = /(?:合集|100首|50首|30首|歌单|串烧|连播|盘点|全集|大合集|一小时|小时循环|循环版|精选集)/i;
+const COMPILATION_TITLE_RE = /(?:合集|100首|50首|30首|歌单|串烧|连播|盘点|全集|大合集|一小时|小时循环|循环版|精选集|MV视频|必点歌曲|收录站|神仙打架|分P|热门榜单|抖音歌单|百首|全收录|超长)/i;
 
 export async function searchViaBilibili(
   q: string,
@@ -380,7 +380,8 @@ export async function searchViaBilibili(
       Referer: 'https://www.bilibili.com/',
       Cookie: buvidCookie,
     };
-    const searchUrl = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}`;
+    const durationParam = preferSingle ? '&duration=1' : '';
+    const searchUrl = `https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=${encodeURIComponent(keyword)}${durationParam}`;
     const sRes = await safeFetch(searchUrl, {
       direct: true,
       headers: commonHeaders,
@@ -409,7 +410,8 @@ export async function searchViaBilibili(
         durationText: durSec > 0 ? formatDuration(durSec) : durTextRaw,
         thumbnail: toProxiedCoverUrl(String(it?.pic || '')),
       };
-      const isCompilation = (durSec > 660 && preferSingle) || (preferSingle && COMPILATION_TITLE_RE.test(title));
+      const isCompilation =
+        preferSingle && (durSec > 600 || (durSec > 0 && durSec < 60) || COMPILATION_TITLE_RE.test(title));
       if (isCompilation) {
         fallbackLong.push(item);
       } else {
@@ -417,10 +419,10 @@ export async function searchViaBilibili(
       }
       if (singles.length >= limit) break;
     }
-    if (singles.length >= Math.min(6, limit)) {
+    if (singles.length > 0) {
       return singles.slice(0, limit);
     }
-    return [...singles, ...fallbackLong].slice(0, limit);
+    return fallbackLong.slice(0, limit);
   } catch {
     return [];
   }
@@ -1293,8 +1295,8 @@ async function fetchYtMusicRecommendationsUncached(now: number): Promise<{
 
   try {
     const [popA, popB] = await Promise.all([
-      searchViaBilibili('华语经典流行歌曲 官方MV', 14, { preferSingle: true }),
-      searchViaBilibili('周杰伦 陈奕迅 林俊杰 热门单曲 MV', 14, { preferSingle: true }),
+      searchViaBilibili('华语流行金曲 官方MV', 14, { preferSingle: true }),
+      searchViaBilibili('周杰伦 陈奕迅 林俊杰 单曲 MV', 14, { preferSingle: true }),
     ]);
     const seen = new Set<string>();
     const biliItems: YtTrackItem[] = [];

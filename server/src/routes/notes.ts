@@ -3,7 +3,7 @@ import { z } from 'zod';
 import crypto from 'crypto';
 import { promisify } from 'util';
 import dbHelper, { saveDatabase, getTrashRetentionDays, DATA_DIR } from '../db/index.js';
-import { requireAuth as authenticate, verifyToken } from '../middleware/auth.js';
+import { requireAuth as authenticate, isAdminUser, verifyToken } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { uploadFileBuffer, getStorageSettings, getR2Client } from '../utils/s3.js';
 import { isSafeUrl } from '../services/meta-scraper.js';
@@ -87,14 +87,18 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   // ==================== 笔记分类 (兼容旧数据) ====================
 
-  // 获取所有笔记分类（版本化 ETag 304）
+  // 获取所有笔记分类（版本化 ETag 304；按用户隔离）
   fastify.get('/api/note-categories', { preHandler: [authenticate] }, async (request, reply) => {
-    const etag = buildWeakEtag('notes', 'note-categories');
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const etag = buildWeakEtag('notes', admin ? 'note-categories' : `note-categories:${caller.userId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const categories = dbHelper.all('SELECT * FROM note_categories ORDER BY sort_order ASC, id ASC');
+    const categories = admin
+      ? dbHelper.all('SELECT * FROM note_categories WHERE (owner_id IS NULL OR owner_id = ?) ORDER BY sort_order ASC, id ASC', [caller.userId])
+      : dbHelper.all('SELECT * FROM note_categories WHERE owner_id = ? ORDER BY sort_order ASC, id ASC', [caller.userId]);
     return { categories };
   });
 
@@ -130,9 +134,11 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const { name, icon } = parsed.data;
 
+    const caller = (request as any).user;
+    const ownerId = isAdminUser(caller) ? null : caller.userId;
     const result = dbHelper.run(
-      'INSERT INTO note_categories (name, icon) VALUES (?, ?)',
-      [name, icon || 'pi pi-folder']
+      'INSERT INTO note_categories (name, icon, owner_id) VALUES (?, ?, ?)',
+      [name, icon || 'pi pi-folder', ownerId]
     );
     saveDatabase();
 
@@ -157,6 +163,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
     const existing = dbHelper.get('SELECT * FROM note_categories WHERE id = ?', [numId]);
     if (!existing) return reply.status(404).send({ error: '分类不存在' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记分类' });
+    }
 
     dbHelper.run(
       'UPDATE note_categories SET name = ?, icon = ?, sort_order = ? WHERE id = ?',
@@ -175,6 +185,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的分类 ID' });
     }
+    const existing = dbHelper.get('SELECT id, owner_id FROM note_categories WHERE id = ?', [numId]);
+    if (!existing) return reply.status(404).send({ error: '分类不存在' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记分类' });
+    }
     dbHelper.transaction(() => {
       dbHelper.run('UPDATE notes SET category_id = NULL WHERE category_id = ?', [numId]);
       dbHelper.run('DELETE FROM note_categories WHERE id = ?', [numId]);
@@ -187,12 +203,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   // 获取所有使用中的笔记标签及其文章数量（版本化 ETag 304）
   fastify.get('/api/notes/tags', { preHandler: [authenticate] }, async (request, reply) => {
-    const etag = buildWeakEtag('notes', 'note-tags');
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const etag = buildWeakEtag('notes', admin ? 'note-tags' : `note-tags:${caller.userId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const rows = dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND tags IS NOT NULL AND tags != "" AND tags != "[]"');
+    const rows = admin
+      ? dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND (owner_id IS NULL OR owner_id = ?) AND tags IS NOT NULL AND tags != "" AND tags != "[]"', [caller.userId])
+      : dbHelper.all('SELECT tags FROM notes WHERE deleted_at IS NULL AND owner_id = ? AND tags IS NOT NULL AND tags != "" AND tags != "[]"', [caller.userId]);
     const tagCountMap = new Map<string, number>();
     for (const row of rows) {
       let list: string[] = [];
@@ -232,7 +252,9 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const rawOffset = offset !== undefined && String(offset).trim() !== '' ? Number(offset) : 0;
     const safeOffset = Number.isFinite(rawOffset) ? Math.min(100000, Math.max(0, Math.trunc(rawOffset))) : 0;
 
-    const scope = `${categoryId || ''}:${tag || ''}:${search || ''}:${summary || ''}:${safeLimit}:${safeOffset}`;
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const scope = `${admin ? 'a' : `m${caller.userId}`}:${categoryId || ''}:${tag || ''}:${search || ''}:${summary || ''}:${safeLimit}:${safeOffset}`;
     const etag = buildWeakEtag('notes', scope);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
@@ -245,6 +267,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     let sql = `SELECT ${selectCols} FROM notes`;
     const params: any[] = [];
     const conditions: string[] = ['deleted_at IS NULL'];
+    if (admin) {
+      conditions.push('(owner_id IS NULL OR owner_id = ?)');
+      params.push(caller.userId);
+    } else {
+      conditions.push('owner_id = ?');
+      params.push(caller.userId);
+    }
 
     if (categoryId) {
       const catNum = Number(categoryId);
@@ -328,15 +357,24 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
   fastify.get('/api/notes/trash', { preHandler: [authenticate] }, async (request, reply) => {
     purgeExpiredNoteTrash();
-    const etag = buildWeakEtag('notes', 'trash');
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const etag = buildWeakEtag('notes', admin ? 'trash' : `trash:${caller.userId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const raw = dbHelper.all(
-      `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
-       FROM notes WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500`
-    );
+    const raw = admin
+      ? dbHelper.all(
+          `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
+           FROM notes WHERE deleted_at IS NOT NULL AND (owner_id IS NULL OR owner_id = ?) ORDER BY deleted_at DESC LIMIT 500`,
+          [caller.userId]
+        )
+      : dbHelper.all(
+          `SELECT id, title, substr(content, 1, 200) as content, category_id, tags, deleted_at, updated_at
+           FROM notes WHERE deleted_at IS NOT NULL AND owner_id = ? ORDER BY deleted_at DESC LIMIT 500`,
+          [caller.userId]
+        );
     const notes = raw.map((n: any) => {
       let parsedTags: string[] = [];
       try {
@@ -355,6 +393,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '回收站中未找到该笔记' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记' });
+    }
 
     let catId = existing.category_id;
     if (catId != null) {
@@ -380,6 +422,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
+    const existing = dbHelper.get('SELECT id, owner_id FROM notes WHERE id = ? AND deleted_at IS NOT NULL', [numId]);
+    if (!existing) return reply.status(404).send({ error: '回收站中未找到该笔记' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记' });
+    }
     const res = dbHelper.transaction(() => {
       dbHelper.run('DELETE FROM note_shares WHERE note_id = ?', [numId]);
       dbHelper.run('DELETE FROM note_revisions WHERE note_id = ?', [numId]);
@@ -390,11 +438,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.delete('/api/notes/trash', { preHandler: [authenticate] }, async () => {
+  fastify.delete('/api/notes/trash', { preHandler: [authenticate] }, async (request) => {
+    const caller = (request as any).user;
+    const ownerCond = isAdminUser(caller) ? '(owner_id IS NULL OR owner_id = ?)' : 'owner_id = ?';
     const res = dbHelper.transaction(() => {
-      dbHelper.run('DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
-      dbHelper.run('DELETE FROM note_revisions WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL)');
-      return dbHelper.run('DELETE FROM notes WHERE deleted_at IS NOT NULL');
+      dbHelper.run(`DELETE FROM note_shares WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL AND ${ownerCond})`, [caller.userId]);
+      dbHelper.run(`DELETE FROM note_revisions WHERE note_id IN (SELECT id FROM notes WHERE deleted_at IS NOT NULL AND ${ownerCond})`, [caller.userId]);
+      return dbHelper.run(`DELETE FROM notes WHERE deleted_at IS NOT NULL AND ${ownerCond}`, [caller.userId]);
     });
     if (res.changes > 0) saveDatabase();
     return { success: true, deleted: res.changes };
@@ -444,6 +494,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记' });
+    }
     const rev = dbHelper.get('SELECT * FROM note_revisions WHERE id = ? AND note_id = ?', [numRevId, numId]);
     if (!rev) return reply.status(404).send({ error: '历史快照不存在' });
 
@@ -480,6 +534,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
     const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!note) return reply.status(404).send({ error: '笔记不存在' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && note.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权查看他人笔记' });
+    }
     let parsedTags: string[] = [];
     try {
       parsedTags = typeof note.tags === 'string' ? JSON.parse(note.tags) : (note.tags || []);
@@ -504,10 +562,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '端到端加密笔记正文必须为前端加密密文格式' });
     }
 
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     if (categoryId) {
-      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      const catExists = dbHelper.get('SELECT id, owner_id FROM note_categories WHERE id = ?', [categoryId]);
       if (!catExists) {
         return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+      if (!admin && catExists.owner_id !== caller.userId) {
+        return reply.status(403).send({ error: '无权写入他人笔记分类' });
       }
     }
 
@@ -519,8 +582,8 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     const result = dbHelper.run(
-      'INSERT INTO notes (title, content, category_id, tags, is_encrypted) VALUES (?, ?, ?, ?, ?)',
-      [title || '未命名笔记', content || '', categoryId || null, tagsStr, isEncrypted ? 1 : 0]
+      'INSERT INTO notes (title, content, category_id, tags, is_encrypted, owner_id) VALUES (?, ?, ?, ?, ?, ?)',
+      [title || '未命名笔记', content || '', categoryId || null, tagsStr, isEncrypted ? 1 : 0, admin ? null : caller.userId]
     );
     saveDatabase();
 
@@ -691,6 +754,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
 
     const existing = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记' });
+    }
 
     const nextEncrypted = isEncrypted !== undefined ? (isEncrypted ? 1 : 0) : (existing.is_encrypted ? 1 : 0);
     const nextContentCheck = content ?? existing.content;
@@ -762,6 +829,14 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
+    }
+    const existing = dbHelper.get('SELECT id, owner_id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!existing) {
+      return reply.status(404).send({ error: '笔记不存在或已删除' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权操作他人笔记' });
     }
     const delChanges = dbHelper.transaction(() => {
       const delRes = dbHelper.run(`UPDATE notes SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL`, [numId]);

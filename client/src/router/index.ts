@@ -108,6 +108,11 @@ const router = createRouter({
       component: () => import('@/views/DriveShareView.vue'),
     },
     {
+      path: '/u/:slug',
+      name: 'public-profile',
+      component: () => import('@/views/PublicProfileView.vue'),
+    },
+    {
       path: '/share-target',
       name: 'share-target',
       component: () => import('@/views/ShareTargetView.vue'),

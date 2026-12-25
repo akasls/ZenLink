@@ -235,6 +235,8 @@ export interface AdaptiveStyleOverrides {
   glassOpacity?: number;
   widgetRadius?: 'compact' | 'standard' | 'soft';
   fontScale?: 'sm' | 'md' | 'lg';
+  iconStyle?: 'squircle' | 'rounded' | 'circle' | 'glass';
+  widgetTheme?: 'glass' | 'solid' | 'outline' | 'translucent';
 }
 
 function hslToRgb(h: number, s: number, l: number): [number, number, number] {
@@ -276,6 +278,8 @@ export function applyAdaptiveCssVars(
   const radiusMap = { compact: '12px', standard: '17px', soft: '22px' } as const;
   root.style.setProperty('--zen-widget-radius', radiusMap[overrides?.widgetRadius || 'standard']);
   root.dataset.fontScale = overrides?.fontScale || 'md';
+  root.dataset.iconStyle = overrides?.iconStyle || 'squircle';
+  root.dataset.widgetTheme = overrides?.widgetTheme || 'glass';
   root.style.removeProperty('font-size');
 
   const glassAlpha = clamp((overrides?.glassOpacity ?? 94) / 100, 0.55, 1);

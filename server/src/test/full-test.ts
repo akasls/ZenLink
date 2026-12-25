@@ -5482,6 +5482,284 @@ async function runTests() {
   });
 
   // ==========================================
+  // Suite: 多用户子账号、公开主页 & 自动化规则中心
+  // ==========================================
+  suite('多用户协作、公开个人主页与自动化中心');
+
+  await test('子账号 CRUD、数据隔离、独立偏好与禁用踢出', async () => {
+    const memberUsername = 'member_iso_test';
+    const memberPassword = 'MemberStrong#2026!';
+
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { username: memberUsername, password: memberPassword, displayName: '测试成员', role: 'member' },
+    });
+    assertEqual(createRes.statusCode, 201, '创建子账号应返回 201');
+    const memberId = JSON.parse(createRes.body).user.id;
+    assert(memberId > 0, '子账号应有合法 ID');
+
+    const listRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/users',
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    assertEqual(listRes.statusCode, 200, '管理员获取用户列表应返回 200');
+    assert(JSON.parse(listRes.body).users.some((u: any) => u.id === memberId), '用户列表应包含新创建的子账号');
+
+    const loginRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.77' },
+      payload: { username: memberUsername, password: memberPassword },
+    });
+    assertEqual(loginRes.statusCode, 200, '子账号登录应返回 200');
+    const loginBody = JSON.parse(loginRes.body);
+    assertEqual(loginBody.user.role, 'member', '登录响应角色应为 member');
+    const memberToken = loginBody.token;
+
+    // 成员创建自己的私有分类与书签
+    const mCatRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/categories',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { name: '成员私有分类', isPrivate: true },
+    });
+    assertEqual(mCatRes.statusCode, 201, '成员创建分类应返回 201');
+    const mCatId = JSON.parse(mCatRes.body).category.id;
+
+    const mBmRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { title: '成员私有书签', url: 'https://member-only.example.com', categoryId: mCatId, isPrivate: true },
+    });
+    assertEqual(mBmRes.statusCode, 201, '成员创建书签应返回 201');
+    const mBmId = JSON.parse(mBmRes.body).bookmark.id;
+
+    const mNoteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { title: '成员私有笔记', content: 'member secret note' },
+    });
+    assertEqual(mNoteRes.statusCode, 200, '成员创建笔记应返回 200');
+    const mNoteId = JSON.parse(mNoteRes.body).note.id;
+
+    // 管理员创建私有书签与笔记（用于验证双向隔离）
+    const aBmRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '管理员绝密书签', url: 'https://admin-only.example.com', isPrivate: true },
+    });
+    assertEqual(aBmRes.statusCode, 201, '管理员创建私有书签应返回 201');
+    const aBmId = JSON.parse(aBmRes.body).bookmark.id;
+
+    const aNoteRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '管理员绝密笔记', content: 'admin secret note' },
+    });
+    assertEqual(aNoteRes.statusCode, 200, '管理员创建私有笔记应返回 200');
+    const aNoteId = JSON.parse(aNoteRes.body).note.id;
+
+    // 验证管理员看不到成员私有书签/笔记
+    const adminBms = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/bookmarks', headers: { authorization: `Bearer ${adminToken}` } })).body).bookmarks;
+    assert(!adminBms.some((b: any) => b.id === mBmId), '管理员不应看到成员私有书签');
+    const adminNotes = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/notes', headers: { authorization: `Bearer ${adminToken}` } })).body).notes;
+    assert(!adminNotes.some((n: any) => n.id === mNoteId), '管理员不应看到成员私有笔记');
+
+    // 验证成员看不到管理员私有书签/笔记
+    const memberBms = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/bookmarks', headers: { authorization: `Bearer ${memberToken}` } })).body).bookmarks;
+    assert(!memberBms.some((b: any) => b.id === aBmId), '成员不应看到管理员私有书签');
+    const memberNotes = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/notes', headers: { authorization: `Bearer ${memberToken}` } })).body).notes;
+    assert(!memberNotes.some((n: any) => n.id === aNoteId), '成员不应看到管理员私有笔记');
+
+    // 成员独立偏好覆盖 /api/settings 与 /api/bootstrap
+    const prefRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/settings',
+      headers: { authorization: `Bearer ${memberToken}` },
+      payload: { wallpaper_config: { accentColor: '#10b981', iconStyle: 'circle', widgetTheme: 'translucent' } },
+    });
+    assertEqual(prefRes.statusCode, 200, '成员保存个人界面偏好应返回 200');
+    const mSettings = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/settings', headers: { authorization: `Bearer ${memberToken}` } })).body).settings;
+    const mWp = typeof mSettings.wallpaper_config === 'string' ? JSON.parse(mSettings.wallpaper_config) : mSettings.wallpaper_config;
+    assertEqual(mWp.iconStyle, 'circle', '成员个人偏好应覆盖 GET /api/settings');
+    assertEqual(mWp.widgetTheme, 'translucent', '成员组件材质偏好应持久化');
+
+    const mBoot = JSON.parse((await fastify.inject({ method: 'GET', url: '/api/bootstrap', headers: { authorization: `Bearer ${memberToken}` } })).body);
+    assertEqual(mBoot.user?.role, 'member', '/api/bootstrap 应返回成员角色');
+
+    // 禁用子账号 -> 旧 JWT 立即失效且无法重新登录
+    const disableRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/users/${memberId}`,
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { disabled: true },
+    });
+    assertEqual(disableRes.statusCode, 200, '禁用子账号应返回 200');
+    const revokedMe = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${memberToken}` },
+    });
+    assertEqual(revokedMe.statusCode, 401, '被禁用账号的旧 JWT 应立即失效返回 401');
+    const disabledLogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.78' },
+      payload: { username: memberUsername, password: memberPassword },
+    });
+    assertEqual(disabledLogin.statusCode, 403, '被禁用账号重新登录应被拒绝返回 403');
+
+    // 清理测试数据
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${aBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    await fastify.inject({ method: 'DELETE', url: `/api/notes/${aNoteId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    const delUserRes = await fastify.inject({ method: 'DELETE', url: `/api/users/${memberId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    assertEqual(delUserRes.statusCode, 200, '删除子账号应返回 200');
+  });
+
+  await test('公开个人主页 (/u/:slug) 开关、脱敏与私有书签隔离', async () => {
+    const slug = 'zenlink-pub-test';
+    const privBmRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '不应泄露的私有书签', url: 'https://private-leak-check.example.com', isPrivate: true },
+    });
+    const privBmId = JSON.parse(privBmRes.body).bookmark.id;
+    const pubBmRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: { title: '公开展示书签', url: 'https://public-profile-show.example.com', isPrivate: false },
+    });
+    const pubBmId = JSON.parse(pubBmRes.body).bookmark.id;
+
+    // 1. 关闭状态应返回 404
+    const saveOff = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        slug,
+        enabled: false,
+        display_name: '测试主页',
+        bio: 'hello',
+        avatar_url: '',
+        theme: 'aurora',
+        social_links: [{ label: 'GitHub', url: 'https://github.com/akasls/ZenLink', icon: 'globe' }],
+        featured_category_ids: [],
+        show_public_bookmarks: true,
+      },
+    });
+    assertEqual(saveOff.statusCode, 200, '保存关闭状态公开主页应返回 200');
+    const pub404 = await fastify.inject({ method: 'GET', url: `/api/public/profile/${slug}` });
+    assertEqual(pub404.statusCode, 404, '未开启公开主页时应返回 404');
+
+    // 2. 开启状态应返回 200，仅含公开书签，不包含私有书签
+    const saveOn = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: { authorization: `Bearer ${adminToken}` },
+      payload: {
+        slug,
+        enabled: true,
+        display_name: '测试主页',
+        bio: 'hello',
+        avatar_url: '',
+        theme: 'aurora',
+        social_links: [{ label: 'GitHub', url: 'https://github.com/akasls/ZenLink', icon: 'globe' }],
+        featured_category_ids: [],
+        show_public_bookmarks: true,
+      },
+    });
+    assertEqual(saveOn.statusCode, 200, '开启公开主页应返回 200');
+    const pub200 = await fastify.inject({ method: 'GET', url: `/api/public/profile/${slug}` });
+    assertEqual(pub200.statusCode, 200, '开启后访问公开主页应返回 200');
+    const pubBody = JSON.parse(pub200.body);
+    assertEqual(pubBody.profile.theme, 'aurora', '主页主题应正确返回');
+    assert(pubBody.bookmarks.some((b: any) => b.id === pubBmId), '公开书签应出现在公开主页');
+    assert(!pubBody.bookmarks.some((b: any) => b.id === privBmId), '私有书签严禁出现在公开主页');
+
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${privBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${pubBmId}`, headers: { authorization: `Bearer ${adminToken}` } });
+  });
+
+  await test('自动化规则中心 CRUD、手动执行备份、入站 Webhook 触发与 Token 轮换', async () => {
+    const autoIp = { 'x-forwarded-for': '198.51.100.88' };
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations',
+      headers: { authorization: `Bearer ${adminToken}`, ...autoIp },
+      payload: {
+        name: '测试自动备份Webhook',
+        enabled: true,
+        trigger_type: 'webhook',
+        action_type: 'auto_backup',
+        action_config: {},
+      },
+    });
+    assertEqual(createRes.statusCode, 201, '创建自动化规则应返回 201');
+    const created = JSON.parse(createRes.body).automation;
+    assert(created.id && created.webhook_token, 'Webhook 规则应生成 ID 与 Token');
+
+    const runRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/automations/${created.id}/run`,
+      headers: { authorization: `Bearer ${adminToken}`, ...autoIp },
+    });
+    assertEqual(runRes.statusCode, 200, '手动执行 auto_backup 应返回 200');
+    assertEqual(JSON.parse(runRes.body).success, true, '手动执行 auto_backup 应成功');
+
+    const hookRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/automations/hook/${created.webhook_token}`,
+      headers: autoIp,
+      payload: { title: 'hook trigger' },
+    });
+    assertEqual(hookRes.statusCode, 200, '有效入站 Webhook 触发应返回 200');
+
+    const rotateRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/automations/${created.id}/rotate-token`,
+      headers: { authorization: `Bearer ${adminToken}`, ...autoIp },
+    });
+    assertEqual(rotateRes.statusCode, 200, '轮换 Token 应返回 200');
+    const newToken = JSON.parse(rotateRes.body).webhook_token;
+    assert(newToken && newToken !== created.webhook_token, '轮换后应生成新 Token');
+
+    const oldHookRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/automations/hook/${created.webhook_token}`,
+      headers: autoIp,
+      payload: {},
+    });
+    assertEqual(oldHookRes.statusCode, 404, '旧 Webhook Token 应立即失效返回 404');
+
+    const newHookRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/automations/hook/${newToken}`,
+      headers: autoIp,
+      payload: {},
+    });
+    assertEqual(newHookRes.statusCode, 200, '新 Webhook Token 应可正常触发');
+
+    const delRes = await fastify.inject({
+      method: 'DELETE',
+      url: `/api/automations/${created.id}`,
+      headers: { authorization: `Bearer ${adminToken}`, ...autoIp },
+    });
+    assertEqual(delRes.statusCode, 200, '删除自动化规则应返回 200');
+  });
+
+  // ==========================================
   // 打印全量测试报告
   // ==========================================
   console.log('\n' + '='.repeat(50));

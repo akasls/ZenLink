@@ -34,11 +34,14 @@ import { usePluginStore } from '@/stores/plugins';
 import { useSiteStore } from '@/stores/site';
 import {
   useWallpaperStore,
+  THEME_PACK_PRESETS,
   type MyWallpaperItem,
   type RotationMode,
   type AppearanceMode,
   type WidgetRadiusMode,
   type FontScaleMode,
+  type IconStyleMode,
+  type WidgetThemeMode,
 } from '@/stores/wallpaper';
 
 const authStore = useAuthStore();
@@ -319,6 +322,39 @@ const APPEARANCE_MODES: Array<{ id: AppearanceMode; label: string }> = [
   { id: 'light', label: '浅色模式' },
   { id: 'dark', label: '深色模式' },
 ];
+
+const ICON_STYLE_OPTIONS: Array<{ id: IconStyleMode; label: string }> = [
+  { id: 'squircle', label: '超椭圆' },
+  { id: 'rounded', label: '圆角' },
+  { id: 'circle', label: '圆形' },
+  { id: 'glass', label: '玻璃' },
+];
+
+const WIDGET_THEME_OPTIONS: Array<{ id: WidgetThemeMode; label: string }> = [
+  { id: 'glass', label: '毛玻璃' },
+  { id: 'solid', label: '纯净实底' },
+  { id: 'outline', label: '极简描边' },
+  { id: 'translucent', label: '轻透悬浮' },
+];
+
+function handleApplyThemePack(packId: string) {
+  const pack = THEME_PACK_PRESETS.find((p) => p.id === packId);
+  if (!pack) return;
+  wallpaperStore.applyThemePack(packId);
+  toast.success(`已应用主题包「${pack.name}」`);
+}
+
+function isThemePackActive(packId: string): boolean {
+  const pack = THEME_PACK_PRESETS.find((p) => p.id === packId);
+  if (!pack) return false;
+  const c = wallpaperStore.config;
+  return (
+    c.accentColor.toLowerCase() === pack.apply.accentColor.toLowerCase() &&
+    c.iconStyle === pack.apply.iconStyle &&
+    c.widgetTheme === pack.apply.widgetTheme &&
+    c.appearanceMode === pack.apply.appearanceMode
+  );
+}
 
 const WIDGET_RADIUS_OPTIONS: Array<{ id: WidgetRadiusMode; label: string }> = [
   { id: 'compact', label: '紧凑 (12px)' },
@@ -1073,6 +1109,36 @@ onUnmounted(() => {
           :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
         >
           <div class="space-y-2">
+            <div class="text-xs font-semibold text-foreground">一键主题包</div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              <button
+                v-for="pack in THEME_PACK_PRESETS"
+                :key="pack.id"
+                type="button"
+                class="flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all cursor-pointer"
+                :class="
+                  isThemePackActive(pack.id)
+                    ? 'border-primary bg-primary/10 ring-1 ring-primary/40'
+                    : 'border-border/80 hover:bg-foreground/[0.05]'
+                "
+                @click="handleApplyThemePack(pack.id)"
+              >
+                <span
+                  class="size-7 rounded-lg shrink-0 border border-white/25 shadow-xs"
+                  :style="{ background: `linear-gradient(135deg, ${pack.swatch[0]}, ${pack.swatch[1]})` }"
+                />
+                <span class="min-w-0">
+                  <span class="block text-xs font-semibold text-foreground truncate">{{ pack.name }}</span>
+                  <span class="block text-[10px] text-muted-foreground truncate">
+                    {{ ICON_STYLE_OPTIONS.find((o) => o.id === pack.apply.iconStyle)?.label }} ·
+                    {{ WIDGET_THEME_OPTIONS.find((o) => o.id === pack.apply.widgetTheme)?.label }}
+                  </span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-2 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
             <div class="text-xs font-semibold text-foreground">外观明暗模式</div>
             <div class="grid grid-cols-3 gap-2">
               <button
@@ -1168,6 +1234,48 @@ onUnmounted(() => {
                   @click="wallpaperStore.updateConfig({ fontScale: fs.id })"
                 >
                   {{ fs.label }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }">
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-foreground">图标风格</div>
+              <div class="grid grid-cols-4 gap-1.5">
+                <button
+                  v-for="opt in ICON_STYLE_OPTIONS"
+                  :key="opt.id"
+                  type="button"
+                  class="h-8 px-1 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer truncate"
+                  :class="
+                    wallpaperStore.config.iconStyle === opt.id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
+                  "
+                  @click="wallpaperStore.updateConfig({ iconStyle: opt.id })"
+                >
+                  {{ opt.label }}
+                </button>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <div class="text-xs font-semibold text-foreground">组件材质</div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                <button
+                  v-for="opt in WIDGET_THEME_OPTIONS"
+                  :key="opt.id"
+                  type="button"
+                  class="h-8 px-1 rounded-xl text-[11px] font-medium border transition-colors cursor-pointer truncate"
+                  :class="
+                    wallpaperStore.config.widgetTheme === opt.id
+                      ? 'bg-primary text-primary-foreground border-primary'
+                      : 'border-border/80 hover:bg-foreground/[0.05] text-foreground'
+                  "
+                  @click="wallpaperStore.updateConfig({ widgetTheme: opt.id })"
+                >
+                  {{ opt.label }}
                 </button>
               </div>
             </div>

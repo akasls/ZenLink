@@ -22,6 +22,7 @@ import {
   CLIPBOARD_TYPES,
   SNIPPET_CATS,
 } from './window-sidebar-config';
+import { useAuthStore } from '@/stores/auth';
 import type {
   NotesSidebarState,
   AiSidebarState,
@@ -83,6 +84,14 @@ const emit = defineEmits<{
 }>();
 
 const asideRef = ref<HTMLElement | null>(null);
+const authStore = useAuthStore();
+const ADMIN_ONLY_TABS = new Set(['ai', 'notify', 'automations', 'site', 'api', 'logs']);
+const visibleAdminTabGroups = computed(() =>
+  ADMIN_TAB_GROUPS.map((group) => ({
+    ...group,
+    tabs: authStore.isAdmin ? group.tabs : group.tabs.filter((t) => !ADMIN_ONLY_TABS.has(t.id)),
+  })).filter((group) => group.tabs.length > 0)
+);
 
 const searchModel = computed({
   get: () => props.sidebarSearch,
@@ -751,7 +760,7 @@ defineExpose({ focusSearch });
     <!-- 8. 系统设置：原生 macOS 分组左侧菜单 -->
     <template v-else-if="activeView === 'admin'">
       <nav class="flex-1 overflow-y-auto p-2.5 space-y-3.5">
-        <div v-for="group in ADMIN_TAB_GROUPS" :key="group.label" class="space-y-0.5">
+        <div v-for="group in visibleAdminTabGroups" :key="group.label" class="space-y-0.5">
           <div class="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/75">
             {{ group.label }}
           </div>

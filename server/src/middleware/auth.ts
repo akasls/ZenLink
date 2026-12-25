@@ -24,12 +24,17 @@ export const VALID_API_SCOPE_SET = new Set<string>(ALL_API_SCOPES);
 export interface JwtPayload {
   userId: number;
   username: string;
+  role?: 'admin' | 'member';
   tokenVersion?: number;
   sid?: string;
   isTemporary?: boolean;
   isApiKey?: boolean;
   apiKeyId?: string;
   apiKeyScopes?: ApiKeyScope[];
+}
+
+export function isAdminUser(user: any): boolean {
+  return Boolean(user && user.role !== 'member');
 }
 
 const sessionTouchCache = new Map<string, number>();
@@ -294,7 +299,7 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
 
     const keyHash = hashApiKey(rawApiKey);
     const row = dbHelper.get(
-      `SELECT k.id, k.user_id, k.name, k.key_hash, k.scopes, k.is_active, k.expires_at, u.username
+      `SELECT k.id, k.user_id, k.name, k.key_hash, k.scopes, k.is_active, k.expires_at, u.username, u.role, u.disabled
          FROM api_keys k
          INNER JOIN users u ON k.user_id = u.id
         WHERE k.key_hash = ?`,
@@ -309,6 +314,8 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
           is_active: number;
           expires_at: string | null;
           username: string;
+          role?: string;
+          disabled?: number;
         }
       | undefined;
 
@@ -318,7 +325,7 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
         row.key_hash.length === keyHash.length &&
         crypto.timingSafeEqual(Buffer.from(row.key_hash, 'utf8'), Buffer.from(keyHash, 'utf8'))
     );
-    if (!row || !hashMatches || Number(row.is_active) !== 1) {
+    if (!row || !hashMatches || Number(row.is_active) !== 1 || Number(row.disabled) === 1) {
       checkWindowRate(apiKeyFailRateByIp, reqIp, API_KEY_FAIL_LIMIT_PER_MIN);
       (request as any).apiKeyAuthError = { status: 401, message: 'API Key 无效或已被禁用' };
       return null;
@@ -400,6 +407,7 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
     const payload: JwtPayload = {
       userId: Number(row.user_id),
       username: String(row.username),
+      role: row.role === 'member' ? 'member' : 'admin',
       isApiKey: true,
       apiKeyId: row.id,
       apiKeyScopes: scopes,
@@ -425,14 +433,15 @@ export async function verifyToken(request: FastifyRequest): Promise<JwtPayload |
       return null;
     }
 
-    const user = dbHelper.get('SELECT id, token_version FROM users WHERE id = ?', [decoded.userId]);
-    if (!user) return null;
+    const user = dbHelper.get('SELECT id, token_version, role, disabled FROM users WHERE id = ?', [decoded.userId]);
+    if (!user || Number(user.disabled) === 1) return null;
 
     // 强制校验 tokenVersion 存在且与数据库活跃版本一致，防止绕过密码变更吊销机制
     const activeVersion = user.token_version ?? 1;
     if (decoded.tokenVersion === undefined || decoded.tokenVersion !== activeVersion) {
       return null;
     }
+    decoded.role = user.role === 'member' ? 'member' : 'admin';
 
     // 独立设备会话校验（支持单设备踢下线与临时会话过期控制）
     if (decoded.sid !== undefined) {
@@ -486,6 +495,17 @@ export async function requireAuth(request: FastifyRequest, reply: FastifyReply):
       return reply.status(apiErr.status).send({ error: apiErr.message });
     }
     return reply.status(401).send({ error: '未授权，请先登录' });
+  }
+}
+
+/**
+ * 管理员专用中间件：验证登录态且角色必须为 admin
+ */
+export async function requireAdmin(request: FastifyRequest, reply: FastifyReply): Promise<void> {
+  await requireAuth(request, reply);
+  if (reply.sent) return;
+  if (!isAdminUser((request as any).user)) {
+    return reply.status(403).send({ error: '需要管理员权限' });
   }
 }
 

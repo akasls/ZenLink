@@ -182,6 +182,23 @@ export async function initDatabase(): Promise<void> {
   try { db.run("CREATE INDEX IF NOT EXISTS idx_note_shares_expires ON note_shares(expires_at) WHERE expires_at IS NOT NULL;"); } catch {}
   try { db.run("CREATE INDEX IF NOT EXISTS idx_reminders_pending_due ON reminders(status, due_at ASC, created_at DESC);"); } catch {}
 
+  // 多用户子账号、公开个人主页与自动化中心迁移（向后兼容现有单管理员数据）
+  try { db.run("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'admin';"); } catch {}
+  try { db.run("ALTER TABLE users ADD COLUMN display_name TEXT NOT NULL DEFAULT '';"); } catch {}
+  try { db.run("ALTER TABLE users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0;"); } catch {}
+  try { db.run("ALTER TABLE categories ADD COLUMN owner_id INTEGER DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE bookmarks ADD COLUMN owner_id INTEGER DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE notes ADD COLUMN owner_id INTEGER DEFAULT NULL;"); } catch {}
+  try { db.run("ALTER TABLE note_categories ADD COLUMN owner_id INTEGER DEFAULT NULL;"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_categories_owner ON categories(owner_id);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_bookmarks_owner ON bookmarks(owner_id);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_notes_owner ON notes(owner_id);"); } catch {}
+  try { db.run("CREATE INDEX IF NOT EXISTS idx_note_categories_owner ON note_categories(owner_id);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS user_preferences (user_id INTEGER NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT (datetime('now')), PRIMARY KEY (user_id, key), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS public_profiles (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL UNIQUE, slug TEXT NOT NULL UNIQUE, enabled INTEGER NOT NULL DEFAULT 0, display_name TEXT NOT NULL DEFAULT '', bio TEXT NOT NULL DEFAULT '', avatar_url TEXT NOT NULL DEFAULT '', theme TEXT NOT NULL DEFAULT 'glass', social_links TEXT NOT NULL DEFAULT '[]', featured_category_ids TEXT NOT NULL DEFAULT '[]', show_public_bookmarks INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT (datetime('now')), FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE);"); } catch {}
+  try { db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_public_profiles_slug ON public_profiles(slug);"); } catch {}
+  try { db.run("CREATE TABLE IF NOT EXISTS automations (id TEXT PRIMARY KEY, name TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, trigger_type TEXT NOT NULL DEFAULT 'schedule', schedule_time TEXT NOT NULL DEFAULT '08:30', schedule_days TEXT NOT NULL DEFAULT 'daily', webhook_token TEXT UNIQUE DEFAULT NULL, action_type TEXT NOT NULL DEFAULT 'daily_briefing', action_config TEXT NOT NULL DEFAULT '{}', last_run_at TEXT DEFAULT NULL, last_status TEXT DEFAULT NULL, last_message TEXT NOT NULL DEFAULT '', run_count INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now')));"); } catch {}
+
   // 启动时自动清理历史异常遗留的数据库临时文件
   const cleanedTmp = cleanupStaleDbTmpFiles(0);
   if (cleanedTmp.removedCount > 0) {
@@ -312,12 +329,12 @@ function autoInvalidateCacheForSql(sql: string): void {
   if (/\breminders\b/i.test(sql)) bumpCacheVersion('reminders');
   if (/\bbookmarks\b/i.test(sql)) bumpCacheVersion('bookmarks');
   if (/\bcategories\b/i.test(sql)) bumpCacheVersion('categories');
-  if (/\bsystem_settings\b/i.test(sql)) bumpCacheVersion('settings');
+  if (/\b(system_settings|user_preferences)\b/i.test(sql)) bumpCacheVersion('settings');
   if (/\bclipboard_items\b/i.test(sql)) bumpCacheVersion('clipboard');
   if (/\b(image_host_items|image_host_categories|image_host_profiles)\b/i.test(sql)) bumpCacheVersion('imgbed');
   if (/\b(ai_conversations|ai_projects|ai_messages)\b/i.test(sql)) bumpCacheVersion('ai');
   if (/\b(custom_plugins|custom_plugin_storage)\b/i.test(sql)) bumpCacheVersion('plugins');
-  if (/\busers\b/i.test(sql)) bumpCacheVersion('users');
+  if (/\b(users|public_profiles)\b/i.test(sql)) bumpCacheVersion('users');
 }
 
 let txDepth = 0;

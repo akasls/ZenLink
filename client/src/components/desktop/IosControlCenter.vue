@@ -20,7 +20,7 @@ import {
   Wallet,
   SunMoon,
 } from 'lucide-vue-next';
-import { useWallpaperStore, type AppearanceMode } from '@/stores/wallpaper';
+import { useWallpaperStore, THEME_PACK_PRESETS, type AppearanceMode } from '@/stores/wallpaper';
 import { usePluginStore } from '@/stores/plugins';
 import { useAmbienceStore } from '@/stores/ambience';
 import { useHabitsStore } from '@/stores/habits';
@@ -462,6 +462,43 @@ onUnmounted(() => window.removeEventListener('keydown', onKeyDown, true));
               <span class="text-[10px] leading-tight truncate max-w-full opacity-80">
                 {{ app.name }}
               </span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Row 5.5: Quick Theme Packs -->
+        <div
+          class="rounded-[18px] p-2"
+          :class="isDark ? 'bg-white/[0.08]' : 'bg-black/[0.045]'"
+        >
+          <div class="flex items-center gap-1 text-[10px] font-medium opacity-65 px-0.5 mb-1.5">
+            <Palette class="size-3" />
+            <span>主题包快切</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button
+              v-for="pack in THEME_PACK_PRESETS"
+              :key="pack.id"
+              type="button"
+              class="h-7 px-1.5 rounded-xl flex items-center gap-1.5 text-[10px] font-medium transition-all cursor-pointer truncate"
+              :class="
+                wallpaperStore.config.iconStyle === pack.apply.iconStyle &&
+                wallpaperStore.config.widgetTheme === pack.apply.widgetTheme &&
+                wallpaperStore.config.accentColor.toLowerCase() === pack.apply.accentColor.toLowerCase()
+                  ? isDark
+                    ? 'bg-white/20 text-white ring-1 ring-white/30'
+                    : 'bg-zinc-900/12 text-zinc-950 ring-1 ring-zinc-900/20'
+                  : isDark
+                    ? 'bg-white/[0.05] hover:bg-white/[0.12] text-white/80'
+                    : 'bg-black/[0.03] hover:bg-black/[0.07] text-zinc-700'
+              "
+              @click="wallpaperStore.applyThemePack(pack.id); toast.success(`已切换「${pack.name}」`)"
+            >
+              <span
+                class="size-3 rounded-full shrink-0 border border-white/30"
+                :style="{ background: `linear-gradient(135deg, ${pack.swatch[0]}, ${pack.swatch[1]})` }"
+              />
+              <span class="truncate">{{ pack.name }}</span>
             </button>
           </div>
         </div>

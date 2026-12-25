@@ -46,6 +46,9 @@ import bootstrapRoutes from './routes/bootstrap.js';
 import pluginRoutes from './routes/plugins.js';
 import ytmusicRoutes from './routes/ytmusic.js';
 import cinemaRoutes from './routes/cinema.js';
+import usersRoutes from './routes/users.js';
+import automationsRoutes from './routes/automations.js';
+import { startAutomationScheduler, stopAutomationScheduler } from './services/automation-service.js';
 import { migratePlaintextSecretsAtRest } from './utils/crypto-at-rest.js';
 import { recordSystemLog } from './services/system-log-service.js';
 import { startReminderScheduler, stopReminderScheduler } from './services/reminder-service.js';
@@ -434,6 +437,8 @@ await fastify.register(bootstrapRoutes);
 await fastify.register(pluginRoutes);
 await fastify.register(ytmusicRoutes);
 await fastify.register(cinemaRoutes);
+await fastify.register(usersRoutes);
+await fastify.register(automationsRoutes);
 
 function escapeHtmlAttr(str: string): string {
   return String(str || '')
@@ -625,6 +630,7 @@ const handleShutdown = async () => {
   stopReminderScheduler();
   stopStorageCleanupScheduler();
   stopAutoBackupScheduler();
+  stopAutomationScheduler();
   closeAllClipboardSseConnections();
   try {
     await fastify.close();
@@ -656,6 +662,7 @@ if (process.env.NODE_ENV !== 'test') {
     startReminderScheduler();
     startStorageCleanupScheduler();
     startAutoBackupScheduler();
+    startAutomationScheduler();
     await fastify.listen({ port: PORT, host: HOST });
     recordSystemLog({
       category: 'runtime',

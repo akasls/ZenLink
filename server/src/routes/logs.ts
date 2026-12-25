@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import {
   listSystemLogs,
   clearSystemLogs,
@@ -20,7 +20,7 @@ function parseLevel(raw: unknown): 'all' | SystemLogLevel {
 export default async function logsRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get(
     '/api/system-logs',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest) => {
       const q = (request.query || {}) as {
         category?: string;
@@ -47,7 +47,7 @@ export default async function logsRoutes(fastify: FastifyInstance): Promise<void
 
   fastify.delete(
     '/api/system-logs',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const q = (request.query || {}) as { category?: string };
       const category = parseCategory(q.category);

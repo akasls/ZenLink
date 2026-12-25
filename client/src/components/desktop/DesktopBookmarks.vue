@@ -613,7 +613,7 @@ onUnmounted(() => {
       class="relative w-[4rem] sm:w-[4.5rem] 2xl:w-[5rem] rounded-2xl transition-all"
       :class="[
         draggingKey === entry.key ? 'opacity-40 scale-95' : '',
-        dropTargetKey === entry.key && dropZone === 'merge' ? 'scale-110 ring-2 ring-white bg-white/15 p-0.5' : '',
+        dropTargetKey === entry.key && dropZone === 'merge' ? 'zen-drag-merge-ring bg-white/15 p-0.5' : '',
       ]"
       @dragstart="onEntryDragStart($event, entry)"
       @dragover="onEntryDragOver($event, entry)"
@@ -645,7 +645,7 @@ onUnmounted(() => {
         @touchcancel="folderLongPress.cancel"
       >
         <div
-          class="size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+          class="zen-bookmark-tile size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
           :class="isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.22] border-white/[0.28]'"
         >
           <div
@@ -688,7 +688,7 @@ onUnmounted(() => {
         @touchend="clearBmLongPress"
         @touchcancel="clearBmLongPress"
       >
-        <BookmarkSquircleIcon :bookmark="entry.bm" />
+        <BookmarkSquircleIcon :bookmark="entry.bm" class="zen-bookmark-tile" />
         <span
           class="max-w-full text-center text-[11px] sm:text-xs font-medium truncate leading-tight"
           :class="

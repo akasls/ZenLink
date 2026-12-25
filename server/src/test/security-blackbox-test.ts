@@ -5339,6 +5339,155 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 多用户越权、自动化 SSRF 与公开主页输入校验安全测试
+  // ==========================================
+  category('多用户 RBAC / IDOR、自动化 SSRF 与公开主页边界防御');
+
+  await runSecTest('[MULTI-USER-AUTO-SEC] 子账号越权拦截、跨用户 IDOR、自动化出站 SSRF 与公开主页 XSS/非法参数防御', async () => {
+    const testIp = { 'x-forwarded-for': '198.51.100.242' };
+    const adminLogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.240' },
+      payload: { username: 'admin', password: 'AdminPassword123!' },
+    });
+    assertEqual(adminLogin.statusCode, 200, '管理员登录成功');
+    const adminToken = JSON.parse(adminLogin.body).token;
+
+    const secMemberName = 'sec_member_rbac';
+    const secMemberPass = 'SecMember#2026!';
+    const createMember = await fastify.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: { username: secMemberName, password: secMemberPass, role: 'member' },
+    });
+    assertEqual(createMember.statusCode, 201, '创建安全测试子账号应成功');
+    const memberId = JSON.parse(createMember.body).user.id;
+
+    const memberLogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      remoteAddress: '127.0.0.1',
+      headers: { 'x-forwarded-for': '198.51.100.241' },
+      payload: { username: secMemberName, password: secMemberPass },
+    });
+    assertEqual(memberLogin.statusCode, 200, '子账号登录成功');
+    const memberToken = JSON.parse(memberLogin.body).token;
+
+    // 1. 子账号访问管理员端点必须全部 403
+    for (const [method, url, payload] of [
+      ['GET', '/api/users', undefined],
+      ['GET', '/api/automations', undefined],
+      ['GET', '/api/system-logs', undefined],
+      ['GET', '/api/api-keys', undefined],
+      ['GET', '/api/backup/storage-stats', undefined],
+      ['POST', '/api/settings', { site_name: 'Hacked Site' }],
+    ] as const) {
+      const r = await fastify.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+        ...(payload ? { payload } : {}),
+      });
+      assertEqual(r.statusCode, 403, `成员越权访问 ${method} ${url} 必须返回 403，实际 ${r.statusCode}`);
+    }
+
+    // 2. 跨用户 IDOR：成员尝试修改/删除管理员书签、分类、笔记必须 403 或 404
+    const aCat = JSON.parse((await fastify.inject({
+      method: 'POST', url: '/api/categories',
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: { name: 'AdminSecCat', isPrivate: true },
+    })).body).category;
+    const aBm = JSON.parse((await fastify.inject({
+      method: 'POST', url: '/api/bookmarks',
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: { title: 'AdminSecBm', url: 'https://admin-sec.example.com', categoryId: aCat.id, isPrivate: true },
+    })).body).bookmark;
+    const aNote = JSON.parse((await fastify.inject({
+      method: 'POST', url: '/api/notes',
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: { title: 'AdminSecNote', content: 'top secret' },
+    })).body).note;
+
+    for (const [method, url, payload] of [
+      ['PUT', `/api/bookmarks/${aBm.id}`, { title: 'idor' }],
+      ['DELETE', `/api/bookmarks/${aBm.id}`, undefined],
+      ['PUT', `/api/categories/${aCat.id}`, { name: 'idor' }],
+      ['DELETE', `/api/categories/${aCat.id}`, undefined],
+      ['PUT', `/api/notes/${aNote.id}`, { title: 'idor' }],
+      ['DELETE', `/api/notes/${aNote.id}`, undefined],
+    ] as const) {
+      const r = await fastify.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+        ...(payload ? { payload } : {}),
+      });
+      assert([403, 404].includes(r.statusCode), `跨用户 IDOR ${method} ${url} 必须被拦截 (403/404)，实际 ${r.statusCode}`);
+    }
+
+    // 3. 自动化出站 Webhook SSRF（环回 & 云元数据）必须在执行时被 safeFetch 拦截
+    for (const ssrfUrl of ['http://127.0.0.1:8080/internal', 'http://169.254.169.254/latest/meta-data/']) {
+      const autoRes = await fastify.inject({
+        method: 'POST',
+        url: '/api/automations',
+        headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+        payload: {
+          name: 'SSRF Test Rule',
+          enabled: true,
+          trigger_type: 'schedule',
+          action_type: 'webhook_call',
+          action_config: { url: ssrfUrl, method: 'GET' },
+        },
+      });
+      if (autoRes.statusCode === 201) {
+        const autoId = JSON.parse(autoRes.body).automation.id;
+        const execRes = await fastify.inject({
+          method: 'POST',
+          url: `/api/automations/${autoId}/run`,
+          headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+        });
+        assertEqual(JSON.parse(execRes.body).success, false, `出站 Webhook SSRF (${ssrfUrl}) 必须被拦截`);
+        await fastify.inject({ method: 'DELETE', url: `/api/automations/${autoId}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+      }
+    }
+
+    // 4. 无效入站 Webhook Token 必须返回 404
+    const badHook = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations/hook/' + '0'.repeat(48),
+      headers: testIp,
+      payload: {},
+    });
+    assertEqual(badHook.statusCode, 404, '无效入站 Webhook Token 应返回 404');
+
+    // 5. 公开主页非法 slug 与 javascript: avatar_url 必须返回 400
+    const badSlug = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+      payload: { slug: '../etc/passwd', enabled: true },
+    });
+    assertEqual(badSlug.statusCode, 400, '非法主页 slug 应返回 400');
+
+    const badAvatar = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+      payload: { slug: 'valid-slug-sec', enabled: true, avatar_url: 'javascript:alert(1)' },
+    });
+    assertEqual(badAvatar.statusCode, 400, 'javascript: 协议头像地址应返回 400');
+
+    // 清理测试数据
+    await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${aBm.id}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+    await fastify.inject({ method: 'DELETE', url: `/api/categories/${aCat.id}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+    await fastify.inject({ method: 'DELETE', url: `/api/notes/${aNote.id}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+    await fastify.inject({ method: 'DELETE', url: `/api/users/${memberId}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

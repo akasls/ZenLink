@@ -157,6 +157,8 @@ export const DEFAULT_WALLPAPER_CONFIG = {
   widgetRadius: 'standard',
   glassOpacity: 94,
   fontScale: 'md',
+  iconStyle: 'squircle',
+  widgetTheme: 'glass',
   clockEnabled: true,
   clockShowSeconds: false,
   clock24h: true,
@@ -247,6 +249,12 @@ export function sanitizeWallpaperConfig(raw: unknown): string | null {
   const fontScale = ['sm', 'md', 'lg'].includes(String(obj.fontScale || ''))
     ? String(obj.fontScale)
     : DEFAULT_WALLPAPER_CONFIG.fontScale;
+  const iconStyle = ['squircle', 'rounded', 'circle', 'glass'].includes(String(obj.iconStyle || ''))
+    ? String(obj.iconStyle)
+    : DEFAULT_WALLPAPER_CONFIG.iconStyle;
+  const widgetTheme = ['glass', 'solid', 'outline', 'translucent'].includes(String(obj.widgetTheme || ''))
+    ? String(obj.widgetTheme)
+    : DEFAULT_WALLPAPER_CONFIG.widgetTheme;
 
   return JSON.stringify({
     mode,
@@ -265,6 +273,8 @@ export function sanitizeWallpaperConfig(raw: unknown): string | null {
     widgetRadius,
     glassOpacity,
     fontScale,
+    iconStyle,
+    widgetTheme,
     clockEnabled: obj.clockEnabled !== false,
     clockShowSeconds: Boolean(obj.clockShowSeconds),
     clock24h: obj.clock24h !== false,

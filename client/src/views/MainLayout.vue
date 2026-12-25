@@ -140,7 +140,16 @@ function onLoginSuccess(targetView?: string) {
   onChangeAppView(target);
 }
 
-export type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+export type AdminTabKey =
+  | 'bookmarks'
+  | 'ai'
+  | 'notify'
+  | 'automations'
+  | 'site'
+  | 'users'
+  | 'security'
+  | 'api'
+  | 'logs';
 
 function normalizeAdminTab(raw: unknown): { tab: AdminTabKey; bookmarkSub?: 'list' | 'categories' } {
   const s = String(raw || '').trim().toLowerCase();
@@ -151,8 +160,12 @@ function normalizeAdminTab(raw: unknown): { tab: AdminTabKey; bookmarkSub?: 'lis
       return { tab: 'ai' };
     case 'notify':
       return { tab: 'notify' };
+    case 'automations':
+      return { tab: 'automations' };
     case 'site':
       return { tab: 'site' };
+    case 'users':
+      return { tab: 'users' };
     case 'security':
       return { tab: 'security' };
     case 'api':

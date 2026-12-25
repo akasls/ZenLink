@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import {
-  requireAuth,
+  requireAdmin,
   API_KEY_PREFIX,
   ALL_API_SCOPES,
   VALID_API_SCOPE_SET,
@@ -75,7 +75,7 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
   // 1. 列出所有 API Key（脱敏，绝不返回明文或哈希）
   fastify.get(
     '/api/api-keys',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if ((request as any).apiKey) {
         return reply.status(403).send({ error: '禁止使用 API Key 管理密钥' });
@@ -98,7 +98,7 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
   // 2. 生成新 API Key（仅创建响应一次性返回 plainKey）
   fastify.post(
     '/api/api-keys',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if ((request as any).apiKey) {
         return reply.status(403).send({ error: '禁止使用 API Key 创建密钥' });
@@ -150,7 +150,7 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
   // 3. 更新 API Key（名称 / 权限 / 启停 / 过期时间）
   fastify.put(
     '/api/api-keys/:id',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if ((request as any).apiKey) {
         return reply.status(403).send({ error: '禁止使用 API Key 修改密钥' });
@@ -210,7 +210,7 @@ export default async function apiKeysRoutes(fastify: FastifyInstance): Promise<v
   // 4. 删除 / 吊销 API Key
   fastify.delete(
     '/api/api-keys/:id',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       if ((request as any).apiKey) {
         return reply.status(403).send({ error: '禁止使用 API Key 删除密钥' });

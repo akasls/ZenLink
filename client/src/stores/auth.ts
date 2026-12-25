@@ -7,6 +7,8 @@ import { lockVault } from '@/utils/e2ee';
 export interface User {
   id: number;
   username: string;
+  display_name?: string;
+  role?: 'admin' | 'member';
   totp_enabled?: boolean;
   webauthn_enabled?: boolean;
   must_change_password?: boolean;
@@ -46,6 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
   let clearedByBootstrap = false;
 
   const isLoggedIn = computed(() => !!token.value);
+  const isAdmin = computed(() => isLoggedIn.value && user.value?.role !== 'member');
 
   function persistUserIfChanged(u: User) {
     const serialized = JSON.stringify(u);
@@ -150,6 +153,7 @@ export const useAuthStore = defineStore('auth', () => {
     user,
     token,
     isLoggedIn,
+    isAdmin,
     login,
     loginWithPasskey,
     completeTokenLogin,

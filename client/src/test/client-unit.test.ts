@@ -545,3 +545,47 @@ describe('confirmBox option forwarding', () => {
     confirmState.value = null;
   });
 });
+
+describe('applyAdaptiveCssVars theme pack dataset attributes', () => {
+  it('sets dataset.iconStyle and dataset.widgetTheme on documentElement', async () => {
+    const { applyAdaptiveCssVars } = await import('../utils/wallpaper-color.js');
+    const prevDoc = (globalThis as any).document;
+    const dataset: Record<string, string> = {};
+    const props = new Map<string, string>();
+    (globalThis as any).document = {
+      documentElement: {
+        dataset,
+        style: {
+          setProperty(k: string, v: string) {
+            props.set(k, v);
+          },
+          removeProperty(k: string) {
+            props.delete(k);
+          },
+        },
+        classList: {
+          toggle() {},
+        },
+      },
+    };
+    try {
+      const palette = paletteFromHex('#0f172a', '#10b981', 'dark');
+      applyAdaptiveCssVars(palette, true, true, {
+        iconStyle: 'circle',
+        widgetTheme: 'translucent',
+      });
+      assert.equal(dataset.iconStyle, 'circle');
+      assert.equal(dataset.widgetTheme, 'translucent');
+
+      applyAdaptiveCssVars(palette, true, true, {
+        iconStyle: 'glass',
+        widgetTheme: 'outline',
+      });
+      assert.equal(dataset.iconStyle, 'glass');
+      assert.equal(dataset.widgetTheme, 'outline');
+    } finally {
+      if (prevDoc === undefined) delete (globalThis as any).document;
+      else (globalThis as any).document = prevDoc;
+    }
+  });
+});

@@ -67,6 +67,8 @@ import {
 // 重型管理子标签与弹窗按需异步拆包，大幅缩减 AdminPanel 初始体积
 const IconPicker = defineAsyncComponent(() => import('@/components/IconPicker.vue'));
 const AdminNotifyTab = defineAsyncComponent(() => import('@/components/AdminNotifyTab.vue'));
+const AdminAutomationsTab = defineAsyncComponent(() => import('@/components/AdminAutomationsTab.vue'));
+const AdminUsersTab = defineAsyncComponent(() => import('@/components/AdminUsersTab.vue'));
 const AdminSecurityTab = defineAsyncComponent(() => import('@/components/AdminSecurityTab.vue'));
 const AdminSiteTab = defineAsyncComponent(() => import('@/components/AdminSiteTab.vue'));
 const AdminLogsTab = defineAsyncComponent(() => import('@/components/AdminLogsTab.vue'));
@@ -89,7 +91,7 @@ function openAccountSettings() {
   activeTab.value = 'security';
   accountDialogSeq.value += 1;
 }
-type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'site' | 'security' | 'api' | 'logs';
+type AdminTabKey = 'bookmarks' | 'ai' | 'notify' | 'automations' | 'site' | 'users' | 'security' | 'api' | 'logs';
 
 const props = withDefaults(
   defineProps<{
@@ -207,6 +209,7 @@ const offlineBookmarkCount = computed(() => bookmarks.value.filter((b) => b.stat
 let deadLinkSettingsReqSeq = 0;
 
 async function loadDeadLinkSettings() {
+  if (!authStore.isAdmin) return;
   const seq = ++deadLinkSettingsReqSeq;
   try {
     const { data } = await bookmarkApi.getCheckSettings();
@@ -1327,6 +1330,16 @@ onMounted(() => {
         <!-- Tab：通知渠道 -->
         <TabsContent value="notify" class="space-y-4 mt-0">
           <AdminNotifyTab v-if="activeTab === 'notify'" />
+        </TabsContent>
+
+        <!-- Tab：自动化规则中心（仅管理员） -->
+        <TabsContent v-if="authStore.isAdmin" value="automations" class="space-y-4 mt-0">
+          <AdminAutomationsTab v-if="activeTab === 'automations'" />
+        </TabsContent>
+
+        <!-- Tab：成员子账号与公开个人主页 -->
+        <TabsContent value="users" class="space-y-6 mt-0">
+          <AdminUsersTab v-if="activeTab === 'users'" :categories="props.categories" />
         </TabsContent>
       </Tabs>
     </div>

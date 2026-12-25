@@ -20,6 +20,8 @@ import {
   Sparkles,
   Database,
   SlidersHorizontal,
+  Zap,
+  Users,
 } from 'lucide-vue-next';
 import type {
   ClipboardFilterType,
@@ -80,12 +82,14 @@ export const ADMIN_TAB_GROUPS = [
     tabs: [
       { id: 'ai', label: 'AI 模型', icon: Bot },
       { id: 'notify', label: '通知推送', icon: Bell },
+      { id: 'automations', label: '自动化', icon: Zap },
     ],
   },
   {
     label: '系统与安全',
     tabs: [
       { id: 'site', label: '常规设置', icon: Globe },
+      { id: 'users', label: '成员与主页', icon: Users },
       { id: 'security', label: '账号安全', icon: Shield },
       { id: 'api', label: '开放 API', icon: KeyRound },
       { id: 'logs', label: '系统日志', icon: ScrollText },

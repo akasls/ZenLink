@@ -1026,7 +1026,7 @@ onUnmounted(() => {
           class="widget-card-item group relative col-span-1 row-span-1 flex flex-col items-center justify-center select-none transition-all rounded-2xl"
           :class="[
             resizingId === w.id ? 'opacity-45' : '',
-            mergeTargetWidgetId === w.id ? 'scale-110 ring-2 ring-white bg-white/20 z-20' : '',
+            mergeTargetWidgetId === w.id ? 'zen-drag-merge-ring bg-white/20 z-20' : '',
             pluginStore.editMode && mergeTargetWidgetId !== w.id ? 'ring-2 ring-primary/50 cursor-grab active:cursor-grabbing bg-white/10' : '',
           ]"
           @contextmenu="openPluginMenu($event, w)"

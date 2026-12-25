@@ -210,12 +210,49 @@ function handleOpenPluginSettings() {
   }
 }
 
+const sheetDragY = ref(0);
+const sheetDragging = ref(false);
+let sheetStartY = 0;
+let sheetStartX = 0;
+
+function onSheetTouchStart(e: TouchEvent) {
+  if (typeof window === 'undefined' || window.innerWidth >= 640 || e.touches.length !== 1) return;
+  const target = e.target as HTMLElement | null;
+  if (target?.closest('button, input, a, select')) return;
+  sheetStartY = e.touches[0].clientY;
+  sheetStartX = e.touches[0].clientX;
+  sheetDragging.value = true;
+}
+
+function onSheetTouchMove(e: TouchEvent) {
+  if (!sheetDragging.value || e.touches.length !== 1) return;
+  const dy = e.touches[0].clientY - sheetStartY;
+  const dx = e.touches[0].clientX - sheetStartX;
+  if (dy > 0 && dy > Math.abs(dx)) {
+    sheetDragY.value = Math.min(260, dy);
+  }
+}
+
+function onSheetTouchEnd() {
+  if (!sheetDragging.value) return;
+  const pulled = sheetDragY.value;
+  sheetDragging.value = false;
+  if (pulled > 76) {
+    sheetDragY.value = 0;
+    emit('close');
+  } else {
+    sheetDragY.value = 0;
+  }
+}
+
 watch(
   () => props.activeView,
   () => {
     sidebarSearch.value = '';
     mobileListOpen.value = false;
     activeBottomView.value = null;
+    sheetDragY.value = 0;
+    sheetDragging.value = false;
   }
 );
 
@@ -312,7 +349,8 @@ onUnmounted(() => {
       :aria-modal="activeView !== 'home' ? 'true' : undefined"
       :aria-label="windowTitle"
       data-zen-window-shell="true"
-      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius] duration-200"
+      class="zen-window-shell zen-os-surface relative flex flex-col backdrop-blur-2xl text-foreground border overflow-hidden shadow-2xl transition-[width,height,max-width,border-radius,transform] duration-200"
+      :style="sheetDragY > 0 ? { transform: `translateY(${sheetDragY}px)`, transition: sheetDragging ? 'none' : undefined } : undefined"
       :class="[
         (useDarkSurface && !isImmersiveApp) || activeView === 'cinema' || activeView === 'ytmusic' ? 'dark' : '',
         activeView === 'cinema'
@@ -329,6 +367,18 @@ onUnmounted(() => {
               : 'w-full h-[90dvh] max-h-[90dvh] sm:max-w-[min(94vw,84rem)] 2xl:max-w-[min(92vw,96rem)] 3xl:max-w-[min(88vw,108rem)] sm:h-[min(88vh,64rem)] rounded-2xl',
       ]"
     >
+      <!-- Immersive App Mobile Top Swipe-Down Grab Handle -->
+      <div
+        v-if="isImmersiveApp"
+        class="sm:hidden absolute top-0 inset-x-16 h-6 z-20 flex items-center justify-center touch-pan-y"
+        @touchstart.passive="onSheetTouchStart"
+        @touchmove.passive="onSheetTouchMove"
+        @touchend="onSheetTouchEnd"
+        @touchcancel="onSheetTouchEnd"
+      >
+        <span class="w-9 h-1 rounded-full bg-white/30" />
+      </div>
+
       <!-- Immersive App Floating Top-Right Controls -->
       <div
         v-if="isImmersiveApp"
@@ -373,13 +423,21 @@ onUnmounted(() => {
       <!-- Ultra-Clean Native App Header -->
       <header
         v-else
-        class="h-12 px-4 sm:px-5 border-b backdrop-blur-xl flex items-center justify-between gap-3 shrink-0 select-none"
+        class="relative h-12 px-4 sm:px-5 border-b backdrop-blur-xl flex items-center justify-between gap-3 shrink-0 select-none"
         :style="{
           backgroundColor: 'var(--zen-window-header)',
           borderColor: 'var(--zen-glass-border)',
         }"
         @dblclick="handleHeaderDblClick"
+        @touchstart.passive="onSheetTouchStart"
+        @touchmove.passive="onSheetTouchMove"
+        @touchend="onSheetTouchEnd"
+        @touchcancel="onSheetTouchEnd"
       >
+        <span
+          aria-hidden="true"
+          class="sm:hidden absolute top-1.5 left-1/2 -translate-x-1/2 w-9 h-1 rounded-full bg-foreground/25 pointer-events-none"
+        />
         <div class="flex items-center gap-2.5 min-w-0 shrink-0">
           <button
             v-if="showMobileSidebarBtn"

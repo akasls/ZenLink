@@ -5,7 +5,7 @@ import { mkdir, stat, writeFile } from 'fs/promises';
 import { join } from 'path';
 import crypto from 'crypto';
 import { dbHelper, saveDatabase, DATA_DIR } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { getStorageSettings, saveStorageSettings, testR2Connection } from '../utils/s3.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { fetchCityWeather, fetchWeatherByCoords, fetchWeatherByIp, WeatherServiceError } from '../services/weather-service.js';
@@ -84,25 +84,46 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   let cachedPublicSettingsVersion = -1;
   let cachedPublicSettingsPayload: { settings: Record<string, string> } | null = null;
 
-  // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存 + 版本化内存热缓存）
-  fastify.get('/api/settings', async (request: FastifyRequest, reply: FastifyReply) => {
-    const etag = buildWeakEtag('settings', 'public');
+  const PERSONAL_PREF_KEYS = new Set(['wallpaper_config', 'desktop_layout', 'enabled_plugins']);
+
+  // 1. 获取公开站点设置（严格白名单过滤 + ETag 304 协商缓存 + 版本化内存热缓存；子账号自动叠加个人桌面偏好）
+  fastify.get('/api/settings', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const user = (request as any).user;
+    const isMember = Boolean(user && !isAdminUser(user));
+    const scopeKey = isMember ? `member:${user.userId}` : 'public';
+    const etag = buildWeakEtag('settings', scopeKey);
     reply.header('ETag', etag);
-    reply.header('Cache-Control', 'no-cache');
+    reply.header('Vary', 'Cookie, Authorization');
+    reply.header('Cache-Control', isMember ? 'private, no-cache' : 'no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
 
     const currentVer = getCacheVersion('settings');
+    let baseSettings: Record<string, string>;
     if (cachedPublicSettingsPayload && cachedPublicSettingsVersion === currentVer) {
-      return reply.send(cachedPublicSettingsPayload);
+      baseSettings = cachedPublicSettingsPayload.settings;
+    } else {
+      const rows = dbHelper.all('SELECT key, value FROM system_settings') as Array<{ key: string; value: string }>;
+      baseSettings = buildPublicSettingsMap(rows);
+      cachedPublicSettingsVersion = currentVer;
+      cachedPublicSettingsPayload = { settings: baseSettings };
     }
 
-    const rows = dbHelper.all('SELECT key, value FROM system_settings') as Array<{ key: string; value: string }>;
-    const payload = { settings: buildPublicSettingsMap(rows) };
-    cachedPublicSettingsVersion = currentVer;
-    cachedPublicSettingsPayload = payload;
-    return reply.send(payload);
+    if (isMember) {
+      const prefs = dbHelper.all(
+        'SELECT key, value FROM user_preferences WHERE user_id = ?',
+        [user.userId]
+      ) as Array<{ key: string; value: string }>;
+      if (prefs.length > 0) {
+        const merged = { ...baseSettings };
+        for (const p of prefs) {
+          if (PERSONAL_PREF_KEYS.has(p.key)) merged[p.key] = p.value;
+        }
+        return reply.send({ settings: merged });
+      }
+    }
+    return reply.send({ settings: baseSettings });
   });
 
   // 2. 保存站点设置（需要管理员登录）
@@ -249,11 +270,27 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     }
 
     if (updates.length > 0) {
-      dbHelper.transaction(() => {
-        for (const [k, v] of updates) {
-          dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [k, v]);
+      const caller = (request as any).user;
+      if (!isAdminUser(caller)) {
+        const forbidden = updates.some(([k]) => !PERSONAL_PREF_KEYS.has(k));
+        if (forbidden) {
+          return reply.status(403).send({ error: '仅管理员可修改全局站点设置' });
         }
-      });
+        dbHelper.transaction(() => {
+          for (const [k, v] of updates) {
+            dbHelper.run(
+              `INSERT OR REPLACE INTO user_preferences (user_id, key, value, updated_at) VALUES (?, ?, ?, datetime('now'))`,
+              [caller.userId, k, v]
+            );
+          }
+        });
+      } else {
+        dbHelper.transaction(() => {
+          for (const [k, v] of updates) {
+            dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [k, v]);
+          }
+        });
+      }
       bumpCacheVersion('settings');
       saveDatabase();
     }
@@ -262,7 +299,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
 
   // 2.1 上传自定义壁纸（仅管理员，魔数校验 PNG/JPEG/WebP/GIF，最大 10MB）
   const WALLPAPER_DIR = join(DATA_DIR, 'wallpapers');
-  fastify.post('/api/settings/wallpaper/upload', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/settings/wallpaper/upload', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const file = await request.file();
     if (!file) {
       return reply.status(400).send({ error: '请选择要上传的壁纸图片' });
