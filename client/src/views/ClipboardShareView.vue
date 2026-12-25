@@ -89,7 +89,7 @@ onMounted(fetchShare);
     :class="themeStore.mode === 'dark' || (themeStore.mode === 'system' && (!wallpaperStore.isLightWallpaper || themeStore.isDark)) ? 'dark' : ''"
   >
     <WallpaperLayer />
-    <div class="relative z-10 w-full max-w-3xl">
+    <div class="relative z-10 w-full max-w-3xl 2xl:max-w-4xl">
       <div v-if="loading" class="py-24 text-center text-xs text-muted-foreground">
         <Loader2 class="size-6 animate-spin mx-auto mb-2 text-primary" />
         <span>正在加载分享内容...</span>

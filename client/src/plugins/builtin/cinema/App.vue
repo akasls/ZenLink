@@ -625,7 +625,7 @@ onUnmounted(() => {
           </button>
         </div>
 
-        <div v-if="loadingDouban && doubanItems.length === 0" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 gap-3">
+        <div v-if="loadingDouban && doubanItems.length === 0" class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 2xl:grid-cols-8 gap-3">
           <div v-for="n in 14" :key="n" class="space-y-1.5">
             <div class="aspect-[2/3] rounded-lg bg-white/[0.06] animate-pulse" />
             <div class="h-3 w-3/4 rounded bg-white/[0.06] animate-pulse" />
@@ -637,7 +637,7 @@ onUnmounted(() => {
           <div>暂时无法获取豆瓣片单，可点击刷新或直接顶部搜索影片</div>
         </div>
 
-        <div v-else class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 gap-x-3 gap-y-4 pb-2">
+        <div v-else class="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-6 lg:grid-cols-7 2xl:grid-cols-8 gap-x-3 gap-y-4 pb-2">
           <div
             v-for="item in doubanItems"
             :key="item.id || item.title"
@@ -754,7 +754,7 @@ onUnmounted(() => {
             <div>{{ lastSearchKeyword ? `未找到「${lastSearchKeyword}」的相关播放源` : '请在顶部搜索影片名称' }}</div>
           </div>
 
-          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pb-2">
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-2">
             <div
               v-for="vod in filteredVodResults"
               :key="`${vod.sourceName}-${vod.vodId}`"
@@ -816,7 +816,7 @@ onUnmounted(() => {
           <div>暂无观看记录</div>
         </div>
 
-        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 pb-2">
+        <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2.5 pb-2">
           <div
             v-for="item in historyList"
             :key="item.key"

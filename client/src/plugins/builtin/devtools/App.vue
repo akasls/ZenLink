@@ -289,7 +289,7 @@ onUnmounted(() => {
               <div v-if="filteredGroupedTools.length === 0" class="py-8 text-center text-xs text-muted-foreground">
                 未找到匹配的开发工具
               </div>
-              <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div v-else class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5">
                 <div v-for="group in filteredGroupedTools" :key="group.id" class="space-y-1.5">
                   <div class="text-[10.5px] font-semibold text-muted-foreground px-1">
                     {{ group.label }}

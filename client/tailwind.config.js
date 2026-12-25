@@ -7,6 +7,10 @@ export default {
   ],
   theme: {
     extend: {
+      screens: {
+        '3xl': '1920px',
+        '2k': '2400px',
+      },
       spacing: {
         '13': '3.25rem',
       },

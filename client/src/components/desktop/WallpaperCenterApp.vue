@@ -788,7 +788,7 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div v-else class="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-3 2xl:grid-cols-4 gap-3">
           <div
             v-for="fav in myWallpapers"
             :key="fav.id"
@@ -937,7 +937,7 @@ onUnmounted(() => {
             </Button>
           </div>
 
-          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+          <div v-else class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-3.5">
             <div
               v-for="item in wallpaperStore.bingItems"
               :key="item.index"

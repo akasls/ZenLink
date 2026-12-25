@@ -104,7 +104,7 @@ onUnmounted(() => {
       }"
     >
       <div
-        class="grid grid-cols-5 sm:inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] w-full sm:w-auto shrink-0"
+        class="grid grid-cols-5 sm:inline-flex items-center p-0.5 rounded-full bg-foreground/[0.06] w-full sm:w-auto max-w-full overflow-x-auto scrollbar-none shrink-0"
         role="tablist"
         aria-label="健康与习惯导航"
       >

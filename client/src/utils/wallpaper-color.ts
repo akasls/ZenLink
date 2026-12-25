@@ -274,9 +274,9 @@ export function applyAdaptiveCssVars(
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   const radiusMap = { compact: '12px', standard: '17px', soft: '22px' } as const;
-  const fontMap = { sm: '15px', md: '16px', lg: '17px' } as const;
   root.style.setProperty('--zen-widget-radius', radiusMap[overrides?.widgetRadius || 'standard']);
-  root.style.fontSize = fontMap[overrides?.fontScale || 'md'];
+  root.dataset.fontScale = overrides?.fontScale || 'md';
+  root.style.removeProperty('font-size');
 
   const glassAlpha = clamp((overrides?.glassOpacity ?? 94) / 100, 0.55, 1);
   // 插件窗口保持 Apple iOS 高不透明度，避免复杂壁纸透底导致文字发灰看不清

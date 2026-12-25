@@ -2179,7 +2179,7 @@ watch(
 
         <div
           v-else
-          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5"
+          class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-3.5"
         >
           <ContextMenu v-for="(n, idx) in filteredNotes" :key="n.id">
             <ContextMenuTrigger as-child>

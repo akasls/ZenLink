@@ -204,7 +204,7 @@ function getSizeClasses(size: WidgetSize): string {
     case '6x1':
       return 'col-span-4 sm:col-span-6 row-span-1';
     case '8x1':
-      return 'col-span-4 sm:col-span-6 md:col-span-4 lg:col-span-8 row-span-1';
+      return 'col-span-4 sm:col-span-6 md:col-span-8 lg:col-span-8 row-span-1';
     case '4x2':
       return 'col-span-4 row-span-2';
     case 'full':
@@ -961,7 +961,7 @@ onUnmounted(() => {
   <section v-if="visibleDesktopWidgets.length > 0" class="w-full">
     <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] auto-rows-[5rem] sm:auto-rows-[5.5rem] grid-flow-dense"
+      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] 2xl:gap-5 auto-rows-[5rem] sm:auto-rows-[5.5rem] md:auto-rows-[5.75rem] lg:auto-rows-[6rem] xl:auto-rows-[6.5rem] 2xl:auto-rows-[7rem] 3xl:auto-rows-[7.25rem] grid-flow-dense"
     >
       <template v-for="w in visibleDesktopWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框通栏态） -->
@@ -1082,7 +1082,7 @@ onUnmounted(() => {
             <!-- 特殊 iOS 2x2 桌面插件文件夹图标 -->
             <div
               v-else-if="w.pluginId === 'plugin-folder'"
-              class="zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 group-hover:-translate-y-1 group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+              class="zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 group-hover:-translate-y-1 group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
               :class="isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.2] border-white/[0.25]'"
             >
               <div
@@ -1103,13 +1103,13 @@ onUnmounted(() => {
             <!-- 专属精绘 iOS Squircle 图标 -->
             <div
               v-else
-              class="zen-os-squircle zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] rounded-[16px] overflow-hidden group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-os-squircle zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] overflow-hidden group-hover:-translate-y-1 group-active:scale-95"
             >
-              <IosAppIcon :plugin-id="w.pluginId" size="lg" />
+              <IosAppIcon :plugin-id="w.pluginId" size="lg" class="!size-full" />
             </div>
 
             <span
-              class="w-full max-w-[4.75rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
+              class="w-full max-w-[4.75rem] 2xl:max-w-[5.5rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
             </span>

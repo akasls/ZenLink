@@ -604,13 +604,13 @@ onUnmounted(() => {
   <!-- Full-Width Flush-Left Unified iOS Grid (Folders & Bookmarks freely reorderable & drag-mergeable!) -->
   <div
     v-else
-    class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 xl:grid-cols-11 2xl:grid-cols-12 justify-items-start gap-x-2.5 gap-y-4 sm:gap-x-5 sm:gap-y-6"
+    class="grid grid-cols-[repeat(auto-fill,minmax(4.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] 2xl:grid-cols-[repeat(auto-fill,minmax(6.25rem,1fr))] justify-items-center gap-x-2.5 gap-y-4 sm:gap-x-4 sm:gap-y-6"
   >
     <div
       v-for="entry in orderedEntries"
       :key="entry.key"
       :draggable="canUseFolders || isLoggedIn"
-      class="relative w-[4rem] sm:w-[4.5rem] rounded-2xl transition-all"
+      class="relative w-[4rem] sm:w-[4.5rem] 2xl:w-[5rem] rounded-2xl transition-all"
       :class="[
         draggingKey === entry.key ? 'opacity-40 scale-95' : '',
         dropTargetKey === entry.key && dropZone === 'merge' ? 'scale-110 ring-2 ring-white bg-white/15 p-0.5' : '',
@@ -645,7 +645,7 @@ onUnmounted(() => {
         @touchcancel="folderLongPress.cancel"
       >
         <div
-          class="size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+          class="size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 transition-all duration-200 ease-out group-hover:-translate-y-1 group-hover:scale-[1.03] group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
           :class="isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.22] border-white/[0.28]'"
         >
           <div
@@ -706,12 +706,12 @@ onUnmounted(() => {
     <button
       v-if="isLoggedIn && showAddTile"
       type="button"
-      class="w-[4rem] sm:w-[4.5rem] group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none"
+      class="w-[4rem] sm:w-[4.5rem] 2xl:w-[5rem] group flex flex-col items-center gap-1.5 sm:gap-2 select-none cursor-pointer bg-transparent border-0 p-0 outline-none"
       title="添加书签"
       @click="emit('addBookmark')"
     >
       <div
-        class="size-[3.5rem] sm:size-[3.75rem] rounded-[16px] backdrop-blur-md border border-dashed flex items-center justify-center transition-all duration-200 group-hover:-translate-y-1"
+        class="size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-md border border-dashed flex items-center justify-center transition-all duration-200 group-hover:-translate-y-1"
         :class="
           isLight
             ? 'bg-white/45 border-zinc-500/35 text-zinc-700 group-hover:bg-white/70'

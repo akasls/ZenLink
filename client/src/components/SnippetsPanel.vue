@@ -1043,8 +1043,8 @@ onUnmounted(() => {
             class="flex-1 min-w-0 grid gap-3.5"
             :class="
               activeSnippet
-                ? 'grid-cols-1 xl:grid-cols-2'
-                : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3'
+                ? 'grid-cols-1 xl:grid-cols-2 2xl:grid-cols-3'
+                : 'grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
             "
           >
             <article
@@ -1133,7 +1133,7 @@ onUnmounted(() => {
           <!-- Desktop Sticky Code Inspector with Line Numbers & Live Variable Fill -->
           <aside
             v-if="activeSnippet"
-            class="hidden lg:flex w-[380px] xl:w-[440px] shrink-0 sticky top-4 rounded-3xl border p-5 flex-col gap-3.5 max-h-[calc(100vh-9rem)] overflow-hidden shadow-sm"
+            class="hidden lg:flex w-[380px] xl:w-[440px] 2xl:w-[500px] shrink-0 sticky top-4 rounded-3xl border p-5 flex-col gap-3.5 max-h-[calc(100vh-9rem)] overflow-hidden shadow-sm"
             :style="{ backgroundColor: 'var(--zen-window-card)', borderColor: 'var(--zen-glass-border)' }"
           >
             <div class="flex items-start justify-between gap-2 shrink-0">

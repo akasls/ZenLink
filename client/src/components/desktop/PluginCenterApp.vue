@@ -622,7 +622,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
     </section>
 
     <section v-else class="flex-1 min-w-0 overflow-y-auto p-4 sm:p-6">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 2xl:grid-cols-3 gap-3.5">
         <div
           v-for="plugin in filteredPlugins"
           :key="plugin.id"

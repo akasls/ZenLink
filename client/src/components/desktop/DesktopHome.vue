@@ -444,7 +444,7 @@ onUnmounted(() => {
     <!-- ==================== SLIM GLASS LEFT RAIL (Desktop & Mobile, NO Add/Settings buttons) ==================== -->
     <aside
       v-if="!wallpaperStore.cleanMode"
-      class="flex relative z-20 w-[50px] sm:w-[62px] shrink-0 h-full flex-col items-center py-3 sm:py-3.5 select-none backdrop-blur-2xl border-r transition-colors duration-300"
+      class="flex relative z-20 w-[50px] sm:w-[62px] 2xl:w-[68px] shrink-0 h-full flex-col items-center py-3 sm:py-3.5 select-none backdrop-blur-2xl border-r transition-colors duration-300"
       :class="
         isLight
           ? 'bg-white/55 border-black/[0.08] text-zinc-800 shadow-[1px_0_16px_rgba(15,23,42,0.06)]'
@@ -541,7 +541,7 @@ onUnmounted(() => {
         <!-- Top Minimal Floating Bar (Home only; in-flow so it scrolls away naturally on mobile) -->
         <header
           v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
-          class="relative z-20 flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
+          class="relative z-20 w-full max-w-[96rem] 2k:max-w-[110rem] mx-auto flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
         >
           <!-- Left: 每日一言（桌面端展示，移动端留白避让居中灵动岛） -->
           <button
@@ -616,13 +616,13 @@ onUnmounted(() => {
         </header>
 
         <div
-          class="w-full px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"
+          class="w-full max-w-[96rem] 2k:max-w-[110rem] mx-auto px-3 sm:px-6 lg:px-8 xl:px-10 flex-1 flex flex-col"
           :class="
             wallpaperStore.cleanMode
               ? 'justify-center py-12'
               : activeNav === 'home'
-                ? 'pt-2 sm:pt-5 pb-10 sm:pb-12 sm:justify-center'
-                : 'pt-4 sm:pt-6 pb-12'
+                ? 'pt-2 sm:pt-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))] sm:pb-12 sm:justify-center'
+                : 'pt-4 sm:pt-6 pb-[calc(3rem+env(safe-area-inset-bottom))]'
           "
         >
           <!-- Clean Wallpaper Mode: Only Clock -->

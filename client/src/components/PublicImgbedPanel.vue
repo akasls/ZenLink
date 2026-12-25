@@ -335,7 +335,7 @@ onUnmounted(() => {
     />
 
     <main
-      class="flex-1 w-full max-w-4xl mx-auto px-3.5 sm:px-6 pt-2 space-y-6"
+      class="flex-1 w-full max-w-5xl 2xl:max-w-6xl mx-auto px-3.5 sm:px-6 pt-2 space-y-6"
       style="padding-bottom: max(2.5rem, calc(1.5rem + env(safe-area-inset-bottom, 0px)));"
     >
       <div v-if="loading" class="py-20 flex flex-col items-center justify-center text-muted-foreground gap-2 text-xs">

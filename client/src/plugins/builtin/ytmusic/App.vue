@@ -718,7 +718,7 @@ onUnmounted(() => {
             <div>未找到相关歌曲</div>
           </div>
 
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 pb-2">
+          <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 pb-2">
             <div
               v-for="track in searchResults"
               :key="track.videoId"
@@ -885,7 +885,7 @@ onUnmounted(() => {
               <div>暂无推荐歌曲</div>
             </div>
 
-            <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 pb-2">
+            <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 pb-2">
               <div
                 v-for="track in discoverTracks"
                 :key="track.videoId"
@@ -1023,7 +1023,7 @@ onUnmounted(() => {
 
           <div
             v-if="loadingLibraryPlaylists && activeRemotePlaylists.length === 0"
-            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4"
+            class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-4"
           >
             <div v-for="n in 10" :key="n" class="space-y-2">
               <div class="aspect-square rounded-2xl bg-white/[0.05] animate-pulse" />
@@ -1068,7 +1068,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 pb-2">
+          <div v-else class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 2xl:grid-cols-6 gap-4 pb-2">
             <div
               v-for="item in activeRemotePlaylists"
               :key="item.playlistId"
@@ -1115,7 +1115,7 @@ onUnmounted(() => {
 
           <div v-if="music.playlists.length > 0" class="pt-4 border-t border-white/[0.06] space-y-3">
             <div class="text-xs font-medium text-white/50">本地 / 导入歌单 ({{ music.playlists.length }})</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2">
               <div
                 v-for="pl in music.playlists"
                 :key="pl.id"
@@ -1241,7 +1241,7 @@ onUnmounted(() => {
           <!-- Custom Local / Imported Playlists Grid -->
           <div v-if="music.playlists.length > 0" class="space-y-2.5">
             <div class="text-xs font-medium text-white/50">我的歌单 ({{ music.playlists.length }})</div>
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2">
               <div
                 v-for="pl in music.playlists"
                 :key="pl.id"
@@ -1304,7 +1304,7 @@ onUnmounted(() => {
             </div>
           </div>
 
-          <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2 pb-2">
+          <div v-else class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-2 pb-2">
             <div
               v-for="track in filteredLocalFavorites"
               :key="track.videoId"

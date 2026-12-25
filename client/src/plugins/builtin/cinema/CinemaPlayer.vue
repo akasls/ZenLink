@@ -1239,7 +1239,7 @@ defineExpose({
       </div>
 
       <!-- Right: Clean Episode Panel (No movie synopsis) -->
-      <div class="w-full lg:w-72 xl:w-80 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-xl bg-white/[0.04] ring-1 ring-white/[0.08] p-3 flex flex-col gap-2.5 overflow-hidden">
+      <div class="w-full lg:w-72 xl:w-80 2xl:w-96 shrink-0 min-h-0 max-h-[320px] lg:max-h-none rounded-xl bg-white/[0.04] ring-1 ring-white/[0.08] p-3 flex flex-col gap-2.5 overflow-hidden">
         <div class="flex items-center justify-between gap-2 shrink-0">
           <span class="text-xs font-medium text-white/90">选集与线路</span>
           <div class="flex items-center gap-1.5">
@@ -1278,7 +1278,7 @@ defineExpose({
 
         <div
           v-if="activeGroup"
-          class="flex-1 min-h-0 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-3 gap-1.5 content-start pr-0.5"
+          class="flex-1 min-h-0 overflow-y-auto grid grid-cols-4 sm:grid-cols-6 lg:grid-cols-3 2xl:grid-cols-4 gap-1.5 content-start pr-0.5"
         >
           <button
             v-for="row in displayedEpisodes"

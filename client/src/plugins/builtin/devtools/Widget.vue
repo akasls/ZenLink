@@ -153,7 +153,7 @@ function openShortcutTool(coreTabId: string) {
       </div>
       <button
         type="button"
-        class="px-2 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10px] font-medium text-foreground shrink-0 whitespace-nowrap transition-colors cursor-pointer"
+        class="hidden lg:inline-flex px-2 py-0.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.12] text-[10px] font-medium text-foreground shrink-0 whitespace-nowrap transition-colors cursor-pointer"
         :title="`点击复制当前 Unix 秒级时间戳`"
         @click.stop="() => { const ts = currentUnixSec(); quickCopy(String(ts), `Unix 时间戳 ${ts}`); }"
       >

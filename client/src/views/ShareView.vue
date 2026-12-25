@@ -121,7 +121,7 @@ onMounted(() => {
     :class="useDarkSurface ? 'dark' : ''"
   >
     <WallpaperLayer />
-    <Card class="relative z-10 w-full max-w-3xl border-white/20 dark:border-white/15 bg-card/90 backdrop-blur-2xl shadow-2xl">
+    <Card class="relative z-10 w-full max-w-3xl 2xl:max-w-4xl border-white/20 dark:border-white/15 bg-card/90 backdrop-blur-2xl shadow-2xl">
       <CardContent class="p-5 sm:p-7">
         <!-- 加载中 -->
         <div v-if="loading" class="py-16 flex flex-col items-center justify-center text-muted-foreground">

@@ -304,7 +304,7 @@ onUnmounted(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-2.5 sm:p-5"
+    class="fixed inset-0 z-40 flex items-center justify-center bg-black/40 backdrop-blur-md p-1.5 sm:p-4 lg:p-5 2xl:p-6"
     @mousedown.self="emit('close')"
   >
     <div
@@ -321,14 +321,12 @@ onUnmounted(() => {
             ? '!border-white/10 !bg-[#100e13]'
             : '',
         maximized
-          ? 'w-full h-[92dvh] sm:h-full rounded-2xl sm:rounded-xl'
+          ? 'w-full h-[94dvh] sm:h-full rounded-2xl sm:rounded-xl'
           : activeView === 'decision-wheel' || activeView === 'pomodoro' || activeView === 'countdown'
-            ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[56rem] sm:h-[80vh] sm:max-h-[46rem] rounded-2xl'
-            : activeView === 'weather'
-              ? 'w-full h-[86dvh] max-h-[86dvh] sm:max-w-[60rem] sm:h-[84vh] sm:max-h-[84vh] rounded-2xl'
-              : activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
-                ? 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[64rem] sm:h-[84vh] sm:max-h-[84vh] rounded-2xl'
-                : 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[78rem] sm:h-[88vh] sm:max-h-[88vh] rounded-2xl',
+            ? 'w-full h-[88dvh] max-h-[88dvh] sm:max-w-[min(92vw,56rem)] 2xl:max-w-[min(86vw,64rem)] sm:h-[min(82vh,46rem)] 2xl:h-[min(82vh,52rem)] rounded-2xl'
+            : activeView === 'weather' || activeView === 'memo' || activeView === 'plugins' || activeView === 'wallpapers'
+              ? 'w-full h-[90dvh] max-h-[90dvh] sm:max-w-[min(94vw,66rem)] 2xl:max-w-[min(88vw,78rem)] 3xl:max-w-[min(86vw,86rem)] sm:h-[min(86vh,58rem)] rounded-2xl'
+              : 'w-full h-[90dvh] max-h-[90dvh] sm:max-w-[min(94vw,84rem)] 2xl:max-w-[min(92vw,96rem)] 3xl:max-w-[min(88vw,108rem)] sm:h-[min(88vh,64rem)] rounded-2xl',
       ]"
     >
       <!-- Immersive App Floating Top-Right Controls -->

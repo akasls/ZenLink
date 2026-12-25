@@ -239,7 +239,7 @@ onUnmounted(() => {
     <div class="relative z-10 flex-1 min-h-0 px-4 sm:px-8 md:px-10 py-2 sm:py-3 flex flex-col md:grid md:grid-cols-12 gap-4 md:gap-8 lg:gap-10 md:items-center overflow-hidden">
       <!-- Cover & Track Meta (Top compact row on phones, Left showcase column on tablet/desktop) -->
       <div class="md:col-span-5 flex flex-row md:flex-col items-center md:items-start justify-start md:justify-center gap-3.5 md:gap-5 min-w-0 shrink-0 pb-3 md:pb-0 border-b border-white/[0.06] md:border-b-0">
-        <div class="size-16 sm:size-20 md:size-52 lg:size-64 xl:size-72 rounded-xl md:rounded-2xl overflow-hidden bg-white/[0.06] ring-1 ring-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.45)] md:shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex items-center justify-center shrink-0">
+        <div class="size-16 sm:size-20 md:size-52 lg:size-64 xl:size-72 2xl:size-80 rounded-xl md:rounded-2xl overflow-hidden bg-white/[0.06] ring-1 ring-white/15 shadow-[0_14px_34px_rgba(0,0,0,0.45)] md:shadow-[0_24px_60px_rgba(0,0,0,0.6)] flex items-center justify-center shrink-0">
           <img
             v-if="music.currentTrack?.thumbnail && !coverFailed"
             :src="music.currentTrack.thumbnail"
@@ -252,7 +252,7 @@ onUnmounted(() => {
           <Music v-else class="size-7 md:size-16 text-white/25" />
         </div>
 
-        <div class="w-full md:w-52 lg:w-64 xl:w-72 flex items-center md:items-start justify-between gap-3 min-w-0 flex-1 md:flex-initial">
+        <div class="w-full md:w-52 lg:w-64 xl:w-72 2xl:w-80 flex items-center md:items-start justify-between gap-3 min-w-0 flex-1 md:flex-initial">
           <div class="min-w-0 flex-1 text-left">
             <h2 class="text-sm sm:text-base md:text-lg lg:text-xl font-bold text-white truncate m-0 leading-snug">
               {{ music.currentTrack?.title || '未在播放' }}

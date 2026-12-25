@@ -449,7 +449,7 @@ function fmtMoney(n: number): string {
 
     <!-- Full-Window Balanced 2-Column Finance Workspace -->
     <main class="flex-1 min-h-0 overflow-y-auto lg:overflow-hidden p-4 sm:p-5">
-      <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[360px_1fr] xl:grid-cols-[390px_1fr] gap-4 sm:gap-5">
+      <div class="lg:h-full min-h-0 grid grid-cols-1 lg:grid-cols-[360px_1fr] xl:grid-cols-[390px_1fr] 2xl:grid-cols-[420px_1fr] gap-4 sm:gap-5">
         <!-- Left Column: Always-Ready Quick Entry + Expense Breakdown Ring -->
         <aside class="min-h-0 flex flex-col gap-4 lg:overflow-y-auto scrollbar-none">
           <!-- 1. Quick Record Card (Always visible on desktop, collapsible on mobile) -->

@@ -712,7 +712,7 @@ onMounted(() => {
 <template>
   <div class="flex-1 flex flex-col min-h-full w-full min-w-0 max-w-full bg-transparent text-foreground">
     <!-- 主体自适应工作区（由外层 PluginAppWindow 统一承载顶部栏与切换标签，消除双顶栏杂乱感） -->
-    <div class="flex-1 px-4 sm:px-7 pt-5 pb-10 w-full max-w-5xl mx-auto min-w-0 box-border">
+    <div class="flex-1 px-4 sm:px-7 pt-5 pb-10 w-full max-w-5xl 2xl:max-w-6xl 3xl:max-w-7xl mx-auto min-w-0 box-border">
       <!-- 弱口令/初始密码强制改密安全提示横幅 -->
       <div
         v-if="authStore.user?.must_change_password || authStore.user?.mustChangePassword"
