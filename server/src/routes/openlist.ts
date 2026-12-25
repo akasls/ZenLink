@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js';
 import { bumpCacheVersion, buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import {
@@ -197,7 +197,7 @@ const removeSchema = z.object({
 export default async function openlistRoutes(fastify: FastifyInstance) {
   // ==================== 1. 网盘全局设置、挂载点 CRUD 与独立 WebDAV 账号 CRUD（管理员会话专属） ====================
 
-  fastify.get('/api/openlist/settings', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/openlist/settings', { preHandler: requireAdmin }, async () => {
     const mounts = dbHelper.all('SELECT enabled FROM drive_mounts ORDER BY sort_order ASC, created_at ASC') as Array<{ enabled: number }>;
     return {
       configured: mounts.some((m) => m.enabled === 1),
@@ -207,7 +207,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/openlist/settings', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+  fastify.post('/api/openlist/settings', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
     const body = driveSettingsSchema.parse(request.body || {});
     dbHelper.run('INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)', [
       'openlist_public_enabled',
@@ -218,7 +218,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return { success: true, public_enabled: body.public_enabled };
   });
 
-  fastify.get('/api/openlist/mounts', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/openlist/mounts', { preHandler: requireAdmin }, async () => {
     const rows = dbHelper.all('SELECT * FROM drive_mounts ORDER BY sort_order ASC, created_at ASC') as DriveMountRow[];
     return {
       mounts: rows.map(serializeMountForAdmin),
@@ -226,7 +226,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/openlist/mounts', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/mounts', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = mountCreateSchema.parse(request.body || {});
     const mountPath = normalizeMountPath(body.mount_path);
     if (!mountPath) {
@@ -272,7 +272,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ mount: serializeMountForAdmin(row) });
   });
 
-  fastify.put('/api/openlist/mounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/openlist/mounts/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的挂载 ID' });
 
@@ -321,7 +321,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return { mount: serializeMountForAdmin(updated) };
   });
 
-  fastify.delete('/api/openlist/mounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/openlist/mounts/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的挂载 ID' });
     const res = dbHelper.run('DELETE FROM drive_mounts WHERE id = ?', [id]);
@@ -338,7 +338,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.post('/api/openlist/mounts/:id/test', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/mounts/:id/test', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的挂载 ID' });
     const row = dbHelper.get('SELECT * FROM drive_mounts WHERE id = ?', [id]) as DriveMountRow | undefined;
@@ -352,7 +352,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.post('/api/openlist/oauth/exchange', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/oauth/exchange', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = oauthExchangeSchema.parse(request.body || {});
     try {
       const result = await exchangeOAuthCodeForRefreshToken(body);
@@ -364,7 +364,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   // ==================== 1.5 独立 WebDAV 服务端多账号管理（管理员会话专属） ====================
 
-  fastify.get('/api/openlist/webdav-accounts', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/openlist/webdav-accounts', { preHandler: requireAdmin }, async () => {
     const rows = dbHelper.all('SELECT * FROM drive_webdav_accounts ORDER BY created_at DESC LIMIT 500') as WebDavAccountRow[];
     return {
       accounts: rows.map(serializeWebDavAccount),
@@ -372,7 +372,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/openlist/webdav-accounts', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/webdav-accounts', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = webdavAccountCreateSchema.parse(request.body || {});
     const dup = dbHelper.get('SELECT id FROM drive_webdav_accounts WHERE LOWER(username) = LOWER(?)', [body.username]);
     if (dup) {
@@ -402,7 +402,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ account: serializeWebDavAccount(row) });
   });
 
-  fastify.put('/api/openlist/webdav-accounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/openlist/webdav-accounts/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的账号 ID' });
     const existing = dbHelper.get('SELECT * FROM drive_webdav_accounts WHERE id = ?', [id]) as WebDavAccountRow | undefined;
@@ -445,7 +445,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     return { account: serializeWebDavAccount(updated) };
   });
 
-  fastify.delete('/api/openlist/webdav-accounts/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/openlist/webdav-accounts/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的账号 ID' });
     const res = dbHelper.run('DELETE FROM drive_webdav_accounts WHERE id = ?', [id]);

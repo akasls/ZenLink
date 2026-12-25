@@ -5,7 +5,7 @@ import { resolve, sep, extname } from 'path';
 import { existsSync, createReadStream, promises as fsPromises } from 'fs';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js';
 import { getR2Client } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
@@ -57,7 +57,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
   // ==================== 1. 图床渠道配置与优先级排序 ====================
 
-  fastify.get('/api/imgbed/profiles', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/imgbed/profiles', { preHandler: requireAdmin }, async () => {
     ensureBuiltInLocalProfile();
     const rows = dbHelper.all(
       'SELECT * FROM image_host_profiles ORDER BY sort_order ASC, created_at ASC'
@@ -77,7 +77,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { profiles };
   });
 
-  fastify.post('/api/imgbed/profiles', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/profiles', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = profileSchema.parse(request.body || {});
     let validatedConfig: Record<string, any>;
     try {
@@ -116,7 +116,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     });
   });
 
-  fastify.put('/api/imgbed/profiles/reorder', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+  fastify.put('/api/imgbed/profiles/reorder', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
     const body = reorderProfilesSchema.parse(request.body || {});
     dbHelper.transaction(() => {
       body.ids.forEach((id, idx) => {
@@ -130,7 +130,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.put('/api/imgbed/profiles/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/imgbed/profiles/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const existing = dbHelper.get('SELECT * FROM image_host_profiles WHERE id = ?', [id]) as ProfileRow | undefined;
     if (!existing) {
@@ -187,7 +187,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/imgbed/profiles/:id/default', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/profiles/:id/default', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const existing = dbHelper.get('SELECT id FROM image_host_profiles WHERE id = ?', [id]);
     if (!existing) {
@@ -202,7 +202,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.delete('/api/imgbed/profiles/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/imgbed/profiles/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (id === 'local') {
       return reply.status(400).send({ error: '内置本机存储渠道不可删除' });
@@ -1098,7 +1098,7 @@ function isTrashedImgbedStorageKey(filename: string): boolean {
   // ==================== 5. 公共图床服务（游客按白名单渠道上传，仅返回渠道直链，禁用本机容灾链接） ====================
 
   // 5.1 管理员读取公共图床配置及各渠道资格评估
-  fastify.get('/api/imgbed/public-settings', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/imgbed/public-settings', { preHandler: requireAdmin }, async () => {
     ensureBuiltInLocalProfile();
     const settings = getPublicImgbedSettings();
     const allProfiles = dbHelper.all(
@@ -1126,7 +1126,7 @@ function isTrashedImgbedStorageKey(filename: string): boolean {
   });
 
   // 5.2 管理员保存公共图床配置（强制校验勾选渠道具备独立外链直出能力）
-  fastify.post('/api/imgbed/public-settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/public-settings', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     ensureBuiltInLocalProfile();
     const body = publicImgbedSettingsSchema.parse(request.body || {});
     const uniqueIds = Array.from(new Set(body.profileIds));

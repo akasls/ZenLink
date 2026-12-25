@@ -5480,6 +5480,118 @@ async function runSecurityAudit() {
     });
     assertEqual(badAvatar.statusCode, 400, 'javascript: 协议头像地址应返回 400');
 
+    // 6. 深度多用户隔离回归：搜索、导出、笔记历史与分享、管理配置、跨源敏感头与 API Key 边界
+    const memberSearchRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/search?q=AdminSec',
+      headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+    });
+    assertEqual(memberSearchRes.statusCode, 200, '成员检索接口应返回 200');
+    const memberSearch = JSON.parse(memberSearchRes.body);
+    assert(!memberSearch.bookmarks.some((b: any) => b.id === aBm.id), '成员检索不得泄露管理员私有书签');
+    assert(!memberSearch.notes.some((n: any) => n.id === aNote.id), '成员检索不得泄露管理员私有笔记');
+    assertEqual(memberSearch.snippets.length, 0, '成员检索不得泄露管理员代码片段');
+    assertEqual(memberSearch.reminders.length, 0, '成员检索不得泄露管理员待办提醒');
+    assertEqual(memberSearch.clipboard.length, 0, '成员检索不得泄露管理员闪传');
+    assertEqual(memberSearch.imgbed.length, 0, '成员检索不得泄露管理员图床');
+
+    const memberExport = JSON.parse((await fastify.inject({
+      method: 'GET',
+      url: '/api/bookmarks/export',
+      headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+    })).body);
+    assert(!memberExport.bookmarks.some((b: any) => b.url === 'https://admin-sec.example.com'), '成员导出书签不得泄露管理员私有书签');
+
+    const adminShareRes = await fastify.inject({
+      method: 'POST',
+      url: `/api/notes/${aNote.id}/share`,
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: {},
+    });
+    const adminShareCode = JSON.parse(adminShareRes.body).share.id;
+    for (const [m, u] of [
+      ['GET', `/api/notes/${aNote.id}/revisions`],
+      ['POST', `/api/notes/${aNote.id}/share`],
+      ['GET', `/api/notes/${aNote.id}/shares`],
+      ['DELETE', `/api/notes/shares/${adminShareCode}`],
+      ['POST', `/api/bookmarks/${aBm.id}/check`],
+    ] as const) {
+      const r = await fastify.inject({
+        method: m,
+        url: u,
+        headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+        ...(m === 'POST' ? { payload: {} } : {}),
+      });
+      assertEqual(r.statusCode, 403, `成员跨用户操作 ${m} ${u} 必须返回 403，实际 ${r.statusCode}`);
+    }
+    const memberAllShares = JSON.parse((await fastify.inject({
+      method: 'GET',
+      url: '/api/notes/shares/all',
+      headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+    })).body);
+    assert(!memberAllShares.shares.some((s: any) => s.id === adminShareCode), '成员分享总览不得泄露管理员笔记分享');
+    await fastify.inject({ method: 'DELETE', url: `/api/notes/shares/${adminShareCode}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+
+    // 7. 成员禁止访问所有全局管理配置/凭证接口
+    for (const [m, u] of [
+      ['GET', '/api/ai/settings'],
+      ['GET', '/api/storage/settings'],
+      ['GET', '/api/imgbed/profiles'],
+      ['GET', '/api/openlist/mounts'],
+      ['POST', '/api/plugins/upload'],
+      ['GET', '/api/reminders/notify-settings'],
+      ['GET', '/api/snippets/nexterm-settings'],
+      ['GET', '/api/ytmusic/account-playlists'],
+    ] as const) {
+      const r = await fastify.inject({
+        method: m,
+        url: u,
+        headers: { authorization: `Bearer ${memberToken}`, ...testIp },
+        ...(m === 'POST' ? { payload: {} } : {}),
+      });
+      assertEqual(r.statusCode, 403, `成员越权访问管理接口 ${m} ${u} 必须返回 403，实际 ${r.statusCode}`);
+    }
+
+    // 8. 自动化 Webhook 修改目标域名时禁止复用脱敏敏感头（防凭证跨源外发）
+    const autoSecretRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations',
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: {
+        name: 'Auto Exfil Guard',
+        enabled: false,
+        trigger_type: 'schedule',
+        action_type: 'webhook_call',
+        action_config: {
+          url: 'https://good-hook.example.com/events',
+          method: 'POST',
+          headers: { Authorization: 'Bearer super-secret-token' },
+        },
+      },
+    });
+    assertEqual(autoSecretRes.statusCode, 201, '创建带敏感头自动化规则成功');
+    const autoSecretId = JSON.parse(autoSecretRes.body).automation.id;
+    const exfilRes = await fastify.inject({
+      method: 'PUT',
+      url: `/api/automations/${autoSecretId}`,
+      headers: { authorization: `Bearer ${adminToken}`, ...testIp },
+      payload: {
+        action_config: {
+          url: 'https://evil-attacker.example.org/steal',
+          method: 'POST',
+          headers: { Authorization: '••••••••' },
+        },
+      },
+    });
+    assertEqual(exfilRes.statusCode, 400, '跨源修改自动化 Webhook URL 并复用脱敏头必须返回 400');
+    await fastify.inject({ method: 'DELETE', url: `/api/automations/${autoSecretId}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
+
+    // 9. API Key 严禁访问 /api/users、/api/automations、/api/profile/me
+    const { resolveRequiredApiKeyScope } = await import('../middleware/auth.js');
+    assertEqual(resolveRequiredApiKeyScope('GET', '/api/users'), null, 'API Key 必须禁止访问 /api/users');
+    assertEqual(resolveRequiredApiKeyScope('GET', '/api/automations'), null, 'API Key 必须禁止访问 /api/automations');
+    assertEqual(resolveRequiredApiKeyScope('PUT', '/api/profile/me'), null, 'API Key 必须禁止访问 /api/profile/me');
+
     // 清理测试数据
     await fastify.inject({ method: 'DELETE', url: `/api/bookmarks/${aBm.id}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });
     await fastify.inject({ method: 'DELETE', url: `/api/categories/${aCat.id}`, headers: { authorization: `Bearer ${adminToken}`, ...testIp } });

@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
@@ -559,7 +559,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   // ==================== 7. Nexterm (gnmyt/Nexterm) Custom Source 订阅接入 ====================
 
   // 7.1 读取 Nexterm 订阅源配置（仅管理员会话，支持版本化 ETag 304）
-  fastify.get('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/snippets/nexterm-settings', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('snippets', `nexterm:s${getCacheVersion('settings')}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
@@ -587,7 +587,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   });
 
   // 7.2 更新 Nexterm 订阅源开关或重置密钥（仅管理员会话，事务原子化）
-  fastify.post('/api/snippets/nexterm-settings', { preHandler: [requireAuth] }, async (request: FastifyRequest) => {
+  fastify.post('/api/snippets/nexterm-settings', { preHandler: [requireAdmin] }, async (request: FastifyRequest) => {
     const body = nextermSettingsSchema.parse(request.body || {});
     let token = getOrCreateNextermSourceToken();
     dbHelper.transaction(() => {

@@ -885,40 +885,42 @@ onMounted(() => {
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
-              <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground select-none">
-                <Switch
-                  :checked="deadLinkSettings.enabled"
-                  :disabled="savingDeadLinkSettings"
-                  @update:checked="saveDeadLinkSettings({ enabled: $event })"
-                />
-                <span>定期巡检</span>
-              </label>
-              <Select
-                v-if="deadLinkSettings.enabled"
-                :model-value="String(deadLinkSettings.intervalDays)"
-                @update:model-value="saveDeadLinkSettings({ intervalDays: Number($event) })"
-              >
-                <SelectTrigger class="h-6 w-auto min-w-[4.5rem] px-2 text-[0.6875rem]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="1" class="text-xs">每天</SelectItem>
-                  <SelectItem value="7" class="text-xs">每周</SelectItem>
-                  <SelectItem value="14" class="text-xs">每两周</SelectItem>
-                  <SelectItem value="30" class="text-xs">每月</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                size="sm"
-                variant="outline"
-                class="h-6 px-2 text-[0.6875rem] gap-1 active:scale-95 transition-all cursor-pointer"
-                :disabled="checkingAllLinks"
-                @click="handleCheckAllBookmarks"
-              >
-                <Loader2 v-if="checkingAllLinks" class="h-3 w-3 animate-spin" />
-                <RotateCw v-else class="h-3 w-3" />
-                <span>{{ checkingAllLinks ? '检测中...' : '立即检测' }}</span>
-              </Button>
+              <template v-if="authStore.isAdmin">
+                <label class="inline-flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground select-none">
+                  <Switch
+                    :checked="deadLinkSettings.enabled"
+                    :disabled="savingDeadLinkSettings"
+                    @update:checked="saveDeadLinkSettings({ enabled: $event })"
+                  />
+                  <span>定期巡检</span>
+                </label>
+                <Select
+                  v-if="deadLinkSettings.enabled"
+                  :model-value="String(deadLinkSettings.intervalDays)"
+                  @update:model-value="saveDeadLinkSettings({ intervalDays: Number($event) })"
+                >
+                  <SelectTrigger class="h-6 w-auto min-w-[4.5rem] px-2 text-[0.6875rem]">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="1" class="text-xs">每天</SelectItem>
+                    <SelectItem value="7" class="text-xs">每周</SelectItem>
+                    <SelectItem value="14" class="text-xs">每两周</SelectItem>
+                    <SelectItem value="30" class="text-xs">每月</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="h-6 px-2 text-[0.6875rem] gap-1 active:scale-95 transition-all cursor-pointer"
+                  :disabled="checkingAllLinks"
+                  @click="handleCheckAllBookmarks"
+                >
+                  <Loader2 v-if="checkingAllLinks" class="h-3 w-3 animate-spin" />
+                  <RotateCw v-else class="h-3 w-3" />
+                  <span>{{ checkingAllLinks ? '检测中...' : '立即检测' }}</span>
+                </Button>
+              </template>
               <AdminBookmarkToolsDialog @changed="loadBookmarks(); emit('refresh')" />
               <Button
                 size="sm"

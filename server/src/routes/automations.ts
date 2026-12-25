@@ -145,9 +145,24 @@ export default async function automationsRoutes(fastify: FastifyInstance): Promi
     const d = parsed.data;
     const nextTrigger = d.trigger_type ?? existing.trigger_type;
     const nextAction = d.action_type ?? existing.action_type;
+    const existingDecrypted = decryptAutomationConfig(existing.action_config);
+    if (d.action_config?.headers && d.action_config?.url && existingDecrypted.url) {
+      const hasMaskedHeader = Object.values(d.action_config.headers).some((v) => v === MASKED_HEADER_VALUE);
+      if (hasMaskedHeader) {
+        try {
+          const prevOrigin = new URL(existingDecrypted.url).origin;
+          const nextOrigin = new URL(d.action_config.url).origin;
+          if (prevOrigin !== nextOrigin) {
+            return reply.status(400).send({ error: '修改目标域名时禁止复用已脱敏的敏感请求头，请重新填写完整凭证' });
+          }
+        } catch {
+          return reply.status(400).send({ error: '目标 URL 格式无效' });
+        }
+      }
+    }
     const nextConfigObj = d.action_config
       ? mergeMaskedHeaders(d.action_config, existing.action_config)
-      : decryptAutomationConfig(existing.action_config);
+      : existingDecrypted;
 
     if (nextAction === 'webhook_call' && !nextConfigObj.url) {
       return reply.status(400).send({ error: 'Webhook 调用任务必须填写目标 URL' });

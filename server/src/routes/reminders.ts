@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -715,12 +715,12 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 7. 读取通知渠道设置（Telegram / Bark，敏感字段严格脱敏）
-  fastify.get('/api/reminders/notify-settings', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/reminders/notify-settings', { preHandler: requireAdmin }, async () => {
     return { settings: getMaskedNotifySettings() };
   });
 
   // 8. 保存通知渠道设置
-  fastify.post('/api/reminders/notify-settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/notify-settings', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = notifySettingsSchema.parse(request.body || {});
     try {
       saveNotifySettings(body);
@@ -731,7 +731,7 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 9. 发送测试通知（验证 Telegram / Bark 是否连通）
-  fastify.post('/api/reminders/notify-settings/test', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/notify-settings/test', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { channel } = testNotifySchema.parse(request.body || {});
     try {
       if (channel === 'telegram') {
@@ -746,7 +746,7 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 9.5 预览或立即测试发送每日晨报 / 每周订阅简报
-  fastify.post('/api/reminders/digest/test', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/digest/test', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { mode, previewOnly } = digestTestSchema.parse(request.body || {});
     const res = await dispatchReminderDigest(mode, { previewOnly });
     if (!previewOnly && res.sent.length === 0) {
@@ -765,12 +765,12 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 10. 获取 / 重置 iCalendar (.ics) 私密日历订阅链接
-  fastify.get('/api/reminders/ics-token', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/reminders/ics-token', { preHandler: requireAdmin }, async () => {
     const token = getOrCreateIcsToken();
     return { token, path: `/api/reminders/calendar/${token}.ics` };
   });
 
-  fastify.post('/api/reminders/ics-token/reset', { preHandler: requireAuth }, async () => {
+  fastify.post('/api/reminders/ics-token/reset', { preHandler: requireAdmin }, async () => {
     const token = resetIcsToken();
     return { token, path: `/api/reminders/calendar/${token}.ics` };
   });

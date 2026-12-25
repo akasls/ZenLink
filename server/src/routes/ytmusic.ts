@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Readable, Transform } from 'stream';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { encryptAtRest } from '../utils/crypto-at-rest.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
@@ -164,8 +164,8 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
   // 0. YouTube Cookie 登录态管理（AES-256-GCM 静态加密，永不向前端回显明文 Cookie；未登录仅返回布尔状态）
   fastify.get('/api/ytmusic/cookie-status', { preHandler: optionalAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
     const stored = loadStoredYouTubeCookies();
-    const isAuthed = Boolean(request.user);
-    if (!isAuthed) {
+    const isAdmin = Boolean(request.user && isAdminUser(request.user));
+    if (!isAdmin) {
       return reply.send({
         configured: stored.count > 0,
         cookieCount: 0,
@@ -180,7 +180,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     });
   });
 
-  fastify.post('/api/ytmusic/cookie', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ytmusic/cookie', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = cookieSaveSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '请粘贴有效的 YouTube Cookie 内容（Netscape cookies.txt 或浏览器 Cookie 请求头）' });
@@ -199,7 +199,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     return reply.send({ configured: true, cookieCount: normalized.count });
   });
 
-  fastify.delete('/api/ytmusic/cookie', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/ytmusic/cookie', { preHandler: requireAdmin }, async (_request: FastifyRequest, reply: FastifyReply) => {
     dbHelper.run('DELETE FROM system_settings WHERE key = ?', [YTMUSIC_COOKIE_SETTING_KEY]);
     saveDatabase();
     clearYtMusicAccountCaches();
@@ -207,7 +207,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
   });
 
   // 0.3 获取已登录谷歌 Cookie 账号的个人歌单（严格需管理员鉴权，防止向游客泄露私密歌单）
-  fastify.get('/api/ytmusic/account-playlists', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ytmusic/account-playlists', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const ip = String(request.ip || 'unknown').slice(0, 64);
     if (!checkYtmRate(ip)) {
       return reply.status(429).header('Retry-After', '60').send({ error: '请求过于频繁，请稍后再试' });
@@ -218,7 +218,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     return reply.header('Cache-Control', 'private, no-store').send(result);
   });
 
-  fastify.post('/api/ytmusic/cookie/test', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ytmusic/cookie/test', { preHandler: requireAdmin }, async (_request: FastifyRequest, reply: FastifyReply) => {
     streamUrlCache.delete('lTRiuFIWV54');
     const resolved = await resolveAudioStreamUrl('lTRiuFIWV54', undefined, undefined, false, { useCookies: true });
     if (resolved) {

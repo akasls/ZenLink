@@ -144,16 +144,16 @@ const hasWindowSidebar = computed(() => {
 
 async function handleWindowLogout() {
   try {
-    await confirmBox('确定要退出管理员登录吗？', '退出登录', {
+    await confirmBox('确定要退出当前账号吗？', '退出登录', {
       confirmText: '退出',
       destructive: true,
     });
   } catch {
     return;
   }
+  emit('close');
   await authStore.logout();
   toast.success('已退出登录');
-  emit('close');
 }
 
 function handleHeaderDblClick(e: MouseEvent) {

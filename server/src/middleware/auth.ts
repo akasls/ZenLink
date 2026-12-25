@@ -146,6 +146,12 @@ function isForbiddenApiKeyPath(pathname: string): boolean {
   return (
     pathname === '/api/auth' ||
     pathname.startsWith('/api/auth/') ||
+    pathname === '/api/users' ||
+    pathname.startsWith('/api/users/') ||
+    pathname === '/api/automations' ||
+    pathname.startsWith('/api/automations/') ||
+    pathname === '/api/profile' ||
+    pathname.startsWith('/api/profile/') ||
     pathname === '/api/api-keys' ||
     pathname.startsWith('/api/api-keys/') ||
     pathname === '/api/backup' ||

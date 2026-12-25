@@ -1,6 +1,6 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import dbHelper from '../db/index.js';
-import { optionalAuth } from '../middleware/auth.js';
+import { optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 
@@ -34,7 +34,10 @@ function buildServerSnippet(rawText: string, keyword: string, maxLen = 84): stri
 export default async function searchRoutes(fastify: FastifyInstance): Promise<void> {
   // 统一跨模块按需全文检索接口（未登录仅检索公开书签，内置单 IP 窗口限流防刷库）
   fastify.get('/api/search', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const isLoggedIn = Boolean(request.user);
+    const caller = (request as any).user;
+    const isLoggedIn = Boolean(caller);
+    const isAdmin = isLoggedIn && isAdminUser(caller);
+    const isMember = isLoggedIn && !isAdmin;
     const rateKey = `${isLoggedIn ? 'auth' : 'anon'}:${request.ip || 'unknown'}`;
     if (!checkSearchRateLimit(rateKey, isLoggedIn ? 180 : 60)) {
       return reply.status(429).send({ error: '检索过于频繁，请稍后再试' });
@@ -57,9 +60,11 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       };
     }
 
-    const searchVer = isLoggedIn
-      ? `auth:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}:sn${getCacheVersion('snippets')}:r${getCacheVersion('reminders')}:cl${getCacheVersion('clipboard')}:im${getCacheVersion('imgbed')}`
-      : `pub:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}`;
+    const searchVer = isAdmin
+      ? `admin:${caller.userId}:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}:sn${getCacheVersion('snippets')}:r${getCacheVersion('reminders')}:cl${getCacheVersion('clipboard')}:im${getCacheVersion('imgbed')}`
+      : isMember
+        ? `member:${caller.userId}:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}:n${getCacheVersion('notes')}`
+        : `pub:b${getCacheVersion('bookmarks')}:c${getCacheVersion('categories')}`;
     const etag = buildWeakEtag('bookmarks', `search:${searchVer}:${limit}:${rawQ}`);
     reply.header('ETag', etag).header('Vary', 'Cookie, Authorization').header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
@@ -68,30 +73,48 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
 
     const likePattern = `%${escapeLike(rawQ)}%`;
 
-    // 1. 书签检索（未登录严格过滤私密书签及私密一级/二级分类）
-    const bookmarkRows = isLoggedIn
+    // 1. 书签检索（严格按角色与 owner_id 隔离，杜绝跨用户私有书签泄露）
+    const bookmarkRows = isAdmin
       ? dbHelper.all(
           `SELECT id, title, url, description, is_private
              FROM bookmarks
             WHERE deleted_at IS NULL
+              AND (owner_id IS NULL OR owner_id = ?)
               AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\' OR url LIKE ? ESCAPE '\\')
             ORDER BY sort_order ASC, id DESC
             LIMIT ?`,
-          [likePattern, likePattern, likePattern, Math.max(limit, 8)]
+          [caller.userId, likePattern, likePattern, likePattern, Math.max(limit, 8)]
         )
-      : dbHelper.all(
-          `SELECT b.id, b.title, b.url, b.description, b.is_private
-             FROM bookmarks b
-             LEFT JOIN categories c ON b.category_id = c.id
-             LEFT JOIN categories p ON c.parent_id = p.id
-            WHERE b.deleted_at IS NULL
-              AND b.is_private = 0
-              AND (b.category_id IS NULL OR (COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0))
-              AND (b.title LIKE ? ESCAPE '\\' OR b.description LIKE ? ESCAPE '\\' OR b.url LIKE ? ESCAPE '\\')
-            ORDER BY b.sort_order ASC, b.id DESC
-            LIMIT ?`,
-          [likePattern, likePattern, likePattern, Math.max(limit, 8)]
-        );
+      : isMember
+        ? dbHelper.all(
+            `SELECT b.id, b.title, b.url, b.description, b.is_private
+               FROM bookmarks b
+               LEFT JOIN categories c ON b.category_id = c.id
+               LEFT JOIN categories p ON c.parent_id = p.id
+              WHERE b.deleted_at IS NULL
+                AND (
+                  b.owner_id = ?
+                  OR (b.is_private = 0 AND COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0 AND (b.owner_id IS NULL OR b.owner_id = 1))
+                )
+                AND (b.title LIKE ? ESCAPE '\\' OR b.description LIKE ? ESCAPE '\\' OR b.url LIKE ? ESCAPE '\\')
+              ORDER BY b.sort_order ASC, b.id DESC
+              LIMIT ?`,
+            [caller.userId, likePattern, likePattern, likePattern, Math.max(limit, 8)]
+          )
+        : dbHelper.all(
+            `SELECT b.id, b.title, b.url, b.description, b.is_private
+               FROM bookmarks b
+               LEFT JOIN categories c ON b.category_id = c.id
+               LEFT JOIN categories p ON c.parent_id = p.id
+              WHERE b.deleted_at IS NULL
+                AND b.is_private = 0
+                AND (b.category_id IS NULL OR (COALESCE(c.is_private, 0) = 0 AND COALESCE(p.is_private, 0) = 0))
+                AND (b.owner_id IS NULL OR b.owner_id = 1)
+                AND (b.title LIKE ? ESCAPE '\\' OR b.description LIKE ? ESCAPE '\\' OR b.url LIKE ? ESCAPE '\\')
+              ORDER BY b.sort_order ASC, b.id DESC
+              LIMIT ?`,
+            [likePattern, likePattern, likePattern, Math.max(limit, 8)]
+          );
 
     const bookmarks = bookmarkRows.map((b: any) => ({
       id: b.id,
@@ -113,11 +136,13 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       };
     }
 
-    // 2. 笔记全文检索（跳过端到端加密笔记的正文，仅匹配未加密正文或加密笔记标题，绝不下发密文与整篇长文）
+    // 2. 笔记全文检索（按 owner_id 隔离，并跳过端到端加密笔记正文）
+    const noteOwnerCond = isAdmin ? '(owner_id IS NULL OR owner_id = ?)' : 'owner_id = ?';
     const noteRows = dbHelper.all(
       `SELECT id, title, content, category_id, tags, updated_at, COALESCE(is_encrypted, 0) AS is_encrypted
          FROM notes
         WHERE deleted_at IS NULL
+          AND ${noteOwnerCond}
           AND (
             title LIKE ? ESCAPE '\\'
             OR tags LIKE ? ESCAPE '\\'
@@ -125,7 +150,7 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
           )
         ORDER BY is_pinned DESC, updated_at DESC
         LIMIT ?`,
-      [likePattern, likePattern, likePattern, limit]
+      [caller.userId, likePattern, likePattern, likePattern, limit]
     );
     const notes = noteRows.map((n: any) => ({
       id: n.id,
@@ -135,6 +160,19 @@ export default async function searchRoutes(fastify: FastifyInstance): Promise<vo
       is_encrypted: Boolean(n.is_encrypted),
       updated_at: n.updated_at || '',
     }));
+
+    // 成员账号仅返回书签与自身笔记检索结果，禁止泄露管理员工作台数据（片段/待办/闪传/图床）
+    if (isMember) {
+      return {
+        query: rawQ,
+        bookmarks,
+        notes,
+        snippets: [],
+        reminders: [],
+        clipboard: [],
+        imgbed: [],
+      };
+    }
 
     // 2.5 代码片段库全文检索（回车直接复制）
     const snippetRows = dbHelper.all(

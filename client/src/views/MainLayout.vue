@@ -565,6 +565,7 @@ watch(
   (isLogged) => {
     if (!isLogged && !canGuestAccessView(currentView.value)) {
       currentView.value = 'home';
+      selectedAdminTab.value = 'bookmarks';
       router.push('/');
     }
     // 须在 currentView 切换后再清理 visitedViews，确保刚退出的受限视图也被卸载

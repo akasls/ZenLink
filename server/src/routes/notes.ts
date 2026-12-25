@@ -471,13 +471,17 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    const etag = buildWeakEtag('notes', `rev:${numId}`);
+    const caller = (request as any).user;
+    const etag = buildWeakEtag('notes', `rev:${caller.userId}:${numId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
     }
-    const existing = dbHelper.get('SELECT id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    const existing = dbHelper.get('SELECT id, owner_id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权访问他人笔记历史' });
+    }
     const revisions = dbHelper.all(
       `SELECT id, note_id, title, content, created_at FROM note_revisions WHERE note_id = ? ORDER BY id DESC LIMIT 10`,
       [numId]
@@ -679,11 +683,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '导入参数无效' });
     }
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     const { categoryId, files } = parsed.data;
     if (categoryId) {
-      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      const catExists = dbHelper.get('SELECT id, owner_id FROM note_categories WHERE id = ?', [categoryId]);
       if (!catExists) {
         return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+      if (!admin && catExists.owner_id !== caller.userId) {
+        return reply.status(403).send({ error: '无权导入到他人笔记分类' });
       }
     }
 
@@ -702,8 +711,8 @@ export default async function noteRoutes(fastify: FastifyInstance) {
           continue;
         }
         const res = dbHelper.run(
-          'INSERT INTO notes (title, content, category_id, tags) VALUES (?, ?, ?, ?)',
-          [meta.title, meta.content, categoryId || null, JSON.stringify(meta.tags)]
+          'INSERT INTO notes (title, content, category_id, tags, owner_id) VALUES (?, ?, ?, ?, ?)',
+          [meta.title, meta.content, categoryId || null, JSON.stringify(meta.tags), caller.userId]
         );
         if (res.lastInsertRowid) {
           createdIds.push(Number(res.lastInsertRowid));
@@ -890,6 +899,10 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!note) {
       return reply.status(404).send({ error: '笔记不存在' });
     }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && note.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权分享他人笔记' });
+    }
     if (note.is_encrypted) {
       return reply.status(400).send({ error: '端到端加密笔记禁止创建公开外链分享，请先在本地解密后再分享' });
     }
@@ -935,6 +948,14 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
+    const note = dbHelper.get('SELECT id, owner_id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!note) {
+      return reply.status(404).send({ error: '笔记不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && note.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权查看他人笔记分享' });
+    }
     const rawShares = dbHelper.all(
       'SELECT id, note_id, password, expires_at, burn_after_reading, views_count, created_at FROM note_shares WHERE note_id = ? ORDER BY created_at DESC',
       [numId]
@@ -951,15 +972,18 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     return { shares };
   });
 
-  // 获取全站所有生效中的笔记公开分享总览（供笔记顶栏「公开分享管理」弹窗使用）
-  fastify.get('/api/notes/shares/all', { preHandler: [authenticate] }, async () => {
+  // 获取当前用户可见的所有生效中笔记公开分享总览（供笔记顶栏「公开分享管理」弹窗使用）
+  fastify.get('/api/notes/shares/all', { preHandler: [authenticate] }, async (request) => {
+    const caller = (request as any).user;
+    const ownerCond = isAdminUser(caller) ? '(n.owner_id IS NULL OR n.owner_id = ?)' : 'n.owner_id = ?';
     const rawShares = dbHelper.all(
       `SELECT s.id, s.note_id, s.password, s.expires_at, s.burn_after_reading, s.views_count, s.created_at,
               n.title AS note_title
          FROM note_shares s
          JOIN notes n ON s.note_id = n.id
-        WHERE n.deleted_at IS NULL
-        ORDER BY s.created_at DESC`
+        WHERE n.deleted_at IS NULL AND ${ownerCond}
+        ORDER BY s.created_at DESC`,
+      [caller.userId]
     );
     const now = Date.now();
     const shares = rawShares
@@ -986,6 +1010,17 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     const { code } = request.params as { code: string };
     if (!code || !/^[a-zA-Z0-9_-]{4,64}$/.test(code)) {
       return reply.status(400).send({ error: '无效的分享码' });
+    }
+    const existing = dbHelper.get(
+      `SELECT s.id, n.owner_id FROM note_shares s JOIN notes n ON s.note_id = n.id WHERE s.id = ?`,
+      [code]
+    );
+    if (!existing) {
+      return reply.status(404).send({ error: '分享不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权撤销他人笔记分享' });
     }
     dbHelper.run('DELETE FROM note_shares WHERE id = ?', [code]);
     saveDatabase();

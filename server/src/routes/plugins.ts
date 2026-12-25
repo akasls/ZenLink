@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { isIP } from 'net';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, isForbiddenHostname, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -459,7 +459,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 管理员导出完整 .zenplugin.json 插件包
-  fastify.get('/api/plugins/:id/export', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/plugins/:id/export', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) {
       return reply.status(400).send({ error: '无效的插件 ID' });
@@ -505,7 +505,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 管理员通过远程 HTTPS URL 拉取并预校验 .zenplugin.json（强制 safeFetch 防 SSRF，不直接落库，交由前端审核确认）
-  fastify.post('/api/plugins/fetch-url', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/plugins/fetch-url', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const rawUrl = String((request.body as any)?.url || '').trim();
     if (!rawUrl || !isSafeUrl(rawUrl)) {
       return reply.status(400).send({ error: '插件地址不合法或命中内网 SSRF 安全拦截' });
@@ -553,7 +553,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 管理员上传 / 更新第三方插件包（支持 JSON body 或 multipart .zenplugin.json 文件）
-  fastify.post('/api/plugins/upload', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/plugins/upload', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     let rawPayload: unknown = null;
 
     if (request.isMultipart()) {
@@ -698,7 +698,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 管理员卸载第三方插件
-  fastify.delete('/api/plugins/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/plugins/:id', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) {
       return reply.status(400).send({ error: '无效的插件 ID' });
@@ -788,7 +788,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 受控外部 HTTP 代理（强制管理员鉴权 + 校验 network 权限 + 插件声明的 allowedDomains 白名单 + safeFetch 防 SSRF）
-  fastify.post('/api/plugins/:id/proxy', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/plugins/:id/proxy', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
 

@@ -698,12 +698,17 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   // ==================== 结构化导出与批量导入 (完整保留一二级分类、图标、私有状态与备用链接) ====================
 
-  fastify.get('/api/bookmarks/export', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/bookmarks/export', { preHandler: [requireAuth] }, async (request) => {
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const ownerCond = admin ? '(owner_id IS NULL OR owner_id = ?)' : 'owner_id = ?';
     const categories = dbHelper.all(
-      'SELECT id, name, icon, sort_order, is_private, parent_id FROM categories ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC'
+      `SELECT id, name, icon, sort_order, is_private, parent_id FROM categories WHERE ${ownerCond} ORDER BY parent_id IS NOT NULL ASC, sort_order ASC, id ASC`,
+      [caller.userId]
     );
     const bookmarks = dbHelper.all(
-      'SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks WHERE deleted_at IS NULL ORDER BY sort_order ASC, created_at DESC, id DESC'
+      `SELECT id, title, description, url, backup_url, favicon, category_id, is_private, sort_order FROM bookmarks WHERE deleted_at IS NULL AND ${ownerCond} ORDER BY sort_order ASC, created_at DESC, id DESC`,
+      [caller.userId]
     );
 
     return {
@@ -796,9 +801,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     let bookmarksSkipped = 0;
     let bookmarksDeduplicated = 0;
 
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
+    const ownerId = caller.userId;
+    const ownerCond = admin ? '(owner_id IS NULL OR owner_id = ?)' : 'owner_id = ?';
+
     dbHelper.transaction(() => {
-      // 1. 加载现有分类用于幂等复用
-      const existingCats = dbHelper.all('SELECT id, name, parent_id FROM categories');
+      // 1. 加载现有分类用于幂等复用（按当前用户隔离）
+      const existingCats = dbHelper.all(`SELECT id, name, parent_id FROM categories WHERE ${ownerCond}`, [ownerId]);
       const topCatByName = new Map<string, number>();
       const subCatByKey = new Map<string, number>();
       const topLevelDbIds = new Set<number>();
@@ -827,8 +837,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         nextCatSort += 1;
         const cleanIcon = (icon && icon.trim().slice(0, 100)) || 'pi pi-folder';
         const res = dbHelper.run(
-          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, NULL, ?)',
-          [cleanName, cleanIcon, isPriv ? 1 : 0, nextCatSort]
+          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, NULL, ?, ?)',
+          [cleanName, cleanIcon, isPriv ? 1 : 0, nextCatSort, ownerId]
         );
         const newId = Number(res.lastInsertRowid);
         topCatByName.set(cleanName, newId);
@@ -848,8 +858,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         nextCatSort += 1;
         const cleanIcon = (icon && icon.trim().slice(0, 100)) || 'pi pi-folder';
         const res = dbHelper.run(
-          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)',
-          [cleanName, cleanIcon, isPriv ? 1 : 0, parentDbId, nextCatSort]
+          'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?)',
+          [cleanName, cleanIcon, isPriv ? 1 : 0, parentDbId, nextCatSort, ownerId]
         );
         const newId = Number(res.lastInsertRowid);
         subCatByKey.set(key, newId);
@@ -905,7 +915,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       // 2. 加载现有书签 URL 用于去重
       const existingUrls = new Set<string>();
       if (dedupe) {
-        const existingBms = dbHelper.all('SELECT url FROM bookmarks WHERE deleted_at IS NULL');
+        const existingBms = dbHelper.all(`SELECT url FROM bookmarks WHERE deleted_at IS NULL AND ${ownerCond}`, [ownerId]);
         for (const row of existingBms) {
           if (row.url) existingUrls.add(normalizeUrlForDedupe(String(row.url)));
         }
@@ -973,8 +983,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
         nextBmSort += 1;
         dbHelper.run(
-          'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-          [cleanTitle, cleanDesc, cleanUrl, cleanBackup, cleanFavicon, targetCatId, isPriv ? 1 : 0, nextBmSort]
+          'INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+          [cleanTitle, cleanDesc, cleanUrl, cleanBackup, cleanFavicon, targetCatId, isPriv ? 1 : 0, nextBmSort, ownerId]
         );
         existingUrls.add(normUrl);
         bookmarksImported++;
@@ -998,14 +1008,17 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
   // ==================== 重复书签扫描与自动抓取网站元信息 ====================
 
   // 重复书签扫描（按归一化 URL 分组，忽略末尾斜杠、www、http/https 与常见追踪参数）
-  fastify.get('/api/bookmarks/duplicates', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/bookmarks/duplicates', { preHandler: [requireAuth] }, async (request) => {
+    const caller = (request as any).user;
+    const ownerCond = isAdminUser(caller) ? '(b.owner_id IS NULL OR b.owner_id = ?)' : 'b.owner_id = ?';
     const rows = dbHelper.all(
       `SELECT b.id, b.title, b.url, b.description, b.category_id, b.is_private, b.created_at,
               c.name AS category_name
          FROM bookmarks b
          LEFT JOIN categories c ON b.category_id = c.id
-        WHERE b.deleted_at IS NULL
-        ORDER BY b.created_at ASC, b.id ASC`
+        WHERE b.deleted_at IS NULL AND ${ownerCond}
+        ORDER BY b.created_at ASC, b.id ASC`,
+      [caller.userId]
     );
     const groupMap = new Map<string, any[]>();
     for (const row of rows) {
@@ -1141,8 +1154,12 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       let bookmarksImported = 0;
       let bookmarksDeduplicated = 0;
 
+      const caller = (request as any).user;
+      const ownerId = caller.userId;
+      const ownerCond = isAdminUser(caller) ? '(owner_id IS NULL OR owner_id = ?)' : 'owner_id = ?';
+
       dbHelper.transaction(() => {
-        const existingCats = dbHelper.all('SELECT id, name, parent_id FROM categories');
+        const existingCats = dbHelper.all(`SELECT id, name, parent_id FROM categories WHERE ${ownerCond}`, [ownerId]);
         const topByName = new Map<string, number>();
         const subByKey = new Map<string, number>();
         for (const c of existingCats) {
@@ -1157,7 +1174,7 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
         const existingUrlKeys = new Set<string>();
         if (dedupe) {
-          for (const row of dbHelper.all('SELECT url FROM bookmarks WHERE deleted_at IS NULL')) {
+          for (const row of dbHelper.all(`SELECT url FROM bookmarks WHERE deleted_at IS NULL AND ${ownerCond}`, [ownerId])) {
             const k = normalizeBookmarkUrlForDedup(row.url);
             if (k) existingUrlKeys.add(k);
           }
@@ -1169,8 +1186,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           if (hit) return hit;
           nextCatSort += 1;
           const r = dbHelper.run(
-            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, NULL, ?)',
-            [clean, 'Folder', isPrivate ? 1 : 0, nextCatSort]
+            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, NULL, ?, ?)',
+            [clean, 'Folder', isPrivate ? 1 : 0, nextCatSort, ownerId]
           );
           const id = Number(r.lastInsertRowid);
           topByName.set(clean, id);
@@ -1185,8 +1202,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           if (hit) return hit;
           nextCatSort += 1;
           const r = dbHelper.run(
-            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order) VALUES (?, ?, ?, ?, ?)',
-            [clean, 'Folder', isPrivate ? 1 : 0, parentId, nextCatSort]
+            'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?)',
+            [clean, 'Folder', isPrivate ? 1 : 0, parentId, nextCatSort, ownerId]
           );
           const id = Number(r.lastInsertRowid);
           subByKey.set(key, id);
@@ -1207,9 +1224,9 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
           }
           nextBmSort += 1;
           dbHelper.run(
-            `INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order)
-             VALUES (?, '', ?, NULL, ?, ?, ?, ?)`,
-            [item.title, item.url, `/api/favicon?url=${encodeURIComponent(item.url)}`, catId, isPrivate ? 1 : 0, nextBmSort]
+            `INSERT INTO bookmarks (title, description, url, backup_url, favicon, category_id, is_private, sort_order, owner_id)
+             VALUES (?, '', ?, NULL, ?, ?, ?, ?, ?)`,
+            [item.title, item.url, `/api/favicon?url=${encodeURIComponent(item.url)}`, catId, isPrivate ? 1 : 0, nextBmSort, ownerId]
           );
           if (normKey) existingUrlKeys.add(normKey);
           bookmarksImported += 1;
@@ -1277,10 +1294,14 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的书签 ID' });
     }
-    const bookmark = dbHelper.get('SELECT url FROM bookmarks WHERE id = ?', [numId]);
+    const bookmark = dbHelper.get('SELECT url, owner_id FROM bookmarks WHERE id = ?', [numId]);
 
     if (!bookmark) {
       return reply.status(404).send({ error: '书签不存在' });
+    }
+    const caller = (request as any).user;
+    if (!isAdminUser(caller) && bookmark.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权检测他人书签' });
     }
 
     const status = await checkUrlStatus(bookmark.url);

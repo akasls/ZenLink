@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAuth, requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
@@ -327,7 +327,7 @@ const aiWritingRequestSchema = z.object({
 
 export default async function aiRoutes(fastify: FastifyInstance) {
   // 1. 获取 AI 配置（需要登录鉴权，杜绝未授权敏感配置暴露）
-  fastify.get('/api/ai/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ai/settings', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const settingsRows = dbHelper.all('SELECT key, value FROM ai_settings');
     const settings: Record<string, any> = {
       api_key: '',
@@ -385,7 +385,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2. 更新 AI 配置（需要登录 + Zod 长度约束）
-  fastify.post('/api/ai/settings', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/settings', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = aiSettingsUpdateSchema.parse(request.body || {});
     const { api_key, base_url, model, writing_model, bookmark_model, extension_model, system_prompt, available_models, all_models, temperature, top_p, max_tokens, reasoning_mode } = body;
 
@@ -475,7 +475,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2.1 一键在线读取大模型列表（严防将已保存 API Key 外发到不同的自定义 base_url 源）
-  fastify.post('/api/ai/fetch-models', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/fetch-models', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = aiFetchModelsSchema.parse(request.body || {});
     const savedBaseRow = dbHelper.get("SELECT value FROM ai_settings WHERE key = 'base_url'");
     const savedBaseUrl = (savedBaseRow?.value || 'https://api.deepseek.com/v1').trim();

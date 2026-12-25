@@ -336,7 +336,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
     bingIndex: z.number().int().min(0).max(7).optional(),
   });
 
-  fastify.post('/api/settings/wallpaper/cache', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/settings/wallpaper/cache', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = cacheWallpaperSchema.safeParse(request.body ?? {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数不合法' });
@@ -537,7 +537,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   });
 
   // 3. 获取存储设置 (需要管理员鉴权)
-  fastify.get('/api/storage/settings', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/storage/settings', { preHandler: requireAdmin }, async () => {
     const config = getStorageSettings();
     return {
       ...config,
@@ -546,7 +546,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   });
 
   // 4. 保存存储设置 (需要管理员鉴权)
-  fastify.post('/api/storage/settings', { preHandler: requireAuth }, async (request, reply) => {
+  fastify.post('/api/storage/settings', { preHandler: requireAdmin }, async (request, reply) => {
     const body = storageSettingsSchema.parse(request.body || {});
     try {
       saveStorageSettings(body);
@@ -557,7 +557,7 @@ export default async function settingsRoutes(fastify: FastifyInstance) {
   });
 
   // 5. 测试 Cloudflare R2 存储桶连通性 (需要管理员鉴权)
-  fastify.post('/api/storage/test', { preHandler: requireAuth }, async (request) => {
+  fastify.post('/api/storage/test', { preHandler: requireAdmin }, async (request) => {
     const body = storageSettingsSchema.parse(request.body || {});
     const result = await testR2Connection(body);
     return result;
