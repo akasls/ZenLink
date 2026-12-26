@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { dbHelper, saveDatabase } from '../db/index.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer, getBoundedResponseText } from '../services/meta-scraper.js';
 import {
@@ -541,7 +541,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2.1 获取所有项目（版本化 ETag 304 协商缓存）
-  fastify.get('/api/ai/projects', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ai/projects', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('ai', 'projects');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
@@ -554,7 +554,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2.2 创建项目
-  fastify.post('/api/ai/projects', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/projects', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = (request.body as any) || {};
     const id = randomUUID();
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 100) : '';
@@ -575,7 +575,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2.3 更新项目（单条 SQL 合并更新）
-  fastify.put('/api/ai/projects/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/ai/projects/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const { name, icon, description } = aiProjectUpdateSchema.parse(request.body || {});
     const now = new Date().toISOString();
@@ -601,7 +601,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 2.4 删除项目（同时将所属会话的 project_id 清空）
-  fastify.delete('/api/ai/projects/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/ai/projects/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     dbHelper.run('UPDATE ai_conversations SET project_id = NULL WHERE project_id = ?', [id]);
     dbHelper.run('DELETE FROM ai_projects WHERE id = ?', [id]);
@@ -610,7 +610,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 3. 获取所有会话（置顶优先、按最新活动时间倒序排序 + 版本化 ETag 304 协商缓存）
-  fastify.get('/api/ai/conversations', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ai/conversations', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { project_id, is_archived } = (request.query as any) || {};
     const etag = buildWeakEtag('ai', `convs:${project_id || ''}:${is_archived ?? ''}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
@@ -637,7 +637,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 4. 创建新会话
-  fastify.post('/api/ai/conversations', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/conversations', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = (request.body as any) || {};
     const id = randomUUID();
     const title = typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 200) : '新对话';
@@ -661,7 +661,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 4.1 更新会话（单条 SQL 合并更新：标题 / 角色 / 模型 / 图标 / 项目归属 / 置顶 / 归档）
-  fastify.put('/api/ai/conversations/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/ai/conversations/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const { title, role_id, model, icon, project_id, is_pinned, is_archived } = aiConversationUpdateSchema.parse(request.body || {});
     const now = new Date().toISOString();
@@ -691,7 +691,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 4.5. AI 智能生成会话标题
-  fastify.post('/api/ai/conversations/:id/generate-title', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/conversations/:id/generate-title', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const msgs = dbHelper.all(
       'SELECT role, content FROM ai_messages WHERE conversation_id = ? ORDER BY id ASC LIMIT 6',
@@ -788,7 +788,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 5. 删除会话（事务原子化）
-  fastify.delete('/api/ai/conversations/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/ai/conversations/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const delRes = dbHelper.transaction(() => {
       dbHelper.run('DELETE FROM ai_messages WHERE conversation_id = ?', [id]);
@@ -799,7 +799,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 6. 清空所有会话（事务原子化）
-  fastify.post('/api/ai/conversations/clear', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/conversations/clear', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     dbHelper.transaction(() => {
       dbHelper.run('DELETE FROM ai_messages');
       dbHelper.run('DELETE FROM ai_conversations');
@@ -809,7 +809,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 7. 获取某会话的消息历史（版本化 ETag 304 协商缓存 + 可选游标分页）
-  fastify.get('/api/ai/conversations/:id/messages', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/ai/conversations/:id/messages', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const q = (request.query || {}) as { limit?: string; beforeId?: string };
     const hasPagination = q.limit !== undefined || q.beforeId !== undefined;
@@ -858,7 +858,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 7.1 编辑某条消息
-  fastify.put('/api/ai/messages/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/ai/messages/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
@@ -878,7 +878,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 7.2 删除某条消息
-  fastify.delete('/api/ai/messages/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/ai/messages/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const numId = Number(id);
     if (!Number.isInteger(numId) || numId <= 0) {
@@ -890,7 +890,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 7.3 截断会话：删除某条消息及其之后的所有消息 (用于编辑历史提问重新生成)
-  fastify.delete('/api/ai/conversations/:id/messages-from/:messageId', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/ai/conversations/:id/messages-from/:messageId', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id, messageId } = request.params as { id: string; messageId: string };
     const numMsgId = Number(messageId);
     if (!Number.isInteger(numMsgId) || numMsgId <= 0) {
@@ -902,7 +902,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 8. 流式对话接口 (SSE / Streaming Completion，支持私密模式不留痕)
-  fastify.post('/api/ai/chat', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/chat', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsedBody = aiChatRequestSchema.safeParse(request.body || {});
     if (!parsedBody.success) {
       return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
@@ -1331,7 +1331,7 @@ export default async function aiRoutes(fastify: FastifyInstance) {
   });
 
   // 9. 笔记专享 AI 智能写作协同助手 (流式 SSE)
-  fastify.post('/api/ai/writing-assistant', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/ai/writing-assistant', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsedBody = aiWritingRequestSchema.safeParse(request.body || {});
     if (!parsedBody.success) {
       return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });

@@ -231,7 +231,8 @@ export async function testR2Connection(customConfig?: Partial<StorageConfig>): P
 export async function uploadFileBuffer(
   buffer: Buffer,
   originalFilename: string,
-  mimeType: string
+  mimeType: string,
+  options?: { keyPrefix?: string }
 ): Promise<{
   name: string;
   path: string;
@@ -243,8 +244,10 @@ export async function uploadFileBuffer(
 }> {
   const config = getStorageSettings();
   const safeBaseName = basename(originalFilename).replace(/[^a-zA-Z0-9._-]/g, '_') || 'file.bin';
+  const rawPrefix = typeof options?.keyPrefix === 'string' ? options.keyPrefix.trim() : '';
+  const safePrefix = /^[a-zA-Z0-9_-]{1,32}$/.test(rawPrefix) ? `${rawPrefix}-` : '';
   // 使用密码学安全 UUID 替代递增时间戳，杜绝任何可预测性与暴力枚举漏洞
-  const uniqueKey = `${crypto.randomUUID()}-${safeBaseName}`;
+  const uniqueKey = `${safePrefix}${crypto.randomUUID()}-${safeBaseName}`;
   const isImage = (mimeType || '').startsWith('image/');
 
   if (config.storage_type === 'r2' && config.r2_bucket_name) {

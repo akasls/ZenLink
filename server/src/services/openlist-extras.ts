@@ -4,7 +4,7 @@ import { promisify } from 'util';
 import { posix } from 'path';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth } from '../middleware/auth.js';
+import { requireAdmin, isAdminUser } from '../middleware/auth.js';
 import { createRateLimiter, evictOldestIfFull, type RateLimiter } from '../utils/rate-limit.js';
 import { recordAuditLog } from './audit-service.js';
 import {
@@ -296,7 +296,7 @@ export function serializeMountSummary(row: DriveMountRow) {
 }
 
 export function checkReadAccess(request: FastifyRequest, reply: FastifyReply): boolean {
-  const isAdmin = Boolean(request.user);
+  const isAdmin = isAdminUser(request.user);
   if (!isAdmin) {
     if (!isPublicDriveEnabled()) {
       reply.status(401).send({ error: '未登录或管理员未开启网盘访客访问' });
@@ -786,7 +786,7 @@ export function registerDriveShareRoutes(fastify: FastifyInstance): void {
   }
 
   // 管理：列出全部分享（批量清理过期分享，避免 N+1 DELETE 循环）
-  fastify.get('/api/openlist/shares', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/openlist/shares', { preHandler: requireAdmin }, async () => {
     const rows = dbHelper.all('SELECT * FROM drive_shares ORDER BY created_at DESC LIMIT 1000') as DriveShareRow[];
     const active: ReturnType<typeof serializeDriveShare>[] = [];
     const expiredIds: string[] = [];
@@ -806,7 +806,7 @@ export function registerDriveShareRoutes(fastify: FastifyInstance): void {
   });
 
   // 管理：创建文件或文件夹分享
-  fastify.post('/api/openlist/shares', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/shares', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = driveShareCreateSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数错误' });
@@ -866,7 +866,7 @@ export function registerDriveShareRoutes(fastify: FastifyInstance): void {
   });
 
   // 管理：取消/删除分享
-  fastify.delete('/api/openlist/shares/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/openlist/shares/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '');
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的分享 ID' });

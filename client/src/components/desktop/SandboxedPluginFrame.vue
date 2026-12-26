@@ -39,7 +39,7 @@ let cloudBucketCache: Record<string, unknown> | null = null;
 let cloudLoadPromise: Promise<Record<string, unknown>> | null = null;
 
 watch(
-  [() => props.pluginId, () => authStore.isLoggedIn],
+  [() => props.pluginId, () => authStore.isAdmin],
   () => {
     cloudBucketCache = null;
     cloudLoadPromise = null;
@@ -244,7 +244,7 @@ async function handleMessage(ev: MessageEvent) {
       return;
     }
 
-    if (authStore.isLoggedIn) {
+    if (authStore.isAdmin) {
       const bucket = await ensureCloudBucket();
       if (method === 'storage.get') {
         respond(true, Object.prototype.hasOwnProperty.call(bucket, key) ? bucket[key] : null);

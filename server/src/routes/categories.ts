@@ -69,10 +69,16 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
     try {
       const body = createCategorySchema.parse(request.body);
 
+      const caller = (request as any).user;
+      const admin = isAdminUser(caller);
+
       if (body.parentId) {
-        const parent = dbHelper.get('SELECT id, parent_id FROM categories WHERE id = ?', [body.parentId]);
+        const parent = dbHelper.get('SELECT id, parent_id, owner_id FROM categories WHERE id = ?', [body.parentId]);
         if (!parent) {
           return reply.status(400).send({ error: '指定的上级分类不存在' });
+        }
+        if (!admin && parent.owner_id !== caller.userId) {
+          return reply.status(403).send({ error: '无权在他人分类下创建子分类' });
         }
         if (parent.parent_id !== null) {
           return reply.status(400).send({ error: '最多支持两级分类嵌套，不能在二级分类下继续建子分类' });
@@ -82,8 +88,7 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
       const maxSort = dbHelper.get('SELECT COALESCE(MAX(sort_order), 0) as max_sort FROM categories');
       const sortOrder = (maxSort?.max_sort || 0) + 1;
 
-      const caller = (request as any).user;
-      const ownerId = isAdminUser(caller) ? null : caller.userId;
+      const ownerId = admin ? null : caller.userId;
       const result = dbHelper.run(
         'INSERT INTO categories (name, icon, is_private, parent_id, sort_order, owner_id) VALUES (?, ?, ?, ?, ?, ?)',
         [body.name, body.icon, body.isPrivate ? 1 : 0, body.parentId || null, sortOrder, ownerId]
@@ -132,9 +137,12 @@ export default async function categoryRoutes(fastify: FastifyInstance): Promise<
       if (body.parentId === numId) {
         return reply.status(400).send({ error: '不能将分类设为自身的上级分类' });
       }
-      const parent = dbHelper.get('SELECT id, parent_id FROM categories WHERE id = ?', [body.parentId]);
+      const parent = dbHelper.get('SELECT id, parent_id, owner_id FROM categories WHERE id = ?', [body.parentId]);
       if (!parent) {
         return reply.status(400).send({ error: '指定的上级分类不存在' });
+      }
+      if (!isAdminUser(caller) && parent.owner_id !== caller.userId) {
+        return reply.status(403).send({ error: '无权将分类移动到他人分类下' });
       }
       // 防止循环引用与超过两级嵌套
       if (parent.parent_id !== null) {

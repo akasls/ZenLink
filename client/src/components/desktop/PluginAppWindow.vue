@@ -138,7 +138,7 @@ const isImmersiveApp = computed(() => IMMERSIVE_VIEWS.has(resolvedView.value));
 const isSelfSplitApp = computed(() => SELF_SPLIT_VIEWS.has(resolvedView.value));
 const hasWindowSidebar = computed(() => {
   if (isSelfSplitApp.value) return false;
-  if (resolvedView.value === 'imgbed' && !props.isLoggedIn) return false;
+  if (resolvedView.value === 'imgbed' && !authStore.isAdmin) return false;
   return WINDOW_SIDEBAR_VIEWS.has(resolvedView.value);
 });
 
@@ -167,7 +167,8 @@ const activeBottomView = ref<string | null>(null);
 const hasPluginSettingsBtn = computed(
   () =>
     ['cinema', 'ytmusic', 'decision-wheel', 'snippets'].includes(props.activeView) ||
-    (props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView))
+    (props.isLoggedIn && props.activeView === 'notes') ||
+    (authStore.isAdmin && ['imgbed', 'openlist'].includes(props.activeView))
 );
 
 const isPluginSettingsActive = computed(
@@ -305,8 +306,15 @@ function onKeydown(e: KeyboardEvent) {
       return;
     }
     const hasVisibleSubDialog = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-zen-window-shell])')
-    ).some((el) => el.offsetParent !== null);
+      document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-zen-window-shell]), [role="alertdialog"]')
+    ).some((el) => {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
     if (!hasVisibleSubDialog) {
       emit('close');
     }

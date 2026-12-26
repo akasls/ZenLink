@@ -334,6 +334,10 @@ function stripSensitiveHeaders(headers: RequestInit['headers'] | undefined): Req
   h.delete('api-key');
   h.delete('x-goog-api-key');
   h.delete('x-auth-token');
+  h.delete('token');
+  h.delete('secret');
+  h.delete('x-token');
+  h.delete('x-secret');
   return h;
 }
 

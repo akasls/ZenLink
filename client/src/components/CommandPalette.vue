@@ -244,11 +244,18 @@ const quickActions = computed<CommandItem[]>(() => {
   const list: CommandItem[] = [];
 
   // 已启用插件应用（带多彩 iOS 图标，与桌面/窗口标题栏保持浑然一体）
+  const ADMIN_ONLY_VIEWS = new Set(['ai', 'clipboard', 'reminders', 'snippets']);
   for (const p of pluginStore.enabledAppPlugins) {
     const app = p.capabilities.app;
     if (!app) continue;
     if (app.requiresAuth && !authStore.isLoggedIn) {
       if (!app.canGuestAccess || !app.canGuestAccess(siteStore)) continue;
+    }
+    if (authStore.isLoggedIn && !authStore.isAdmin) {
+      if (ADMIN_ONLY_VIEWS.has(app.viewId)) continue;
+      if ((app.viewId === 'imgbed' || app.viewId === 'openlist') && (!app.canGuestAccess || !app.canGuestAccess(siteStore))) {
+        continue;
+      }
     }
     list.push({
       id: `app-${p.id}`,

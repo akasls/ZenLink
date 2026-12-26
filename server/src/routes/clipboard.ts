@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import { existsSync, mkdirSync } from 'fs';
 import { resolve, extname } from 'path';
 import dbHelper, { saveDatabase, DATA_DIR, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth, optionalAuth } from '../middleware/auth.js';
+import { requireAdmin, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -71,10 +71,12 @@ function isSseClientStillAuthorized(client: ClipboardSseClient): boolean {
     return true;
   }
 
-  const userRow = dbHelper.get('SELECT token_version FROM users WHERE id = ?', [client.userId]) as
-    | { token_version?: number }
+  const userRow = dbHelper.get('SELECT token_version, role, disabled FROM users WHERE id = ?', [client.userId]) as
+    | { token_version?: number; role?: string; disabled?: number }
     | undefined;
   if (!userRow) return false;
+  if (Number(userRow.disabled || 0) === 1) return false;
+  if (userRow.role === 'member') return false;
   if (client.tokenVersion !== undefined && Number(userRow.token_version || 1) !== Number(client.tokenVersion)) {
     return false;
   }
@@ -473,7 +475,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   }
 
   // 0.5 跨设备闪传实时同步 SSE 事件流（基于 HttpOnly Cookie / Bearer 鉴权，禁止 Query 传 token）
-  fastify.get('/api/clipboard/events', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/clipboard/events', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const preUser = (request.user || {}) as { userId?: number };
     const preUserId = Number(preUser.userId || 0);
     if (clipboardSseClients.size >= MAX_SSE_CLIENTS) {
@@ -579,7 +581,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     text: z.string().trim().min(1, '二维码内容不能为空').max(1500, '二维码内容不能超过 1500 字符'),
   });
 
-  fastify.post('/api/clipboard/qr', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/clipboard/qr', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = qrSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '二维码参数无效' });
@@ -597,7 +599,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 1. 获取云剪贴板有效列表（自动先清理过期项 + 下推 SQL 过滤与分页 + 版本化 ETag 304 协商缓存）
-  fastify.get('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/clipboard', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredClipboardItems();
     const q = (request.query || {}) as { type?: string; search?: string; limit?: string; offset?: string };
     const search = String(q.search || '').trim().toLowerCase();
@@ -665,7 +667,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 1.5 回收站列表（版本化 ETag 304 协商缓存）
-  fastify.get('/api/clipboard/trash', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/clipboard/trash', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredClipboardItems();
     const etag = buildWeakEtag('clipboard', 'trash');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
@@ -683,7 +685,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 2. 新建文本 / Markdown / 图文混排消息（默认永不过期）
-  fastify.post('/api/clipboard', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/clipboard', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = createTextSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
@@ -724,7 +726,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   // 2.5 上传待附带图片/文件资源（供编辑框图文混排使用）
   fastify.post(
     '/api/clipboard/upload-asset',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const file = await (request as any).file();
       if (!file) {
@@ -770,7 +772,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   );
 
   // 3. 直接上传独立图片 / 文件至云剪贴板（兼容旧调用与扩展，默认永不过期）
-  fastify.post('/api/clipboard/upload', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/clipboard/upload', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const file = await (request as any).file();
     if (!file) {
       return reply.status(400).send({ error: '请选择要上传的图片或文件' });
@@ -829,7 +831,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   // 3.5 AI 智能整理编辑框文本为清晰 Markdown
   fastify.post(
     '/api/clipboard/ai-organize',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const schema = z.object({ content: z.string().min(1, '请先输入要整理的文本').max(50_000) });
       const parsed = schema.safeParse(request.body || {});
@@ -919,7 +921,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   fastify.get('/api/clipboard/file/:id', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     const { download } = (request.query || {}) as { download?: string };
-    const isAuth = Boolean(request.user);
+    const isAuth = isAdminUser(request.user);
 
     if (!UUID_REGEX.test(id)) {
       return reply.status(isAuth ? 400 : 401).send({ error: isAuth ? '无效的文件 ID' : '未授权访问' });
@@ -984,7 +986,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { storageKey } = request.params as { storageKey: string };
       const { download } = (request.query || {}) as { download?: string };
-      const isAuth = Boolean(request.user);
+      const isAuth = isAdminUser(request.user);
 
       if (!SAFE_STORAGE_KEY_RE.test(storageKey)) {
         return reply.status(isAuth ? 400 : 401).send({ error: isAuth ? '非法文件名' : '未授权访问' });
@@ -1051,7 +1053,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   // 5. 公开分享管理（生成/更新/取消，支持可选密码）
   fastify.post(
     '/api/clipboard/:id/share',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1082,7 +1084,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
   fastify.delete(
     '/api/clipboard/:id/share',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1169,7 +1171,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 6. 更新置顶状态、内容或有效期
-  fastify.put('/api/clipboard/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/clipboard/:id', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1237,7 +1239,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 7. 软删除单条记录至回收站（原子更新并立即吊销外链分享）
-  fastify.delete('/api/clipboard/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/clipboard/:id', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1257,7 +1259,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   // 7.5 回收站恢复 / 彻底删除 / 清空回收站
   fastify.post(
     '/api/clipboard/:id/restore',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1273,7 +1275,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
 
   fastify.delete(
     '/api/clipboard/:id/permanent',
-    { preHandler: [requireAuth] },
+    { preHandler: [requireAdmin] },
     async (request: FastifyRequest, reply: FastifyReply) => {
       const { id } = request.params as { id: string };
       if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的条目 ID' });
@@ -1291,7 +1293,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
     }
   );
 
-  fastify.delete('/api/clipboard/trash', { preHandler: [requireAuth] }, async () => {
+  fastify.delete('/api/clipboard/trash', { preHandler: [requireAdmin] }, async () => {
     const rows = dbHelper.transaction(() => {
       const victims = dbHelper.all(
         'SELECT id, storage_key, attachments FROM clipboard_items WHERE deleted_at IS NOT NULL'
@@ -1310,7 +1312,7 @@ export default async function clipboardRoutes(fastify: FastifyInstance): Promise
   });
 
   // 8. 清空所有非置顶条目（软删除移入回收站并吊销分享）
-  fastify.delete('/api/clipboard', { preHandler: [requireAuth] }, async () => {
+  fastify.delete('/api/clipboard', { preHandler: [requireAdmin] }, async () => {
     const res = dbHelper.run(
       `UPDATE clipboard_items
           SET deleted_at = datetime('now'), share_code = NULL, share_password = NULL

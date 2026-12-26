@@ -182,7 +182,7 @@ function renderBookmarks() {
   renderList.forEach((bm) => {
     const catName = catMap.get(bm.category_id) || '未归类';
     let iconSrc = bm.favicon || '';
-    if (iconSrc && iconSrc.startsWith('/')) {
+    if (iconSrc && iconSrc.startsWith('/') && !iconSrc.startsWith('//')) {
       iconSrc = `${state.serverUrl}${iconSrc}`;
     } else if (iconSrc && !isSafeHttpUrl(iconSrc) && !/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,/i.test(iconSrc)) {
       iconSrc = '';

@@ -207,7 +207,7 @@ const loadingShares = ref(false);
 let driveSharesReqSeq = 0;
 
 async function loadDriveShares() {
-  if (!authStore.isLoggedIn) return;
+  if (!authStore.isAdmin) return;
   const seq = ++driveSharesReqSeq;
   loadingShares.value = true;
   try {
@@ -377,8 +377,8 @@ async function loadDirectory(targetPath = currentPath.value, targetPage = 1, for
     entries.value = data.content || [];
     total.value = Number(data.total || 0);
     page.value = targetPage;
-    canWrite.value = Boolean(data.write && authStore.isLoggedIn);
-    canUpload.value = Boolean(data.can_upload ?? (data.write && authStore.isLoggedIn));
+    canWrite.value = Boolean(data.write && authStore.isAdmin);
+    canUpload.value = Boolean(data.can_upload ?? (data.write && authStore.isAdmin));
     canDownload.value = data.can_download !== false;
     providerName.value = data.provider || '';
     if (Array.isArray(data.drives)) {
@@ -485,7 +485,7 @@ function stepPreview(delta: 1 | -1) {
 }
 
 async function openFilePreview(fullPath: string) {
-  if (!canDownload.value && !authStore.isLoggedIn) {
+  if (!canDownload.value && !authStore.isAdmin) {
     toast.warning('该网盘未开放访客下载与预览权限');
     return;
   }
@@ -836,6 +836,26 @@ function onWindowFocusRefresh() {
   }
 }
 
+async function handleDriveMountsChanged() {
+  try {
+    const { data } = await openlistApi.getDrives();
+    if (panelUnmounted) return;
+    drives.value = Array.isArray(data?.drives) ? data.drives : [];
+    configured.value = Boolean(data?.configured ?? drives.value.length > 0);
+    const mountStillExists =
+      currentPath.value === '/' ||
+      drives.value.some(
+        (d) => currentPath.value === d.mount_path || currentPath.value.startsWith(`${d.mount_path}/`)
+      );
+    if (!mountStillExists) {
+      currentPath.value = drives.value[0]?.mount_path || '/';
+    }
+    emitSidebarState();
+  } catch {
+    await loadDirectory(currentPath.value, 1, true);
+  }
+}
+
 defineExpose({
   reload: () => loadDirectory(currentPath.value, page.value, true),
   navigateTo,
@@ -1051,7 +1071,7 @@ onUnmounted(() => {
           </Button>
 
           <button
-            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            v-if="authStore.isAdmin && configured && currentPath !== '/'"
             type="button"
             class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] active:scale-95 text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1 transition-all cursor-pointer"
             title="分享当前目录"
@@ -1062,7 +1082,7 @@ onUnmounted(() => {
           </button>
 
           <button
-            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            v-if="authStore.isAdmin && configured && currentPath !== '/'"
             type="button"
             class="h-7 px-2.5 rounded-full bg-foreground/[0.06] hover:bg-foreground/[0.11] active:scale-95 text-[11px] font-medium text-foreground/85 inline-flex items-center gap-1 transition-all cursor-pointer"
             title="新建文件夹"
@@ -1118,7 +1138,7 @@ onUnmounted(() => {
       <!-- 网盘挂载配置内嵌视图 -->
       <section v-if="showDriveSettings" class="space-y-4 pt-2">
         <PluginSubViewHeader title="网盘挂载" />
-        <AdminOpenListTab />
+        <AdminOpenListTab @changed="handleDriveMountsChanged" />
       </section>
 
       <!-- 分享管理内嵌视图（避免在插件窗口内二次弹窗） -->
@@ -1199,7 +1219,7 @@ onUnmounted(() => {
           </p>
         </div>
         <Button
-          v-if="authStore.isLoggedIn"
+          v-if="authStore.isAdmin"
           size="sm"
           class="h-8 text-xs gap-1.5 cursor-pointer"
           @click="openDriveSettings"
@@ -1225,7 +1245,7 @@ onUnmounted(() => {
           <Button size="sm" variant="outline" class="h-7 text-xs cursor-pointer" @click="loadDirectory(currentPath, page, true)">
             重试
           </Button>
-          <Button v-if="authStore.isLoggedIn" size="sm" class="h-7 text-xs cursor-pointer" @click="openDriveSettings">
+          <Button v-if="authStore.isAdmin" size="sm" class="h-7 text-xs cursor-pointer" @click="openDriveSettings">
             检查配置
           </Button>
         </div>
@@ -1273,7 +1293,7 @@ onUnmounted(() => {
         <div v-if="displayEntries.length === 0" class="py-20 text-center space-y-3 text-muted-foreground">
           <Folder class="size-10 mx-auto stroke-[1.4] opacity-40" />
           <p class="text-xs m-0">{{ typeFilter === 'all' ? '当前目录为空' : '当前筛选分类下暂无文件' }}</p>
-          <div v-if="currentPath !== '/' && (canUpload || authStore.isLoggedIn)" class="flex items-center justify-center gap-2">
+          <div v-if="currentPath !== '/' && (canUpload || authStore.isAdmin)" class="flex items-center justify-center gap-2">
             <Button
               v-if="canUpload"
               size="sm"
@@ -1284,7 +1304,7 @@ onUnmounted(() => {
               <span>上传文件</span>
             </Button>
             <Button
-              v-if="authStore.isLoggedIn"
+              v-if="authStore.isAdmin"
               size="sm"
               variant="outline"
               class="h-7 px-3 text-xs gap-1 cursor-pointer"
@@ -1365,13 +1385,13 @@ onUnmounted(() => {
                   </Button>
                 </template>
 
-                <DropdownMenu v-if="(authStore.isLoggedIn && currentPath !== '/') || (!item.is_dir && canDownload)">
+                <DropdownMenu v-if="(authStore.isAdmin && currentPath !== '/') || (!item.is_dir && canDownload)">
                   <DropdownMenuTrigger as-child>
                     <Button
                       size="sm"
                       variant="ghost"
                       class="h-7 w-7 p-0 text-muted-foreground hover:text-foreground cursor-pointer"
-                      :class="authStore.isLoggedIn && currentPath !== '/' ? '' : 'sm:hidden'"
+                      :class="authStore.isAdmin && currentPath !== '/' ? '' : 'sm:hidden'"
                       title="更多"
                     >
                       <MoreHorizontal class="size-3.5" />
@@ -1387,9 +1407,9 @@ onUnmounted(() => {
                         <Copy class="size-3.5" />
                         <span>复制直链</span>
                       </DropdownMenuItem>
-                      <DropdownMenuSeparator v-if="authStore.isLoggedIn && currentPath !== '/'" class="sm:hidden" />
+                      <DropdownMenuSeparator v-if="authStore.isAdmin && currentPath !== '/'" class="sm:hidden" />
                     </template>
-                    <template v-if="authStore.isLoggedIn && currentPath !== '/'">
+                    <template v-if="authStore.isAdmin && currentPath !== '/'">
                       <DropdownMenuItem
                         class="cursor-pointer gap-2 text-xs"
                         @click="openShareDialogFor({ path: joinPath(currentPath, item.name), name: item.display_name || item.name, isDir: item.is_dir })"
@@ -1470,7 +1490,7 @@ onUnmounted(() => {
                   {{ item.is_dir ? '文件夹' : formatSize(item.size) }}
                 </div>
               </div>
-              <DropdownMenu v-if="authStore.isLoggedIn && currentPath !== '/'">
+              <DropdownMenu v-if="authStore.isAdmin && currentPath !== '/'">
                 <DropdownMenuTrigger as-child>
                   <button
                     type="button"
@@ -1695,7 +1715,7 @@ onUnmounted(() => {
                 <Code v-else class="size-3.5" />
               </Button>
               <Button
-                v-if="authStore.isLoggedIn && previewPath"
+                v-if="authStore.isAdmin && previewPath"
                 size="icon-xs"
                 variant="ghost"
                 class="size-7 text-muted-foreground hover:text-foreground cursor-pointer"
@@ -1944,7 +1964,7 @@ onUnmounted(() => {
               <span>复制直链</span>
             </button>
           </template>
-          <template v-if="authStore.isLoggedIn && currentPath !== '/'">
+          <template v-if="authStore.isAdmin && currentPath !== '/'">
             <div class="my-1 border-t" :style="{ borderColor: 'var(--zen-glass-border)' }" />
             <button
               type="button"
@@ -1976,7 +1996,7 @@ onUnmounted(() => {
 
         <template v-else>
           <button
-            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            v-if="authStore.isAdmin && configured && currentPath !== '/'"
             type="button"
             class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
             @click="openMkdir(); closeDriveContextMenu()"
@@ -2011,7 +2031,7 @@ onUnmounted(() => {
             <span>{{ viewMode === 'list' ? '切换为网格视图' : '切换为列表视图' }}</span>
           </button>
           <button
-            v-if="authStore.isLoggedIn && configured && currentPath !== '/'"
+            v-if="authStore.isAdmin && configured && currentPath !== '/'"
             type="button"
             class="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-foreground hover:bg-foreground/[0.08] transition-colors cursor-pointer text-left"
             @click="openShareCurrentFolder(); closeDriveContextMenu()"

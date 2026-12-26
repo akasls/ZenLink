@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { isIP } from 'net';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { recordSystemLog } from '../services/system-log-service.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, isForbiddenHostname, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -724,7 +724,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
   });
 
   // 插件云端隔离存储（仅管理员登录态可同步，单插件上限 256 KB，按 plugin_id 强隔离）
-  fastify.get('/api/plugins/:id/storage', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/plugins/:id/storage', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
     const rows = dbHelper.all('SELECT key, value FROM custom_plugin_storage WHERE plugin_id = ?', [id]);
@@ -740,7 +740,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     return reply.send({ data });
   });
 
-  fastify.put('/api/plugins/:id/storage', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/plugins/:id/storage', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     if (!PLUGIN_ID_RE.test(id)) return reply.status(400).send({ error: '无效的插件 ID' });
     const plugin = dbHelper.get('SELECT id, permissions FROM custom_plugins WHERE id = ?', [id]);
@@ -776,7 +776,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     return reply.send({ ok: true });
   });
 
-  fastify.delete('/api/plugins/:id/storage/:key', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/plugins/:id/storage/:key', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = String((request.params as any)?.id || '').trim();
     const key = String((request.params as any)?.key || '').trim();
     if (!PLUGIN_ID_RE.test(id) || !key || !STORAGE_KEY_RE.test(key) || FORBIDDEN_PROTO_KEYS.has(key)) {
@@ -933,7 +933,7 @@ export default async function pluginRoutes(fastify: FastifyInstance) {
     reply.header('ETag', etag);
     reply.header(
       'Content-Security-Policy',
-      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';"
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self';"
     );
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Content-Type-Options', 'nosniff');

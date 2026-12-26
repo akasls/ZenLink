@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js';
+import { requireAdmin, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { bumpCacheVersion, buildWeakEtag, matchesIfNoneMatch } from '../utils/cache.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import {
@@ -459,7 +459,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   fastify.get('/api/openlist/drives', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const etag = buildWeakEtag('settings', `openlist-drives:${isAdmin ? 'admin' : 'public'}`);
     reply
       .header('ETag', etag)
@@ -479,7 +479,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   fastify.post('/api/openlist/list', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const body = listSchema.parse(request.body || {});
     const normPath = normalizePosixPath(body.path);
 
@@ -569,7 +569,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   fastify.post('/api/openlist/get', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const body = getFileSchema.parse(request.body || {});
     const resolved = resolveMountForPath(body.path, isAdmin);
     if (!resolved || resolved.subPath === '/') {
@@ -594,7 +594,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   fastify.post('/api/openlist/search', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const body = searchSchema.parse(request.body || {});
     const normParent = normalizePosixPath(body.parent);
 
@@ -619,7 +619,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   fastify.post('/api/openlist/preview-text', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const body = getFileSchema.parse(request.body || {});
     const resolved = resolveMountForPath(body.path, isAdmin);
     if (!resolved || resolved.subPath === '/') {
@@ -638,7 +638,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   // 安全文件流代理（支持图片、音乐、视频 Range 拖拽、客户端断连自动中止上游流与安全下载）
   fastify.get('/api/openlist/stream', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
     if (!checkReadAccess(request, reply)) return;
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     const query = (request.query || {}) as { path?: string; dl?: string };
     const reqPath = String(query.path || '').trim();
     if (!reqPath) return reply.status(400).send({ error: '缺少文件路径参数' });
@@ -697,7 +697,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
 
   // ==================== 3. 文件写入操作（管理员全权，上传额外支持按挂载点开放访客上传） ====================
 
-  fastify.post('/api/openlist/mkdir', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/mkdir', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = mkdirSchema.parse(request.body || {});
     const resolved = resolveMountForPath(body.path, true);
     if (!resolved || resolved.subPath === '/') {
@@ -711,7 +711,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.post('/api/openlist/rename', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/rename', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = renameSchema.parse(request.body || {});
     const resolved = resolveMountForPath(body.path, true);
     if (!resolved || resolved.subPath === '/') {
@@ -725,7 +725,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
     }
   });
 
-  fastify.post('/api/openlist/remove', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/openlist/remove', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = removeSchema.parse(request.body || {});
     const resolved = resolveMountForPath(body.dir, true);
     if (!resolved) {
@@ -740,7 +740,7 @@ export default async function openlistRoutes(fastify: FastifyInstance) {
   });
 
   fastify.post('/api/openlist/upload', { preHandler: [optionalAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const isAdmin = Boolean(request.user);
+    const isAdmin = isAdminUser(request.user);
     if (!isAdmin) {
       if (!isPublicDriveEnabled()) {
         return reply.status(401).send({ error: '请登录后上传文件' });

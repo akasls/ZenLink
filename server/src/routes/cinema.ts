@@ -3,7 +3,7 @@ import crypto from 'crypto';
 import { Readable, Transform } from 'stream';
 import { z } from 'zod';
 import dbHelper from '../db/index.js';
-import { optionalAuth } from '../middleware/auth.js';
+import { optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { safeFetch, getBoundedResponseText, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { matchesIfNoneMatch } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
@@ -576,10 +576,10 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '请提供有效的影片名称与苹果 CMS 资源站地址' });
     }
     const { keyword, sources } = parsed.data;
-    if (!request.user) {
+    if (!isAdminUser(request.user)) {
       const unauthorizedSource = sources.find((src) => !isAllowedGuestCmsUrl(src.apiUrl));
       if (unauthorizedSource) {
-        return reply.status(403).send({ error: '游客仅允许使用内置默认资源站，自定义资源站请先登录管理员账号' });
+        return reply.status(403).send({ error: '仅管理员允许使用自定义资源站，非管理员仅可使用内置默认资源站' });
       }
     }
     const results: CinemaVodItem[] = [];
@@ -643,10 +643,10 @@ export default async function cinemaRoutes(fastify: FastifyInstance) {
     if (!parsed.success) {
       return reply.status(400).send({ error: '请提供有效的资源站列表' });
     }
-    if (!request.user) {
+    if (!isAdminUser(request.user)) {
       const unauthorizedSource = parsed.data.sources.find((src) => !isAllowedGuestCmsUrl(src.apiUrl));
       if (unauthorizedSource) {
-        return reply.status(403).send({ error: '游客仅允许测速内置默认资源站，自定义资源站请先登录管理员账号' });
+        return reply.status(403).send({ error: '仅管理员允许测速自定义资源站，非管理员仅可测速内置默认资源站' });
       }
     }
     const results = await Promise.all(
