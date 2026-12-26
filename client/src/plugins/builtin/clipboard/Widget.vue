@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Clipboard, Copy, Lock, Plus } from 'lucide-vue-next';
 import { clipboardApi } from '@/api';
+import { useAuthStore } from '@/stores/auth';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -17,13 +18,14 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const items = ref<any[]>([]);
 let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
+  if (!props.isLoggedIn || !authStore.isAdmin || props.size === '1x1') {
+    if (!props.isLoggedIn || !authStore.isAdmin) {
       items.value = [];
       hasLoaded = false;
     }
@@ -33,6 +35,7 @@ async function load(force = false) {
   inFlight = true;
   try {
     const { data } = await clipboardApi.getAll({ type: 'all' });
+    if (!authStore.isAdmin) return;
     items.value = (data?.items || []).slice(0, 5);
     hasLoaded = true;
   } catch {
@@ -52,9 +55,9 @@ function copyText(item: any) {
 }
 
 onMounted(() => load(true));
-watch(() => props.isLoggedIn, () => load(true));
+watch([() => props.isLoggedIn, () => authStore.isAdmin], () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+  if (sz !== '1x1' && props.isLoggedIn && authStore.isAdmin && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('clipboard', () => load(true));
 </script>
@@ -88,9 +91,9 @@ useWindowCloseRefresh('clipboard', () => load(true));
       </div>
     </div>
 
-    <div v-if="!isLoggedIn" class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-1 p-3">
+    <div v-if="!isLoggedIn || !authStore.isAdmin" class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-1 p-3">
       <Lock v-if="size !== '2x1'" class="size-4 text-muted-foreground/75" />
-      <p class="text-[11px] text-muted-foreground m-0">登录后同步跨设备剪贴板</p>
+      <p class="text-[11px] text-muted-foreground m-0">{{ isLoggedIn ? '仅管理员可用' : '登录后同步跨设备剪贴板' }}</p>
     </div>
 
     <div

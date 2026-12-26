@@ -3,6 +3,7 @@ import { ref, onMounted, watch } from 'vue';
 import { Image as ImageIcon, Plus } from 'lucide-vue-next';
 import { imgbedApi } from '@/api';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
+import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import type { WidgetSize } from '../../types';
 
@@ -17,6 +18,7 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const recent = ref<any[]>([]);
 const failedThumbIds = ref<Record<string | number, boolean>>({});
@@ -24,8 +26,8 @@ let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
+  if (!props.isLoggedIn || !authStore.isAdmin || props.size === '1x1') {
+    if (!props.isLoggedIn || !authStore.isAdmin) {
       recent.value = [];
       hasLoaded = false;
     }
@@ -35,6 +37,7 @@ async function load(force = false) {
   inFlight = true;
   try {
     const { data } = await imgbedApi.getItems({ limit: 4 });
+    if (!authStore.isAdmin) return;
     recent.value = (data?.items || []).slice(0, 4);
     hasLoaded = true;
   } catch {
@@ -45,7 +48,7 @@ async function load(force = false) {
 }
 
 function openImgbed(upload = false) {
-  if (props.isLoggedIn || siteStore.publicImgbedEnabled) {
+  if (authStore.isAdmin || siteStore.publicImgbedEnabled) {
     emit('openApp', 'imgbed', upload ? { createNew: true } : undefined);
   } else {
     emit('openLogin', 'imgbed');
@@ -53,9 +56,9 @@ function openImgbed(upload = false) {
 }
 
 onMounted(() => load(true));
-watch(() => props.isLoggedIn, () => load(true));
+watch([() => props.isLoggedIn, () => authStore.isAdmin], () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+  if (sz !== '1x1' && props.isLoggedIn && authStore.isAdmin && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('imgbed', () => load(true));
 </script>
@@ -108,7 +111,7 @@ useWindowCloseRefresh('imgbed', () => load(true));
         </div>
       </div>
       <div v-else class="text-center text-[11px] text-muted-foreground cursor-pointer">
-        {{ isLoggedIn ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
+        {{ authStore.isAdmin ? `最近 ${recent.length} 张图片` : (siteStore.publicImgbedEnabled ? '公共上传已开启' : '多渠道图床托管') }}
       </div>
     </div>
   </div>

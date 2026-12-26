@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Bot, MessageSquare, Plus } from 'lucide-vue-next';
 import { aiApi } from '@/api';
+import { useAuthStore } from '@/stores/auth';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
 
@@ -16,13 +17,14 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const conversations = ref<any[]>([]);
 let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (!props.isLoggedIn || props.size === '1x1') {
-    if (!props.isLoggedIn) {
+  if (!props.isLoggedIn || !authStore.isAdmin || props.size === '1x1') {
+    if (!props.isLoggedIn || !authStore.isAdmin) {
       conversations.value = [];
       hasLoaded = false;
     }
@@ -32,6 +34,7 @@ async function load(force = false) {
   inFlight = true;
   try {
     const { data } = await aiApi.getConversations();
+    if (!authStore.isAdmin) return;
     conversations.value = (data?.conversations || []).slice(0, 5);
     hasLoaded = true;
   } catch {
@@ -42,9 +45,9 @@ async function load(force = false) {
 }
 
 onMounted(() => load(true));
-watch(() => props.isLoggedIn, () => load(true));
+watch([() => props.isLoggedIn, () => authStore.isAdmin], () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && props.isLoggedIn && !hasLoaded) load(true);
+  if (sz !== '1x1' && props.isLoggedIn && authStore.isAdmin && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('ai', () => load(true));
 
@@ -72,7 +75,7 @@ function openAi(payload?: Record<string, any>) {
       </div>
       <div class="flex items-center gap-1 shrink-0" @click.stop>
         <button
-          v-if="isLoggedIn"
+          v-if="isLoggedIn && authStore.isAdmin"
           type="button"
           class="size-5 rounded-full bg-indigo-500/15 hover:bg-indigo-500 text-indigo-600 dark:text-indigo-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
           title="开启新对话"
@@ -84,7 +87,7 @@ function openAi(payload?: Record<string, any>) {
     </div>
 
     <div
-      v-if="isLoggedIn && conversations.length > 0"
+      v-if="isLoggedIn && authStore.isAdmin && conversations.length > 0"
       class="flex-1 bg-card overflow-y-auto px-2.5 min-h-0"
       :class="size === '2x1' ? 'py-1 flex items-center' : 'py-2 space-y-0.5'"
     >
@@ -103,14 +106,14 @@ function openAi(payload?: Record<string, any>) {
 
     <div v-else class="flex-1 bg-card flex flex-col items-center justify-center text-center gap-2 p-3">
       <p class="text-[11px] text-muted-foreground leading-relaxed m-0">
-        {{ isLoggedIn ? '暂无历史对话，点击 + 开始对话' : '多模型对话与站内笔记上下文引用' }}
+        {{ authStore.isAdmin ? '暂无历史对话，点击 + 开始对话' : '多模型对话与站内笔记上下文引用' }}
       </p>
       <button
         type="button"
         class="px-3 py-1 rounded-full bg-indigo-500/12 hover:bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-[11px] font-medium transition-colors cursor-pointer"
         @click.stop="openAi()"
       >
-        {{ isLoggedIn ? '进入对话' : '登录后使用' }}
+        {{ authStore.isAdmin ? '进入对话' : (isLoggedIn ? '仅管理员可用' : '登录后使用') }}
       </button>
     </div>
   </div>

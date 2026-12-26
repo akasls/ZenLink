@@ -3,6 +3,7 @@ import { ref, computed, onMounted, watch } from 'vue';
 import { Circle, CheckCircle2, Plus } from 'lucide-vue-next';
 import { remindersApi } from '@/api';
 import { toast } from '@/components/ui/sonner';
+import { useAuthStore } from '@/stores/auth';
 import { useClockTick } from '@/composables/useClockTick';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { getLunarInfo } from '@/utils/lunar';
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const { now } = useClockTick(false);
 const selectedDay = ref(now.value.getDate());
 const reminders = ref<any[]>([]);
@@ -62,7 +64,7 @@ let loadSeq = 0;
 
 async function loadReminders(force = false) {
   if (props.size === '1x1') return;
-  if (!props.isLoggedIn) {
+  if (!props.isLoggedIn || !authStore.isAdmin) {
     loadSeq += 1;
     reminders.value = [];
     hasLoaded.value = false;
@@ -72,7 +74,7 @@ async function loadReminders(force = false) {
   const seq = ++loadSeq;
   try {
     const { data } = await remindersApi.getAll({ status: 'pending' });
-    if (seq !== loadSeq || !props.isLoggedIn) return;
+    if (seq !== loadSeq || !props.isLoggedIn || !authStore.isAdmin) return;
     reminders.value = Array.isArray(data?.reminders) ? data.reminders : [];
     hasLoaded.value = true;
   } catch {
@@ -87,7 +89,7 @@ onMounted(() => {
 useWindowCloseRefresh('reminders', () => loadReminders(true));
 
 watch(
-  () => props.isLoggedIn,
+  [() => props.isLoggedIn, () => authStore.isAdmin],
   () => {
     loadReminders(true);
   }
@@ -161,6 +163,7 @@ const calendarCells = computed(() => {
 });
 
 async function toggleDone(item: any) {
+  if (!authStore.isAdmin) return;
   try {
     await remindersApi.update(item.id, { status: 'completed' });
     reminders.value = reminders.value.filter((i) => i.id !== item.id);
@@ -173,6 +176,10 @@ async function toggleDone(item: any) {
 async function handleQuickAdd() {
   const text = quickText.value.trim();
   if (!text || adding.value) return;
+  if (!authStore.isAdmin) {
+    toast.error('仅管理员可创建待办');
+    return;
+  }
   adding.value = true;
   try {
     const dueDate = quickDate.value || selectedDateKey.value;

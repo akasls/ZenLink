@@ -86,36 +86,6 @@ type AppViewId =
 
 const currentView = ref<AppViewId>(((route.meta.view as AppViewId) || 'home'));
 
-const visitedViews = reactive<Record<string, boolean>>({
-  notes: currentView.value === 'notes',
-  snippets: currentView.value === 'snippets',
-  ai: currentView.value === 'ai',
-  imgbed: currentView.value === 'imgbed',
-  openlist: currentView.value === 'openlist',
-  reminders: currentView.value === 'reminders',
-  clipboard: currentView.value === 'clipboard',
-  memo: currentView.value === 'memo',
-  countdown: currentView.value === 'countdown',
-  weather: currentView.value === 'weather',
-  plugins: currentView.value === 'plugins',
-  wallpapers: currentView.value === 'wallpapers',
-});
-
-const dynamicAppPlugins = computed(() => getDynamicAppPlugins());
-const recentViews = ref<string[]>([]);
-const hasOpenedWindow = computed(
-  () => currentView.value !== 'home' || Object.values(visitedViews).some(Boolean)
-);
-
-function markViewVisited(v: string) {
-  if (v && v !== 'home' && v !== 'admin') {
-    visitedViews[v] = true;
-    if (v !== 'plugins' && v !== 'wallpapers') {
-      recentViews.value = [v, ...recentViews.value.filter((x) => x !== v)].slice(0, 6);
-    }
-  }
-}
-
 const ADMIN_ONLY_WORKSPACE_VIEWS = new Set(['ai', 'clipboard', 'reminders', 'snippets']);
 
 function canGuestAccessView(v: string): boolean {
@@ -136,6 +106,36 @@ function canCurrentUserAccessView(v: string): boolean {
   if (ADMIN_ONLY_WORKSPACE_VIEWS.has(v)) return false;
   if ((v === 'imgbed' || v === 'openlist') && !canGuestAccessView(v)) return false;
   return true;
+}
+
+const visitedViews = reactive<Record<string, boolean>>({
+  notes: currentView.value === 'notes' && canCurrentUserAccessView('notes'),
+  snippets: currentView.value === 'snippets' && canCurrentUserAccessView('snippets'),
+  ai: currentView.value === 'ai' && canCurrentUserAccessView('ai'),
+  imgbed: currentView.value === 'imgbed' && canCurrentUserAccessView('imgbed'),
+  openlist: currentView.value === 'openlist' && canCurrentUserAccessView('openlist'),
+  reminders: currentView.value === 'reminders' && canCurrentUserAccessView('reminders'),
+  clipboard: currentView.value === 'clipboard' && canCurrentUserAccessView('clipboard'),
+  memo: currentView.value === 'memo',
+  countdown: currentView.value === 'countdown',
+  weather: currentView.value === 'weather',
+  plugins: currentView.value === 'plugins',
+  wallpapers: currentView.value === 'wallpapers',
+});
+
+const dynamicAppPlugins = computed(() => getDynamicAppPlugins());
+const recentViews = ref<string[]>([]);
+const hasOpenedWindow = computed(
+  () => currentView.value !== 'home' || Object.values(visitedViews).some(Boolean)
+);
+
+function markViewVisited(v: string) {
+  if (v && v !== 'home' && v !== 'admin') {
+    visitedViews[v] = true;
+    if (v !== 'plugins' && v !== 'wallpapers') {
+      recentViews.value = [v, ...recentViews.value.filter((x) => x !== v)].slice(0, 6);
+    }
+  }
 }
 
 function onOpenLogin(targetView?: string) {
@@ -853,7 +853,7 @@ onUnmounted(() => {
       :active="currentView === 'imgbed'"
     />
     <OpenListPanel
-      v-if="visitedViews.openlist"
+      v-if="visitedViews.openlist && (authStore.isAdmin || siteStore.openlistPublicEnabled)"
       :key="`openlist-${panelAuthKey}`"
       ref="openListPanelRef"
       v-show="currentView === 'openlist'"

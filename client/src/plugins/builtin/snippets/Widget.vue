@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { Terminal, Copy, Plus } from 'lucide-vue-next';
 import { snippetsApi } from '@/api';
+import { useAuthStore } from '@/stores/auth';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import { toast } from '@/components/ui/sonner';
 import type { WidgetSize } from '../../types';
@@ -17,16 +18,24 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const items = ref<any[]>([]);
 let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  if (props.size === '1x1') return;
+  if (!props.isLoggedIn || !authStore.isAdmin || props.size === '1x1') {
+    if (!props.isLoggedIn || !authStore.isAdmin) {
+      items.value = [];
+      hasLoaded = false;
+    }
+    return;
+  }
   if ((!force && hasLoaded) || inFlight) return;
   inFlight = true;
   try {
     const { data } = await snippetsApi.getAll();
+    if (!authStore.isAdmin) return;
     items.value = (data?.snippets || []).slice(0, 5);
     hasLoaded = true;
   } catch {
@@ -46,9 +55,9 @@ function copySnippet(item: any) {
 }
 
 onMounted(() => load(true));
-watch(() => props.isLoggedIn, () => load(true));
+watch([() => props.isLoggedIn, () => authStore.isAdmin], () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && !hasLoaded) load(true);
+  if (sz !== '1x1' && props.isLoggedIn && authStore.isAdmin && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('snippets', () => load(true));
 </script>

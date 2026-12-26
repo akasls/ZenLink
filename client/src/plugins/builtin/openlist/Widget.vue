@@ -2,6 +2,7 @@
 import { ref, onMounted, watch } from 'vue';
 import { HardDrive, Folder } from 'lucide-vue-next';
 import { openlistApi } from '@/api';
+import { useAuthStore } from '@/stores/auth';
 import { useSiteStore } from '@/stores/site';
 import { useWindowCloseRefresh } from '@/composables/useWindowCloseRefresh';
 import type { WidgetSize } from '../../types';
@@ -17,13 +18,14 @@ const emit = defineEmits<{
   openLogin: [targetView: string];
 }>();
 
+const authStore = useAuthStore();
 const siteStore = useSiteStore();
 const drives = ref<any[]>([]);
 let hasLoaded = false;
 let inFlight = false;
 
 async function load(force = false) {
-  const canAccess = props.isLoggedIn || siteStore.openlistPublicEnabled;
+  const canAccess = authStore.isAdmin || siteStore.openlistPublicEnabled;
   if (!canAccess || props.size === '1x1') {
     if (!canAccess) {
       drives.value = [];
@@ -45,7 +47,7 @@ async function load(force = false) {
 }
 
 function openDrive(path?: string) {
-  if (props.isLoggedIn || siteStore.openlistPublicEnabled) {
+  if (authStore.isAdmin || siteStore.openlistPublicEnabled) {
     emit('openApp', 'openlist', path ? { path } : undefined);
   } else {
     emit('openLogin', 'openlist');
@@ -53,9 +55,9 @@ function openDrive(path?: string) {
 }
 
 onMounted(() => load(true));
-watch([() => props.isLoggedIn, () => siteStore.openlistPublicEnabled], () => load(true));
+watch([() => props.isLoggedIn, () => authStore.isAdmin, () => siteStore.openlistPublicEnabled], () => load(true));
 watch(() => props.size, (sz) => {
-  if (sz !== '1x1' && (props.isLoggedIn || siteStore.openlistPublicEnabled) && !hasLoaded) load(true);
+  if (sz !== '1x1' && (authStore.isAdmin || siteStore.openlistPublicEnabled) && !hasLoaded) load(true);
 });
 useWindowCloseRefresh('openlist', () => load(true));
 </script>

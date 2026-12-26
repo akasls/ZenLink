@@ -31,6 +31,7 @@ import {
 const AdminOpenListTab = defineAsyncComponent(() => import('@/components/AdminOpenListTab.vue'));
 const OpenListShareDialog = defineAsyncComponent(() => import('@/components/OpenListShareDialog.vue'));
 import { useAuthStore } from '@/stores/auth';
+import { useSiteStore } from '@/stores/site';
 import { useLazyMarkdown } from '@/composables/useLazyMarkdown';
 import { toast } from '@/components/ui/sonner';
 import { confirm as confirmDialog } from '@/utils/confirm';
@@ -116,6 +117,8 @@ const emit = defineEmits<{
 }>();
 
 const authStore = useAuthStore();
+const siteStore = useSiteStore();
+const canReadDrive = computed(() => authStore.isAdmin || siteStore.openlistPublicEnabled);
 
 const configured = ref(true);
 const currentPath = ref('/');
@@ -358,6 +361,15 @@ function getEffectivePassword(path: string): string {
 let loadDirReqSeq = 0;
 
 async function loadDirectory(targetPath = currentPath.value, targetPage = 1, forceRefresh = false) {
+  if (!canReadDrive.value) {
+    loadDirReqSeq++;
+    loading.value = false;
+    loadError.value = '';
+    entries.value = [];
+    drives.value = [];
+    total.value = 0;
+    return;
+  }
   const seq = ++loadDirReqSeq;
   loading.value = true;
   loadError.value = '';
@@ -925,8 +937,9 @@ onMounted(async () => {
     window.addEventListener('click', closeDriveContextMenu);
     window.addEventListener('keydown', onDriveCtxKeydown);
   }
+  if (!canReadDrive.value) return;
   await loadDirectory('/', 1, false);
-  if (!panelUnmounted && drives.value.length > 0 && currentPath.value === '/') {
+  if (!panelUnmounted && canReadDrive.value && drives.value.length > 0 && currentPath.value === '/') {
     await loadDirectory(drives.value[0].mount_path, 1, false);
   }
 });
