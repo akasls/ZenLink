@@ -138,7 +138,7 @@ const isImmersiveApp = computed(() => IMMERSIVE_VIEWS.has(resolvedView.value));
 const isSelfSplitApp = computed(() => SELF_SPLIT_VIEWS.has(resolvedView.value));
 const hasWindowSidebar = computed(() => {
   if (isSelfSplitApp.value) return false;
-  if (resolvedView.value === 'imgbed' && !props.isLoggedIn) return false;
+  if (resolvedView.value === 'imgbed' && !authStore.isAdmin) return false;
   return WINDOW_SIDEBAR_VIEWS.has(resolvedView.value);
 });
 
@@ -167,7 +167,8 @@ const activeBottomView = ref<string | null>(null);
 const hasPluginSettingsBtn = computed(
   () =>
     ['cinema', 'ytmusic', 'decision-wheel', 'snippets'].includes(props.activeView) ||
-    (props.isLoggedIn && ['notes', 'imgbed', 'openlist'].includes(props.activeView))
+    (props.isLoggedIn && props.activeView === 'notes') ||
+    (authStore.isAdmin && ['imgbed', 'openlist'].includes(props.activeView))
 );
 
 const isPluginSettingsActive = computed(

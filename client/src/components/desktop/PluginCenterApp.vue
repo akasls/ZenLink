@@ -113,11 +113,20 @@ const SIZE_BADGE: Record<WidgetSize, string> = {
   full: '通栏居中',
 };
 
+const ADMIN_ONLY_WORKSPACE_VIEWS = new Set(['ai', 'clipboard', 'reminders', 'snippets']);
+
 const availablePlugins = computed(() => {
   const list = pluginStore.allPlugins.filter((p) => p.id !== 'plugin-folder' && p.id !== 'settings');
-  if (authStore.isLoggedIn) return list;
+  if (authStore.isAdmin) return list;
   return list.filter((p) => {
     const app = p.capabilities.app;
+    if (authStore.isLoggedIn) {
+      if (app && ADMIN_ONLY_WORKSPACE_VIEWS.has(app.viewId)) return false;
+      if (app && (app.viewId === 'imgbed' || app.viewId === 'openlist')) {
+        return Boolean(app.canGuestAccess?.(siteStore));
+      }
+      return true;
+    }
     if (app) {
       if (app.canGuestAccess) return Boolean(app.canGuestAccess(siteStore));
       if (app.requiresAuth) return false;
@@ -202,7 +211,7 @@ function handleResetLayout() {
 }
 
 function triggerPluginUpload() {
-  if (!authStore.isLoggedIn) {
+  if (!authStore.isAdmin) {
     toast.warning('请先登录管理员账号再上传自定义插件');
     return;
   }
@@ -239,7 +248,7 @@ async function handlePluginFileChange(e: Event) {
 
 async function handlePluginDrop(e: DragEvent) {
   isDraggingPluginFile.value = false;
-  if (!authStore.isLoggedIn) {
+  if (!authStore.isAdmin) {
     toast.warning('请先登录管理员账号再拖入安装插件');
     return;
   }
@@ -406,7 +415,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
         </div>
         <div class="md:hidden flex items-center gap-1 shrink-0">
           <button
-            v-if="authStore.isLoggedIn"
+            v-if="authStore.isAdmin"
             type="button"
             class="h-8 px-2.5 rounded-full bg-primary text-primary-foreground text-[11px] font-medium inline-flex items-center gap-1 shrink-0 transition-opacity cursor-pointer"
             title="上传插件包"
@@ -477,7 +486,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
           <span>已启用插件</span>
           <span class="font-mono font-semibold text-foreground">{{ countForNav('enabled') }} / {{ countForNav('all') }}</span>
         </div>
-        <div v-if="authStore.isLoggedIn" class="space-y-1.5">
+        <div v-if="authStore.isAdmin" class="space-y-1.5">
           <div class="grid grid-cols-2 gap-1.5">
             <button
               type="button"
@@ -705,7 +714,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
 
             <div class="flex items-center gap-1 shrink-0">
               <button
-                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                v-if="plugin.sandboxed && authStore.isAdmin"
                 type="button"
                 class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
                 title="在调试工坊中编辑源码"
@@ -715,7 +724,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
                 <span>编辑</span>
               </button>
               <button
-                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                v-if="plugin.sandboxed && authStore.isAdmin"
                 type="button"
                 class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-foreground hover:bg-foreground/[0.06] active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
                 title="导出 .zenplugin.json 插件包"
@@ -725,7 +734,7 @@ async function handleUninstallPlugin(plugin: ZenPluginManifest) {
                 <span>导出</span>
               </button>
               <button
-                v-if="plugin.sandboxed && authStore.isLoggedIn"
+                v-if="plugin.sandboxed && authStore.isAdmin"
                 type="button"
                 class="h-6 px-2 rounded-lg text-[11px] text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-95 inline-flex items-center gap-1 transition-all cursor-pointer"
                 title="卸载第三方插件"

@@ -1,7 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, type ApiKeyScope, type JwtPayload } from '../middleware/auth.js';
+import { requireAdmin, type ApiKeyScope, type JwtPayload } from '../middleware/auth.js';
 import { bumpCacheVersion } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 import { recordSystemLog } from '../services/system-log-service.js';
@@ -203,7 +203,7 @@ function toolTextResult(data: any, isError = false) {
 
 export default async function mcpRoutes(fastify: FastifyInstance): Promise<void> {
   // Streamable HTTP MCP Server 端点（JSON-RPC 2.0，复用现有 JWT 或 zlk_ API Key 细粒度鉴权）
-  fastify.post('/api/mcp', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/mcp', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const user = request.user as JwtPayload;
     const body = request.body as any;
 

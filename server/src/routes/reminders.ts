@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 import { safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
@@ -215,7 +215,7 @@ const testNotifySchema = z.object({
 
 export default async function reminderRoutes(fastify: FastifyInstance) {
   // 1. 获取待办与订阅列表及统计（支持版本化 ETag 304 协商缓存）
-  fastify.get('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/reminders', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const q = (request.query || {}) as {
       type?: string;
       status?: string;
@@ -407,7 +407,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
     type: z.enum(['todo', 'subscription']).optional(),
   });
 
-  fastify.post('/api/reminders/quick', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/quick', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsedBody = quickReminderSchema.safeParse(request.body || {});
     if (!parsedBody.success) {
       return reply.status(400).send({ error: parsedBody.error.issues[0]?.message || '请求参数无效' });
@@ -428,7 +428,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
   });
 
   // 1.6 订阅账单汇率查询、自定义覆盖与一键同步参考汇率
-  fastify.get('/api/reminders/fx-rates', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/reminders/fx-rates', { preHandler: requireAdmin }, async () => {
     const info = getEffectiveFxRates();
     return {
       rates: info.rates,
@@ -442,7 +442,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
     overrides: z.record(z.string(), z.number().finite().min(0.00001).max(100000)),
   });
 
-  fastify.put('/api/reminders/fx-rates', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/reminders/fx-rates', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = fxRatesUpdateSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: '汇率数值格式不合法（需为正数）' });
@@ -469,7 +469,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/reminders/fx-rates/refresh', { preHandler: requireAuth }, async (_request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/fx-rates/refresh', { preHandler: requireAdmin }, async (_request: FastifyRequest, reply: FastifyReply) => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 10_000);
     try {
@@ -524,7 +524,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
   });
 
   // 2. 新建待办或订阅续费
-  fastify.post('/api/reminders', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = createReminderSchema.parse(request.body || {});
     try {
       const reminder = createReminderRecord({
@@ -538,7 +538,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
   });
 
   // 3. 更新待办/订阅（含完成切换）
-  fastify.put('/api/reminders/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/reminders/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的提醒 ID' });
@@ -602,7 +602,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
   });
 
   // 4. 订阅一键续费：顺延至下一周期
-  fastify.post('/api/reminders/:id/renew', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/:id/renew', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的提醒 ID' });
@@ -630,7 +630,7 @@ export default async function reminderRoutes(fastify: FastifyInstance) {
   });
 
   // 5. 手动立即推送某条提醒（测试或即时提醒）
-  fastify.post('/api/reminders/:id/notify', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/reminders/:id/notify', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的提醒 ID' });
@@ -700,7 +700,7 @@ function isQuickActionRateLimited(ip: string): boolean {
   });
 
   // 6. 删除待办/订阅
-  fastify.delete('/api/reminders/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/reminders/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的提醒 ID' });

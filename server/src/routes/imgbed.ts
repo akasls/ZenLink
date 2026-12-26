@@ -5,7 +5,7 @@ import { resolve, sep, extname } from 'path';
 import { existsSync, createReadStream, promises as fsPromises } from 'fs';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth, requireAdmin, optionalAuth } from '../middleware/auth.js';
+import { requireAdmin, optionalAuth, isAdminUser } from '../middleware/auth.js';
 import { getR2Client } from '../utils/s3.js';
 import { isSafeUrl, safeFetch, getBoundedResponseBuffer } from '../services/meta-scraper.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
@@ -246,7 +246,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return expired.length;
   }
 
-  fastify.get('/api/imgbed/categories', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/imgbed/categories', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const etag = buildWeakEtag('imgbed', 'categories');
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
@@ -270,7 +270,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     };
   });
 
-  fastify.post('/api/imgbed/categories', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/categories', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = categorySchema.parse(request.body || {});
     const maxOrder = dbHelper.get('SELECT COALESCE(MAX(sort_order), -1) as m FROM image_host_categories');
     const nextOrder = (maxOrder?.m ?? -1) + 1;
@@ -280,7 +280,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return reply.status(201).send({ category: { ...category, count: 0 } });
   });
 
-  fastify.put('/api/imgbed/categories/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/imgbed/categories/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = Number((request.params as { id: string }).id);
     if (!Number.isInteger(id) || id <= 0) {
       return reply.status(400).send({ error: '无效的分类 ID' });
@@ -296,7 +296,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { category };
   });
 
-  fastify.delete('/api/imgbed/categories/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/imgbed/categories/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const id = Number((request.params as { id: string }).id);
     if (!Number.isInteger(id) || id <= 0) {
       return reply.status(400).send({ error: '无效的分类 ID' });
@@ -315,7 +315,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
 
   // ==================== 3. 多渠道同步上传与历史记录 ====================
 
-  fastify.post('/api/imgbed/upload', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/upload', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     ensureBuiltInLocalProfile();
     const query = (request.query || {}) as { profileId?: string; categoryId?: string };
 
@@ -483,7 +483,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
   });
 
   // 8.5 外链图片批量安全转存至图床（供浏览器扩展网页剪藏 / 云笔记使用，全链路 SSRF 防护 + 魔数校验 + 频控）
-  fastify.post('/api/imgbed/transfer-url', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/transfer-url', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const actorKey = `${(request.user as any)?.userId || 'anon'}:${request.ip || 'unknown'}`;
     if (!checkTransferRateLimit(actorKey, 20)) {
       return reply.status(429).send({ error: '外链图片转存请求过于频繁，请 1 分钟后再试' });
@@ -697,7 +697,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     });
   });
 
-  fastify.get('/api/imgbed/items', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/imgbed/items', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const q = (request.query || {}) as {
       categoryId?: string;
       provider?: string;
@@ -773,7 +773,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { items, total };
   });
 
-  fastify.post('/api/imgbed/items/batch', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/items/batch', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const body = batchItemsSchema.parse(request.body || {});
     const uniqueIds = Array.from(new Set(body.ids));
 
@@ -814,7 +814,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true, affected: deleted };
   });
 
-  fastify.put('/api/imgbed/items/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/imgbed/items/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的图片记录 ID' });
@@ -836,7 +836,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
   });
 
   // 单条软删除移入回收站
-  fastify.delete('/api/imgbed/items/:id', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/imgbed/items/:id', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) {
       return reply.status(400).send({ error: '无效的图片记录 ID' });
@@ -853,7 +853,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
   });
 
   // 图床回收站：列表 / 恢复 / 彻底删除 / 清空
-  fastify.get('/api/imgbed/trash', { preHandler: requireAuth }, async () => {
+  fastify.get('/api/imgbed/trash', { preHandler: requireAdmin }, async () => {
     await purgeExpiredImgbedTrash();
     const rows = dbHelper.all(
       `SELECT i.*, COALESCE(p.name, i.provider) as profile_name, c.name as category_name
@@ -872,7 +872,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { items, retentionDays: getTrashRetentionDays() };
   });
 
-  fastify.post('/api/imgbed/items/:id/restore', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/imgbed/items/:id/restore', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的图片记录 ID' });
     const item = dbHelper.get('SELECT id FROM image_host_items WHERE id = ? AND deleted_at IS NOT NULL', [id]);
@@ -882,7 +882,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.delete('/api/imgbed/items/:id/permanent', { preHandler: requireAuth }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/imgbed/items/:id/permanent', { preHandler: requireAdmin }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的图片记录 ID' });
     const item = dbHelper.get('SELECT * FROM image_host_items WHERE id = ?', [id]) as ItemRow | undefined;
@@ -893,7 +893,7 @@ export default async function imgbedRoutes(fastify: FastifyInstance) {
     return { success: true };
   });
 
-  fastify.delete('/api/imgbed/trash', { preHandler: requireAuth }, async () => {
+  fastify.delete('/api/imgbed/trash', { preHandler: requireAdmin }, async () => {
     const rows = dbHelper.all('SELECT * FROM image_host_items WHERE deleted_at IS NOT NULL') as ItemRow[];
     const allReplicas: ImgbedReplica[] = [];
     for (const item of rows) allReplicas.push(...parseReplicas(item));
@@ -1028,7 +1028,7 @@ function isTrashedImgbedStorageKey(filename: string): boolean {
     if (!RAW_FILENAME_REGEX.test(filename)) {
       return reply.status(400).send({ error: '非法文件名' });
     }
-    if (!request.user && isTrashedImgbedStorageKey(filename)) {
+    if (!isAdminUser(request.user) && isTrashedImgbedStorageKey(filename)) {
       return reply.status(404).send({ error: '图片不存在' });
     }
 

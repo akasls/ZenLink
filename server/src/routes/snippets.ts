@@ -2,7 +2,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'crypto';
 import { z } from 'zod';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
-import { requireAuth, requireAdmin } from '../middleware/auth.js';
+import { requireAdmin } from '../middleware/auth.js';
 import { buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from '../services/meta-scraper.js';
 import { decryptAtRest } from '../utils/crypto-at-rest.js';
@@ -298,7 +298,7 @@ function parseAiSnippetResponse(
 
 export default async function snippetRoutes(fastify: FastifyInstance): Promise<void> {
   // 1. 获取片段列表（自动过滤回收站，支持分类、Nexterm 类型与关键词检索 + 版本化 ETag 304）
-  fastify.get('/api/snippets', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.get('/api/snippets', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     purgeExpiredSnippetTrash();
     const { category, search, nextermKind } = (request.query || {}) as {
       category?: string;
@@ -335,7 +335,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   });
 
   // 2. 创建参数化片段
-  fastify.post('/api/snippets', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/snippets', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = snippetCreateSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
@@ -365,7 +365,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
 
   // ==================== 3. 片段回收站（软删除 / 恢复 / 彻底删除 / 清空） ====================
 
-  fastify.get('/api/snippets/trash', { preHandler: [requireAuth] }, async () => {
+  fastify.get('/api/snippets/trash', { preHandler: [requireAdmin] }, async () => {
     purgeExpiredSnippetTrash();
     const rows = dbHelper.all(
       'SELECT * FROM snippets WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT 500'
@@ -376,7 +376,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
     };
   });
 
-  fastify.post('/api/snippets/:id/restore', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/snippets/:id/restore', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的片段 ID' });
     const existing = dbHelper.get('SELECT * FROM snippets WHERE id = ? AND deleted_at IS NOT NULL', [id]);
@@ -387,7 +387,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
     return { snippet: serializeSnippet(row) };
   });
 
-  fastify.delete('/api/snippets/:id/permanent', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/snippets/:id/permanent', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的片段 ID' });
     const res = dbHelper.run('DELETE FROM snippets WHERE id = ? AND deleted_at IS NOT NULL', [id]);
@@ -396,7 +396,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
     return { success: true };
   });
 
-  fastify.delete('/api/snippets/trash', { preHandler: [requireAuth] }, async () => {
+  fastify.delete('/api/snippets/trash', { preHandler: [requireAdmin] }, async () => {
     const res = dbHelper.run('DELETE FROM snippets WHERE deleted_at IS NOT NULL');
     if (res.changes > 0) saveDatabase();
     return { success: true, deleted: res.changes };
@@ -404,7 +404,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
 
   // ==================== 4. AI 生成与优化脚本（仅管理员会话） ====================
 
-  fastify.post('/api/snippets/ai-assist', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.post('/api/snippets/ai-assist', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = snippetAiAssistSchema.safeParse(request.body || {});
     if (!parsed.success) {
       return reply.status(400).send({ error: parsed.error.issues[0]?.message || '参数无效' });
@@ -514,7 +514,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   });
 
   // 5. 更新片段
-  fastify.put('/api/snippets/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.put('/api/snippets/:id', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的片段 ID' });
     const parsed = snippetUpdateSchema.safeParse(request.body || {});
@@ -547,7 +547,7 @@ export default async function snippetRoutes(fastify: FastifyInstance): Promise<v
   });
 
   // 6. 软删除片段（移入回收站）
-  fastify.delete('/api/snippets/:id', { preHandler: [requireAuth] }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/snippets/:id', { preHandler: [requireAdmin] }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { id } = request.params as { id: string };
     if (!UUID_REGEX.test(id)) return reply.status(400).send({ error: '无效的片段 ID' });
     const res = dbHelper.run("UPDATE snippets SET deleted_at = datetime('now') WHERE id = ? AND deleted_at IS NULL", [id]);

@@ -5600,6 +5600,469 @@ async function runSecurityAudit() {
   });
 
   // ==========================================
+  // 22. 深度安全审计回归：单租户工作台 RBAC、跨用户附件/分类 IDOR、Auth 与 SSRF 加固
+  // ==========================================
+  category('22. 深度安全审计回归 (单租户隔离、附件/分类 IDOR、Auth/SSRF/SVG XSS)');
+
+  await runSecTest('普通成员严禁越权访问单租户工作台与代理特权接口 (AI/闪传/提醒/片段/图床/网盘/MCP/插件存储/YTMusic/Cinema)', async () => {
+    const auditIp = { 'x-forwarded-for': '198.51.100.88' };
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: { authorization: `Bearer ${adminToken}`, ...auditIp },
+      payload: { username: 'sec_audit_member', password: 'MemberAudit#2026!', role: 'member' },
+    });
+    assertEqual(createRes.statusCode, 201, '创建审计测试成员成功');
+    const memberId = JSON.parse(createRes.body).user.id;
+
+    const loginMemberRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: auditIp,
+      payload: { username: 'sec_audit_member', password: 'MemberAudit#2026!' },
+    });
+    assertEqual(loginMemberRes.statusCode, 200, '成员登录成功');
+    const memberToken = JSON.parse(loginMemberRes.body).token;
+    const memberHeaders = { authorization: `Bearer ${memberToken}`, ...auditIp };
+    const adminHeaders = { authorization: `Bearer ${adminToken}`, ...auditIp };
+
+    // 1. 单租户工作台端点必须统一返回 403
+    const forbiddenWorkspaceCases: Array<[string, string, any?]> = [
+      ['GET', '/api/ai/projects'],
+      ['GET', '/api/ai/conversations'],
+      ['POST', '/api/ai/chat', { message: 'leak admin notes', auto_knowledge_search: true }],
+      ['POST', '/api/ai/writing-assistant', { mode: 'polish', content: 'hi' }],
+      ['GET', '/api/clipboard'],
+      ['POST', '/api/clipboard', { content: 'member clip' }],
+      ['DELETE', '/api/clipboard'],
+      ['GET', '/api/clipboard/trash'],
+      ['GET', '/api/reminders'],
+      ['POST', '/api/reminders', { title: 'member rem' }],
+      ['GET', '/api/reminders/fx-rates'],
+      ['GET', '/api/snippets'],
+      ['POST', '/api/snippets', { title: 's', content: 'echo 1' }],
+      ['GET', '/api/snippets/trash'],
+      ['POST', '/api/snippets/ai-assist', { content: 'echo 1' }],
+      ['GET', '/api/imgbed/categories'],
+      ['GET', '/api/imgbed/items'],
+      ['GET', '/api/imgbed/trash'],
+      ['POST', '/api/imgbed/transfer-url', { urls: ['https://example.com/a.png'] }],
+      ['POST', '/api/openlist/mkdir', { path: '/test-dir' }],
+      ['POST', '/api/openlist/rename', { path: '/a', name: 'b' }],
+      ['POST', '/api/openlist/remove', { dir: '/', names: ['a'] }],
+      ['GET', '/api/openlist/shares'],
+      ['POST', '/api/openlist/shares', { path: '/secret.txt' }],
+      ['POST', '/api/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }],
+      ['GET', '/api/plugins/demo-plugin/storage'],
+      ['PUT', '/api/plugins/demo-plugin/storage', { key: 'k', value: 'v' }],
+      ['DELETE', '/api/plugins/demo-plugin/storage/k'],
+    ];
+    for (const [method, url, payload] of forbiddenWorkspaceCases) {
+      const r = await fastify.inject({
+        method: method as any,
+        url,
+        headers: memberHeaders,
+        ...(payload ? { payload } : {}),
+      });
+      assertEqual(r.statusCode, 403, `普通成员访问单租户接口 ${method} ${url} 必须返回 403，实际 ${r.statusCode}`);
+    }
+
+    // 2. YTMusic 自定义解析节点与私有歌单、Cinema 自定义 CMS 资源站对成员拦截
+    const ytmSearchCustom = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/search?q=test&pipedApi=https://evil-piped.example.com',
+      headers: memberHeaders,
+    });
+    assertEqual(ytmSearchCustom.statusCode, 403, '成员在 YTMusic search 指定自定义 pipedApi 必须返回 403');
+
+    const ytmStreamCustom = await fastify.inject({
+      method: 'GET',
+      url: '/api/ytmusic/stream/dQw4w9WgXcQ?pipedApi=https://evil-piped.example.com',
+      headers: memberHeaders,
+    });
+    assertEqual(ytmStreamCustom.statusCode, 403, '成员在 YTMusic stream 指定自定义 pipedApi 必须返回 403');
+
+    const ytmPrivatePlaylist = await fastify.inject({
+      method: 'POST',
+      url: '/api/ytmusic/playlist',
+      headers: memberHeaders,
+      payload: { url: 'https://www.youtube.com/playlist?list=LL' },
+    });
+    assertEqual(ytmPrivatePlaylist.statusCode, 401, '成员不得借用管理员 Cookie 读取私有 YouTube 歌单');
+
+    const cinemaSearchCustom = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/search',
+      headers: memberHeaders,
+      payload: {
+        keyword: 'test',
+        sources: [{ name: 'EvilCMS', apiUrl: 'https://evil-cms.example.org/api.php/provide/vod/' }],
+      },
+    });
+    assertEqual(cinemaSearchCustom.statusCode, 403, '成员在 Cinema search 指定自定义 CMS 站必须返回 403');
+
+    const cinemaPingCustom = await fastify.inject({
+      method: 'POST',
+      url: '/api/cinema/ping',
+      headers: memberHeaders,
+      payload: {
+        sources: [{ id: 'evil', name: 'EvilCMS', apiUrl: 'https://evil-cms.example.org/api.php/provide/vod/' }],
+      },
+    });
+    assertEqual(cinemaPingCustom.statusCode, 403, '成员在 Cinema ping 指定自定义 CMS 站必须返回 403');
+
+    // 3. OpenList 非公开网盘挂载对成员不可见
+    const privMountRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/openlist/mounts',
+      headers: adminHeaders,
+      payload: {
+        name: 'AdminPrivateDrive',
+        mount_path: '/admin-secret-drive',
+        driver: 'local',
+        config: { root_path: '/tmp' },
+        public_visible: false,
+      },
+    });
+    const prevDrivePub = dbHelper.get("SELECT value FROM system_settings WHERE key = 'openlist_public_enabled'")?.value;
+    dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('openlist_public_enabled', 'true')");
+    saveDatabase();
+    const memberDrivesRes = await fastify.inject({
+      method: 'GET',
+      url: '/api/openlist/drives',
+      headers: memberHeaders,
+    });
+    assertEqual(memberDrivesRes.statusCode, 200, '成员在开启访客网盘时可读取公开网盘列表');
+    const memberDrives = JSON.parse(memberDrivesRes.body).drives || [];
+    assert(!memberDrives.some((d: any) => d.mount_path === '/admin-secret-drive'), '成员不得看到管理员私有网盘挂载');
+    if (privMountRes.statusCode === 201 || privMountRes.statusCode === 200) {
+      const mid = JSON.parse(privMountRes.body).mount?.id;
+      if (mid) {
+        await fastify.inject({ method: 'DELETE', url: `/api/openlist/mounts/${mid}`, headers: adminHeaders });
+      }
+    }
+    if (prevDrivePub === undefined) {
+      dbHelper.run("DELETE FROM system_settings WHERE key = 'openlist_public_enabled'");
+    } else {
+      dbHelper.run("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('openlist_public_enabled', ?)", [prevDrivePub]);
+    }
+    saveDatabase();
+
+    // 4. 管理员私密闪传附件禁止成员下载
+    const clipFileId = 'sec-audit-clip-' + Date.now();
+    dbHelper.run(
+      `INSERT INTO clipboard_items (id, type, filename, mime_type, size, storage_key)
+       VALUES (?, 'file', 'secret.txt', 'text/plain', 6, 'nonexistent-key-sec.txt')`,
+      [clipFileId]
+    );
+    saveDatabase();
+    const memberClipFile = await fastify.inject({
+      method: 'GET',
+      url: `/api/clipboard/file/${clipFileId}`,
+      headers: memberHeaders,
+    });
+    assertEqual(memberClipFile.statusCode, 401, '成员访问管理员未分享闪传文件必须被拦截');
+    const memberClipAsset = await fastify.inject({
+      method: 'GET',
+      url: '/api/clipboard/asset/nonexistent-key-sec.txt',
+      headers: memberHeaders,
+    });
+    assertEqual(memberClipAsset.statusCode, 401, '成员访问管理员未分享闪传附件资源必须被拦截');
+    dbHelper.run('DELETE FROM clipboard_items WHERE id = ?', [clipFileId]);
+    saveDatabase();
+
+    await fastify.inject({ method: 'DELETE', url: `/api/users/${memberId}`, headers: adminHeaders });
+  });
+
+  await runSecTest('跨用户笔记附件/分类/排序 IDOR、书签私密分类/SVG XSS 与 Auth/Automation 边界防御', async () => {
+    const auditIp = { 'x-forwarded-for': '198.51.100.89' };
+    const adminHeaders = { authorization: `Bearer ${adminToken}`, ...auditIp };
+
+    const createRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/users',
+      headers: adminHeaders,
+      payload: { username: 'sec_iso_member', password: 'MemberIso#2026!', role: 'member' },
+    });
+    assertEqual(createRes.statusCode, 201, '创建隔离测试成员成功');
+    const memberId = JSON.parse(createRes.body).user.id;
+    const memberLogin = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/login',
+      headers: auditIp,
+      payload: { username: 'sec_iso_member', password: 'MemberIso#2026!' },
+    });
+    const memberToken = JSON.parse(memberLogin.body).token;
+    const memberHeaders = { authorization: `Bearer ${memberToken}`, ...auditIp };
+
+    // 1. 笔记附件严格按归属隔离：管理员上传的私有附件成员不可读，成员自己上传的附件可读
+    const boundary = '----ZenLinkSecBoundary7MA4YWxkTrZu0gW';
+    const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+    const buildMultipart = (fname: string, buf: Buffer) =>
+      Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${fname}"\r\nContent-Type: image/png\r\n\r\n`),
+        buf,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]);
+
+    const adminUpload = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes/upload',
+      headers: { ...adminHeaders, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: buildMultipart('admin-secret.png', pngBytes),
+    });
+    assertEqual(adminUpload.statusCode, 200, '管理员上传笔记附件成功');
+    const adminAttPath = JSON.parse(adminUpload.body).file.path as string;
+
+    const memberReadAdminAtt = await fastify.inject({
+      method: 'GET',
+      url: `/api/notes/raw/${adminAttPath}`,
+      headers: memberHeaders,
+    });
+    assertEqual(memberReadAdminAtt.statusCode, 401, '成员不得读取管理员私有笔记附件 (/raw)');
+
+    const memberDownloadAdminAtt = await fastify.inject({
+      method: 'GET',
+      url: `/api/notes/download/${adminAttPath}`,
+      headers: memberHeaders,
+    });
+    assertEqual(memberDownloadAdminAtt.statusCode, 401, '成员不得下载管理员私有笔记附件 (/download)');
+
+    const memberUpload = await fastify.inject({
+      method: 'POST',
+      url: '/api/notes/upload',
+      headers: { ...memberHeaders, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: buildMultipart('member-own.png', pngBytes),
+    });
+    assertEqual(memberUpload.statusCode, 200, '成员上传自己的笔记附件成功');
+    const memberAttPath = JSON.parse(memberUpload.body).file.path as string;
+    assert(memberAttPath.startsWith(`u${memberId}-`), '成员上传的笔记附件应携带归属前缀');
+
+    const memberReadOwnAtt = await fastify.inject({
+      method: 'GET',
+      url: `/api/notes/raw/${memberAttPath}`,
+      headers: memberHeaders,
+    });
+    assertEqual(memberReadOwnAtt.statusCode, 200, '成员可以正常读取自己上传的笔记附件');
+
+    // 2. 笔记分类归属、reorder 越权、ETag 304 鉴权前置校验
+    const adminNoteCat = JSON.parse((await fastify.inject({
+      method: 'POST',
+      url: '/api/note-categories',
+      headers: adminHeaders,
+      payload: { name: 'AdminPrivateNoteCat' },
+    })).body).category;
+    const adminNote = JSON.parse((await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: adminHeaders,
+      payload: { title: 'AdminSecretNote', content: 'top secret' },
+    })).body).note;
+    const memberNote = JSON.parse((await fastify.inject({
+      method: 'POST',
+      url: '/api/notes',
+      headers: memberHeaders,
+      payload: { title: 'MemberOwnNote', content: 'hello' },
+    })).body).note;
+
+    const putCrossNoteCat = await fastify.inject({
+      method: 'PUT',
+      url: `/api/notes/${memberNote.id}`,
+      headers: memberHeaders,
+      payload: { categoryId: adminNoteCat.id },
+    });
+    assertEqual(putCrossNoteCat.statusCode, 403, '成员修改笔记时不得绑定到管理员笔记分类');
+
+    // ETag 探测不得绕过鉴权返回 304
+    const adminNoteRes = await fastify.inject({
+      method: 'GET',
+      url: `/api/notes/${adminNote.id}`,
+      headers: adminHeaders,
+    });
+    const adminEtag = String(adminNoteRes.headers.etag || '');
+    const memberEtagProbe = await fastify.inject({
+      method: 'GET',
+      url: `/api/notes/${adminNote.id}`,
+      headers: { ...memberHeaders, 'if-none-match': adminEtag || '*' },
+    });
+    assertEqual(memberEtagProbe.statusCode, 403, '成员携带 If-None-Match 探测管理员笔记必须返回 403 而非 304');
+
+    // Reorder 越权不得改动管理员记录 sort_order
+    dbHelper.run('UPDATE notes SET sort_order = 77 WHERE id = ?', [adminNote.id]);
+    dbHelper.run('UPDATE note_categories SET sort_order = 88 WHERE id = ?', [adminNoteCat.id]);
+    saveDatabase();
+    await fastify.inject({
+      method: 'PUT',
+      url: '/api/notes/reorder',
+      headers: memberHeaders,
+      payload: { ids: [adminNote.id] },
+    });
+    await fastify.inject({
+      method: 'PUT',
+      url: '/api/note-categories/reorder',
+      headers: memberHeaders,
+      payload: { ids: [adminNoteCat.id] },
+    });
+    assertEqual(dbHelper.get('SELECT sort_order FROM notes WHERE id = ?', [adminNote.id]).sort_order, 77, '成员 reorder 不得修改管理员笔记排序');
+    assertEqual(dbHelper.get('SELECT sort_order FROM note_categories WHERE id = ?', [adminNoteCat.id]).sort_order, 88, '成员 reorder 不得修改管理员笔记分类排序');
+
+    // 3. 书签私密分类 IDOR、子分类挂靠 IDOR、SVG XSS Favicon 拒绝
+    const adminPrivCat = JSON.parse((await fastify.inject({
+      method: 'POST',
+      url: '/api/categories',
+      headers: adminHeaders,
+      payload: { name: 'AdminPrivBmCat', isPrivate: true },
+    })).body).category;
+
+    const bmInAdminPriv = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: memberHeaders,
+      payload: { title: 'Sneaky', url: 'https://sneaky.example.com', categoryId: adminPrivCat.id },
+    });
+    assertEqual(bmInAdminPriv.statusCode, 403, '成员不得在管理员私密书签分类下创建书签');
+
+    const memberOwnBm = JSON.parse((await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: memberHeaders,
+      payload: { title: 'MemberBm', url: 'https://member-bm.example.com' },
+    })).body).bookmark;
+
+    const moveToAdminPriv = await fastify.inject({
+      method: 'PUT',
+      url: `/api/bookmarks/${memberOwnBm.id}`,
+      headers: memberHeaders,
+      payload: { categoryId: adminPrivCat.id },
+    });
+    assertEqual(moveToAdminPriv.statusCode, 403, '成员不得将书签移动到管理员私密分类');
+
+    const batchToAdminPriv = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks/batch',
+      headers: memberHeaders,
+      payload: { action: 'update_category', ids: [memberOwnBm.id], categoryId: adminPrivCat.id },
+    });
+    assertEqual(batchToAdminPriv.statusCode, 403, '成员不得通过 batch 将书签移动到管理员私密分类');
+
+    const childUnderAdminCat = await fastify.inject({
+      method: 'POST',
+      url: '/api/categories',
+      headers: memberHeaders,
+      payload: { name: 'HijackSub', parentId: adminPrivCat.id },
+    });
+    assertEqual(childUnderAdminCat.statusCode, 403, '成员不得在管理员分类下创建子分类');
+
+    const xssSvgB64 = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>').toString('base64');
+    const badSvgBm = await fastify.inject({
+      method: 'POST',
+      url: '/api/bookmarks',
+      headers: memberHeaders,
+      payload: {
+        title: 'XSS SVG BM',
+        url: 'https://svg-xss.example.com',
+        favicon: `data:image/svg+xml;base64,${xssSvgB64}`,
+      },
+    });
+    assertEqual(badSvgBm.statusCode, 400, '含 script 的 SVG base64 书签图标必须被拒绝 (400)');
+
+    // 4. Auth 大小写碰撞防御、Automation SSRF/非法头防御、Profile 恶意链接防御
+    const dupCaseRes = await fastify.inject({
+      method: 'POST',
+      url: '/api/auth/change-username',
+      headers: memberHeaders,
+      payload: { newUsername: 'ADMIN' },
+    });
+    assertEqual(dupCaseRes.statusCode, 400, 'change-username 必须拦截忽略大小写的重名冲突 (ADMIN)');
+
+    const ssrfAuto = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations',
+      headers: adminHeaders,
+      payload: {
+        name: 'SSRF Hook',
+        enabled: false,
+        trigger_type: 'schedule',
+        action_type: 'webhook_call',
+        action_config: { url: 'http://127.0.0.1:8080/internal' },
+      },
+    });
+    assertEqual(ssrfAuto.statusCode, 400, 'Automation webhook_call 保存时必须拦截内网/环回 SSRF URL');
+
+    const crlfAuto = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations',
+      headers: adminHeaders,
+      payload: {
+        name: 'CRLF Header Hook',
+        enabled: false,
+        trigger_type: 'schedule',
+        action_type: 'webhook_call',
+        action_config: {
+          url: 'https://webhook.example.com/hook',
+          headers: { 'X-Custom': 'ok\r\nX-Injected: evil' },
+        },
+      },
+    });
+    assertEqual(crlfAuto.statusCode, 400, 'Automation webhook_call 必须拦截含 CRLF 的请求头');
+
+    const hostHdrAuto = await fastify.inject({
+      method: 'POST',
+      url: '/api/automations',
+      headers: adminHeaders,
+      payload: {
+        name: 'Host Header Hook',
+        enabled: false,
+        trigger_type: 'schedule',
+        action_type: 'webhook_call',
+        action_config: {
+          url: 'https://webhook.example.com/hook',
+          headers: { Host: '169.254.169.254' },
+        },
+      },
+    });
+    assertEqual(hostHdrAuto.statusCode, 400, 'Automation webhook_call 必须拦截 Host 等受保护协议头');
+
+    const badMailtoProfile = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: memberHeaders,
+      payload: {
+        slug: 'sec-iso-member',
+        enabled: true,
+        social_links: [{ label: 'Bad', url: 'mailto:bad@example.com\nX-Evil:1' }],
+      },
+    });
+    assertEqual(badMailtoProfile.statusCode, 400, '公开主页 social_links 必须拦截含控制字符的 mailto 链接');
+
+    // 5. 正向回归：成员个人功能（个人主页、个人设置、会话管理）仍正常可用且隔离
+    const okProfile = await fastify.inject({
+      method: 'PUT',
+      url: '/api/profile/me',
+      headers: memberHeaders,
+      payload: {
+        slug: 'sec-iso-member',
+        enabled: true,
+        social_links: [{ label: 'Site', url: 'https://member.example.com' }],
+      },
+    });
+    assertEqual(okProfile.statusCode, 200, '成员正常更新个人公开主页应返回 200');
+
+    const memberSessions = await fastify.inject({
+      method: 'GET',
+      url: '/api/auth/sessions',
+      headers: memberHeaders,
+    });
+    assertEqual(memberSessions.statusCode, 200, '成员获取自身会话列表应返回 200');
+
+    // 清理测试数据
+    await fastify.inject({ method: 'DELETE', url: `/api/notes/${adminNote.id}`, headers: adminHeaders });
+    await fastify.inject({ method: 'DELETE', url: `/api/note-categories/${adminNoteCat.id}`, headers: adminHeaders });
+    await fastify.inject({ method: 'DELETE', url: `/api/categories/${adminPrivCat.id}`, headers: adminHeaders });
+    await fastify.inject({ method: 'DELETE', url: `/api/users/${memberId}`, headers: adminHeaders });
+  });
+
+  // ==========================================
   // 输出安全测试最终汇总报告
   // ==========================================
   console.log('\n' + '='.repeat(60));

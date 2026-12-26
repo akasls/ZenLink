@@ -1022,10 +1022,41 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
           );
         }
 
-        // 第三方沙箱插件包（仅在备份包含 custom_plugins 且通过 ID/体积基础校验时还原）
+        // 第三方沙箱插件包（严格消毒颜色/背景样式、权限白名单与允许域名，防恶意备份注入）
+        const VALID_PLUGIN_PERMS = new Set(['storage', 'toast', 'network', 'clipboard']);
+        const SAFE_COLOR_RE = /^#[0-9a-fA-F]{3,8}$/;
+        const SAFE_ICON_BG_RE = /^(?:linear-gradient\([a-zA-Z0-9#(),.%\s-]{1,120}\)|#[0-9a-fA-F]{3,8})$/;
         for (const cp of data.custom_plugins || []) {
           const cid = String(cp.id || '').trim();
           if (!/^[a-z0-9][a-z0-9-]{1,40}$/.test(cid) || !cp.name) continue;
+          const rawAccent = String(cp.accent_color || '#6366f1').trim();
+          const safeAccent = SAFE_COLOR_RE.test(rawAccent) ? rawAccent : '#6366f1';
+          const rawIconBg = String(cp.icon_bg || '').trim();
+          const safeIconBg = SAFE_ICON_BG_RE.test(rawIconBg) ? rawIconBg : '';
+
+          let rawPerms: unknown[] = [];
+          try {
+            rawPerms = typeof cp.permissions === 'string' ? JSON.parse(cp.permissions) : Array.isArray(cp.permissions) ? cp.permissions : [];
+          } catch {}
+          const safePerms = Array.from(
+            new Set(rawPerms.filter((p): p is string => typeof p === 'string' && VALID_PLUGIN_PERMS.has(p)))
+          );
+
+          let manifestObj: Record<string, any> = {};
+          try {
+            const parsedM = typeof cp.manifest_json === 'string' ? JSON.parse(cp.manifest_json) : cp.manifest_json;
+            if (parsedM && typeof parsedM === 'object' && !Array.isArray(parsedM)) {
+              manifestObj = { ...parsedM };
+            }
+          } catch {}
+          if (Array.isArray(manifestObj.allowedDomains)) {
+            manifestObj.allowedDomains = manifestObj.allowedDomains
+              .filter((d: unknown): d is string => typeof d === 'string')
+              .map((d: string) => d.trim().toLowerCase())
+              .filter((d: string) => /^[a-z0-9.-]{1,120}$/.test(d) && isSafeUrl(`https://${d}/`))
+              .slice(0, 20);
+          }
+
           dbHelper.run(
             `INSERT INTO custom_plugins (id, name, description, version, category, accent_color, icon_bg, icon_text, author, permissions, manifest_json, widget_html, widget_css, widget_js, app_html, app_css, app_js, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), COALESCE(?, datetime('now')))`,
@@ -1035,12 +1066,12 @@ export default async function backupRoutes(fastify: FastifyInstance): Promise<vo
               String(cp.description || '').slice(0, 160),
               String(cp.version || '1.0.0').slice(0, 20),
               String(cp.category || 'utility').slice(0, 24),
-              String(cp.accent_color || '#6366f1').slice(0, 16),
-              String(cp.icon_bg || '').slice(0, 120),
+              safeAccent,
+              safeIconBg,
               String(cp.icon_text || '').slice(0, 4),
               String(cp.author || '').slice(0, 40),
-              typeof cp.permissions === 'string' ? cp.permissions : JSON.stringify(Array.isArray(cp.permissions) ? cp.permissions : ['storage', 'toast']),
-              typeof cp.manifest_json === 'string' ? cp.manifest_json : JSON.stringify(cp.manifest_json || {}),
+              JSON.stringify(safePerms),
+              JSON.stringify(manifestObj),
               String(cp.widget_html || '').slice(0, 200_000),
               String(cp.widget_css || '').slice(0, 64_000),
               String(cp.widget_js || '').slice(0, 200_000),

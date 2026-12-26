@@ -4,6 +4,7 @@ import { z } from 'zod';
 import dbHelper, { saveDatabase } from '../db/index.js';
 import { requireAdmin } from '../middleware/auth.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
+import { isSafeUrl } from '../services/meta-scraper.js';
 import {
   encryptAutomationConfig,
   decryptAutomationConfig,
@@ -17,6 +18,19 @@ const MAX_AUTOMATIONS = 50;
 const HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const HEX_TOKEN_RE = /^[a-f0-9]{32,128}$/i;
 
+const HEADER_NAME_RE = /^[!#$%&'*+\-.^_`|~0-9a-zA-Z]{1,64}$/;
+const FORBIDDEN_WEBHOOK_HEADERS = new Set([
+  'host',
+  'content-length',
+  'transfer-encoding',
+  'connection',
+  'keep-alive',
+  'upgrade',
+  'te',
+  'trailer',
+  'proxy-authorization',
+]);
+
 const actionConfigSchema = z.object({
   city: z.string().trim().max(60).optional(),
   includeFx: z.boolean().optional(),
@@ -25,10 +39,25 @@ const actionConfigSchema = z.object({
     .string()
     .trim()
     .max(1000)
-    .refine((v) => !v || /^https?:\/\//i.test(v), 'Webhook URL 仅支持 http:// 或 https://')
+    .refine(
+      (v) => !v || (/^https?:\/\//i.test(v) && isSafeUrl(v)),
+      'Webhook URL 仅支持合法公网 http:// 或 https:// 地址，禁止内网/环回地址'
+    )
     .optional(),
   method: z.enum(['GET', 'POST']).optional(),
-  headers: z.record(z.string().max(64), z.string().max(512)).optional(),
+  headers: z
+    .record(z.string().max(64), z.string().max(512))
+    .refine((h) => {
+      const entries = Object.entries(h);
+      if (entries.length > 20) return false;
+      for (const [k, v] of entries) {
+        if (!HEADER_NAME_RE.test(k)) return false;
+        if (FORBIDDEN_WEBHOOK_HEADERS.has(k.toLowerCase())) return false;
+        if (/[\x00-\x1f\x7f]/.test(v)) return false;
+      }
+      return true;
+    }, '自定义请求头包含非法字符、数量超限或受保护的协议头')
+    .optional(),
   bodyTemplate: z.string().max(4000).optional(),
   title: z.string().trim().max(120).optional(),
   message: z.string().trim().max(1000).optional(),

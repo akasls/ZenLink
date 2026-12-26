@@ -763,11 +763,14 @@ function getWebAuthnContext(request: any) {
 
       if (verification.verified) {
         const user = dbHelper.get(
-          'SELECT id, username, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
+          'SELECT id, username, role, display_name, disabled, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
           [credential.user_id]
         );
         if (!user) {
           return reply.status(401).send({ error: '关联用户不存在' });
+        }
+        if (Number(user.disabled || 0) === 1) {
+          return reply.status(403).send({ error: '该账号已被管理员禁用' });
         }
 
         dbHelper.run(
@@ -920,8 +923,8 @@ function getWebAuthnContext(request: any) {
     }
     const { newUsername } = parsed.data;
 
-    // 检查是否已存在
-    const existing = dbHelper.get('SELECT id FROM users WHERE username = ? AND id != ?', [newUsername, userId]);
+    // 检查是否已存在（忽略大小写，避免创建如 Admin 与 admin 的大小写碰撞账号）
+    const existing = dbHelper.get('SELECT id FROM users WHERE lower(username) = lower(?) AND id != ?', [newUsername, userId]);
     if (existing) {
       return reply.status(400).send({ error: '用户名已被使用' });
     }
@@ -991,11 +994,14 @@ function getWebAuthnContext(request: any) {
 
     if (state.status === 'approved' && state.userId) {
       const user = dbHelper.get(
-        'SELECT id, username, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
+        'SELECT id, username, role, display_name, disabled, token_version, must_change_password, totp_enabled, webauthn_enabled FROM users WHERE id = ?',
         [state.userId]
       );
       if (!user) {
         return reply.status(401).send({ status: 'rejected', error: '关联用户不存在' });
+      }
+      if (Number(user.disabled || 0) === 1 || user.role === 'member') {
+        return reply.status(403).send({ status: 'rejected', error: '该账号不可使用 Telegram 审批登录' });
       }
       const issued = issueAuthSession(request, reply, user, 'telegram', Boolean(state.temporary));
       return {

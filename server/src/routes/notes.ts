@@ -112,9 +112,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数无效' });
     }
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     dbHelper.transaction(() => {
       parsed.data.ids.forEach((catId, index) => {
-        dbHelper.run('UPDATE note_categories SET sort_order = ? WHERE id = ?', [index, catId]);
+        if (admin) {
+          dbHelper.run('UPDATE note_categories SET sort_order = ? WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)', [index, catId, caller.userId]);
+        } else {
+          dbHelper.run('UPDATE note_categories SET sort_order = ? WHERE id = ? AND owner_id = ?', [index, catId, caller.userId]);
+        }
       });
     });
     saveDatabase();
@@ -326,9 +332,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!parsed.success) {
       return reply.status(400).send({ error: '参数无效' });
     }
+    const caller = (request as any).user;
+    const admin = isAdminUser(caller);
     dbHelper.transaction(() => {
       parsed.data.ids.forEach((noteId, index) => {
-        dbHelper.run('UPDATE notes SET sort_order = ? WHERE id = ?', [index, noteId]);
+        if (admin) {
+          dbHelper.run('UPDATE notes SET sort_order = ? WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)', [index, noteId, caller.userId]);
+        } else {
+          dbHelper.run('UPDATE notes SET sort_order = ? WHERE id = ? AND owner_id = ?', [index, noteId, caller.userId]);
+        }
       });
     });
     saveDatabase();
@@ -472,15 +484,15 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
     const caller = (request as any).user;
-    const etag = buildWeakEtag('notes', `rev:${caller.userId}:${numId}`);
-    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
-    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
-      return reply.status(304).send();
-    }
     const existing = dbHelper.get('SELECT id, owner_id FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
     if (!existing) return reply.status(404).send({ error: '笔记不存在' });
     if (!isAdminUser(caller) && existing.owner_id !== caller.userId) {
       return reply.status(403).send({ error: '无权访问他人笔记历史' });
+    }
+    const etag = buildWeakEtag('notes', `rev:${caller.userId}:${numId}`);
+    reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
+    if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
+      return reply.status(304).send();
     }
     const revisions = dbHelper.all(
       `SELECT id, note_id, title, content, created_at FROM note_revisions WHERE note_id = ? ORDER BY id DESC LIMIT 10`,
@@ -531,16 +543,16 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     if (!Number.isInteger(numId) || numId <= 0) {
       return reply.status(400).send({ error: '无效的笔记 ID' });
     }
-    const etag = buildWeakEtag('notes', `one:${numId}`);
+    const caller = (request as any).user;
+    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
+    if (!note) return reply.status(404).send({ error: '笔记不存在' });
+    if (!isAdminUser(caller) && note.owner_id !== caller.userId) {
+      return reply.status(403).send({ error: '无权查看他人笔记' });
+    }
+    const etag = buildWeakEtag('notes', `one:${caller.userId}:${numId}`);
     reply.header('ETag', etag).header('Cache-Control', 'private, no-cache');
     if (matchesIfNoneMatch(request.headers['if-none-match'], etag)) {
       return reply.status(304).send();
-    }
-    const note = dbHelper.get('SELECT * FROM notes WHERE id = ? AND deleted_at IS NULL', [numId]);
-    if (!note) return reply.status(404).send({ error: '笔记不存在' });
-    const caller = (request as any).user;
-    if (!isAdminUser(caller) && note.owner_id !== caller.userId) {
-      return reply.status(403).send({ error: '无权查看他人笔记' });
     }
     let parsedTags: string[] = [];
     try {
@@ -775,9 +787,12 @@ export default async function noteRoutes(fastify: FastifyInstance) {
     }
 
     if (categoryId !== undefined && categoryId !== null) {
-      const catExists = dbHelper.get('SELECT id FROM note_categories WHERE id = ?', [categoryId]);
+      const catExists = dbHelper.get('SELECT id, owner_id FROM note_categories WHERE id = ?', [categoryId]);
       if (!catExists) {
         return reply.status(400).send({ error: '指定的笔记分类不存在' });
+      }
+      if (!isAdminUser(caller) && catExists.owner_id !== caller.userId) {
+        return reply.status(403).send({ error: '无权写入他人笔记分类' });
       }
     }
 
@@ -1047,14 +1062,25 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return 'application/pdf';
     }
     const headText = buffer.subarray(0, 512).toString('utf8').trimStart().toLowerCase();
-    // 禁止将 HTML/脚本伪装成安全图片 MIME
-    if (headText.startsWith('<!doctype html') || headText.startsWith('<html') || headText.includes('<script')) {
+    // 禁止将 HTML/SVG/脚本伪装成安全图片 MIME
+    if (
+      headText.startsWith('<!doctype html') ||
+      headText.startsWith('<html') ||
+      headText.startsWith('<svg') ||
+      headText.includes('<svg') ||
+      headText.includes('<script') ||
+      headText.includes('<foreignobject')
+    ) {
       return 'application/octet-stream';
     }
-    if (['svg', 'html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext) || claimedMime === 'image/svg+xml') {
+    const normalizedClaimed = String(claimedMime || '').toLowerCase().split(';')[0].trim();
+    if (
+      ['svg', 'html', 'htm', 'xhtml', 'xml', 'mhtml', 'js', 'mjs', 'cjs'].includes(ext) ||
+      ['image/svg+xml', 'text/html', 'application/xhtml+xml', 'application/javascript', 'text/javascript'].includes(normalizedClaimed)
+    ) {
       return 'application/octet-stream';
     }
-    return claimedMime || 'application/octet-stream';
+    return normalizedClaimed || 'application/octet-stream';
   }
 
   // 上传附件/图片
@@ -1064,11 +1090,13 @@ export default async function noteRoutes(fastify: FastifyInstance) {
       return reply.status(400).send({ error: '没有上传文件' });
     }
 
+    const caller = (request as any).user;
     const buffer = await data.toBuffer();
     const fileName = data.filename || 'note_attachment.bin';
     const mimeType = sniffSafeMimeType(buffer, data.mimetype || 'application/octet-stream', fileName);
 
-    const uploaded = await uploadFileBuffer(buffer, fileName, mimeType);
+    const keyPrefix = isAdminUser(caller) ? undefined : `u${caller.userId}`;
+    const uploaded = await uploadFileBuffer(buffer, fileName, mimeType, keyPrefix ? { keyPrefix } : undefined);
     return {
       success: true,
       file: {
@@ -1085,14 +1113,28 @@ export default async function noteRoutes(fastify: FastifyInstance) {
   const SAFE_FILENAME_REGEX = /^[a-zA-Z0-9._-]{1,255}$/;
 
   /**
-   * 检查附件访问权限：仅允许已登录用户、站点公开资源、已验证密码的分享会话或有效无密码公开分享访问
+   * 检查附件访问权限：仅允许管理员、附件归属成员本人、站点公开资源、已验证密码的分享会话或有效无密码公开分享访问
    */
   async function checkAttachmentAccess(request: FastifyRequest, safeFile: string): Promise<{ allowed: boolean; isAuthed: boolean }> {
     const user = await verifyToken(request);
-    if (user) return { allowed: true, isAuthed: true };
+    if (isAdminUser(user)) return { allowed: true, isAuthed: true };
 
     const rawPathRef = `/api/notes/raw/${safeFile}`;
     const downloadPathRef = `/api/notes/download/${safeFile}`;
+
+    // 普通成员仅允许访问自己上传的附件（带 u<userId>- 前缀）或自己名下活跃笔记引用的附件
+    if (user) {
+      if (safeFile.startsWith(`u${user.userId}-`)) {
+        return { allowed: true, isAuthed: true };
+      }
+      try {
+        const ownNoteRef = dbHelper.get(
+          'SELECT 1 FROM notes WHERE owner_id = ? AND deleted_at IS NULL AND (instr(content, ?) > 0 OR instr(content, ?) > 0) LIMIT 1',
+          [user.userId, rawPathRef, downloadPathRef]
+        );
+        if (ownNoteRef) return { allowed: true, isAuthed: true };
+      } catch {}
+    }
 
     // 检查是否为公开站点设置（如站点 Logo 或背景图）
     try {

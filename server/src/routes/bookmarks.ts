@@ -6,6 +6,7 @@ import { promises as fsPromises } from 'fs';
 import dbHelper, { saveDatabase, getTrashRetentionDays } from '../db/index.js';
 import { requireAuth, requireAdmin, optionalAuth, isAdminUser, verifyToken } from '../middleware/auth.js';
 import { fetchSiteMeta, checkUrlStatus, isSafeUrl } from '../services/meta-scraper.js';
+import { isSafeSvgDataUrl } from '../services/settings-sanitizers.js';
 import { bumpCacheVersion, buildWeakEtag, getCacheVersion, matchesIfNoneMatch } from '../utils/cache.js';
 import { getRawNotifySettings, sendTelegramPush, sendBarkPush } from '../services/reminder-service.js';
 import { recordSystemLog } from '../services/system-log-service.js';
@@ -48,14 +49,15 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     }
 
     const authedUser = await verifyToken(request);
+    const isAdmin = isAdminUser(authedUser);
     const publicIdx = getPublicBookmarkIndex();
-    if (!authedUser && !publicIdx.publicFaviconKeys.has(fileKey)) {
+    if (!isAdmin && !publicIdx.publicFaviconKeys.has(fileKey)) {
       return reply.status(404).send({ error: 'Favicon not found' });
     }
 
     const memKey = `pub:${fileKey}`;
     const memHit = getMemFavicon(memKey);
-    const cacheCtrl = authedUser && !publicIdx.publicFaviconKeys.has(fileKey)
+    const cacheCtrl = isAdmin && !publicIdx.publicFaviconKeys.has(fileKey)
       ? 'private, max-age=86400'
       : 'public, max-age=86400, must-revalidate';
 
@@ -144,9 +146,12 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       ? rawCustomIcon
       : (isAllowedPublicIcon ? rawCustomIcon : '');
 
-    // 非公开书签或管理员自定义预览图标走私有隔离缓存域，绝不写入公开目录
+    // 非公开书签或已登录用户自定义预览图标走私有隔离缓存域，普通成员按 userId 进一步隔离缓存键，防止跨用户探测私有图标
     const isPrivateScope = Boolean(authedUser && (!isPublicHost || (effectiveCustomIcon && !isAllowedPublicIcon)));
-    const key = getFaviconKey(targetUrl, domain, effectiveCustomIcon);
+    const rawKeyTarget = isPrivateScope && authedUser && !isAdminUser(authedUser)
+      ? `u${authedUser.userId}:${targetUrl}`
+      : targetUrl;
+    const key = getFaviconKey(rawKeyTarget, domain, effectiveCustomIcon);
 
     // 3. 优先从对应隔离域内存/磁盘缓存读取（O(1) 命中 + ETag 304 协商，0 外部请求，不计入频控）
     const diskCached = await getDiskFavicon(key, isPrivateScope);
@@ -328,6 +333,24 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
 
   const safeBackupUrlSchema = z.union([safeHttpUrlSchema, z.literal('')]).optional().nullable();
 
+  function canMemberUseBookmarkCategory(catId: number, userId: number): { exists: boolean; allowed: boolean } {
+    const cat = dbHelper.get(
+      `SELECT c.id, c.owner_id, c.is_private, COALESCE(p.is_private, 0) as parent_private
+         FROM categories c
+         LEFT JOIN categories p ON c.parent_id = p.id
+        WHERE c.id = ?`,
+      [catId]
+    ) as { id: number; owner_id: number | null; is_private: number; parent_private: number } | undefined;
+    if (!cat) return { exists: false, allowed: false };
+    if (cat.owner_id === userId) return { exists: true, allowed: true };
+    // 普通成员仅可挂载到自己的分类，或管理员的公开分类（且父分类也公开）
+    const isAdminPublic =
+      (cat.owner_id === null || cat.owner_id === 1) &&
+      Number(cat.is_private || 0) === 0 &&
+      Number(cat.parent_private || 0) === 0;
+    return { exists: true, allowed: isAdminPublic };
+  }
+
   const safeFaviconSchema = z
     .string()
     .max(100000)
@@ -336,7 +359,8 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       if (!v) return true;
       if (v.startsWith('/') && !v.startsWith('//')) return true;
       if (/^https?:\/\//i.test(v)) return true;
-      if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) return true;
+      if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$/i.test(v)) return true;
+      if (/^data:image\/svg\+xml;base64,[a-z0-9+/=]+$/i.test(v)) return isSafeSvgDataUrl(v);
       return false;
     }, { message: '图标 URL 格式不合法' });
 
@@ -363,12 +387,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
       const cleanBackupUrl = body.backupUrl ? body.backupUrl.trim() : null;
       const cleanCategoryId = (body.categoryId && body.categoryId > 0) ? body.categoryId : null;
       if (cleanCategoryId !== null) {
-        const catExists = dbHelper.get('SELECT id, owner_id FROM categories WHERE id = ?', [cleanCategoryId]);
-        if (!catExists) {
-          return reply.status(400).send({ error: '指定的分类不存在' });
-        }
-        if (!admin && catExists.owner_id !== null && catExists.owner_id !== caller.userId) {
-          return reply.status(403).send({ error: '无权写入他人分类' });
+        if (admin) {
+          const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [cleanCategoryId]);
+          if (!catExists) {
+            return reply.status(400).send({ error: '指定的分类不存在' });
+          }
+        } else {
+          const check = canMemberUseBookmarkCategory(cleanCategoryId, caller.userId);
+          if (!check.exists) {
+            return reply.status(400).send({ error: '指定的分类不存在' });
+          }
+          if (!check.allowed) {
+            return reply.status(403).send({ error: '无权写入他人或私密分类' });
+          }
         }
       }
 
@@ -435,9 +466,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (body.categoryId !== undefined) {
       const targetCatId = (body.categoryId && body.categoryId > 0) ? body.categoryId : null;
       if (targetCatId !== null) {
-        const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
-        if (!catExists) {
-          return reply.status(400).send({ error: '指定的分类不存在' });
+        if (isAdminUser(caller)) {
+          const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
+          if (!catExists) {
+            return reply.status(400).send({ error: '指定的分类不存在' });
+          }
+        } else {
+          const check = canMemberUseBookmarkCategory(targetCatId, caller.userId);
+          if (!check.exists) {
+            return reply.status(400).send({ error: '指定的分类不存在' });
+          }
+          if (!check.allowed) {
+            return reply.status(403).send({ error: '无权移动到他人或私密分类' });
+          }
         }
       }
       fields.push('category_id = ?');
@@ -655,12 +696,19 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
     if (action === 'update_category') {
       const targetCatId = categoryId && categoryId > 0 ? categoryId : null;
       if (targetCatId !== null) {
-        const catExists = dbHelper.get('SELECT id, owner_id FROM categories WHERE id = ?', [targetCatId]);
-        if (!catExists) {
-          return reply.status(400).send({ error: '指定的目标分类不存在' });
-        }
-        if (!admin && catExists.owner_id !== null && catExists.owner_id !== caller.userId) {
-          return reply.status(403).send({ error: '无权移动到他人分类' });
+        if (admin) {
+          const catExists = dbHelper.get('SELECT id FROM categories WHERE id = ?', [targetCatId]);
+          if (!catExists) {
+            return reply.status(400).send({ error: '指定的目标分类不存在' });
+          }
+        } else {
+          const check = canMemberUseBookmarkCategory(targetCatId, caller.userId);
+          if (!check.exists) {
+            return reply.status(400).send({ error: '指定的目标分类不存在' });
+          }
+          if (!check.allowed) {
+            return reply.status(403).send({ error: '无权移动到他人或私密分类' });
+          }
         }
       }
       const result = dbHelper.run(
@@ -1269,10 +1317,17 @@ export default async function bookmarkRoutes(fastify: FastifyInstance): Promise<
         }
       } catch {}
 
-      const cleanResult = await getAiCleanMeta(meta.title, url, meta.description || '');
-      meta.title = cleanResult.title || cleanSiteTitle('', url);
-      meta.description = cleanResult.description || '';
-      const aiUsed = !!cleanResult.aiUsed;
+      const caller = (request as any).user;
+      let aiUsed = false;
+      if (isAdminUser(caller)) {
+        const cleanResult = await getAiCleanMeta(meta.title, url, meta.description || '');
+        meta.title = cleanResult.title || cleanSiteTitle('', url);
+        meta.description = cleanResult.description || '';
+        aiUsed = !!cleanResult.aiUsed;
+      } else {
+        meta.title = cleanSiteTitle(meta.title || '', url);
+        meta.description = (meta.description || '').trim().slice(0, 200);
+      }
 
       if (!meta.favicon) {
         meta.favicon = `/api/favicon?url=${encodeURIComponent(url)}`;

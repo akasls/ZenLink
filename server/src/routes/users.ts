@@ -6,6 +6,7 @@ import { requireAuth, requireAdmin, isAdminUser } from '../middleware/auth.js';
 import { recordAuditLog } from '../services/audit-service.js';
 import { createRateLimiter } from '../utils/rate-limit.js';
 import { isSafeImageSettingUrl } from '../services/settings-sanitizers.js';
+import { revokeClipboardSseConnections } from './clipboard.js';
 
 const WEAK_PASSWORDS = new Set([
   '12345678',
@@ -42,8 +43,10 @@ const socialLinkSchema = z.object({
     .min(1)
     .max(500)
     .refine(
-      (v) => /^https?:\/\//i.test(v) || /^mailto:/i.test(v),
-      '链接仅支持 http://、https:// 或 mailto:'
+      (v) =>
+        !/[\x00-\x1f\x7f"'<>\\\s]/.test(v) &&
+        (/^https?:\/\//i.test(v) || /^mailto:[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i.test(v)),
+      '链接仅支持合法的 http://、https:// 或 mailto: 邮箱地址'
     ),
   icon: z.string().trim().max(32).optional().default('globe'),
 });
@@ -237,6 +240,9 @@ export default async function usersRoutes(fastify: FastifyInstance): Promise<voi
     if (role !== undefined) {
       fields.push('role = ?');
       values.push(role);
+      if (role === 'member' && target.role !== 'member') {
+        revokeSessions = true;
+      }
     }
     if (disabled !== undefined) {
       fields.push('disabled = ?');
@@ -265,6 +271,9 @@ export default async function usersRoutes(fastify: FastifyInstance): Promise<voi
       }
     });
     saveDatabase();
+    if (revokeSessions) {
+      revokeClipboardSseConnections({ userId: numId });
+    }
 
     recordAuditLog({
       action: 'user_update',
@@ -325,6 +334,7 @@ export default async function usersRoutes(fastify: FastifyInstance): Promise<voi
       dbHelper.run('DELETE FROM users WHERE id = ?', [numId]);
     });
     saveDatabase();
+    revokeClipboardSseConnections({ userId: numId });
 
     recordAuditLog({
       action: 'user_delete',

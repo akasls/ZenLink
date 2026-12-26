@@ -176,7 +176,15 @@ export function getPublicBookmarkIndex(): PublicBookmarkIndex {
      WHERE b.deleted_at IS NULL
        AND b.is_private = 0
        AND COALESCE(c.is_private, 0) = 0
-       AND COALESCE(p.is_private, 0) = 0`
+       AND COALESCE(p.is_private, 0) = 0
+       AND (
+         b.owner_id IS NULL
+         OR b.owner_id = 1
+         OR EXISTS (
+           SELECT 1 FROM public_profiles pp
+           WHERE pp.user_id = b.owner_id AND pp.enabled = 1 AND pp.show_public_bookmarks = 1
+         )
+       )`
   );
 
   for (const row of rows) {

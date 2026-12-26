@@ -429,12 +429,14 @@ export async function createTelegramLoginRequest(params: {
   const deviceName = parseDeviceName(params.userAgent);
 
   const secSettings = getAuthSecuritySettings();
-  const user = dbHelper.get('SELECT id, username FROM users WHERE username = ?', [params.username.trim()]) as
-    | { id: number; username: string }
+  const user = dbHelper.get('SELECT id, username, role, disabled FROM users WHERE username = ?', [params.username.trim()]) as
+    | { id: number; username: string; role?: string; disabled?: number }
     | undefined;
 
   const canSendReal =
     Boolean(user) &&
+    Number(user?.disabled || 0) !== 1 &&
+    user?.role !== 'member' &&
     secSettings.tg_login_enabled &&
     secSettings.tg_bot_configured &&
     !hasActivePendingForUser(user!.id, now) &&

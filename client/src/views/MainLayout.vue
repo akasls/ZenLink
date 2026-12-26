@@ -116,6 +116,8 @@ function markViewVisited(v: string) {
   }
 }
 
+const ADMIN_ONLY_WORKSPACE_VIEWS = new Set(['ai', 'clipboard', 'reminders', 'snippets']);
+
 function canGuestAccessView(v: string): boolean {
   if (v === 'home' || v === 'memo' || v === 'countdown' || v === 'weather' || v === 'plugins' || v === 'wallpapers') return true;
   const plugin = getAppPluginByViewId(v);
@@ -126,6 +128,14 @@ function canGuestAccessView(v: string): boolean {
     if (plugin.capabilities.app.requiresAuth === false) return true;
   }
   return false;
+}
+
+function canCurrentUserAccessView(v: string): boolean {
+  if (authStore.isAdmin) return true;
+  if (!authStore.token) return canGuestAccessView(v);
+  if (ADMIN_ONLY_WORKSPACE_VIEWS.has(v)) return false;
+  if ((v === 'imgbed' || v === 'openlist') && !canGuestAccessView(v)) return false;
+  return true;
 }
 
 function onOpenLogin(targetView?: string) {
@@ -346,6 +356,10 @@ function onChangeAppView(v: string, payload?: PluginOpenPayload) {
     onOpenLogin(v);
     return;
   }
+  if (authStore.token && !canCurrentUserAccessView(v)) {
+    toast.error('该工作台模块仅限管理员使用');
+    return;
+  }
   markViewVisited(v);
   currentView.value = v as AppViewId;
 
@@ -455,6 +469,10 @@ watch(
       currentView.value = 'home';
       if (route.path !== '/') router.replace('/');
       onOpenLogin(viewName);
+    } else if (authStore.token && !canCurrentUserAccessView(viewName)) {
+      currentView.value = 'home';
+      if (route.path !== '/') router.replace('/');
+      toast.error('该工作台模块仅限管理员使用');
     } else {
       markViewVisited(viewName);
       currentView.value = viewName as AppViewId;
@@ -558,12 +576,12 @@ function resetUserScopedState() {
   }
 }
 
-const panelAuthKey = computed(() => (authStore.isLoggedIn ? 'auth' : 'guest'));
+const panelAuthKey = computed(() => (authStore.isAdmin ? 'admin' : authStore.isLoggedIn ? 'member' : 'guest'));
 
 watch(
-  () => authStore.isLoggedIn,
-  (isLogged) => {
-    if (!isLogged && !canGuestAccessView(currentView.value)) {
+  [() => authStore.isLoggedIn, () => authStore.isAdmin],
+  ([isLogged]) => {
+    if (!canCurrentUserAccessView(currentView.value)) {
       currentView.value = 'home';
       selectedAdminTab.value = 'bookmarks';
       router.push('/');
@@ -807,7 +825,7 @@ onUnmounted(() => {
       @state-change="(s) => (notesData = s)"
     />
     <SnippetsPanel
-      v-if="visitedViews.snippets"
+      v-if="visitedViews.snippets && authStore.isAdmin"
       :key="`snippets-${panelAuthKey}`"
       ref="snippetsPanelRef"
       v-show="currentView === 'snippets'"
@@ -815,7 +833,7 @@ onUnmounted(() => {
       @state-change="(s) => (snippetData = s)"
     />
     <AIChatPanel
-      v-if="visitedViews.ai && authStore.isLoggedIn"
+      v-if="visitedViews.ai && authStore.isAdmin"
       ref="aiChatPanelRef"
       v-show="currentView === 'ai'"
       :active="currentView === 'ai'"
@@ -823,14 +841,14 @@ onUnmounted(() => {
       @open-settings="navigateAdminTab('ai')"
     />
     <ImageHostPanel
-      v-if="visitedViews.imgbed && authStore.isLoggedIn"
+      v-if="visitedViews.imgbed && authStore.isAdmin"
       ref="imageHostPanelRef"
       v-show="currentView === 'imgbed'"
       :active="currentView === 'imgbed'"
       @state-change="(s) => (imgbedData = s)"
     />
     <PublicImgbedPanel
-      v-else-if="visitedViews.imgbed && !authStore.isLoggedIn"
+      v-else-if="visitedViews.imgbed && !authStore.isAdmin"
       v-show="currentView === 'imgbed'"
       :active="currentView === 'imgbed'"
     />
@@ -843,7 +861,7 @@ onUnmounted(() => {
       @state-change="(s) => (driveData = s)"
     />
     <RemindersPanel
-      v-if="visitedViews.reminders"
+      v-if="visitedViews.reminders && authStore.isAdmin"
       :key="`reminders-${panelAuthKey}`"
       ref="remindersPanelRef"
       v-show="currentView === 'reminders'"
@@ -851,7 +869,7 @@ onUnmounted(() => {
       @state-change="(s) => (reminderData = s)"
     />
     <ClipboardPanel
-      v-if="visitedViews.clipboard && authStore.isLoggedIn"
+      v-if="visitedViews.clipboard && authStore.isAdmin"
       ref="clipboardPanelRef"
       v-show="currentView === 'clipboard'"
       :active="currentView === 'clipboard'"

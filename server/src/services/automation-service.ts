@@ -221,10 +221,26 @@ export async function executeAutomationById(
         throw new Error('Webhook 地址必须为 http:// 或 https://');
       }
       const method = cfg.method === 'GET' ? 'GET' : 'POST';
+      const FORBIDDEN_HDRS = new Set([
+        'host',
+        'content-length',
+        'transfer-encoding',
+        'connection',
+        'keep-alive',
+        'upgrade',
+        'te',
+        'trailer',
+        'proxy-authorization',
+      ]);
       const reqHeaders: Record<string, string> = {
         'User-Agent': 'ZenLink-Automation/1.0',
-        ...(cfg.headers || {}),
       };
+      for (const [k, v] of Object.entries(cfg.headers || {})) {
+        if (!/^[!#$%&'*+\-.^_`|~0-9a-zA-Z]{1,64}$/.test(k)) continue;
+        if (FORBIDDEN_HDRS.has(k.toLowerCase())) continue;
+        if (/[\x00-\x1f\x7f]/.test(String(v))) continue;
+        reqHeaders[k] = String(v);
+      }
       let body: string | undefined;
       if (method === 'POST') {
         if (!Object.keys(reqHeaders).some((k) => k.toLowerCase() === 'content-type')) {
@@ -240,12 +256,17 @@ export async function executeAutomationById(
               timestamp: new Date().toISOString(),
             });
       }
-      const res = await safeFetch(targetUrl, {
-        method,
-        headers: reqHeaders,
-        body,
-        signal: AbortSignal.timeout(10000),
-      });
+      // 禁止 Webhook 自动跟随重定向（maxRedirects = 0），严防通过 302 将自定义凭证头泄露或转向非预期目标
+      const res = await safeFetch(
+        targetUrl,
+        {
+          method,
+          headers: reqHeaders,
+          body,
+          signal: AbortSignal.timeout(10000),
+        },
+        0
+      );
       const buf = await getBoundedResponseBuffer(res, 16 * 1024);
       const snippet = buf.toString('utf-8').replace(/\s+/g, ' ').slice(0, 120);
       result = {

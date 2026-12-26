@@ -341,7 +341,11 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     if (!q || q.length > 120) {
       return reply.status(400).send({ error: '请输入有效的搜索关键词' });
     }
-    const useCustom = Boolean(query.pipedApi && /^https:\/\//i.test(query.pipedApi));
+    const isAdmin = isAdminUser(request.user);
+    if (query.pipedApi && !isAdmin) {
+      return reply.status(403).send({ error: '仅管理员允许指定自定义解析节点' });
+    }
+    const useCustom = Boolean(isAdmin && query.pipedApi && /^https:\/\//i.test(query.pipedApi));
     const searchKey = q.toLowerCase();
     if (!useCustom) {
       const cached = searchCache.get(searchKey);
@@ -418,8 +422,12 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     }
 
     try {
+      const isAdmin = isAdminUser(request.user);
+      if (pipedApi && !isAdmin) {
+        return reply.status(403).send({ error: '仅管理员允许指定自定义解析节点' });
+      }
       if (listId) {
-        const useCookies = Boolean(request.user);
+        const useCookies = isAdmin;
         const isPrivateOnly = PRIVATE_ONLY_PLAYLIST_RE.test(listId);
         if (isPrivateOnly && !useCookies) {
           return reply.status(401).send({ error: '该个人歌单仅支持管理员登录并通过 YouTube Cookie 访问' });
@@ -435,7 +443,7 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
         }
 
         if (!isPrivateOnly) {
-          const allBases = pipedApi && /^https:\/\//i.test(pipedApi)
+          const allBases = isAdmin && pipedApi && /^https:\/\//i.test(pipedApi)
             ? [pipedApi.replace(/\/+$/, ''), ...DEFAULT_PIPED_INSTANCES]
             : DEFAULT_PIPED_INSTANCES;
           const bases = getHealthyBases(allBases);
@@ -626,11 +634,11 @@ export default async function ytmusicRoutes(fastify: FastifyInstance) {
     if (!videoId || !isValidStreamId(videoId)) {
       return reply.status(400).send({ error: '非法视频 ID' });
     }
-    if (pipedApi && !request.user) {
-      return reply.status(403).send({ error: '游客不允许指定自定义解析节点，请先登录管理员账号' });
+    const isAdmin = isAdminUser(request.user);
+    if (pipedApi && !isAdmin) {
+      return reply.status(403).send({ error: '仅管理员允许指定自定义解析节点' });
     }
 
-    const isAdmin = Boolean(request.user);
     const forceRefresh = isAdmin && (retry === '1' || retry === 'true');
     const resolved = await resolveAudioStreamUrl(
       videoId,

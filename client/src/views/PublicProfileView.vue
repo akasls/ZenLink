@@ -87,7 +87,8 @@ const pillIdleClass = computed(() => {
 
 function safeSocialHref(raw: string): string | null {
   const s = String(raw || '').trim();
-  if (/^mailto:/i.test(s)) return s;
+  if (/[\x00-\x1f\x7f"'<>\\\s]/.test(s)) return null;
+  if (/^mailto:[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/i.test(s)) return s;
   return toSafeExternalUrl(s, false) || null;
 }
 

@@ -18,6 +18,7 @@ export {
 };
 import { bumpCacheVersion } from '../utils/cache.js';
 import { isSafeUrl, safeFetch, getBoundedResponseText } from './meta-scraper.js';
+import { isSafeSvgDataUrl } from './settings-sanitizers.js';
 import { validateR2Settings, uploadBackupSnapshotToR2 } from '../utils/s3.js';
 import { recordAuditLog } from './audit-service.js';
 import { recordSystemLog } from './system-log-service.js';
@@ -178,8 +179,11 @@ export function isSafeFaviconUrl(val: unknown): boolean {
   if (/[\r\n"')]/.test(v)) return false;
   if (v.startsWith('/') && !v.startsWith('//') && !v.includes('..')) return true;
   if (/^https?:\/\//i.test(v)) return true;
-  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon|svg\+xml);base64,[a-z0-9+/=]+$/i.test(v)) {
+  if (/^data:image\/(png|jpeg|jpg|gif|webp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$/i.test(v)) {
     return true;
+  }
+  if (/^data:image\/svg\+xml;base64,[a-z0-9+/=]+$/i.test(v)) {
+    return isSafeSvgDataUrl(v);
   }
   return false;
 }
