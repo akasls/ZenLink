@@ -538,9 +538,10 @@ function createBookmarkFolder() {
 
 function onDesktopKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented) return;
-  const hasVisibleDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).some(
-    (el) => el.offsetParent !== null
-  );
+  const hasVisibleDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).some((el) => {
+    const cs = window.getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+  });
   if (props.windowOpen || hasVisibleDialog) return;
   if (e.key === 'Escape' && pluginStore.editMode) {
     pluginStore.setEditMode(false);
