@@ -61,6 +61,16 @@ import {
   renderSnippetWithParams,
   parseSnippetTags,
 } from '../utils/snippet-helpers.js';
+import {
+  EDIT_PREVIEW_DEVICES,
+  isEditPreviewDevice,
+  getEditPreviewDeviceMeta,
+  resolveWidgetSpanForCols,
+  resolveWidgetSpanForDevice,
+  getPreviewGridStyle,
+  summarizePreviewLayout,
+  computePreviewViewportLayout,
+} from '../utils/edit-preview-helpers.js';
 
 describe('safe-url', () => {
   it('allows http/https URLs and optionally safe relative paths', () => {
@@ -587,5 +597,121 @@ describe('applyAdaptiveCssVars theme pack dataset attributes', () => {
       if (prevDoc === undefined) delete (globalThis as any).document;
       else (globalThis as any).document = prevDoc;
     }
+  });
+});
+
+describe('edit-preview-helpers multi-device desktop layout', () => {
+  it('exposes all 5 device presets with expected widths and grid column counts', () => {
+    assert.deepEqual(
+      EDIT_PREVIEW_DEVICES.map((d) => [d.id, d.width, d.gridCols]),
+      [
+        ['auto', null, null],
+        ['mobile', 390, 4],
+        ['tablet', 768, 8],
+        ['desktop', 1280, 12],
+        ['2k', 2560, 12],
+      ]
+    );
+    assert.equal(isEditPreviewDevice('mobile'), true);
+    assert.equal(isEditPreviewDevice('2k'), true);
+    assert.equal(isEditPreviewDevice('4k'), false);
+    assert.equal(isEditPreviewDevice(null), false);
+
+    assert.equal(getEditPreviewDeviceMeta('mobile').statusHint, '手机预览 · 390px · 4列');
+    assert.equal(getEditPreviewDeviceMeta('tablet').statusHint, '平板预览 · 768px · 8列');
+    assert.equal(getEditPreviewDeviceMeta('desktop').statusHint, '桌面预览 · 1280px · 12列');
+    assert.equal(getEditPreviewDeviceMeta('2k').statusHint, '2K 预览 · 2560px · 12列');
+  });
+
+  it('clamps wide widget spans on narrow grids and builds exact preview CSS grid styles', () => {
+    assert.equal(resolveWidgetSpanForDevice('6x1', 'auto'), null);
+    assert.equal(getPreviewGridStyle('auto'), null);
+
+    const mobile6x1 = resolveWidgetSpanForDevice('6x1', 'mobile')!;
+    assert.equal(mobile6x1.configuredCols, 6);
+    assert.equal(mobile6x1.effectiveCols, 4);
+    assert.equal(mobile6x1.rows, 1);
+    assert.equal(mobile6x1.clamped, true);
+    assert.equal(mobile6x1.gridColumn, 'span 4 / span 4');
+    assert.equal(mobile6x1.gridRow, 'span 1 / span 1');
+    assert.equal(mobile6x1.adaptationBadge, '6×1→4×1');
+
+    const mobile8x1 = resolveWidgetSpanForDevice('8x1', 'mobile')!;
+    assert.equal(mobile8x1.effectiveCols, 4);
+    assert.equal(mobile8x1.clamped, true);
+    assert.equal(mobile8x1.adaptationBadge, '8×1→4×1');
+
+    const mobile4x2 = resolveWidgetSpanForDevice('4x2', 'mobile')!;
+    assert.equal(mobile4x2.effectiveCols, 4);
+    assert.equal(mobile4x2.rows, 2);
+    assert.equal(mobile4x2.clamped, false);
+    assert.equal(mobile4x2.fillsFullRow, true);
+
+    const tablet8x1 = resolveWidgetSpanForDevice('8x1', 'tablet')!;
+    assert.equal(tablet8x1.effectiveCols, 8);
+    assert.equal(tablet8x1.clamped, false);
+    assert.equal(tablet8x1.fillsFullRow, true);
+
+    const sixCol8x1 = resolveWidgetSpanForCols('8x1', 6);
+    assert.equal(sixCol8x1.effectiveCols, 6);
+    assert.equal(sixCol8x1.clamped, true);
+    assert.equal(sixCol8x1.adaptationBadge, '8×1→6×1');
+
+    const desktopFull = resolveWidgetSpanForDevice('full', 'desktop')!;
+    assert.equal(desktopFull.isFull, true);
+    assert.equal(desktopFull.clamped, false);
+    assert.equal(desktopFull.gridColumn, '1 / -1');
+    assert.equal(desktopFull.gridRow, undefined);
+
+    assert.deepEqual(getPreviewGridStyle('mobile'), {
+      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+      gridAutoRows: '80px',
+      gap: '12px',
+    });
+    assert.deepEqual(getPreviewGridStyle('2k'), {
+      gridTemplateColumns: 'repeat(12, minmax(0, 1fr))',
+      gridAutoRows: '116px',
+      gap: '20px',
+    });
+  });
+
+  it('summarizes clamped widgets and computes overflow-free viewport scaling for 2K and narrow hosts', () => {
+    const sampleWidgets = [
+      { id: 'w-clock', size: 'full' as const },
+      { id: 'w-bar-6', size: '6x1' as const },
+      { id: 'w-bar-8', size: '8x1' as const },
+      { id: 'w-card', size: '4x2' as const },
+      { id: 'w-icon', size: '1x1' as const },
+    ];
+
+    const autoSummary = summarizePreviewLayout(sampleWidgets, 'auto');
+    assert.equal(autoSummary.clampedCount, 0);
+    assert.equal(autoSummary.warningMessage, null);
+
+    const mobileSummary = summarizePreviewLayout(sampleWidgets, 'mobile');
+    assert.equal(mobileSummary.clampedCount, 2);
+    assert.deepEqual(mobileSummary.clampedIds, ['w-bar-6', 'w-bar-8']);
+    assert.equal(mobileSummary.fullRowCount, 3);
+    assert.ok(mobileSummary.warningMessage?.includes('2 个宽组件'));
+
+    const desktopSummary = summarizePreviewLayout(sampleWidgets, 'desktop');
+    assert.equal(desktopSummary.clampedCount, 0);
+    assert.equal(desktopSummary.warningMessage, null);
+
+    // 2K preview scales cleanly on a 1320px host canvas without overflowing horizontally
+    const scaled2k = computePreviewViewportLayout('2k', 1320)!;
+    assert.equal(scaled2k.stageWidth, 1760);
+    assert.equal(scaled2k.isScaled, true);
+    assert.equal(scaled2k.scalePercent, 75);
+    assert.ok(scaled2k.renderedWidth <= 1320);
+
+    // 2K preview renders 1:1 on wide host displays
+    const full2k = computePreviewViewportLayout('2k', 2200)!;
+    assert.equal(full2k.isScaled, false);
+    assert.equal(full2k.scale, 1);
+    assert.equal(full2k.renderedWidth, 1760);
+
+    // Auto returns null
+    assert.equal(computePreviewViewportLayout('auto', 1440), null);
   });
 });

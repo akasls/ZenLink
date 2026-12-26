@@ -10,6 +10,15 @@ import {
   getWidgetPlugins,
 } from '@/plugins/registry';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
+import {
+  EDIT_PREVIEW_DEVICES,
+  isEditPreviewDevice,
+  type EditPreviewDevice,
+  type EditPreviewDeviceMeta,
+} from '@/utils/edit-preview-helpers';
+
+export { EDIT_PREVIEW_DEVICES, isEditPreviewDevice };
+export type { EditPreviewDevice, EditPreviewDeviceMeta };
 
 const AUTH_LAYOUT_KEY = 'zl_desktop_layout_v6';
 const AUTH_ENABLED_KEY = 'zl_enabled_plugins_v1';
@@ -337,7 +346,7 @@ export const usePluginStore = defineStore('plugins', () => {
     (logged) => {
       // 登录/退出切换时立即取消未发出同步并切换作用域缓存，彻底隔离访客本地布局与管理员云端布局
       cancelPendingSync();
-      editMode.value = false;
+      setEditMode(false);
       if (logged) {
         widgets.value = loadLocalLayout(true);
         enabledOverrides.value = loadLocalEnabledMap(true);
@@ -559,15 +568,24 @@ export const usePluginStore = defineStore('plugins', () => {
   }
 
   const editMode = ref(false);
+  const previewDevice = ref<EditPreviewDevice>('auto');
+  function setPreviewDevice(device: EditPreviewDevice) {
+    previewDevice.value = isEditPreviewDevice(device) ? device : 'auto';
+  }
   function setEditMode(val: boolean) {
     editMode.value = val;
+    if (!val) {
+      previewDevice.value = 'auto';
+    }
   }
   function toggleEditMode() {
-    editMode.value = !editMode.value;
+    setEditMode(!editMode.value);
   }
 
   return {
     editMode,
+    previewDevice,
+    setPreviewDevice,
     setEditMode,
     toggleEditMode,
     widgets,
