@@ -792,6 +792,11 @@ async function emptyImgbedTrash() {
   }
 }
 
+async function handleImgbedSettingsChanged() {
+  await Promise.all([loadProfiles(), loadCategories(), loadItems()]);
+  emitSidebarState();
+}
+
 defineExpose({
   triggerUpload,
   selectCategory,
@@ -972,7 +977,7 @@ onUnmounted(() => {
       <!-- 图床配置内嵌视图（分类、存储渠道与 WebP 压缩） -->
       <div v-if="showImgbedSettings" class="space-y-4">
         <PluginSubViewHeader title="图床配置" />
-        <AdminImgbedTab />
+        <AdminImgbedTab @changed="handleImgbedSettingsChanged" />
       </div>
 
       <!-- 图床回收站内嵌视图（避免套娃弹窗） -->

@@ -306,8 +306,15 @@ function onKeydown(e: KeyboardEvent) {
       return;
     }
     const hasVisibleSubDialog = Array.from(
-      document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-zen-window-shell])')
-    ).some((el) => el.offsetParent !== null);
+      document.querySelectorAll<HTMLElement>('[role="dialog"]:not([data-zen-window-shell]), [role="alertdialog"]')
+    ).some((el) => {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+        return false;
+      }
+      const rect = el.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    });
     if (!hasVisibleSubDialog) {
       emit('close');
     }

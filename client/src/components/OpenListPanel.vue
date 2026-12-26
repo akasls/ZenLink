@@ -836,6 +836,26 @@ function onWindowFocusRefresh() {
   }
 }
 
+async function handleDriveMountsChanged() {
+  try {
+    const { data } = await openlistApi.getDrives();
+    if (panelUnmounted) return;
+    drives.value = Array.isArray(data?.drives) ? data.drives : [];
+    configured.value = Boolean(data?.configured ?? drives.value.length > 0);
+    const mountStillExists =
+      currentPath.value === '/' ||
+      drives.value.some(
+        (d) => currentPath.value === d.mount_path || currentPath.value.startsWith(`${d.mount_path}/`)
+      );
+    if (!mountStillExists) {
+      currentPath.value = drives.value[0]?.mount_path || '/';
+    }
+    emitSidebarState();
+  } catch {
+    await loadDirectory(currentPath.value, 1, true);
+  }
+}
+
 defineExpose({
   reload: () => loadDirectory(currentPath.value, page.value, true),
   navigateTo,
@@ -1118,7 +1138,7 @@ onUnmounted(() => {
       <!-- 网盘挂载配置内嵌视图 -->
       <section v-if="showDriveSettings" class="space-y-4 pt-2">
         <PluginSubViewHeader title="网盘挂载" />
-        <AdminOpenListTab />
+        <AdminOpenListTab @changed="handleDriveMountsChanged" />
       </section>
 
       <!-- 分享管理内嵌视图（避免在插件窗口内二次弹窗） -->
