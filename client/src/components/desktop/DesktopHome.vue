@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick, defineAsyncComponent, type Component } from 'vue';
 import {
   Home,
   Image as ImageIcon,
@@ -15,6 +15,13 @@ import {
   Check,
   Sparkles,
   Search,
+  LayoutGrid,
+  Smartphone,
+  Tablet,
+  Monitor,
+  Maximize2,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-vue-next';
 import WallpaperLayer from './WallpaperLayer.vue';
 import DesktopClockWidget from '@/plugins/builtin/desktop-clock/Widget.vue';
@@ -24,7 +31,12 @@ import CategorySolidIcon from '@/components/CategorySolidIcon.vue';
 import { useWallpaperStore } from '@/stores/wallpaper';
 const IosControlCenter = defineAsyncComponent(() => import('./IosControlCenter.vue'));
 import { useSiteStore } from '@/stores/site';
-import { usePluginStore } from '@/stores/plugins';
+import { usePluginStore, EDIT_PREVIEW_DEVICES, type EditPreviewDevice } from '@/stores/plugins';
+import {
+  getEditPreviewDeviceMeta,
+  computePreviewViewportLayout,
+  summarizePreviewLayout,
+} from '@/utils/edit-preview-helpers';
 import { useLongPress } from '@/composables/useLongPress';
 import { useContextMenu } from '@/composables/useContextMenu';
 import type { Bookmark, CategoryItem } from '@/types/bookmark';
@@ -66,6 +78,126 @@ const isLightCanvas = computed(() => wallpaperStore.isLightCanvas);
 const projectLogoSrc = computed(() => siteStore.siteLogo || '/favicon.svg');
 const controlCenterOpen = ref(false);
 const controlCenterMounted = ref(false);
+
+// ===== Multi-Device Edit Preview State & Scaling =====
+const PREVIEW_DEVICE_ICONS: Record<EditPreviewDevice, Component> = {
+  auto: LayoutGrid,
+  mobile: Smartphone,
+  tablet: Tablet,
+  desktop: Monitor,
+  '2k': Maximize2,
+};
+
+const previewHostRef = ref<HTMLElement | null>(null);
+const previewFrameRef = ref<HTMLElement | null>(null);
+const previewHostWidth = ref(0);
+const previewFrameHeight = ref(0);
+let previewHostObserver: ResizeObserver | null = null;
+let previewFrameObserver: ResizeObserver | null = null;
+
+const isDevicePreview = computed(
+  () => pluginStore.editMode && pluginStore.previewDevice !== 'auto'
+);
+const activePreviewMeta = computed(() =>
+  getEditPreviewDeviceMeta(pluginStore.previewDevice)
+);
+const previewViewport = computed(() =>
+  isDevicePreview.value
+    ? computePreviewViewportLayout(pluginStore.previewDevice, previewHostWidth.value)
+    : null
+);
+const previewSummary = computed(() =>
+  isDevicePreview.value
+    ? summarizePreviewLayout(pluginStore.activeWidgets, pluginStore.previewDevice)
+    : null
+);
+const previewOuterShellStyle = computed<Record<string, string> | undefined>(() => {
+  if (!isDevicePreview.value || !previewViewport.value) return undefined;
+  const style: Record<string, string> = {
+    width: `${previewViewport.value.renderedWidth}px`,
+  };
+  if (previewViewport.value.isScaled && previewFrameHeight.value > 0) {
+    style.height = `${Math.ceil(previewFrameHeight.value * previewViewport.value.scale)}px`;
+  }
+  return style;
+});
+const previewInnerFrameStyle = computed<Record<string, string> | undefined>(() => {
+  if (!isDevicePreview.value || !previewViewport.value) return undefined;
+  const style: Record<string, string> = {
+    width: `${previewViewport.value.stageWidth}px`,
+  };
+  if (previewViewport.value.isScaled) {
+    style.transform = `scale(${previewViewport.value.scale})`;
+    style.transformOrigin = 'top left';
+  }
+  return style;
+});
+const previewFrameBezelClass = computed(() => {
+  if (!isDevicePreview.value) return '';
+  const surface = isLight.value
+    ? 'bg-white/35 border-black/[0.14] text-zinc-900 shadow-[0_24px_64px_rgba(15,23,42,0.18)]'
+    : 'bg-slate-950/38 border-white/[0.18] text-white shadow-[0_24px_64px_rgba(0,0,0,0.42)]';
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return `rounded-[34px] border-2 backdrop-blur-xl ${surface}`;
+    case 'tablet':
+      return `rounded-[26px] border-2 backdrop-blur-xl ${surface}`;
+    case 'desktop':
+    case '2k':
+    default:
+      return `rounded-2xl border backdrop-blur-xl ${surface}`;
+  }
+});
+const previewGridPaddingClass = computed(() => {
+  if (!isDevicePreview.value) return '';
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return 'px-3 pt-2.5 pb-3';
+    case 'tablet':
+      return 'px-5 py-4';
+    case '2k':
+      return 'px-8 py-6';
+    case 'desktop':
+    default:
+      return 'px-6 py-5';
+  }
+});
+
+function measurePreviewDimensions() {
+  if (previewHostRef.value) {
+    previewHostWidth.value = previewHostRef.value.clientWidth;
+  } else if (typeof window !== 'undefined') {
+    previewHostWidth.value = Math.max(320, window.innerWidth - 96);
+  }
+  if (previewFrameRef.value) {
+    previewFrameHeight.value = previewFrameRef.value.offsetHeight;
+  }
+}
+
+function attachPreviewObservers() {
+  previewHostObserver?.disconnect();
+  previewFrameObserver?.disconnect();
+  previewHostObserver = null;
+  previewFrameObserver = null;
+  if (typeof ResizeObserver === 'undefined') return;
+  if (previewHostRef.value) {
+    previewHostObserver = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect?.width;
+      if (typeof w === 'number' && w > 0) {
+        previewHostWidth.value = w;
+      }
+    });
+    previewHostObserver.observe(previewHostRef.value);
+  }
+  if (previewFrameRef.value) {
+    previewFrameObserver = new ResizeObserver(() => {
+      if (previewFrameRef.value) {
+        previewFrameHeight.value = previewFrameRef.value.offsetHeight;
+      }
+    });
+    previewFrameObserver.observe(previewFrameRef.value);
+  }
+}
 
 watch(controlCenterOpen, (open) => {
   if (open) controlCenterMounted.value = true;
@@ -197,6 +329,9 @@ function scrollActiveRailIntoView() {
 
 function selectNav(target: 'home' | number, ev?: Event) {
   activeNav.value = target;
+  if (target !== 'home' && pluginStore.previewDevice !== 'auto') {
+    pluginStore.setPreviewDevice('auto');
+  }
   searchQuery.value = '';
   if (wallpaperStore.cleanMode) {
     wallpaperStore.cleanMode = false;
@@ -252,6 +387,7 @@ function isInsideInnerScrollable(target: HTMLElement | null, deltaY: number, mai
 
 function onCanvasWheel(e: WheelEvent) {
   if (props.windowOpen || wallpaperStore.cleanMode || searchQuery.value.trim()) return;
+  if (isDevicePreview.value) return;
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.deltaY === 0) return;
   if (document.querySelector('[role="dialog"]')) return;
 
@@ -402,9 +538,10 @@ function createBookmarkFolder() {
 
 function onDesktopKeydown(e: KeyboardEvent) {
   if (e.defaultPrevented) return;
-  const hasVisibleDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).some(
-    (el) => el.offsetParent !== null
-  );
+  const hasVisibleDialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]')).some((el) => {
+    const cs = window.getComputedStyle(el);
+    return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+  });
   if (props.windowOpen || hasVisibleDialog) return;
   if (e.key === 'Escape' && pluginStore.editMode) {
     pluginStore.setEditMode(false);
@@ -427,14 +564,32 @@ function onDesktopKeydown(e: KeyboardEvent) {
   }
 }
 
+watch(
+  [isDevicePreview, () => pluginStore.previewDevice, () => pluginStore.activeWidgets.length, activeNav],
+  () => {
+    nextTick(() => {
+      measurePreviewDimensions();
+      attachPreviewObservers();
+    });
+  }
+);
+
 onMounted(() => {
   wallpaperStore.initRotation();
   window.addEventListener('keydown', onDesktopKeydown);
+  nextTick(() => {
+    measurePreviewDimensions();
+    attachPreviewObservers();
+  });
 });
 
 onUnmounted(() => {
   closeDesktopMenu();
   clearBgLp();
+  previewHostObserver?.disconnect();
+  previewFrameObserver?.disconnect();
+  previewHostObserver = null;
+  previewFrameObserver = null;
   if (wheelResetTimer) {
     clearTimeout(wheelResetTimer);
     wheelResetTimer = null;
@@ -556,10 +711,45 @@ onUnmounted(() => {
         <!-- Top Minimal Floating Bar (Home only; in-flow so it scrolls away naturally on mobile) -->
         <header
           v-if="!wallpaperStore.cleanMode && activeNav === 'home'"
-          class="relative z-20 w-full max-w-[96rem] 2k:max-w-[110rem] mx-auto flex items-center justify-between gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
+          class="relative z-20 w-full max-w-[96rem] 2k:max-w-[110rem] mx-auto flex items-center justify-between gap-2.5 sm:gap-3 px-3 sm:px-6 lg:px-8 xl:px-10 pt-3 sm:pt-3.5 pb-1 shrink-0 select-none"
+          :class="pluginStore.editMode ? 'flex-wrap' : ''"
         >
-          <!-- Left: 每日一言（桌面端展示，移动端留白避让居中灵动岛） -->
+          <!-- Left: Edit Mode Device Preview Switcher OR Daily Quote -->
+          <div
+            v-if="pluginStore.editMode"
+            role="tablist"
+            aria-label="多设备视口预览"
+            class="inline-flex items-center gap-0.5 p-1 rounded-full border backdrop-blur-xl shadow-md max-w-full overflow-x-auto scrollbar-none"
+            :class="
+              isLightCanvas
+                ? 'bg-white/80 border-black/[0.08] text-zinc-700'
+                : 'bg-zinc-950/68 border-white/[0.14] text-white/80'
+            "
+          >
+            <button
+              v-for="preset in EDIT_PREVIEW_DEVICES"
+              :key="preset.id"
+              type="button"
+              role="tab"
+              :aria-selected="pluginStore.previewDevice === preset.id"
+              :title="preset.statusHint"
+              class="h-6 sm:h-7 px-2 sm:px-2.5 rounded-full text-[11px] sm:text-xs font-medium inline-flex items-center gap-1 shrink-0 transition-all cursor-pointer border-0"
+              :class="
+                pluginStore.previewDevice === preset.id
+                  ? 'bg-primary text-primary-foreground shadow-sm font-semibold'
+                  : isLightCanvas
+                    ? 'bg-transparent text-zinc-700 hover:bg-black/[0.06] hover:text-zinc-950'
+                    : 'bg-transparent text-white/80 hover:bg-white/[0.12] hover:text-white'
+              "
+              @click="pluginStore.setPreviewDevice(preset.id)"
+            >
+              <component :is="PREVIEW_DEVICE_ICONS[preset.id]" class="size-3.5 shrink-0" />
+              <span>{{ preset.label }}</span>
+            </button>
+          </div>
+
           <button
+            v-else
             type="button"
             class="hidden sm:inline-flex items-center gap-1.5 bg-transparent border-0 px-1 py-1 rounded-full text-xs font-normal tracking-wide transition-opacity hover:opacity-100 cursor-pointer select-none min-w-0 max-w-[34%] lg:max-w-[38%]"
             :class="
@@ -636,7 +826,9 @@ onUnmounted(() => {
             wallpaperStore.cleanMode
               ? 'justify-center py-12'
               : activeNav === 'home'
-                ? 'pt-2 sm:pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:pb-12 sm:justify-center'
+                ? isDevicePreview
+                  ? 'pt-2 sm:pt-3 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-16 justify-start'
+                  : 'pt-2 sm:pt-5 pb-[calc(5.25rem+env(safe-area-inset-bottom))] sm:pb-12 sm:justify-center'
                 : 'pt-4 sm:pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] sm:pb-12'
           "
         >
@@ -647,15 +839,153 @@ onUnmounted(() => {
 
           <!-- ==================== VIEW A: 全宽首页插件桌面 ==================== -->
           <div v-else-if="activeNav === 'home'" class="w-full flex flex-col">
-            <WidgetGrid
-              v-if="wallpaperStore.config.showWidgets"
-              v-model:search-query="searchQuery"
-              :is-logged-in="isLoggedIn"
-              @open-app="(v, payload) => emit('openApp', v, payload)"
-              @open-login="(v) => emit('openLogin', v)"
-              @open-plugin-store="emit('openPluginStore')"
-              @open-command-palette="emit('openCommandPalette')"
-            />
+            <div ref="previewHostRef" class="w-full flex flex-col items-center">
+              <div
+                :class="isDevicePreview ? 'relative mx-auto overflow-hidden transition-[width] duration-200' : 'w-full'"
+                :style="previewOuterShellStyle"
+              >
+                <div
+                  ref="previewFrameRef"
+                  :class="isDevicePreview ? ['flex flex-col transition-colors duration-200', previewFrameBezelClass] : 'w-full'"
+                  :style="previewInnerFrameStyle"
+                >
+                  <!-- Simulated Device Top Bezel / Status Bar -->
+                  <div
+                    v-if="isDevicePreview"
+                    class="flex flex-col select-none border-b"
+                    :class="isLight ? 'border-black/[0.08]' : 'border-white/[0.12]'"
+                  >
+                    <div
+                      v-if="pluginStore.previewDevice === 'mobile'"
+                      class="pt-2.5 pb-1 flex justify-center"
+                    >
+                      <span
+                        class="w-20 h-4 rounded-full"
+                        :class="isLight ? 'bg-zinc-900/80' : 'bg-black/75 border border-white/15'"
+                      />
+                    </div>
+                    <div class="flex items-center justify-between gap-2 px-3.5 py-2 text-[11px]">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <div
+                          v-if="pluginStore.previewDevice !== 'mobile'"
+                          class="flex items-center gap-1.5 shrink-0"
+                          aria-hidden="true"
+                        >
+                          <span class="size-2.5 rounded-full bg-rose-400/80" />
+                          <span class="size-2.5 rounded-full bg-amber-400/80" />
+                          <span class="size-2.5 rounded-full bg-emerald-400/80" />
+                        </div>
+                        <span
+                          class="font-medium truncate"
+                          :class="isLight ? 'text-zinc-800' : 'text-white/90'"
+                        >
+                          {{ activePreviewMeta.statusHint }}
+                        </span>
+                      </div>
+
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        <span
+                          v-if="previewSummary && previewSummary.clampedCount > 0"
+                          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-600 dark:text-amber-300 text-[10px] font-medium"
+                          :title="previewSummary.warningMessage || undefined"
+                        >
+                          <AlertTriangle class="size-2.5 shrink-0" />
+                          <span>{{ previewSummary.clampedCount }} 项适配</span>
+                        </span>
+                        <span
+                          v-if="previewViewport?.isScaled"
+                          class="px-1.5 py-0.5 rounded-full text-[10px] font-mono"
+                          :class="isLight ? 'bg-black/[0.07] text-zinc-700' : 'bg-white/[0.12] text-white/85'"
+                        >
+                          缩放 {{ previewViewport.scalePercent }}%
+                        </span>
+                        <button
+                          type="button"
+                          class="size-5 rounded-full inline-flex items-center justify-center border-0 cursor-pointer transition-colors"
+                          :class="
+                            isLight
+                              ? 'bg-black/[0.06] hover:bg-black/[0.12] text-zinc-700'
+                              : 'bg-white/[0.1] hover:bg-white/[0.2] text-white/85'
+                          "
+                          title="恢复自适应视图"
+                          aria-label="恢复自适应视图"
+                          @click="pluginStore.setPreviewDevice('auto')"
+                        >
+                          <RotateCcw class="size-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Desktop Widget Grid (Single Mounted Instance across All Preview Modes) -->
+                  <div :class="previewGridPaddingClass">
+                    <WidgetGrid
+                      v-if="wallpaperStore.config.showWidgets"
+                      v-model:search-query="searchQuery"
+                      :is-logged-in="isLoggedIn"
+                      @open-app="(v, payload) => emit('openApp', v, payload)"
+                      @open-login="(v) => emit('openLogin', v)"
+                      @open-plugin-store="emit('openPluginStore')"
+                      @open-command-palette="emit('openCommandPalette')"
+                    />
+                  </div>
+
+                  <!-- Simulated Mobile Floating Glass Bottom Dock Preview -->
+                  <div
+                    v-if="isDevicePreview && pluginStore.previewDevice === 'mobile'"
+                    aria-hidden="true"
+                    class="px-3 pt-1 pb-2.5 select-none pointer-events-none"
+                  >
+                    <div
+                      class="h-12 rounded-2xl border backdrop-blur-2xl px-2 flex items-center gap-1 shadow-lg"
+                      :class="
+                        isLight
+                          ? 'bg-white/75 border-black/[0.08] text-zinc-800'
+                          : 'bg-slate-950/65 border-white/[0.14] text-white'
+                      "
+                    >
+                      <div class="flex-1 min-w-0 flex items-center gap-1 overflow-hidden">
+                        <span
+                          class="h-8 px-2 rounded-xl inline-flex items-center gap-1 text-[11px] font-semibold shrink-0"
+                          :class="isLight ? 'bg-zinc-900/12 text-zinc-950' : 'bg-white/22 text-white'"
+                        >
+                          <Home class="size-3.5 shrink-0" />
+                          <span>首页</span>
+                        </span>
+                        <span
+                          v-for="cat in topCategories.slice(0, 2)"
+                          :key="cat.id"
+                          class="h-8 px-2 rounded-xl inline-flex items-center gap-1 text-[11px] shrink-0 opacity-75"
+                        >
+                          <CategorySolidIcon :icon="cat.icon" class="size-3 shrink-0" />
+                          <span class="max-w-[3.25rem] truncate">{{ cat.name }}</span>
+                        </span>
+                      </div>
+                      <span
+                        class="w-px h-5 mx-0.5 shrink-0"
+                        :class="isLight ? 'bg-black/[0.1]' : 'bg-white/[0.16]'"
+                      />
+                      <span class="size-7 rounded-lg flex items-center justify-center opacity-80">
+                        <Search class="size-3.5" />
+                      </span>
+                      <span class="size-7 rounded-lg flex items-center justify-center opacity-80">
+                        <SlidersHorizontal class="size-3.5" />
+                      </span>
+                      <span class="size-7 rounded-lg flex items-center justify-center opacity-80">
+                        <Settings v-if="isLoggedIn" class="size-3.5" />
+                        <CircleUserRound v-else class="size-3.5" />
+                      </span>
+                    </div>
+                    <div class="mt-2 flex justify-center">
+                      <span
+                        class="w-24 h-1 rounded-full"
+                        :class="isLight ? 'bg-zinc-900/35' : 'bg-white/40'"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
 
             <!-- iOS Edit Mode Floating Bottom Guide Pill -->
             <div

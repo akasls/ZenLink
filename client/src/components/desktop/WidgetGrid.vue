@@ -10,6 +10,7 @@ import {
   FolderOpen,
   FolderOutput,
   X,
+  AlertTriangle,
 } from 'lucide-vue-next';
 import { toast } from '@/components/ui/sonner';
 import { usePluginStore } from '@/stores/plugins';
@@ -22,6 +23,13 @@ import IosAppIcon from './IosAppIcon.vue';
 import { useContextMenu } from '@/composables/useContextMenu';
 import { getPluginById } from '@/plugins/registry';
 import { isCssBgLight } from '@/utils/wallpaper-color';
+import {
+  WIDGET_SIZE_DIMS,
+  getEditPreviewDeviceMeta,
+  getPreviewGridStyle,
+  resolveWidgetSpanForDevice,
+  summarizePreviewLayout,
+} from '@/utils/edit-preview-helpers';
 import type { DesktopWidgetInstance, WidgetSize, ZenPluginManifest } from '@/plugins/types';
 import type { PluginOpenPayload } from '@/types/plugin-events';
 
@@ -71,16 +79,95 @@ const SIZE_SHORT: Record<WidgetSize, string> = {
   full: '通栏',
 };
 
-const SIZE_DIMS: Record<WidgetSize, { cols: number; rows: number }> = {
-  '1x1': { cols: 1, rows: 1 },
-  '2x1': { cols: 2, rows: 1 },
-  '4x1': { cols: 4, rows: 1 },
-  '6x1': { cols: 6, rows: 1 },
-  '8x1': { cols: 8, rows: 1 },
-  '2x2': { cols: 2, rows: 2 },
-  '4x2': { cols: 4, rows: 2 },
-  full: { cols: 12, rows: 1 },
-};
+const SIZE_DIMS = WIDGET_SIZE_DIMS;
+
+const isForcedPreview = computed(
+  () => pluginStore.editMode && pluginStore.previewDevice !== 'auto'
+);
+const activePreviewMeta = computed(() =>
+  getEditPreviewDeviceMeta(pluginStore.previewDevice)
+);
+const previewGridStyle = computed(() =>
+  isForcedPreview.value ? getPreviewGridStyle(pluginStore.previewDevice) ?? undefined : undefined
+);
+
+function getWidgetPreviewSpan(size: WidgetSize) {
+  if (!isForcedPreview.value) return null;
+  return resolveWidgetSpanForDevice(size, pluginStore.previewDevice);
+}
+
+function getWidgetGridItemStyle(size: WidgetSize): Record<string, string> | undefined {
+  const span = getWidgetPreviewSpan(size);
+  if (!span) return undefined;
+  return span.gridRow
+    ? { gridColumn: span.gridColumn, gridRow: span.gridRow }
+    : { gridColumn: span.gridColumn };
+}
+
+function getWidgetSpanClasses(size: WidgetSize): string {
+  if (isForcedPreview.value) return '';
+  return getSizeClasses(size);
+}
+
+const previewCompactIconTileClass = computed(() => {
+  if (!isForcedPreview.value) return 'size-[3.375rem] sm:size-[3.625rem]';
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return 'size-[3.125rem]';
+    case 'tablet':
+      return 'size-[3.375rem]';
+    case '2k':
+      return 'size-[4rem]';
+    case 'desktop':
+    default:
+      return 'size-[3.625rem]';
+  }
+});
+
+const previewStandardIconTileClass = computed(() => {
+  if (!isForcedPreview.value) return 'size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem]';
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return 'size-[3.125rem]';
+    case 'tablet':
+      return 'size-[3.5rem]';
+    case '2k':
+      return 'size-[4.25rem]';
+    case 'desktop':
+    default:
+      return 'size-[3.75rem]';
+  }
+});
+
+const previewIconLabelClass = computed(() => {
+  if (!isForcedPreview.value) return 'max-w-[4.75rem] 2xl:max-w-[5.5rem] text-[11px] sm:text-xs';
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return 'max-w-[4.25rem] text-[11px]';
+    case '2k':
+      return 'max-w-[5.5rem] text-xs';
+    case 'tablet':
+    case 'desktop':
+    default:
+      return 'max-w-[4.75rem] text-xs';
+  }
+});
+
+function getFullWidgetMinHeightClass(pluginId: string): string {
+  if (!isForcedPreview.value) {
+    return pluginId === 'desktop-clock' ? 'min-h-[5.5rem] sm:min-h-[6.25rem]' : 'min-h-[3.5rem] mb-1 sm:mb-2';
+  }
+  switch (pluginStore.previewDevice) {
+    case 'mobile':
+      return pluginId === 'desktop-clock' ? 'min-h-[5rem]' : 'min-h-[3.25rem] mb-1';
+    case '2k':
+      return pluginId === 'desktop-clock' ? 'min-h-[7rem]' : 'min-h-[4rem] mb-2';
+    case 'tablet':
+    case 'desktop':
+    default:
+      return pluginId === 'desktop-clock' ? 'min-h-[6rem]' : 'min-h-[3.5rem] mb-1.5';
+  }
+}
 
 // Live calendar day for authentic iOS 1x1 Calendar icon (auto-refreshes across midnight)
 const { now: calendarNow } = useClockTick(false);
@@ -283,6 +370,12 @@ const visibleDesktopWidgets = computed(() => {
   });
 });
 
+const previewLayoutSummary = computed(() =>
+  isForcedPreview.value
+    ? summarizePreviewLayout(visibleDesktopWidgets.value, pluginStore.previewDevice)
+    : null
+);
+
 const activeFolderWidget = computed(() =>
   activeFolderWidgetId.value
     ? visibleDesktopWidgets.value.find((w) => w.id === activeFolderWidgetId.value && w.pluginId === 'plugin-folder') || null
@@ -409,14 +502,25 @@ let cleanupActiveResize: (() => void) | null = null;
 
 function getGridMetrics() {
   const el = gridRef.value;
-  if (!el) return { totalCols: 10, cellW: 92, cellH: 84, gap: 12, gridWidth: 980, gridLeft: 0 };
+  if (!el) return { totalCols: 12, cellW: 92, cellH: 88, gap: 12, gridWidth: 980, gridLeft: 0 };
   const rect = el.getBoundingClientRect();
   const cs = window.getComputedStyle(el);
+  const scale = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
   const colsArr = cs.gridTemplateColumns.split(' ').filter(Boolean);
-  const totalCols = Math.max(4, colsArr.length || 10);
-  const gap = parseFloat(cs.columnGap || cs.gap || '12') || 12;
-  const cellW = Math.max(64, (rect.width - gap * (totalCols - 1)) / totalCols);
-  return { totalCols, cellW, cellH: 88, gap, gridWidth: rect.width, gridLeft: rect.left };
+  const forcedCols = isForcedPreview.value ? activePreviewMeta.value.gridCols : null;
+  const totalCols = Math.max(4, forcedCols || colsArr.length || 12);
+  const rawGap =
+    (isForcedPreview.value ? activePreviewMeta.value.gapPx : null) ||
+    parseFloat(cs.columnGap || cs.gap || '12') ||
+    12;
+  const rawRowH =
+    (isForcedPreview.value ? activePreviewMeta.value.rowHeightPx : null) ||
+    parseFloat(cs.gridAutoRows || '') ||
+    88;
+  const gap = rawGap * scale;
+  const cellH = Math.max(36, rawRowH * scale);
+  const cellW = Math.max(24, (rect.width - gap * (totalCols - 1)) / totalCols);
+  return { totalCols, cellW, cellH, gap, gridWidth: rect.width, gridLeft: rect.left };
 }
 
 function dimsForSize(sz: WidgetSize, totalCols: number): { cols: number; rows: number } {
@@ -960,16 +1064,37 @@ onUnmounted(() => {
 <template>
   <section v-if="visibleDesktopWidgets.length > 0" class="w-full">
     <div
+      v-if="isForcedPreview && previewLayoutSummary?.warningMessage"
+      class="mb-2.5 px-2.5 py-1.5 rounded-xl border backdrop-blur-md flex items-center gap-1.5 text-[11px] leading-snug select-none"
+      :class="
+        isLight
+          ? 'bg-amber-500/15 border-amber-600/30 text-amber-950'
+          : 'bg-amber-500/15 border-amber-400/35 text-amber-100'
+      "
+    >
+      <AlertTriangle class="size-3.5 shrink-0 text-amber-500" />
+      <span>{{ previewLayoutSummary.warningMessage }}（宽屏下仍保留原始配置尺寸）</span>
+    </div>
+
+    <div
       ref="gridRef"
-      class="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] 2xl:gap-5 auto-rows-[5rem] sm:auto-rows-[5.5rem] md:auto-rows-[5.75rem] lg:auto-rows-[6rem] xl:auto-rows-[6.5rem] 2xl:auto-rows-[7rem] 3xl:auto-rows-[7.25rem] grid-flow-dense"
+      class="grid grid-flow-dense"
+      :class="
+        isForcedPreview
+          ? ''
+          : 'grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-12 gap-3 sm:gap-4 lg:gap-[18px] 2xl:gap-5 auto-rows-[5rem] sm:auto-rows-[5.5rem] md:auto-rows-[5.75rem] lg:auto-rows-[6rem] xl:auto-rows-[6.5rem] 2xl:auto-rows-[7rem] 3xl:auto-rows-[7.25rem]'
+      "
+      :style="previewGridStyle"
     >
       <template v-for="w in visibleDesktopWidgets" :key="w.id">
         <!-- 形态 0：通栏无框居中插件（时钟 / 搜索框通栏态） -->
         <div
           v-if="w.size === 'full'"
-          class="widget-card-item group relative col-span-full flex items-center justify-center select-none transition-all rounded-2xl"
+          class="widget-card-item group relative flex items-center justify-center select-none transition-all rounded-2xl"
+          :style="getWidgetGridItemStyle(w.size)"
           :class="[
-            w.pluginId === 'desktop-clock' ? 'min-h-[5.5rem] sm:min-h-[6.25rem]' : 'min-h-[3.5rem] mb-1 sm:mb-2',
+            isForcedPreview ? '' : 'col-span-full',
+            getFullWidgetMinHeightClass(w.pluginId),
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode
               ? 'ring-2 ring-primary/60 cursor-grab active:cursor-grabbing bg-black/5 dark:bg-white/5 px-2'
@@ -1023,8 +1148,10 @@ onUnmounted(() => {
           v-else-if="w.size === '1x1'"
           :data-widget-id="w.id"
           :data-mergeable="w.pluginId === 'plugin-folder' || !NON_FOLDERABLE_PLUGINS.has(w.pluginId) ? 'true' : undefined"
-          class="widget-card-item group relative col-span-1 row-span-1 flex flex-col items-center justify-center select-none transition-all rounded-2xl"
+          class="widget-card-item group relative flex flex-col items-center justify-center select-none transition-all rounded-2xl"
+          :style="getWidgetGridItemStyle(w.size)"
           :class="[
+            isForcedPreview ? '' : 'col-span-1 row-span-1',
             resizingId === w.id ? 'opacity-45' : '',
             mergeTargetWidgetId === w.id ? 'zen-drag-merge-ring bg-white/20 z-20' : '',
             pluginStore.editMode && mergeTargetWidgetId !== w.id ? 'ring-2 ring-primary/50 cursor-grab active:cursor-grabbing bg-white/10' : '',
@@ -1055,7 +1182,8 @@ onUnmounted(() => {
             <!-- 特殊 iOS 实时日历图标 -->
             <div
               v-if="w.pluginId === 'clock-calendar'"
-              class="zen-widget-icon-tile size-[3.375rem] sm:size-[3.625rem] rounded-[16px] overflow-hidden bg-white text-zinc-900 flex flex-col group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-widget-icon-tile rounded-[16px] overflow-hidden bg-white text-zinc-900 flex flex-col group-hover:-translate-y-1 group-active:scale-95"
+              :class="previewCompactIconTileClass"
             >
               <div class="h-4 bg-gradient-to-b from-red-500 to-red-600 text-white text-[9px] font-semibold flex items-center justify-center tracking-wider">
                 {{ todayMonth }}
@@ -1068,7 +1196,8 @@ onUnmounted(() => {
             <!-- 特殊 iOS 实时天气温度图标 -->
             <div
               v-else-if="w.pluginId === 'weather'"
-              class="zen-os-squircle zen-widget-icon-tile size-[3.375rem] sm:size-[3.625rem] rounded-[16px] flex flex-col items-center justify-center text-white group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-os-squircle zen-widget-icon-tile rounded-[16px] flex flex-col items-center justify-center text-white group-hover:-translate-y-1 group-active:scale-95"
+              :class="previewCompactIconTileClass"
               style="background: linear-gradient(155deg, #38bdf8 0%, #2563eb 100%)"
             >
               <span class="text-lg font-semibold tabular-nums leading-none">
@@ -1082,8 +1211,11 @@ onUnmounted(() => {
             <!-- 特殊 iOS 2x2 桌面插件文件夹图标 -->
             <div
               v-else-if="w.pluginId === 'plugin-folder'"
-              class="zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 group-hover:-translate-y-1 group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
-              :class="isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.2] border-white/[0.25]'"
+              class="zen-widget-icon-tile rounded-[16px] backdrop-blur-xl border p-1.5 grid grid-cols-2 grid-rows-2 gap-1 group-hover:-translate-y-1 group-active:scale-95 shadow-[0_8px_20px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.32)]"
+              :class="[
+                previewStandardIconTileClass,
+                isLight ? 'bg-white/45 border-black/[0.08]' : 'bg-white/[0.2] border-white/[0.25]',
+              ]"
             >
               <div
                 v-for="pid in getFolderItemIds(w).slice(0, 4)"
@@ -1103,13 +1235,15 @@ onUnmounted(() => {
             <!-- 专属精绘 iOS Squircle 图标 -->
             <div
               v-else
-              class="zen-os-squircle zen-widget-icon-tile size-[3.5rem] sm:size-[3.75rem] 2xl:size-[4.25rem] rounded-[16px] overflow-hidden group-hover:-translate-y-1 group-active:scale-95"
+              class="zen-os-squircle zen-widget-icon-tile rounded-[16px] overflow-hidden group-hover:-translate-y-1 group-active:scale-95"
+              :class="previewStandardIconTileClass"
             >
               <IosAppIcon :plugin-id="w.pluginId" size="lg" class="!size-full" />
             </div>
 
             <span
-              class="w-full max-w-[4.75rem] 2xl:max-w-[5.5rem] text-center text-[11px] sm:text-xs font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
+              class="w-full text-center font-medium truncate leading-tight antialiased text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.88),0_0_8px_rgba(0,0,0,0.45)]"
+              :class="previewIconLabelClass"
             >
               {{ w.config?.title || getPlugin(w.pluginId)?.name }}
             </span>
@@ -1132,8 +1266,9 @@ onUnmounted(() => {
         <div
           v-else
           class="widget-card-item group relative flex flex-col"
+          :style="getWidgetGridItemStyle(w.size)"
           :class="[
-            getSizeClasses(w.size),
+            getWidgetSpanClasses(w.size),
             resizingId === w.id ? 'opacity-45' : '',
             pluginStore.editMode ? 'cursor-grab active:cursor-grabbing' : '',
           ]"
@@ -1153,6 +1288,27 @@ onUnmounted(() => {
           >
             <Minus class="size-3 stroke-[2.6]" />
           </button>
+
+          <!-- 多设备预览适配提示徽标（宽卡片在窄屏被自动收窄 / 占满整行时展示） -->
+          <div
+            v-if="isForcedPreview && getWidgetPreviewSpan(w.size)?.adaptationBadge"
+            class="absolute top-1.5 right-1.5 z-30 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-amber-500/95 text-zinc-950 text-[10px] font-semibold leading-none shadow-sm border border-amber-300/60 pointer-events-none select-none"
+            :title="getWidgetPreviewSpan(w.size)?.adaptationHint || undefined"
+          >
+            <AlertTriangle class="size-2.5 shrink-0 stroke-[2.4]" />
+            <span class="font-mono">{{ getWidgetPreviewSpan(w.size)?.adaptationBadge }}</span>
+          </div>
+          <div
+            v-else-if="
+              isForcedPreview &&
+              getWidgetPreviewSpan(w.size)?.fillsFullRow &&
+              (activePreviewMeta.gridCols || 12) <= 8
+            "
+            class="absolute top-1.5 right-1.5 z-30 inline-flex items-center px-1.5 py-0.5 rounded-full bg-zinc-900/72 text-white/90 text-[10px] font-medium leading-none backdrop-blur-md border border-white/15 pointer-events-none select-none"
+            :title="getWidgetPreviewSpan(w.size)?.adaptationHint || undefined"
+          >
+            <span>整行 · {{ SIZE_SHORT[w.size] }}</span>
+          </div>
 
           <div
             class="flex-1 min-h-0 h-full w-full flex flex-col"
